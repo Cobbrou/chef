@@ -1,0 +1,71 @@
+# UI de Chef
+
+Primitives React détenues par Chef, générées avec **shadcn 4.21.0**, **Base UI** et le preset **`b37ZhrPZw`** (`base-nova`, neutral/indigo, Lucide, Outfit). Le CSS Tailwind v4 est partagé avec les consommateurs. Storybook est le seam de démonstration et de test ; aucun daemon ou Electron n'est nécessaire.
+
+## Lancer et vérifier
+
+Prérequis : **Node ≥ 22.12**, **Bun ≥ 1.3.14**. Bun gère les dépendances et lance les scripts ; les CLI Storybook/Vitest utilisent Node. Versions résolues dans le lockfile racine.
+
+Depuis la racine du dépôt :
+
+```sh
+bun install --frozen-lockfile
+bun run --cwd packages/ui playwright install chromium
+bun run storybook
+```
+
+Storybook s'ouvre sur `http://localhost:6006`. Le bouton de thème bascule clair/sombre. Les contrôles permettent de choisir variante, taille et état désactivé. La story **Toggle / Text Style** utilise un état React réel : cliquer sur Gras modifie le texte d'aperçu et son statut ; Espace désactive de nouveau le formatage. Les icônes et la police sont locales.
+
+```sh
+# Vérification ciblée pendant le développement
+bun run --cwd packages/ui typecheck
+bun run --cwd packages/ui test:storybook src/stories/toggle.stories.tsx
+
+# Toutes les stories, sans mode watch, depuis le monorepo
+bun run test:storybook
+
+# Construire puis ouvrir le catalogue statique
+bun run build:storybook
+bun run --cwd packages/ui preview:storybook
+```
+
+Les mêmes scripts existent directement dans le workspace UI. Arrêter le serveur de développement avant d'utiliser le preview statique sur le même port. Le script `test:storybook:watch` est disponible pour itérer. Les fonctions `play` s'exécutent aussi dans l'interface Storybook ; les exécutions non interactives utilisent Vitest avec le fournisseur Playwright et un vrai Chromium. Le runner est limité à ce workspace.
+
+Un test doit observer une intention et son résultat (valeur, état pressé, désactivation, focus), jamais les wrappers ou classes CSS internes. Avant livraison, ouvrir aussi le catalogue construit et inspecter les thèmes, Outfit, les icônes et le focus clavier : un test vert n'est pas une preuve visuelle.
+
+## Consommer le package
+
+Déclarer `@chef/ui` comme dépendance workspace et utiliser ses exports, sans alias vers les sources :
+
+```tsx
+import { Button } from "@chef/ui/components/button";
+import { Toggle } from "@chef/ui/components/toggle";
+import "@chef/ui/styles.css";
+```
+
+Le consommateur React/Vite active Tailwind v4. La feuille partagée déclare ses sources de composants pour que leurs classes soient générées même depuis un autre workspace. Une classe `dark` sur un ancêtre active le thème sombre. React est une peer dependency ; Storybook et le runner sont des outils de développement et ne font pas partie des exports.
+
+Les sources générées et `components.json` appartiennent au package. Storybook consomme les exports publics, sans alias de résolution spécial ni tokens dupliqués. Les compositions métier de Chef restent dans le renderer, pas dans les primitives.
+
+## Inventaire figé et lots suivants
+
+[registry-inventory.json](registry-inventory.json) est l'inventaire de référence du registre officiel **base-nova**, relevé le 23 septembre 2026 : **61 entrées installables**, chacune attribuée à un seul ticket. Il contient les URL, SHA-256 des réponses et dépendances de registre par composant.
+
+| Ticket | Famille | Entrées |
+| --- | --- | ---: |
+| [#19](https://github.com/Romariin/chef-new/issues/19) | Button et Toggle, livrés ici | 2 |
+| [#21](https://github.com/Romariin/chef-new/issues/21) | Saisie et sélection | 14 |
+| [#22](https://github.com/Romariin/chef-new/issues/22) | Dialogues et menus | 11 |
+| [#20](https://github.com/Romariin/chef-new/issues/20) | Présentation, navigation, agencement et feedback | 25 |
+| [#23](https://github.com/Romariin/chef-new/issues/23) | Composants avancés et entrées restantes | 9 |
+
+**Native Select est exclu**, y compris s'il réapparaît comme dépendance indirecte ; **Select reste prévu**. L'entrée `form` du registre est un marqueur vide, sans fichiers ni dépendances : elle n'est pas un composant installable. Les blocs, templates, recettes documentaires et utilitaires ne sont pas des composants supplémentaires à inventer.
+
+Pour ajouter un composant attribué à son ticket :
+
+1. Consulter son entrée dans l'inventaire, ses dépendances et la variante Base UI. Le registre distant est mutable même avec une version du CLI fixée : comparer la réponse à son SHA-256 et expliciter toute évolution avant de changer le périmètre figé.
+2. Utiliser le CLI **4.21.0** depuis ce workspace, avec la configuration existante. Prévisualiser l'ajout (`shadcn add <nom> --dry-run`) avant de l'appliquer. Ne pas réinitialiser le preset ni forcer l'écrasement des adaptations.
+3. Générer les dépendances techniques manquantes si nécessaire, sans attendre le ticket de leurs stories ; réutiliser les sources déjà présentes. La propriété des stories reste celle de l'inventaire. Les modifications partagées du manifest/lockfile doivent être intégrées ensemble, pas résolues en perdant les dépendances d'un autre lot.
+4. Ajouter les exports explicites nécessaires et une story de composition utilisant cette interface. Ajouter des interactions `play` lorsqu'elles protègent une transition observable pertinente ; les variantes purement visuelles peuvent rester des stories de rendu, sans assertion artificielle. Ne pas exporter les stories, configurations ou chemins internes arbitraires.
+
+Initialisation de cette livraison : `shadcn init --preset b37ZhrPZw --base base --no-monorepo --no-reinstall`, puis `shadcn add button toggle`. Les composants et tokens viennent du générateur ; l'intégration locale ajoute les exports, la découverte CSS inter-workspace et le consommateur Storybook.
