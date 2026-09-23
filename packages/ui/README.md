@@ -40,10 +40,14 @@ Déclarer `@chef/ui` comme dépendance workspace et utiliser ses exports, sans a
 ```tsx
 import { Button } from "@chef/ui/components/button";
 import { Toggle } from "@chef/ui/components/toggle";
+import { Sidebar, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
+import { Toaster } from "@chef/ui/components/sonner";
 import "@chef/ui/styles.css";
 ```
 
 Le consommateur React/Vite active Tailwind v4. La feuille partagée déclare ses sources de composants pour que leurs classes soient générées même depuis un autre workspace. Une classe `dark` sur un ancêtre active le thème sombre. React est une peer dependency ; Storybook et le runner sont des outils de développement et ne font pas partie des exports.
+
+`SidebarProvider` entoure `Sidebar` et le contenu associé ; `SidebarTrigger` ouvre la navigation, y compris en petit écran. Le package exporte aussi `TooltipProvider` depuis `@chef/ui/components/tooltip` pour les libellés des boutons repliés. Placer `Toaster` une seule fois à la racine du renderer, sous `ThemeProvider` de `next-themes` ; les actions appellent `toast` depuis `sonner`. Le desktop conserve le thème clair/sombre dans le stockage local d'Electron et signale avec Sonner la perte puis le retour de connexion au service local.
 
 Les sources générées et `components.json` appartiennent au package. Storybook consomme les exports publics, sans alias de résolution spécial ni tokens dupliqués. Les compositions métier de Chef restent dans le renderer, pas dans les primitives.
 
@@ -58,6 +62,8 @@ Les sources générées et `components.json` appartiennent au package. Storybook
 | [#22](https://github.com/Romariin/chef-new/issues/22) | Dialogues et menus | 11 |
 | [#20](https://github.com/Romariin/chef-new/issues/20) | Présentation, navigation, agencement et feedback | 25 |
 | [#23](https://github.com/Romariin/chef-new/issues/23) | Composants avancés et entrées restantes | 9 |
+
+Sidebar et Sonner, avec les dépendances techniques de Sidebar, sont déjà disponibles pour le parcours desktop ; cela ne livre pas les autres entrées du ticket #20. Leurs stories `Sidebar / Navigation locale` et `Sonner / Feedback` montrent l'interaction et les deux thèmes dans le catalogue.
 
 **Native Select est exclu**, y compris s'il réapparaît comme dépendance indirecte ; **Select reste prévu**. L'entrée `form` du registre est un marqueur vide, sans fichiers ni dépendances : elle n'est pas un composant installable. Les blocs, templates, recettes documentaires et utilitaires ne sont pas des composants supplémentaires à inventer.
 

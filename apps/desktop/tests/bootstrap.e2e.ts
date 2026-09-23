@@ -48,7 +48,7 @@ test("local daemon survives desktop close and keeps machine identity", async () 
   let app: ElectronApplication | undefined;
   const launchDesktop = () => electron.launch({
     executablePath: electronExecutable,
-    args: [desktopRoot],
+    args: [desktopRoot, `--user-data-dir=${path.join(dataDir, "electron-profile")}`],
     cwd: desktopRoot,
     env: { ...process.env, CHEF_DATA_DIR: dataDir },
   });
@@ -58,6 +58,21 @@ test("local daemon survives desktop close and keeps machine identity", async () 
     let window = await app.firstWindow();
     await expect(window.getByText("Service local connecté")).toBeVisible();
     await expect(window.getByRole("heading", { name: "Aucun projet pour le moment" })).toBeVisible();
+    const initiallyDark = await window.locator("html").evaluate((element) => element.classList.contains("dark"));
+    await window.getByRole("button", { name: `Passer au thème ${initiallyDark ? "clair" : "sombre"}` }).click();
+    await expect.poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(!initiallyDark);
+    await window.reload();
+    await expect.poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(!initiallyDark);
+    await expect(window.getByRole("link", { name: "Projets" })).toHaveAttribute("aria-current", "page");
+    await window.getByRole("button", { name: "Afficher ou masquer la navigation" }).click();
+    await expect(window.getByText("chef.")).toBeHidden();
+    await window.keyboard.press("Meta+b");
+    await expect(window.getByText("chef.")).toBeVisible();
+    await window.setViewportSize({ width: 720, height: 600 });
+    await window.getByRole("button", { name: "Afficher ou masquer la navigation" }).click();
+    await expect(window.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+    await window.getByRole("link", { name: "Projets" }).click();
+    await expect(window.getByRole("dialog", { name: "Navigation" })).toBeHidden();
     const machineId = await window.getByTestId("machine-id").innerText();
     expect(machineId).not.toBe("");
     await app.close();
@@ -68,6 +83,7 @@ test("local daemon survives desktop close and keeps machine identity", async () 
     app = await launchDesktop();
     window = await app.firstWindow();
     await expect(window.getByText("Service local connecté")).toBeVisible();
+    await expect.poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(!initiallyDark);
     await expect(window.getByTestId("machine-id")).toHaveText(machineId);
     await expect(window.getByRole("heading", { name: "Aucun projet pour le moment" })).toBeVisible();
 
@@ -76,9 +92,11 @@ test("local daemon survives desktop close and keeps machine identity", async () 
       if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) process.kill(pid, "SIGTERM");
     }
     await expect(window.getByRole("heading", { name: "Connexion interrompue" })).toBeVisible();
+    await expect(window.getByText("Connexion au service local interrompue")).toBeVisible();
     await window.getByRole("button", { name: "Réessayer" }).click();
     await expect(window.getByText("Service local connecté")).toBeVisible();
     await expect(window.getByTestId("machine-id")).toHaveText(machineId);
+    await expect(window.getByText("Service local reconnecté")).toBeVisible();
   } finally {
     await app?.close();
     // The daemon intentionally outlives Electron; locate only this test's socket owner.
