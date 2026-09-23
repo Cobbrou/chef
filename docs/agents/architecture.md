@@ -1,0 +1,70 @@
+# Architecture et propriété du code
+
+À lire avant de créer un module, déplacer une interface ou changer les imports. La [spec Chef](https://github.com/Romariin/chef-new/issues/1) décrit les parcours cibles et leur ordre ; les sources et configurations implémentées font foi pour les commandes et les chemins effectifs.
+
+## Tracer un changement
+
+1. Identifier le parcours observable et son propriétaire : renderer, preload/main Electron, daemon, ou contrat partagé. Lire son interface avant de créer une abstraction.
+2. Garder les capacités système et l'état durable dans le daemon ; composer l'interface dans le renderer. Mettre à jour tous les consommateurs d'un contrat puis retirer l'ancien chemin.
+3. Vérifier le parcours réel avec [Testing](testing.md) ; utiliser les scripts du dépôt.
+
+## Arborescence des workspaces
+
+La racine du dépôt contient les manifests et configurations du monorepo (`package.json`, `bun.lock`, `turbo.json`, `tsconfig.json`), les guides et éventuellement des scripts dans `tooling/` : **aucun fichier `.ts` à la racine**. Tout code TypeScript applicatif vit sous le `src/` de son app ou package ; les tests restent auprès du workspace qu'ils exercent. Un fichier de configuration propre à un outil appartient au workspace concerné, pas à la racine du dépôt.
+
+```text
+apps/
+  desktop/
+    src/
+      main/          # fenêtre, démarrage et connexion au daemon
+      preload/       # pont contextBridge limité
+      renderer/      # racine FSD React
+    tests/            # parcours desktop de bout en bout
+  daemon/
+    src/             # bootstrap Effect, Git, PTY, Runs, adaptateurs locaux
+packages/
+  domain/
+    src/             # concepts et schémas partagés, sans I/O
+  protocol/
+    src/             # commandes et événements typés, sans transport concret
+  database/
+    src/             # SQLite, migrations et requêtes Node uniquement
+  ui/
+    src/             # primitives shadcn/Base UI, styles et stories
+    .storybook/      # consommateur React/Vite et configuration du catalogue
+```
+
+Chaque workspace possède son manifest et sa configuration TypeScript. Créer ses répertoires fonctionnels sous `src/` au fil des parcours, pas un squelette vide pour chaque concept. Les commandes d'outil sont définies par le workspace propriétaire et composées par les scripts du monorepo.
+
+## Frontières d'exécution
+
+- Le **renderer** React affiche l'état et envoie des intentions. Il ne lit pas directement le système de fichiers et ne lance ni Git, ni PTY, ni agents.
+- Le **preload** expose une API minimale via `contextBridge` ; le **main** Electron gère la fenêtre et l'accès au daemon, pas la logique métier. Garder isolation de contexte et sandbox du renderer.
+- Le **daemon** Node est propriétaire des Projects, Threads, Sessions durables, Runs, processus et événements. Le protocole typé définit les commandes, résultats et événements entre UI et daemon ; décoder les messages à chaque frontière.
+- `apps/desktop` possède main, preload et renderer. Le renderer n'importe que des contrats compatibles navigateur ; le main/preload ne portent pas les règles des Projects, Threads ou Runs. `apps/daemon` est l'exécutable Node et garde ses intégrations Git, PTY et agents tant qu'un autre consommateur n'exige pas leur extraction.
+- `packages/domain` porte les invariants et schémas partagés sans React, Electron, SQL ni I/O. `packages/protocol` dépend du domaine et décrit les messages, pas le WebSocket lui-même. `packages/database` dépend du domaine, encapsule SQLite/migrations, et n'est accessible qu'au daemon ou à ses outils de migration. Les packages n'importent aucun `apps/*`.
+- Le desktop dépend des interfaces publiques du domaine/protocole ; le daemon dépend du domaine, protocole et database. Importer les packages par leurs `exports` déclarés, jamais par un chemin relatif entre workspaces, un alias vers leur `src/` ou un import profond non exporté. Éviter les cycles et les ré-exports de compatibilité.
+- `packages/ui` possède les primitives shadcn/Base UI et leur thème Tailwind v4 ; Storybook en est le premier consommateur réel, conformément à la [spec UI](https://github.com/Romariin/chef-new/issues/18). Le renderer consomme ses exports publics sans recopier les primitives ni ajouter une façade de ré-export. Le package UI ne dépend ni d'une app ni d'un runtime serveur et n'est pas une racine FSD. Les éventuels packages Git/agents/forges attendent une interface réelle ; voir [Technologies](technology.md).
+
+## Feature-Sliced Design : uniquement dans le renderer
+
+À l'amorçage, placer une racine FSD dans `apps/desktop/src/renderer`. Le daemon, le preload, le main et les packages métier ne sont **pas** des racines FSD.
+
+```text
+app → pages → widgets → features → entities → shared
+```
+
+Un slice peut importer les couches inférieures, jamais un autre slice de sa propre couche. Composer leurs interactions plus haut. `app` et `shared` ont des segments plutôt que des slices métier. Ne créer que les couches et segments nécessaires :
+
+- `app` : amorçage React, providers, connexion au daemon, router TanStack et adaptation des routes, styles globaux et sélection des écrans.
+- `pages` : écrans Projet et Thread, chargement/états vides/erreurs et interactions propres à l'écran. Les pages n'importent pas les définitions de routes de `app` ; le parcours initial peut rester ici tant qu'il n'existe pas de réutilisation.
+- `widgets` : blocs d'écran autonomes et volumineux, réutilisés ou indépendants au sein d'un écran, par exemple une zone de panneaux si elle sert plusieurs vues.
+- `features` : actions utilisateur réutilisées, comme créer un Thread ou lancer un Run **si** plusieurs écrans les partagent. La seule existence d'une action ne justifie pas une feature.
+- `entities` : représentation réutilisable des concepts Project, Thread, Session ou Run ; leurs contrats durables restent dans le domaine partagé, pas dans des types dupliqués côté UI.
+- `shared` : client du protocole et bibliothèques ciblées propres au renderer. Les primitives génériques viennent de `@chef/ui` ; les compositions métier restent dans leur page, widget ou feature.
+
+Segments selon leur rôle : `ui` (présentation), `model` (état et invariants locaux), `api` (adaptation au protocole), `lib` (bibliothèque interne ciblée), `config` (configuration). Éviter les répertoires fourre-tout `components`, `hooks` ou `utils` au sommet.
+
+Les autres slices consomment l'interface publique explicite du slice (`index.ts`, exports nommés). À l'intérieur d'un slice, importer ses propres fichiers relativement, jamais via son index. Garder les imports serveur/Node hors des interfaces du renderer. Si un contrat traverse plusieurs runtimes, l'exposer depuis son package propriétaire ; ne pas créer de ré-export de compatibilité dans une couche UI.
+
+Lors du bootstrap du renderer, ajouter Steiger et son plugin FSD pour contrôler les imports entre slices ; compléter ce contrôle par une règle d'import entre workspaces qui interdit notamment renderer → database/daemon et packages → apps. Les règles officielles des [couches](https://feature-sliced.design/docs/reference/layers) et des [interfaces publiques](https://feature-sliced.design/docs/reference/public-api) font référence.
