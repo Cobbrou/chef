@@ -1,0 +1,17 @@
+{
+  "name": "@chef/database",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p tsconfig.json" },
+  "dependencies": {
+    "@chef/domain": "workspace:*",
+    "@effect/experimental": "^0.61.1",
+    "@effect/platform": "^0.97.2",
+    "@effect/sql": "^0.52.1",
+    "@effect/sql-sqlite-node": "^0.53.0",
+    "effect": "^3.22.2"
+  },
+  "devDependencies": { "@types/node": "^22.15.0", "typescript": "^5.9.0" }
+}
