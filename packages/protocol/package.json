@@ -3,8 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc --noEmit -p tsconfig.json" },
-  "dependencies": { "@chef/domain": "workspace:*", "effect": "^3.22.2" },
-  "devDependencies": { "typescript": "^5.9.0" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@chef/domain": "workspace:*",
+    "effect": "^3.22.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
 }

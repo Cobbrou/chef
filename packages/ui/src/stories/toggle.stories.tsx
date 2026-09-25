@@ -1,20 +1,20 @@
-import { useState, type ComponentProps } from "react";
-import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent } from "storybook/test";
-import { BoldIcon } from "lucide-react";
+import { IconBold } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBold";
 import { Toggle } from "@chef/ui/components/toggle";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState, type ComponentProps } from "react";
+import { expect, userEvent } from "storybook/test";
 
 function TextFormatting(args: ComponentProps<typeof Toggle>) {
   const [pressed, setPressed] = useState(false);
 
   return (
     <div className="flex min-w-64 flex-col items-start gap-4">
-      <Toggle {...args} aria-label="Gras" pressed={pressed} onPressedChange={setPressed}>
-        <BoldIcon />
+      <Toggle {...args} aria-label="Bold" pressed={pressed} onPressedChange={setPressed}>
+        <IconBold />
       </Toggle>
-      <p className={pressed ? "font-bold" : "font-normal"}>Un aperçu de votre texte.</p>
+      <p className={pressed ? "font-bold" : "font-normal"}>A preview of your text.</p>
       <p role="status" className="text-sm text-muted-foreground">
-        {pressed ? "Gras activé" : "Gras désactivé"}
+        {pressed ? "Bold on" : "Bold off"}
       </p>
     </div>
   );
@@ -36,18 +36,19 @@ const meta = {
 } satisfies Meta<typeof Toggle>;
 
 export default meta;
+
 type Story = StoryObj<typeof meta>;
 
 export const TextStyle: Story = {
   play: async ({ canvas }) => {
-    const toggle = canvas.getByRole("button", { name: "Gras" });
-    await expect(canvas.getByRole("status")).toHaveTextContent("Gras désactivé");
+    const toggle = canvas.getByRole("button", { name: "Bold" });
+    await expect(canvas.getByRole("status")).toHaveTextContent("Bold off");
     await userEvent.click(toggle);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect(canvas.getByRole("status")).toHaveTextContent("Gras activé");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Bold on");
     await userEvent.keyboard(" ");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(canvas.getByRole("status")).toHaveTextContent("Gras désactivé");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Bold off");
   },
 };
 
@@ -56,24 +57,34 @@ export const Outline: Story = { args: { variant: "outline" } };
 export const Sizes: Story = {
   render: () => (
     <div className="flex items-center gap-3">
-      <Toggle size="sm" aria-label="Gras, petit"><BoldIcon /></Toggle>
-      <Toggle aria-label="Gras, taille par défaut"><BoldIcon /></Toggle>
-      <Toggle size="lg" aria-label="Gras, grand"><BoldIcon /></Toggle>
+      <Toggle size="sm" aria-label="Bold, small">
+        <IconBold />
+      </Toggle>
+      <Toggle aria-label="Bold, default size">
+        <IconBold />
+      </Toggle>
+      <Toggle size="lg" aria-label="Bold, large">
+        <IconBold />
+      </Toggle>
     </div>
   ),
 };
 
 export const Pressed: Story = {
-  render: (args) => <Toggle {...args} aria-label="Gras" defaultPressed><BoldIcon /></Toggle>,
+  render: (args) => (
+    <Toggle {...args} aria-label="Bold" defaultPressed>
+      <IconBold />
+    </Toggle>
+  ),
 };
 
 export const Disabled: Story = {
   args: { disabled: true },
   play: async ({ canvas }) => {
-    const toggle = canvas.getByRole("button", { name: "Gras" });
+    const toggle = canvas.getByRole("button", { name: "Bold" });
     await expect(toggle).toBeDisabled();
     await userEvent.click(toggle, { pointerEventsCheck: 0 });
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(canvas.getByRole("status")).toHaveTextContent("Gras désactivé");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Bold off");
   },
 };

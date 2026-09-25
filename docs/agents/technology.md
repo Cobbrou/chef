@@ -4,19 +4,29 @@
 
 ## Stack retenue
 
-| Besoin | Choix | Frontière |
-| --- | --- | --- |
-| Langage et outillage | TypeScript strict, Bun workspaces/scripts/tests, Turborepo | Bun n'est pas imposé au daemon PTY. |
-| Desktop et packaging | Electron, Electron Forge | Main/preload et renderer isolés. |
-| Renderer | React, Vite, TanStack Router, Tailwind CSS v4, shadcn/ui sur Base UI, Zustand | Navigation typée, état UI transitoire et Feature-Sliced Design ; suivre [UI](ui.md) et [Architecture](architecture.md). |
-| Agencement et édition | `react-resizable-panels`, xterm.js, Monaco Diff Editor | Panneaux/onglets, émulation terminal, revue de diff ; aucun accès système direct. |
-| Cœur | Effect et Effect Schema | Services, Layers, erreurs typées, Scope/Fiber/Stream et décodage aux frontières. Partir d'une version stable, pas d'une RC imposée. |
-| Daemon et terminal | Node.js, `node-pty` | Le daemon conserve les PTY et Runs après fermeture de la fenêtre. |
-| Données locales | SQLite, `@effect/sql` et client SQLite Node | Métadonnées et historique nécessaires à la reprise ; Drizzle seulement si un besoin réel apparaît. |
-| Journalisation | evlog | Un seul adaptateur d'observabilité depuis le cœur Effect. |
-| Outils locaux | CLI `git`, `gh` pour GitHub et `glab` pour GitLab | Réutiliser l'authentification installée, sans SDK ni secrets de forge recopiés. |
-| Vérification | Bun test pour les vrais cas limites isolés, Playwright pour Electron ; Storybook/Vitest avec Chromium pour le package UI | Le runner Vitest est limité aux stories UI ; voir [Testing](testing.md). |
-| Catalogue UI | Storybook React/Vite dans le workspace UI, addon Vitest avec le fournisseur Playwright | Node ≥ 22.12 et Bun ≥ 1.3.14 ; dépendances de développement, sans service externe. |
+| Besoin                | Choix                                                                                                                    | Frontière                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Langage et outillage  | TypeScript strict, Bun workspaces/scripts/tests, Turborepo, Oxlint (oxslop, @shadcn/lint), Oxfmt                         | Bun n'est pas imposé au daemon PTY.                                                                                                 |
+| Desktop et packaging  | Electron, electron-vite, `@electron/packager`                                                                            | Main/preload et renderer isolés.                                                                                                    |
+| Renderer              | React, Vite, TanStack Router, Tailwind CSS v4, shadcn/ui sur Base UI, Central Icons, Zustand                             | Navigation typée, état UI transitoire et Feature-Sliced Design ; suivre [UI](ui.md) et [Architecture](architecture.md).             |
+| Agencement et édition | `react-resizable-panels`, xterm.js, Monaco Diff Editor                                                                   | Panneaux/onglets, émulation terminal, revue de diff ; aucun accès système direct.                                                   |
+| Cœur                  | Effect et Effect Schema                                                                                                  | Services, Layers, erreurs typées, Scope/Fiber/Stream et décodage aux frontières. Partir d'une version stable, pas d'une RC imposée. |
+| Daemon et terminal    | Node.js, `node-pty`                                                                                                      | Le daemon conserve les PTY et Runs après fermeture de la fenêtre.                                                                   |
+| Données locales       | SQLite, `@effect/sql` et client SQLite Node                                                                              | Métadonnées et historique nécessaires à la reprise ; Drizzle seulement si un besoin réel apparaît.                                  |
+| Journalisation        | evlog                                                                                                                    | Un seul adaptateur d'observabilité depuis le cœur Effect.                                                                           |
+| Outils locaux         | CLI `git`, `gh` pour GitHub et `glab` pour GitLab                                                                        | Réutiliser l'authentification installée, sans SDK ni secrets de forge recopiés.                                                     |
+| Vérification          | Bun test pour les vrais cas limites isolés, Playwright pour Electron ; Storybook/Vitest avec Chromium pour le package UI | Le runner Vitest est limité aux stories UI ; voir [Testing](testing.md).                                                            |
+| Catalogue UI          | Storybook React/Vite dans le workspace UI, addon Vitest avec le fournisseur Playwright                                   | Node ≥ 22.12 et Bun ≥ 1.3.14 ; dépendances de développement, sans service externe.                                                  |
+
+## Développement et packaging desktop
+
+`electron-vite` pilote le serveur Vite, le rechargement du renderer et le redémarrage main/preload. Les bundles sont dans `apps/desktop/dist/`. Le main utilise `ELECTRON_RENDERER_URL` uniquement hors application packagée ; en production, il charge le renderer local. Les modules natifs optionnels de `ws` restent externes pour préserver leur chargement facultatif.
+
+Le script de développement transmet `--ozone-platform-hint=auto` avant le démarrage d'Electron 37 : la session Linux choisit Wayland ou X11, au lieu d'exiger XWayland sur une session Wayland native. Une session graphique valide reste nécessaire (`XDG_SESSION_TYPE`, socket Wayland ou serveur X11) ; définir artificiellement `DISPLAY=:0` ne crée pas de serveur. Cette option sera à réévaluer lors d'une mise à jour : [Electron 38 sélectionne Wayland automatiquement](https://www.electronjs.org/blog/electron-38-0#removed-electron_ozone_platform_hint-environment-variable).
+
+Le packaging appelle directement `@electron/packager` depuis `apps/desktop/tooling/package.mjs` et produit une application pour la plateforme et l'architecture hôtes. Seuls les bundles desktop entrent dans l'ASAR ; le daemon ESM et ses dépendances natives restent dans les ressources, hors ASAR. Le daemon utilise toujours Node système : `better-sqlite3` doit correspondre à son ABI, pas à celle d'Electron. Le script vérifie le chargement du binding avec Node avant de le copier. Une distribution vers une autre version majeure de Node exige un binding compatible.
+
+Les tests Electron lancent le paquet copié dans un répertoire temporaire hors du dépôt : aucun accès implicite au `node_modules` du workspace ne doit masquer une dépendance manquante.
 
 ## Projects et Repositories locaux
 

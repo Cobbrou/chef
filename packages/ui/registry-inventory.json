@@ -24,9 +24,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/accordion.json",
       "sourceSha256": "01509cb2a91779ee74c2d4a1f75842c0a258bed1758be4f2567af9daabdc39ac",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "alert",
@@ -34,21 +32,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/alert.json",
       "sourceSha256": "0799cfc29a481568f6e9b48e96518a446032350dec576bfe31b7f67b4b262028",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "alert-dialog",
       "issue": 22,
       "source": "https://ui.shadcn.com/r/styles/base-nova/alert-dialog.json",
       "sourceSha256": "974543244faee02eb4ea40264b7e0bbda2b01c3f2c369de965d2ac771c57a8af",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn"]
     },
     {
       "name": "aspect-ratio",
@@ -56,21 +48,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/aspect-ratio.json",
       "sourceSha256": "8600bbd8874ad9f0c3f60625b7def0960369a93c5cac09ee5a5fad7500500248",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "attachment",
       "issue": 23,
       "source": "https://ui.shadcn.com/r/styles/base-nova/attachment.json",
       "sourceSha256": "f6c6d376067d2734375a607256d59ce6c3ea4e486deda510b31844102033d353",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn"]
     },
     {
       "name": "avatar",
@@ -78,9 +64,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/avatar.json",
       "sourceSha256": "bbcabf0121fb2ff93a8522f8f80b74631e732a31399b1b7991c0b8c3167e2172",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "badge",
@@ -88,9 +72,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/badge.json",
       "sourceSha256": "ccc20021cdcbf0fb23c0d4d28f1da4adde8e51ba59f4b11dd2722ed97a5ee3a4",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "breadcrumb",
@@ -98,9 +80,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/breadcrumb.json",
       "sourceSha256": "5e7a33d921824d659494dc90411393cdf795c0ad5c94631da5c2883924623350",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "bubble",
@@ -108,9 +88,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/bubble.json",
       "sourceSha256": "be11ab3fa78ec7bd4736f4ab98c16a2d5a230536206d5a4fd06259422b55cb14",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "button",
@@ -118,35 +96,23 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/button.json",
       "sourceSha256": "9ba7e870178813f0552b818a913a2792fb500c779e36395740b4973e3025d427",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "button-group",
       "issue": 20,
       "source": "https://ui.shadcn.com/r/styles/base-nova/button-group.json",
       "sourceSha256": "da9bceac03af172022b214f89561b2bf9e0cccac63d46cfe2e1c9f2c8e6792e9",
-      "registryDependencies": [
-        "separator"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["separator"],
+      "dependencies": ["cn"]
     },
     {
       "name": "calendar",
       "issue": 21,
       "source": "https://ui.shadcn.com/r/styles/base-nova/calendar.json",
       "sourceSha256": "cc9ff16599d1664cec2d6a91ba82d0927953d8eedd51a7d56bba48a6522c28eb",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn",
-        "react-day-picker@latest",
-        "date-fns"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn", "react-day-picker@latest", "date-fns"]
     },
     {
       "name": "card",
@@ -154,35 +120,23 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/card.json",
       "sourceSha256": "e73e3fe00ab2e14c4db1dccb1ff5c67041a94c0926ac3216c1dc6dd6dee9d7e0",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "carousel",
       "issue": 23,
       "source": "https://ui.shadcn.com/r/styles/base-nova/carousel.json",
       "sourceSha256": "14737a7cf92048df9de47f9d1a9527d6d3beafba12115f52a3c353134ee2b50b",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn",
-        "embla-carousel-react"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn", "embla-carousel-react"]
     },
     {
       "name": "chart",
       "issue": 23,
       "source": "https://ui.shadcn.com/r/styles/base-nova/chart.json",
       "sourceSha256": "c867c2180d6250e8f2883491abd802e1caae65eca6b11af415d42048cec798c5",
-      "registryDependencies": [
-        "card"
-      ],
-      "dependencies": [
-        "cn",
-        "recharts@3.8.0"
-      ]
+      "registryDependencies": ["card"],
+      "dependencies": ["cn", "recharts@3.8.0"]
     },
     {
       "name": "checkbox",
@@ -190,9 +144,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/checkbox.json",
       "sourceSha256": "e6df7b595f25a7ee97c3fb94e0ddc35998f74c98b990d3030e485905ec677178",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "collapsible",
@@ -207,28 +159,16 @@
       "issue": 21,
       "source": "https://ui.shadcn.com/r/styles/base-nova/combobox.json",
       "sourceSha256": "d4b9231b00428269f6fa42bf3e26714f15c69245f35b62d1bbae6d1a4853d314",
-      "registryDependencies": [
-        "button",
-        "input-group"
-      ],
-      "dependencies": [
-        "cn",
-        "@base-ui/react"
-      ]
+      "registryDependencies": ["button", "input-group"],
+      "dependencies": ["cn", "@base-ui/react"]
     },
     {
       "name": "command",
       "issue": 22,
       "source": "https://ui.shadcn.com/r/styles/base-nova/command.json",
       "sourceSha256": "626b25da7b65ae2e800e5c7bc516f2223c2a144fb745ddaf0dcbf746d879f3d1",
-      "registryDependencies": [
-        "dialog",
-        "input-group"
-      ],
-      "dependencies": [
-        "cn",
-        "cmdk"
-      ]
+      "registryDependencies": ["dialog", "input-group"],
+      "dependencies": ["cn", "cmdk"]
     },
     {
       "name": "context-menu",
@@ -236,21 +176,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/context-menu.json",
       "sourceSha256": "57bfdd236a7f4cb83625edf4c33265ce009738947666d00311034a88f6868756",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "dialog",
       "issue": 22,
       "source": "https://ui.shadcn.com/r/styles/base-nova/dialog.json",
       "sourceSha256": "40fc321d25eb9590d07db54b00d9bc1a74274a549aa06d5915a34ba302ed8b94",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn"]
     },
     {
       "name": "direction",
@@ -258,9 +192,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/direction.json",
       "sourceSha256": "bf226602a949b5da7b3f8b3cbd0ed962d1e5d8a76c634055cdb05816c6bd1f32",
       "registryDependencies": [],
-      "dependencies": [
-        "@base-ui/react"
-      ]
+      "dependencies": ["@base-ui/react"]
     },
     {
       "name": "drawer",
@@ -268,10 +200,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/drawer.json",
       "sourceSha256": "fc81c0adadef868df72172c9cf83237b8ab791a4f0f3e300540883be56c26982",
       "registryDependencies": [],
-      "dependencies": [
-        "cn",
-        "@base-ui/react"
-      ]
+      "dependencies": ["cn", "@base-ui/react"]
     },
     {
       "name": "dropdown-menu",
@@ -279,9 +208,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/dropdown-menu.json",
       "sourceSha256": "335c59dba30145f434a9cc9ccb0438a3c5e2afe857fc11b029de1ecb415224d7",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "empty",
@@ -289,22 +216,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/empty.json",
       "sourceSha256": "e89ffe0fc2969956f6e1d601bd3f00b068600ac08e31590f65344e79ff242230",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "field",
       "issue": 21,
       "source": "https://ui.shadcn.com/r/styles/base-nova/field.json",
       "sourceSha256": "586110f5563cbb5dc0929207ee34361f1349cf2f816465799c60b98821e4cedc",
-      "registryDependencies": [
-        "label",
-        "separator"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["label", "separator"],
+      "dependencies": ["cn"]
     },
     {
       "name": "hover-card",
@@ -312,9 +232,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/hover-card.json",
       "sourceSha256": "d5588ff6c235f25578739d9402e2577fe436814301403f228d42b65e1cdf8e48",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "input",
@@ -322,23 +240,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/input.json",
       "sourceSha256": "bbad1bba130ac9750a61844eeb8f043e8a710846e07689fa85398b80a46c2741",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "input-group",
       "issue": 21,
       "source": "https://ui.shadcn.com/r/styles/base-nova/input-group.json",
       "sourceSha256": "acf9c5497a6c844dee87fbd4afefb6cd8be9ce50d050d14d58a340d955e517a1",
-      "registryDependencies": [
-        "button",
-        "input",
-        "textarea"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["button", "input", "textarea"],
+      "dependencies": ["cn"]
     },
     {
       "name": "input-otp",
@@ -346,22 +256,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/input-otp.json",
       "sourceSha256": "1f8309b2749a129b011c93928416a0da7d6009b55ae8118d45850e488eac8989",
       "registryDependencies": [],
-      "dependencies": [
-        "cn",
-        "input-otp"
-      ]
+      "dependencies": ["cn", "input-otp"]
     },
     {
       "name": "item",
       "issue": 20,
       "source": "https://ui.shadcn.com/r/styles/base-nova/item.json",
       "sourceSha256": "eb7167bffffb69a5e808fec2a80923fbf80f594d2f942efa2da1a605fdfd87b7",
-      "registryDependencies": [
-        "separator"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["separator"],
+      "dependencies": ["cn"]
     },
     {
       "name": "kbd",
@@ -369,9 +272,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/kbd.json",
       "sourceSha256": "4cfe2ba8e19f4d19d090eb039e3f1c041c9cfb379ce948237a9b5018203f7a6c",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "label",
@@ -379,9 +280,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/label.json",
       "sourceSha256": "89b01e14fd39dceece9fa421e71e78ea83286bd43a2ca1c2f55d2e8d3958fff2",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "marker",
@@ -389,21 +288,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/marker.json",
       "sourceSha256": "3e02a701ba7d9d4c4b41522e33c45171722d14c285c02995b8577b8a426a7a3d",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "menubar",
       "issue": 22,
       "source": "https://ui.shadcn.com/r/styles/base-nova/menubar.json",
       "sourceSha256": "265f030bd11d52072325f749bfd2c8070a9a1cc48098aa3fb245b2460801e6cd",
-      "registryDependencies": [
-        "dropdown-menu"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["dropdown-menu"],
+      "dependencies": ["cn"]
     },
     {
       "name": "message",
@@ -411,22 +304,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/message.json",
       "sourceSha256": "6a484395f7ed32d3b254619cc542aeed6ce77a5628d1e9a04d4b5baaf7de0c41",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "message-scroller",
       "issue": 23,
       "source": "https://ui.shadcn.com/r/styles/base-nova/message-scroller.json",
       "sourceSha256": "4893726e4c327b2964ba71b2ea8ca8be73a989c6cdfc567657416eacac8bcfe9",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn",
-        "@shadcn/react"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn", "@shadcn/react"]
     },
     {
       "name": "navigation-menu",
@@ -434,21 +320,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/navigation-menu.json",
       "sourceSha256": "1fdd735ea7449af8ebbd932b3e89b34a1efa8a3b193ac979d0d723660526c017",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "pagination",
       "issue": 20,
       "source": "https://ui.shadcn.com/r/styles/base-nova/pagination.json",
       "sourceSha256": "d2c45af4aaf4a676f420c673f337e8ba89dc7db75bf9fa11143f8a947f3a7f42",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn"]
     },
     {
       "name": "popover",
@@ -456,9 +336,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/popover.json",
       "sourceSha256": "ba5fe84f353f6c0fd2133a2ab893f5e8861fc60dc4dea548a7ec875acaa37b2c",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "progress",
@@ -466,22 +344,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/progress.json",
       "sourceSha256": "359e72beff723311ec2e4d5154a0f80dedd253bd6b16959a4db0773714ceab52",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "questionnaire",
       "issue": 23,
       "source": "https://ui.shadcn.com/r/styles/base-nova/questionnaire.json",
       "sourceSha256": "7eac8ca2fb479be1a18c97cced020b93c22cec1926dea72c8be324cdb3b62fa9",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn",
-        "@shadcn/react"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn", "@shadcn/react"]
     },
     {
       "name": "radio-group",
@@ -489,9 +360,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/radio-group.json",
       "sourceSha256": "874b30662ba338d06362491b663cae9198281a4bc385b6be6425f2de442384d7",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "resizable",
@@ -499,10 +368,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/resizable.json",
       "sourceSha256": "7415e497f342485720b6c878c81604eda0aa8b479a2211e4355c324de89a1672",
       "registryDependencies": [],
-      "dependencies": [
-        "cn",
-        "react-resizable-panels"
-      ]
+      "dependencies": ["cn", "react-resizable-panels"]
     },
     {
       "name": "scroll-area",
@@ -510,9 +376,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/scroll-area.json",
       "sourceSha256": "be6cdcfbf02a2fa091ec92cb2bc34e35b8a4e4b3a2d041973cfcd68396e6da1d",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "select",
@@ -520,9 +384,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/select.json",
       "sourceSha256": "425e9b0a28b72617f18fabd75384050113295b88e7ba01c35bede2c72bd5d476",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "separator",
@@ -530,21 +392,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/separator.json",
       "sourceSha256": "3ad65962485f464592201cb90017b3d52a5c9fe272ce41ee049485b4c42e0d76",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "sheet",
       "issue": 22,
       "source": "https://ui.shadcn.com/r/styles/base-nova/sheet.json",
       "sourceSha256": "72b36d92af7fcbc9bd2d1d4ef0cbc65f4fc8178f7bb2bedaf657460f15011cf4",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn"]
     },
     {
       "name": "sidebar",
@@ -560,9 +416,7 @@
         "tooltip",
         "use-mobile"
       ],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "skeleton",
@@ -570,9 +424,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/skeleton.json",
       "sourceSha256": "85692a09912f518ffd64c540dfcf098fe748a807baf288c107cf8126496cf886",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "slider",
@@ -580,9 +432,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/slider.json",
       "sourceSha256": "646bcd7913417b786bbf7578484f851bf89c81a62f70ef9c4f3522e2af80a951",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "sonner",
@@ -590,10 +440,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/sonner.json",
       "sourceSha256": "831967f80f645ac3908b356a44748698a9ceed1c6a51b232dd5e87c52a54d7c3",
       "registryDependencies": [],
-      "dependencies": [
-        "sonner",
-        "next-themes"
-      ]
+      "dependencies": ["sonner", "next-themes"]
     },
     {
       "name": "spinner",
@@ -601,9 +448,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/spinner.json",
       "sourceSha256": "d949d0b91ff34620eecf2bb359536fd3e6942b518dc0a396b77fd02a90661b61",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "switch",
@@ -611,9 +456,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/switch.json",
       "sourceSha256": "1f22350ccbf358a3aa198305c41d91e146abc0a7d5b18a9a23488b8d6b264ab4",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "table",
@@ -621,9 +464,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/table.json",
       "sourceSha256": "054c89df40058a96723c9ed8cde6308e738f3a303fd19301ce94ade032306b60",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "tabs",
@@ -631,9 +472,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/tabs.json",
       "sourceSha256": "b4552a0329dd9a6e2bfaf03405c133874df5a4930c7bb3dd84c9ab5c45b89402",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "textarea",
@@ -641,22 +480,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/textarea.json",
       "sourceSha256": "8f01f6bc4ee556263bae7644e8b527022fa77ff203f33a258bb47142ef7d9c81",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "toast",
       "issue": 20,
       "source": "https://ui.shadcn.com/r/styles/base-nova/toast.json",
       "sourceSha256": "161ed77c409fe7345ee6308f7cf66f7bcf2717d8d5e1a8b36a7f8e8fa0df745e",
-      "registryDependencies": [
-        "button"
-      ],
-      "dependencies": [
-        "cn",
-        "@base-ui/react"
-      ]
+      "registryDependencies": ["button"],
+      "dependencies": ["cn", "@base-ui/react"]
     },
     {
       "name": "toggle",
@@ -664,21 +496,15 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/toggle.json",
       "sourceSha256": "f06447a03bcc1e510f3a50d5e7735bd82bdc17bc77849596709727c215bcc20e",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     },
     {
       "name": "toggle-group",
       "issue": 21,
       "source": "https://ui.shadcn.com/r/styles/base-nova/toggle-group.json",
       "sourceSha256": "9f103af4a048ec392cb09b886985ec733a360a0033cc7138349f1775851a89d4",
-      "registryDependencies": [
-        "toggle"
-      ],
-      "dependencies": [
-        "cn"
-      ]
+      "registryDependencies": ["toggle"],
+      "dependencies": ["cn"]
     },
     {
       "name": "tooltip",
@@ -686,9 +512,7 @@
       "source": "https://ui.shadcn.com/r/styles/base-nova/tooltip.json",
       "sourceSha256": "2f55867faecee2d3616cfd8c6a80b538909a21e62fdfa2788b1ead56093e5395",
       "registryDependencies": [],
-      "dependencies": [
-        "cn"
-      ]
+      "dependencies": ["cn"]
     }
   ]
 }

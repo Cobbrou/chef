@@ -1,25 +1,36 @@
 {
   "name": "chef",
   "private": true,
-  "packageManager": "bun@1.3.14",
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "start": "bun run build:daemon && bun run --cwd apps/desktop start",
     "build:daemon": "bun run --cwd apps/daemon build",
+    "package:desktop": "bun run --cwd apps/desktop package",
     "typecheck": "turbo run typecheck",
     "check:imports": "node tooling/check-imports.mjs",
     "check:slices": "steiger apps/desktop/src/renderer --config apps/desktop/steiger.config.ts",
-    "lint": "bun run check:imports && bun run check:slices",
-    "test": "bun run build:daemon && bun run --cwd apps/desktop test:e2e && bun run test:storybook",
+    "lint": "bun run check:imports && bun run check:slices && bun run lint:oxlint",
+    "lint:oxlint": "oxlint -c oxlint.config.mjs",
+    "format": "oxfmt -c oxfmt.config.mjs",
+    "format:check": "oxfmt -c oxfmt.config.mjs --check",
+    "test": "bun run --cwd apps/desktop test:e2e && bun run test:storybook",
     "storybook": "turbo run storybook --filter=@chef/ui",
     "build:storybook": "turbo run build:storybook --filter=@chef/ui",
     "test:storybook": "turbo run test:storybook --filter=@chef/ui"
   },
   "devDependencies": {
     "@feature-sliced/steiger-plugin": "^0.7.0",
+    "@shadcn/lint": "^0.2.0",
     "bun-types": "^1.3.14",
+    "oxfmt": "^0.70.0",
+    "oxlint": "1.85.0",
+    "oxslop": "^0.1.1",
     "steiger": "^0.6.0",
     "turbo": "^2.5.0",
     "typescript": "^5.9.0"
-  }
+  },
+  "packageManager": "bun@1.3.14"
 }

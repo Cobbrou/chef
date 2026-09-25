@@ -1,11 +1,12 @@
-import type { Meta, StoryObj } from "@storybook/react-vite";
-import { ArrowRightIcon, PlusIcon } from "lucide-react";
+import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
+import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
+import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const meta = {
   title: "Primitives/Button",
   component: Button,
-  args: { children: "Continuer", variant: "default", size: "default", disabled: false },
+  args: { children: "Continue", variant: "default", size: "default", disabled: false },
   argTypes: {
     variant: {
       control: "select",
@@ -20,6 +21,7 @@ const meta = {
 } satisfies Meta<typeof Button>;
 
 export default meta;
+
 type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {};
@@ -27,12 +29,12 @@ export const Playground: Story = {};
 export const Variants: Story = {
   render: () => (
     <div className="flex max-w-xl flex-wrap items-center gap-3">
-      <Button>Principal</Button>
-      <Button variant="secondary">Secondaire</Button>
-      <Button variant="outline">Contour</Button>
-      <Button variant="ghost">Discret</Button>
-      <Button variant="destructive">Supprimer</Button>
-      <Button variant="link">En savoir plus</Button>
+      <Button>Primary</Button>
+      <Button variant="secondary">Secondary</Button>
+      <Button variant="outline">Outline</Button>
+      <Button variant="ghost">Ghost</Button>
+      <Button variant="destructive">Delete</Button>
+      <Button variant="link">Learn more</Button>
     </div>
   ),
 };
@@ -40,10 +42,10 @@ export const Variants: Story = {
 export const Sizes: Story = {
   render: () => (
     <div className="flex flex-wrap items-center gap-3">
-      <Button size="xs">Très petit</Button>
-      <Button size="sm">Petit</Button>
-      <Button>Taille par défaut</Button>
-      <Button size="lg">Grand</Button>
+      <Button size="xs">Extra small</Button>
+      <Button size="sm">Small</Button>
+      <Button>Default size</Button>
+      <Button size="lg">Large</Button>
     </div>
   ),
 };
@@ -51,11 +53,19 @@ export const Sizes: Story = {
 export const WithIcons: Story = {
   render: () => (
     <div className="flex items-center gap-3">
-      <Button><PlusIcon data-icon="inline-start" />Ajouter</Button>
-      <Button variant="outline">Continuer<ArrowRightIcon data-icon="inline-end" /></Button>
-      <Button size="icon" aria-label="Ajouter un élément"><PlusIcon /></Button>
+      <Button>
+        <IconPlusMedium data-icon="inline-start" />
+        Add
+      </Button>
+      <Button variant="outline">
+        Continue
+        <IconArrowRight data-icon="inline-end" />
+      </Button>
+      <Button size="icon" aria-label="Add item">
+        <IconPlusMedium />
+      </Button>
     </div>
   ),
 };
 
-export const Disabled: Story = { args: { disabled: true, children: "Indisponible" } };
+export const Disabled: Story = { args: { disabled: true, children: "Unavailable" } };

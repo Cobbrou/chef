@@ -1,34 +1,58 @@
-import { useState } from "react";
-import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent } from "storybook/test";
-import { FolderKanbanIcon, HistoryIcon } from "lucide-react";
+import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
+import { IconHistory } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHistory";
 import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent,
-  SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton,
-  SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar,
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
 } from "@chef/ui/components/sidebar";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
+import { expect, userEvent } from "storybook/test";
 
-type Section = "Projets" | "Activité";
+type Section = "Projects" | "Activity";
 
 function NavigationContent() {
   const { state, setOpenMobile } = useSidebar();
-  const [section, setSection] = useState<Section>("Projets");
+  const [section, setSection] = useState<Section>("Projects");
 
   return (
     <>
       <Sidebar collapsible="icon">
-        <SidebarHeader className="p-4 font-semibold">Atelier</SidebarHeader>
+        <SidebarHeader className="p-4 font-semibold">Workshop</SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
             <SidebarGroupLabel>Explorer</SidebarGroupLabel>
             <SidebarGroupContent>
-              <nav aria-label="Navigation de l'atelier">
+              <nav aria-label="Workshop navigation">
                 <SidebarMenu>
-                  {(["Projets", "Activité"] as const).map((name) => (
+                  {(["Projects", "Activity"] as const).map((name) => (
                     <SidebarMenuItem key={name}>
-                      <SidebarMenuButton type="button" isActive={section === name} tooltip={name} onClick={() => { setSection(name); setOpenMobile(false); }}>
-                        {name === "Projets" ? <FolderKanbanIcon aria-hidden="true" /> : <HistoryIcon aria-hidden="true" />}
+                      <SidebarMenuButton
+                        type="button"
+                        isActive={section === name}
+                        tooltip={name}
+                        onClick={() => {
+                          setSection(name);
+                          setOpenMobile(false);
+                        }}
+                      >
+                        {name === "Projects" ? (
+                          <IconFolders aria-hidden="true" />
+                        ) : (
+                          <IconHistory aria-hidden="true" />
+                        )}
                         <span>{name}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
@@ -38,16 +62,20 @@ function NavigationContent() {
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
-        <SidebarFooter className="p-4 text-xs text-muted-foreground">Espace local</SidebarFooter>
+        <SidebarFooter className="p-4 text-xs text-muted-foreground">Local workspace</SidebarFooter>
       </Sidebar>
       <SidebarInset className="min-h-[460px]">
         <header className="flex items-center gap-3 border-b p-4">
-          <SidebarTrigger aria-label="Afficher ou masquer la navigation" />
-          <span role="status" className="text-sm text-muted-foreground">Navigation {state === "expanded" ? "développée" : "réduite"}</span>
+          <SidebarTrigger aria-label="Toggle sidebar" />
+          <span role="status" className="text-sm text-muted-foreground">
+            Sidebar {state === "expanded" ? "expanded" : "collapsed"}
+          </span>
         </header>
         <div className="p-8">
           <h1 className="text-xl font-semibold">{section}</h1>
-          <p className="mt-3 text-muted-foreground">{section === "Projets" ? "Vos dossiers de travail." : "Vos dernières actions."}</p>
+          <p className="mt-3 text-muted-foreground">
+            {section === "Projects" ? "Your work folders." : "Your recent actions."}
+          </p>
         </div>
       </SidebarInset>
     </>
@@ -55,7 +83,13 @@ function NavigationContent() {
 }
 
 function Navigation() {
-  return <TooltipProvider><SidebarProvider><NavigationContent /></SidebarProvider></TooltipProvider>;
+  return (
+    <TooltipProvider>
+      <SidebarProvider>
+        <NavigationContent />
+      </SidebarProvider>
+    </TooltipProvider>
+  );
 }
 
 const meta = {
@@ -66,14 +100,15 @@ const meta = {
 } satisfies Meta<typeof Sidebar>;
 
 export default meta;
+
 type Story = StoryObj<typeof meta>;
 
-export const NavigationLocale: Story = {
+export const LocalNavigation: Story = {
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("heading", { name: "Projets" })).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Activité" }));
-    await expect(canvas.getByRole("heading", { name: "Activité" })).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Afficher ou masquer la navigation" }));
-    await expect(canvas.getByRole("status")).toHaveTextContent("Navigation réduite");
+    await expect(canvas.getByRole("heading", { name: "Projects" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Activity" }));
+    await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Toggle sidebar" }));
+    await expect(canvas.getByRole("status")).toHaveTextContent("Sidebar collapsed");
   },
 };

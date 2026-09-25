@@ -1,45 +1,107 @@
-import { createHashHistory, createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
 import { ProjectId } from "@chef/domain";
+import {
+  createHashHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  redirect,
+} from "@tanstack/react-router";
 import { Schema } from "effect";
-import { ProjectsPage } from "../pages/projects";
+
+import { HomePage, NotFoundPage } from "../pages/home";
+import {
+  AppearanceSettings,
+  GeneralSettings,
+  ProjectSettings,
+  ProjectsSettings,
+  ToolsSettings,
+} from "../pages/settings";
 import { desktop } from "../shared/api";
-import { SettingsPage } from "../pages/settings";
 import { Layout } from "./Layout";
 
 let initialNavigation = true;
+
 const rootRoute = createRootRoute({
   component: Layout,
-  notFoundComponent: () => <ProjectsPage projectId="" />,
+  notFoundComponent: NotFoundPage,
   beforeLoad: async () => {
     if (!initialNavigation) return;
     initialNavigation = false;
+
     if (window.location.hash) return;
     const snapshot = await desktop.request({ type: "snapshot" }).catch(() => undefined);
-    if (snapshot?.lastProjectId && snapshot.projects.some((project) => project.id === snapshot.lastProjectId)) {
-      throw redirect({ to: "/projects/$projectId", params: { projectId: snapshot.lastProjectId }, replace: true });
+
+    if (
+      snapshot?.lastProjectId &&
+      snapshot.projects.some((project) => project.id === snapshot.lastProjectId)
+    ) {
+      throw redirect({
+        to: "/settings/projects/$projectId",
+        params: { projectId: snapshot.lastProjectId },
+        replace: true,
+      });
     }
   },
 });
-const projectsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+
+const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: HomePage });
+
+const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
+
+const settingsIndexRoute = createRoute({
+  getParentRoute: () => settingsRoute,
   path: "/",
-  component: () => <ProjectsPage />,
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/general", replace: true });
+  },
+});
+
+const generalRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "general",
+  component: GeneralSettings,
+});
+
+const appearanceRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "appearance",
+  component: AppearanceSettings,
+});
+
+const projectsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "projects",
+  component: ProjectsSettings,
 });
 
 const projectRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/projects/$projectId",
-  params: { parse: (params) => ({ projectId: Schema.decodeUnknownSync(ProjectId)(params.projectId) }) },
-  component: () => <ProjectsPage projectId={projectRoute.useParams().projectId} />,
-  errorComponent: () => <ProjectsPage projectId="" />,
+  getParentRoute: () => settingsRoute,
+  path: "projects/$projectId",
+  params: {
+    parse: (params) => ({ projectId: Schema.decodeUnknownSync(ProjectId)(params.projectId) }),
+  },
+  component: () => <ProjectSettings projectId={projectRoute.useParams().projectId} />,
+  errorComponent: () => <ProjectSettings projectId="" />,
 });
 
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/settings",
-  component: SettingsPage,
+const toolsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "tools",
+  component: ToolsSettings,
 });
-const routeTree = rootRoute.addChildren([projectsRoute, projectRoute, settingsRoute]);
+
+const routeTree = rootRoute.addChildren([
+  homeRoute,
+  settingsRoute.addChildren([
+    settingsIndexRoute,
+    generalRoute,
+    appearanceRoute,
+    projectsRoute,
+    projectRoute,
+    toolsRoute,
+  ]),
+]);
+
 export const router = createRouter({ routeTree, history: createHashHistory() });
 
 declare module "@tanstack/react-router" {

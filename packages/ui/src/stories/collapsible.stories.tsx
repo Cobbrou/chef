@@ -1,0 +1,67 @@
+import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
+import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
+import { Button } from "@chef/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@chef/ui/components/collapsible";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, waitFor } from "storybook/test";
+
+function DraftsFolder({ defaultOpen = false }: { defaultOpen?: boolean }) {
+  return (
+    <Collapsible defaultOpen={defaultOpen} className="w-72 rounded-lg border p-2">
+      <CollapsibleTrigger
+        render={<Button variant="ghost" className="group w-full justify-start" />}
+      >
+        <IconFolder1 aria-hidden="true" />
+        <span>Drafts</span>
+        <IconChevronRight
+          aria-hidden="true"
+          className="ml-auto transition-transform duration-150 group-data-panel-open:rotate-90"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul
+          aria-label="Folder documents"
+          className="mt-1 space-y-1 pl-9 text-sm text-muted-foreground"
+        >
+          <li>Launch plan</li>
+          <li>Meeting notes</li>
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+const meta = {
+  title: "Primitives/Collapsible",
+  component: Collapsible,
+  args: { defaultOpen: false },
+  render: ({ defaultOpen }) => <DraftsFolder defaultOpen={defaultOpen} />,
+} satisfies Meta<typeof Collapsible>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Folder: Story = {
+  play: async ({ canvas }) => {
+    const trigger = canvas.getByRole("button", { name: "Drafts" });
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.queryByRole("list", { name: "Folder documents" })).not.toBeInTheDocument();
+    await userEvent.click(trigger);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(canvas.getByRole("list", { name: "Folder documents" })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() =>
+      expect(canvas.queryByRole("list", { name: "Folder documents" })).not.toBeInTheDocument(),
+    );
+
+    await expect(trigger).toHaveFocus();
+  },
+};
+
+export const Open: Story = { args: { defaultOpen: true } };

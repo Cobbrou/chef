@@ -10,12 +10,12 @@
 
 Read the guide matching the change before editing; follow its links only when the change crosses another concern.
 
-| When working on | Read |
-| --- | --- |
-| Module ownership, imports, packages, protocol boundaries, or frontend slices | [Architecture](docs/agents/architecture.md) |
-| Toolchain, TypeScript contracts, Effect, daemon, PTY, persistence, agents, or logs | [Technologies](docs/agents/technology.md) |
-| Desktop screens, components, panels, Zustand, or visible UI behavior | [UI](docs/agents/ui.md) |
-| Behavior changes, regressions, test fixtures, or verification | [Testing](docs/agents/testing.md) |
+| When working on                                                                    | Read                                        |
+| ---------------------------------------------------------------------------------- | ------------------------------------------- |
+| Module ownership, imports, packages, protocol boundaries, or frontend slices       | [Architecture](docs/agents/architecture.md) |
+| Toolchain, TypeScript contracts, Effect, daemon, PTY, persistence, agents, or logs | [Technologies](docs/agents/technology.md)   |
+| Desktop screens, components, panels, Zustand, or visible UI behavior               | [UI](docs/agents/ui.md)                     |
+| Behavior changes, regressions, test fixtures, or verification                      | [Testing](docs/agents/testing.md)           |
 
 ## Agent skills
 

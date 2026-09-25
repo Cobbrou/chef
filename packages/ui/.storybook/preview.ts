@@ -1,12 +1,13 @@
-import type { Preview } from "@storybook/react-vite";
 import { withThemeByClassName } from "@storybook/addon-themes";
+import type { Preview } from "@storybook/react-vite";
+
 import "@chef/ui/styles.css";
 
 const preview: Preview = {
   decorators: [
     withThemeByClassName({
-      themes: { clair: "", sombre: "dark" },
-      defaultTheme: "clair",
+      themes: { light: "", dark: "dark" },
+      defaultTheme: "light",
     }),
   ],
   parameters: {

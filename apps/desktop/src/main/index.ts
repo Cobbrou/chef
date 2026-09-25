@@ -1,20 +1,22 @@
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createConnection } from "node:net";
 import path from "node:path";
-import { decodeCommand, decodeResponse, type Command, type Reply, type Request } from "@chef/protocol";
+
+import { Command, decodeCommand, decodeResponse, type Reply, type Request } from "@chef/protocol";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import WebSocket from "ws";
 
-declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
-declare const MAIN_WINDOW_VITE_NAME: string;
+const pending = new Map<
+  string,
+  {
+    resolve: (reply: Reply) => void;
+    reject: (reason: Error) => void;
+    timer: NodeJS.Timeout;
+  }
+>();
 
-const pending = new Map<string, {
-  resolve: (reply: Reply) => void;
-  reject: (reason: Error) => void;
-  timer: NodeJS.Timeout;
-}>();
 let socket: WebSocket | undefined;
 let connecting: Promise<WebSocket> | undefined;
 
@@ -36,11 +38,13 @@ function publishConnectionState(): void {
 
 function disconnect(reason: Error): void {
   socket = undefined;
+
   for (const [id, request] of pending) {
     clearTimeout(request.timer);
     request.reject(reason);
     pending.delete(id);
   }
+
   publishConnectionState();
 }
 
@@ -51,6 +55,7 @@ function connectOnce(): Promise<WebSocket> {
     createConnection: () => createConnection(address),
     handshakeTimeout: 1500,
   });
+
   let opened = false;
   client.once("open", () => {
     opened = true;
@@ -58,24 +63,32 @@ function connectOnce(): Promise<WebSocket> {
     publishConnectionState();
     resolve(client);
   });
+
   client.on("error", (error: Error) => {
     if (!opened) reject(error);
   });
+
   client.on("close", () => {
-    if (!opened) reject(new Error("Service local indisponible"));
-    else if (socket === client) disconnect(new Error("Connexion au service local interrompue"));
+    if (!opened) reject(new Error("Local service unavailable"));
+    else if (socket === client) disconnect(new Error("Connection to the local service lost"));
   });
+
   client.on("message", (data, isBinary) => {
     try {
-      if (isBinary) throw new Error("Réponse binaire inattendue");
+      if (isBinary) throw new Error("Unexpected binary response");
       const response = decodeResponse(JSON.parse(data.toString()));
+
       if (response.type === "snapshot-changed") {
         for (const window of BrowserWindow.getAllWindows()) {
-          if (!window.webContents.isDestroyed()) window.webContents.send("chef:snapshot-changed", response.snapshot);
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:snapshot-changed", response.snapshot);
         }
+
         return;
       }
+
       const request = pending.get(response.id);
+
       if (!request) return;
       pending.delete(response.id);
       clearTimeout(request.timer);
@@ -85,6 +98,7 @@ function connectOnce(): Promise<WebSocket> {
       client.terminate();
     }
   });
+
   return promise;
 }
 
@@ -101,6 +115,7 @@ async function startDaemon(): Promise<void> {
     stdio: "ignore",
     env: { ...process.env, CHEF_DATA_DIR: dataDirectory() },
   });
+
   await once(child, "spawn");
   child.unref();
 }
@@ -116,6 +131,7 @@ async function ensureConnected(): Promise<WebSocket> {
         await startDaemon();
         const deadline = Date.now() + 8000;
         let lastError: unknown;
+
         do {
           try {
             return await connectOnce();
@@ -124,10 +140,14 @@ async function ensureConnected(): Promise<WebSocket> {
             await new Promise<void>((resolve) => setTimeout(resolve, 150));
           }
         } while (Date.now() < deadline);
+
         throw lastError;
       }
-    })().finally(() => { connecting = undefined; });
+    })().finally(() => {
+      connecting = undefined;
+    });
   }
+
   return connecting;
 }
 
@@ -135,11 +155,20 @@ async function requestDaemon(command: Command): Promise<Reply> {
   const client = await ensureConnected();
   const { promise, resolve, reject } = Promise.withResolvers<Reply>();
   const id = randomUUID();
-  const timer = setTimeout(() => {
-    pending.delete(id);
-    client.terminate();
-    reject(new Error("Le service local ne répond pas"));
-  }, "source" in command && command.source?.type === "clone" ? 180000 : command.type === "forge-repositories" ? 30000 : 10000);
+  const timer = setTimeout(
+    () => {
+      pending.delete(id);
+      client.terminate();
+      reject(new Error("The local service isn't responding"));
+    },
+    (command.type === "create-project" || command.type === "attach-repository") &&
+      command.source?.type === "clone"
+      ? 180000
+      : command.type === "forge-repositories"
+        ? 30000
+        : 10000,
+  );
+
   pending.set(id, { resolve, reject, timer });
   const request: Request = { id, command };
   client.send(JSON.stringify(request), (error) => {
@@ -148,6 +177,7 @@ async function requestDaemon(command: Command): Promise<Reply> {
       reject(error);
     }
   });
+
   return promise;
 }
 
@@ -160,30 +190,39 @@ function createWindow(): void {
     show: false,
     backgroundColor: "#f7f6f2",
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(__dirname, "../preload/index.js"),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
     },
   });
+
   window.once("ready-to-show", () => window.show());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    void window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
+    void window.loadURL(process.env.ELECTRON_RENDERER_URL);
   } else {
-    void window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+    void window.loadFile(path.join(__dirname, "../renderer/index.html"));
   }
 }
 
-ipcMain.handle("chef:command", (_event, command: unknown) => requestDaemon(decodeCommand(command)));
+ipcMain.handle("chef:command", (_event, command: typeof Command.Encoded) =>
+  requestDaemon(decodeCommand(command)),
+);
+
 ipcMain.handle("chef:choose-directory", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);
+
   if (!window) return null;
   const result = await dialog.showOpenDialog(window, {
-    title: "Choisir un dossier", buttonLabel: "Choisir ce dossier", properties: ["openDirectory", "createDirectory"],
+    title: "Choose a folder",
+    buttonLabel: "Choose this folder",
+    properties: ["openDirectory", "createDirectory"],
   });
-  return result.canceled ? null : result.filePaths[0] ?? null;
+
+  return result.canceled ? null : (result.filePaths[0] ?? null);
 });
 
 void app.whenReady().then(() => {
@@ -192,4 +231,5 @@ void app.whenReady().then(() => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
+
 app.on("window-all-closed", () => app.quit());

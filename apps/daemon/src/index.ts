@@ -1,119 +1,145 @@
+import type { Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, readFile, unlink } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+
 import { openDatabase } from "@chef/database";
 import { decodeRequest, Response } from "@chef/protocol";
-import { Effect, Exit, Schema, Scope } from "effect";
+import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
+
+import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepository } from "./projects";
 import { listForgeRepositories, listTools, ToolError } from "./tools";
+
 initLogger({ env: { service: "chef-daemon" } });
 
-function reportError(action: string, error: unknown): void {
-  const code = error instanceof Error && "code" in error ? String(error.code)
-    : error instanceof Error ? error.name : "unknown";
+const RequestId = Schema.Struct({ id: Schema.String });
+
+function reportError(action: string, cause: unknown): void {
+  const code = Match.value(cause).pipe(
+    Match.when(isSystemError, (error) => String(error.code)),
+    Match.when(Match.instanceOf(Error), (error) => error.name),
+    Match.orElse(() => "unknown"),
+  );
+
   log.error({ action, error: code });
 }
 
-const isNodeError = (error: unknown, code: string): boolean =>
-  error instanceof Error && "code" in error && error.code === code;
+const lstatIfPresent = (path: string) => attempt(() => lstat(path)).pipe(noneOnErrorCode("ENOENT"));
 
+const unlinkIfUnchanged = (path: string, expected: Stats) =>
+  Effect.gen(function* () {
+    const current = yield* lstatIfPresent(path);
+
+    if (Option.exists(current, (stat) => stat.dev === expected.dev && stat.ino === expected.ino))
+      yield* attempt(() => unlink(path));
+  });
+
+// The PID write happens under an exclusive create; a failed write removes the half-written lock.
+const createLock = (path: string) =>
+  Effect.acquireUseRelease(
+    attempt(() => open(path, "wx", 0o600)),
+    (handle) =>
+      attempt(() => handle.writeFile(String(process.pid))).pipe(
+        Effect.zipRight(attempt(() => handle.stat())),
+        Effect.tapErrorCause(() => attempt(() => unlink(path))),
+      ),
+    (handle) => Effect.promise(() => handle.close()),
+  );
 
 // The lock serializes stale-socket recovery across simultaneous desktop launches.
-async function acquireLock(path: string): Promise<(() => Promise<void>) | null> {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    try {
-      const handle = await open(path, "wx", 0o600);
-      try {
-        await handle.writeFile(String(process.pid));
-        const { dev, ino } = await handle.stat();
-        return async () => {
-          try {
-            const current = await lstat(path);
-            if (current.dev === dev && current.ino === ino) await unlink(path);
-          } catch (error) {
-            if (!isNodeError(error, "ENOENT")) throw error;
-          }
-        };
-      } catch (error) {
-        await unlink(path);
-        throw error;
-      } finally {
-        await handle.close();
+const acquireLock = (path: string) =>
+  Effect.gen(function* () {
+    for (let round = 0; round < 20; round++) {
+      const created = yield* createLock(path).pipe(noneOnErrorCode("EEXIST"));
+
+      if (Option.isSome(created)) {
+        return Option.some(
+          unlinkIfUnchanged(path, created.value).pipe(noneOnErrorCode("ENOENT"), Effect.asVoid),
+        );
       }
-    } catch (error) {
-      if (!isNodeError(error, "EEXIST")) throw error;
-    }
-    const existing = await lstat(path).catch((error: unknown) => {
-      if (isNodeError(error, "ENOENT")) return null;
-      throw error;
-    });
-    if (!existing) continue;
-    if (!existing.isFile() || existing.isSymbolicLink()) throw new Error("Unsafe daemon lock file");
-    const contents = await readFile(path, "utf8").catch((error: unknown) => {
-      if (isNodeError(error, "ENOENT")) return "";
-      throw error;
-    });
-    const pid = Number(contents);
-    if (!contents || !Number.isSafeInteger(pid) || pid <= 0) {
-      if (Date.now() - existing.mtimeMs > 2000) {
-        const current = await lstat(path).catch((error: unknown) => {
-          if (isNodeError(error, "ENOENT")) return null;
-          throw error;
-        });
-        if (current && current.dev === existing.dev && current.ino === existing.ino) await unlink(path);
-      } else {
-        await delay(150); // The other process may still be writing its PID.
+
+      const existing = yield* lstatIfPresent(path);
+
+      if (Option.isNone(existing)) continue;
+      const lock = existing.value;
+
+      if (!lock.isFile() || lock.isSymbolicLink())
+        return yield* Effect.fail(new Error("Unsafe daemon lock file"));
+
+      const contents = Option.getOrElse(
+        yield* attempt(() => readFile(path, "utf8")).pipe(noneOnErrorCode("ENOENT")),
+        () => "",
+      );
+
+      const pid = Number(contents);
+
+      if (!contents || !Number.isSafeInteger(pid) || pid <= 0) {
+        if (Date.now() - lock.mtimeMs > 2000) {
+          yield* unlinkIfUnchanged(path, lock);
+        } else {
+          yield* Effect.sleep("150 millis"); // The other process may still be writing its PID.
+        }
+
+        continue;
       }
-      continue;
+
+      const signalled = yield* Effect.try({
+        try: () => process.kill(pid, 0),
+        catch: (cause) => cause,
+      }).pipe(noneOnErrorCode("ESRCH"));
+
+      if (Option.isSome(signalled)) return Option.none(); // Another daemon is alive or starting; do not touch its socket.
+
+      yield* unlinkIfUnchanged(path, lock);
     }
-    try {
-      process.kill(pid, 0);
-      return null; // Another daemon is alive or starting; do not touch its socket.
-    } catch (error) {
-      if (!isNodeError(error, "ESRCH")) throw error;
-    }
-    const current = await lstat(path).catch((error: unknown) => {
-      if (isNodeError(error, "ENOENT")) return null;
-      throw error;
-    });
-    if (current && current.dev === existing.dev && current.ino === existing.ino) await unlink(path);
-  }
-  throw new Error("Daemon lock was not released");
-}
+
+    return yield* Effect.fail(new Error("Daemon lock was not released"));
+  });
 
 function socketIsLive(path: string): Promise<boolean> {
   const { promise, resolve, reject } = Promise.withResolvers<boolean>();
   const socket = connect(path);
   const finish = (error?: Error) => {
     socket.destroy();
-    if (!error || isNodeError(error, "ECONNREFUSED") || isNodeError(error, "ENOENT")) {
+
+    if (!error || hasErrorCode(error, "ECONNREFUSED") || hasErrorCode(error, "ENOENT")) {
       resolve(!error);
     } else {
       reject(error);
     }
   };
+
   socket.once("connect", () => finish());
   socket.once("error", finish);
   socket.setTimeout(1000, () => finish(new Error("Timed out probing daemon socket")));
+
   return promise;
 }
 
-async function recoverSocket(path: string): Promise<void> {
-  const stat = await lstat(path).catch((error: unknown) => {
-    if (isNodeError(error, "ENOENT")) return null;
-    throw error;
+const recoverSocket = (path: string) =>
+  Effect.gen(function* () {
+    const existing = yield* lstatIfPresent(path);
+
+    if (Option.isNone(existing)) return;
+    const stat = existing.value;
+
+    if (!stat.isSocket())
+      return yield* Effect.fail(new Error("Daemon socket path is not a socket"));
+
+    if (yield* attempt(() => socketIsLive(path)))
+      return yield* Effect.fail(new Error("Daemon socket is already in use"));
+
+    const current = yield* attempt(() => lstat(path));
+
+    if (current.dev !== stat.dev || current.ino !== stat.ino)
+      return yield* Effect.fail(new Error("Daemon socket changed during startup"));
+
+    yield* attempt(() => unlink(path));
   });
-  if (!stat) return;
-  if (!stat.isSocket()) throw new Error("Daemon socket path is not a socket");
-  if (await socketIsLive(path)) throw new Error("Daemon socket is already in use");
-  const current = await lstat(path);
-  if (current.dev !== stat.dev || current.ino !== stat.ino) throw new Error("Daemon socket changed during startup");
-  await unlink(path);
-}
 
 function listen(server: Server, path: string): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
@@ -122,131 +148,214 @@ function listen(server: Server, path: string): Promise<void> {
     server.off("error", reject);
     resolve();
   });
+
   return promise;
 }
 
 function closeServer(server: Server): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
-  server.close((error) => error ? reject(error) : resolve());
+  server.close((error) => (error ? reject(error) : resolve()));
+
   return promise;
 }
 
-async function start(): Promise<void> {
-  process.umask(0o077);
-  const dataDir = resolve(process.env.CHEF_DATA_DIR ?? join(process.env.HOME ?? process.cwd(), ".chef"));
-  await mkdir(dataDir, { recursive: true, mode: 0o700 });
-  await chmod(dataDir, 0o700);
-  const socketPath = join(dataDir, "daemon.sock");
-  const releaseLock = await acquireLock(join(dataDir, "daemon.lock"));
-  if (!releaseLock) return;
+const serve = (scope: Scope.CloseableScope, dataDir: string, socketPath: string) =>
+  Effect.gen(function* () {
+    yield* recoverSocket(socketPath);
+    const database = yield* attempt(() => openDatabase(join(dataDir, "chef.sqlite")));
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.promise(() => database.close()),
+    );
 
-  const scope = await Effect.runPromise(Scope.make());
-  await Effect.runPromise(Scope.addFinalizer(scope, Effect.promise(releaseLock)));
-  try {
-    await recoverSocket(socketPath);
-    const database = await openDatabase(join(dataDir, "chef.sqlite"));
-    await Effect.runPromise(Scope.addFinalizer(scope, Effect.promise(() => database.close())));
-    await chmod(join(dataDir, "chef.sqlite"), 0o600);
+    yield* attempt(() => chmod(join(dataDir, "chef.sqlite"), 0o600));
     const server = createServer();
     const sockets = new WebSocketServer({ server, maxPayload: 64 * 1024 });
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
-    await Effect.runPromise(Scope.addFinalizer(scope, Effect.promise(async () => {
-      shutdownController.abort(new RepositoryError("Le service local s’arrête."));
-      try {
-        for (const client of sockets.clients) client.terminate();
-        if (server.listening) await closeServer(server);
-      } finally {
-        await Promise.allSettled(requests);
-      }
-    })));
+    const closeConnections = Effect.gen(function* () {
+      for (const client of sockets.clients) client.terminate();
+      if (server.listening) yield* Effect.promise(() => closeServer(server));
+    });
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() =>
+        shutdownController.abort(new RepositoryError("The local service is shutting down.")),
+      ).pipe(
+        Effect.zipRight(
+          closeConnections.pipe(
+            Effect.ensuring(Effect.promise(() => Promise.allSettled(requests))),
+          ),
+        ),
+      ),
+    );
+
     const store = database;
     sockets.on("connection", (socket) => {
-      const handleRequest = async (data: RawData, binary: boolean) => {
-        let id = "";
-        try {
-          if (binary) throw new Error("Binary messages are not supported");
-          const payload: unknown = JSON.parse(data.toString());
-          if (typeof payload === "object" && payload !== null && "id" in payload && typeof payload.id === "string") id = payload.id;
-          const request = decodeRequest(payload);
+      const send = (response: Response) => {
+        if (socket.readyState === socket.OPEN)
+          socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
+      };
+
+      const handleRequest = (data: RawData, binary: boolean): Promise<void> => {
+        const payload: Either.Either<unknown, unknown> = binary
+          ? Either.left(new Error("Binary messages are not supported"))
+          : Either.try(() => JSON.parse(data.toString()));
+
+        const id = Either.getRight(payload).pipe(
+          Option.flatMap(Schema.decodeUnknownOption(RequestId)),
+          Option.match({ onNone: () => "", onSome: (request) => request.id }),
+        );
+
+        const reply = Effect.gen(function* () {
+          const request = decodeRequest(yield* payload);
           const command = request.command;
+
           if (command.type === "tools" || command.type === "forge-repositories") {
-            const response: Response = command.type === "tools"
-              ? { id, type: "tools", tools: await listTools() }
-              : { id, type: "forge-repositories", page: await listForgeRepositories(command.query) };
-            if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
+            const response: Response =
+              command.type === "tools"
+                ? { id, type: "tools", tools: yield* attempt(listTools) }
+                : {
+                    id,
+                    type: "forge-repositories",
+                    page: yield* attempt(() => listForgeRepositories(command.query)),
+                  };
+
+            send(response);
+
             return;
           }
+
           let createdProjectId: string | undefined;
+
           if (command.type === "create-project") {
-            if (command.source) await withRepository(command.source, async (repository) => { createdProjectId = await store.createProject(command.name, repository); }, shutdownController.signal);
-            else createdProjectId = await store.createProject(command.name, null);
+            const source = command.source;
+
+            if (source)
+              yield* attempt(() =>
+                withRepository(
+                  source,
+                  async (repository) => {
+                    createdProjectId = await store.createProject(command.name, repository);
+                  },
+                  shutdownController.signal,
+                ),
+              );
+            else createdProjectId = yield* attempt(() => store.createProject(command.name, null));
           } else if (command.type === "rename-project") {
-            await store.renameProject(command.projectId, command.name);
+            yield* attempt(() => store.renameProject(command.projectId, command.name));
           } else if (command.type === "attach-repository") {
-            await withRepository(command.source, (repository) => store.attachRepository(command.projectId, repository), shutdownController.signal);
+            yield* attempt(() =>
+              withRepository(
+                command.source,
+                (repository) => store.attachRepository(command.projectId, repository),
+                shutdownController.signal,
+              ),
+            );
           } else if (command.type === "select-project") {
-            await store.selectProject(command.projectId);
+            yield* attempt(() => store.selectProject(command.projectId));
           }
-          const snapshot = await store.snapshot();
+
+          const snapshot = yield* attempt(() => store.snapshot());
           const response: Response = createdProjectId
             ? { id, type: "project-created", snapshot, projectId: createdProjectId }
             : { id, type: "snapshot", snapshot };
-          if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
+
+          send(response);
+
           if (command.type !== "snapshot") {
             const changed: Response = { type: "snapshot-changed", snapshot };
             const message = JSON.stringify(Schema.encodeSync(Response)(changed));
+
             for (const client of sockets.clients) {
               if (client.readyState === client.OPEN) client.send(message);
             }
           }
-        } catch (error) {
-          if (!(error instanceof RepositoryError || error instanceof ToolError)) reportError("request_failed", error);
-          const response: Response = {
-            id,
-            type: "error",
-            message: error instanceof RepositoryError || error instanceof ToolError ? error.message : "Impossible de traiter la demande. Vérifiez les champs puis réessayez.",
-            ...(error instanceof RepositoryError && error.field ? { field: error.field } : {}),
-          };
-          if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
-        }
+        });
+
+        return runPromise(
+          reply.pipe(
+            Effect.catchAllCause((failure) =>
+              Effect.sync(() => {
+                const cause = Cause.squash(failure);
+
+                if (!(cause instanceof RepositoryError || cause instanceof ToolError))
+                  reportError("request_failed", cause);
+
+                send({
+                  id,
+                  type: "error",
+                  message:
+                    cause instanceof RepositoryError || cause instanceof ToolError
+                      ? cause.message
+                      : "Couldn't process the request. Check the fields and try again.",
+                  field: cause instanceof RepositoryError ? cause.field : undefined,
+                });
+              }),
+            ),
+          ),
+        );
       };
+
       socket.on("message", (data, binary) => {
         if (shutdownController.signal.aborted) return;
         const operation = handleRequest(data, binary);
         requests.add(operation);
         void operation.then(
           () => requests.delete(operation),
-          (error: unknown) => { requests.delete(operation); reportError("request_failed", error); },
+          (cause: unknown) => {
+            requests.delete(operation);
+            reportError("request_failed", cause);
+          },
         );
       });
     });
-    await listen(server, socketPath);
-    await chmod(socketPath, 0o600);
+
+    yield* attempt(() => listen(server, socketPath));
+    yield* attempt(() => chmod(socketPath, 0o600));
     log.info({ action: "Chef daemon ready" });
 
     let stopping: Promise<void> | undefined;
-    const shutdown = () => stopping ??= Effect.runPromise(Scope.close(scope, Exit.void));
+    const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));
+
     for (const signal of ["SIGINT", "SIGTERM"] as const) {
       process.once(signal, () => {
-        void shutdown().catch((error: unknown) => {
-          reportError("daemon_shutdown_failed", error);
+        void shutdown().catch((cause: unknown) => {
+          reportError("daemon_shutdown_failed", cause);
           process.exitCode = 1;
         });
       });
     }
+
     server.on("error", (error) => {
       reportError("daemon_socket_failed", error);
       process.exitCode = 1;
-      void shutdown().catch((failure: unknown) => reportError("daemon_shutdown_failed", failure));
+      void shutdown().catch((cause: unknown) => reportError("daemon_shutdown_failed", cause));
     });
-  } catch (error) {
-    await Effect.runPromise(Scope.close(scope, Exit.fail(error)));
-    throw error;
-  }
-}
+  });
 
-start().catch((error: unknown) => {
-  reportError("daemon_startup_failed", error);
+const start = Effect.gen(function* () {
+  process.umask(0o077);
+  const dataDir = resolve(
+    process.env.CHEF_DATA_DIR ?? join(process.env.HOME ?? process.cwd(), ".chef"),
+  );
+
+  yield* attempt(() => mkdir(dataDir, { recursive: true, mode: 0o700 }));
+  yield* attempt(() => chmod(dataDir, 0o700));
+  const socketPath = join(dataDir, "daemon.sock");
+  const releaseLock = yield* acquireLock(join(dataDir, "daemon.lock"));
+
+  if (Option.isNone(releaseLock)) return;
+
+  const scope = yield* Scope.make();
+  yield* Scope.addFinalizer(scope, Effect.orDie(releaseLock.value));
+  yield* serve(scope, dataDir, socketPath).pipe(
+    Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+  );
+});
+
+runPromise(start).catch((cause: unknown) => {
+  reportError("daemon_startup_failed", cause);
   process.exitCode = 1;
 });

@@ -1,24 +1,33 @@
-import { test, expect } from "@playwright/test";
-import { _electron as electron, type ElectronApplication } from "playwright";
-import { decodeResponse, type Response } from "@chef/protocol";
-import { execFile } from "node:child_process";
-import { createRequire } from "node:module";
+import { once } from "node:events";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
+
+import { decodeResponse, type Response } from "@chef/protocol";
+import { test, expect } from "@playwright/test";
+import { _electron as electron, type ElectronApplication } from "playwright";
 import WebSocket from "ws";
 
 const desktopRoot = process.cwd();
-const require = createRequire(path.join(desktopRoot, "package.json"));
-const electronExecutable = require("electron") as string;
-const execFileAsync = promisify(execFile);
+const packageName = `Chef-${process.platform}-${process.arch}`;
+
+const executableName =
+  process.platform === "darwin"
+    ? path.join("Chef.app", "Contents", "MacOS", "Chef")
+    : process.platform === "win32"
+      ? "Chef.exe"
+      : "Chef";
+
+function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
+  return cause instanceof Error && Object.hasOwn(cause, "code");
+}
 
 async function snapshotFromSocket(socketPath: string): Promise<string> {
   const ws = new WebSocket("ws://localhost/", {
     createConnection: () => createConnection(socketPath),
   });
+
   try {
     const opened = Promise.withResolvers<void>();
     ws.once("open", opened.resolve);
@@ -32,9 +41,11 @@ async function snapshotFromSocket(socketPath: string): Promise<string> {
         reply.reject(error);
       }
     });
+
     ws.once("error", reply.reject);
     ws.send(JSON.stringify({ id: "after-close", command: { type: "snapshot" } }));
     const response = await reply.promise;
+
     if (response.type === "error") throw new Error(response.message);
     if (response.type !== "snapshot") throw new Error("Expected snapshot response");
     return response.snapshot.machine.id;
@@ -43,100 +54,296 @@ async function snapshotFromSocket(socketPath: string): Promise<string> {
   }
 }
 
-test("local daemon survives desktop close and keeps machine identity", async () => {
-  const dataDir = await mkdtemp(path.join(tmpdir(), "chef-desktop-e2e-"));
-  const socketPath = path.join(dataDir, "daemon.sock");
-  let app: ElectronApplication | undefined;
-  const launchDesktop = () => electron.launch({
-    executablePath: electronExecutable,
-    args: [desktopRoot, `--user-data-dir=${path.join(dataDir, "electron-profile")}`],
-    cwd: desktopRoot,
-    env: { ...process.env, CHEF_DATA_DIR: dataDir },
-  });
+async function stopDaemon(dataDir: string): Promise<void> {
+  const contents = await readFile(path.join(dataDir, "daemon.lock"), "utf8").catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    },
+  );
+
+  if (contents === undefined) return;
+  const pid = Number(contents);
+
+  if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) {
+    throw new Error("Invalid test daemon PID");
+  }
 
   try {
+    process.kill(pid, "SIGTERM");
+  } catch (error) {
+    if (isErrno(error) && error.code === "ESRCH") return;
+    throw error;
+  }
+
+  await expect
+    .poll(
+      () => {
+        try {
+          process.kill(pid, 0);
+
+          return false;
+        } catch (error) {
+          if (isErrno(error) && error.code === "ESRCH") return true;
+          throw error;
+        }
+      },
+      { message: "Test daemon must exit before removing its files" },
+    )
+    .toBe(true);
+}
+
+test("packaged local daemon survives desktop close and keeps machine identity", async () => {
+  const testDir = await mkdtemp(path.join(tmpdir(), "chef-desktop-e2e-"));
+  const dataDir = path.join(testDir, "data");
+  const packageDir = path.join(testDir, packageName);
+  const socketPath = path.join(dataDir, "daemon.sock");
+  let app: ElectronApplication | undefined;
+  const env: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value;
+  }
+
+  env.CHEF_DATA_DIR = dataDir;
+  delete env.ELECTRON_RENDERER_URL;
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.NODE_PATH;
+  delete env.NODE_OPTIONS;
+  const launchDesktop = () =>
+    electron.launch({
+      executablePath: path.join(packageDir, executableName),
+      args: [`--user-data-dir=${path.join(dataDir, "electron-profile")}`],
+      cwd: packageDir,
+      env,
+    });
+
+  try {
+    // Relocation makes missing runtime dependencies fail instead of resolving from the workspace.
+    // Preserve relative framework symlinks in macOS bundles rather than linking back to out/.
+    await cp(path.join(desktopRoot, "out", packageName), packageDir, {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+
     app = await launchDesktop();
     let window = await app.firstWindow();
-    await expect(window.getByText("Service local connecté")).toBeVisible();
-    await expect(window.getByRole("heading", { name: "Aucun projet pour le moment" })).toBeVisible();
-    await window.getByRole("button", { name: "Ajouter un projet", exact: true }).click();
-    const createDrawer = window.getByRole("dialog", { name: "Ajouter un projet", exact: true });
+
+    await expect(window.getByRole("heading", { name: "No projects yet" })).toBeVisible();
+
+    await window.getByRole("button", { name: "Add project", exact: true }).click();
+    const createDrawer = window.getByRole("dialog", { name: "Add project", exact: true });
+
     await expect(createDrawer.getByRole("button", { name: "Local", exact: true })).toBeVisible();
     await expect(createDrawer.getByRole("button", { name: "Git", exact: true })).toBeVisible();
-    await createDrawer.getByRole("button", { name: "Nouveau projet", exact: true }).click();
-    await createDrawer.getByLabel("Nom du projet").fill("sample-project");
-    await createDrawer.getByRole("button", { name: "Créer le projet", exact: true }).click();
+
+    await createDrawer.getByRole("button", { name: "New project", exact: true }).click();
+    await createDrawer.getByLabel("Project name").fill("sample-project");
+    await createDrawer.getByRole("button", { name: "Create project", exact: true }).click();
+
     await expect(createDrawer).toBeHidden();
-    await window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).first().click();
-    await expect(window.getByRole("heading", { name: "sample-project", exact: true })).toBeVisible();
-    await expect(window.getByRole("heading", { name: "Aucun dépôt dans ce projet", exact: true })).toBeVisible();
+
+    const projectHeading = window.getByRole("heading", {
+      name: "sample-project",
+      level: 1,
+      exact: true,
+    });
+
+    await expect(projectHeading).toBeVisible();
+    await expect(window.getByText("No repositories yet", { exact: true })).toBeVisible();
+
     const projectUrl = window.url();
-    expect(new URL(projectUrl).hash).toMatch(/^#\/projects\/[0-9a-f-]+$/);
-    await window.getByRole("link", { name: "Retour aux projets", exact: true }).click();
-    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).first()).toBeVisible();
+
+    expect(new URL(projectUrl).hash).toMatch(/^#\/settings\/projects\/[0-9a-f-]+$/);
+    await expect(window.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await window.getByRole("link", { name: "Back to projects", exact: true }).click();
+    const projectRow = window
+      .getByRole("list", { name: "Projects" })
+      .getByRole("link", { name: "sample-project", exact: true });
+
+    await expect(projectRow).toBeVisible();
+
     await window.goBack();
-    await expect(window.getByRole("heading", { name: "sample-project", exact: true })).toBeVisible();
+
+    await expect(projectHeading).toBeVisible();
+
     await window.goForward();
-    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).first()).toBeVisible();
-    await window.evaluate(() => { location.hash = "/projects/not-a-project"; });
+
+    await expect(projectRow).toBeVisible();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/projects/not-a-project";
+    });
+
     await expect(window.getByRole("alert")).toBeVisible();
-    await window.getByRole("link", { name: "Retour aux projets", exact: true }).click();
-    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).first()).toBeVisible();
-    const initiallyDark = await window.locator("html").evaluate((element) => element.classList.contains("dark"));
-    await window.getByRole("button", { name: `Passer au thème ${initiallyDark ? "clair" : "sombre"}` }).click();
-    await expect.poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(!initiallyDark);
+
+    await window.getByRole("link", { name: "Back to projects", exact: true }).click();
+
+    await expect(projectRow).toBeVisible();
+
+    await window.getByRole("link", { name: "Appearance", exact: true }).click();
+    const initiallyDark = await window
+      .locator("html")
+      .evaluate((element) => element.classList.contains("dark"));
+
+    const flippedTheme = window
+      .getByRole("group", { name: "Color theme" })
+      .getByRole("button", { name: initiallyDark ? "Light" : "Dark", exact: true });
+
+    await flippedTheme.click();
+
+    await expect
+      .poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark")))
+      .toBe(!initiallyDark);
+
     await window.reload();
-    await expect.poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(!initiallyDark);
-    await expect(window.getByRole("link", { name: "Projets" })).toHaveAttribute("aria-current", "page");
-    await window.getByRole("button", { name: "Afficher ou masquer la navigation" }).click();
+
+    await expect
+      .poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark")))
+      .toBe(!initiallyDark);
+
+    await expect(flippedTheme).toHaveAttribute("aria-pressed", "true");
+
+    await window.getByRole("link", { name: "Exit settings", exact: true }).click();
+
+    await expect(window.getByRole("heading", { name: "No thread open" })).toBeVisible();
+    await expect(window.getByRole("button", { name: "New thread", exact: true })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    const sampleProject = window.getByRole("button", { name: "sample-project", exact: true });
+    const noThreads = window.getByText("No threads yet", { exact: true });
+
+    await expect(sampleProject).toHaveAttribute("aria-expanded", "false");
+
+    await sampleProject.click();
+
+    await expect(sampleProject).toHaveAttribute("aria-expanded", "true");
+    await expect(noThreads).toBeVisible();
+
+    await sampleProject.click();
+
+    await expect(noThreads).toBeHidden();
+
+    await window.getByRole("button", { name: "Toggle sidebar" }).click();
+
     await expect(window.getByText("chef.")).toBeHidden();
+
     await window.keyboard.press("Meta+b");
+
     await expect(window.getByText("chef.")).toBeVisible();
-    await window.setViewportSize({ width: 720, height: 600 });
-    await window.getByRole("button", { name: "Afficher ou masquer la navigation" }).click();
-    await expect(window.getByRole("dialog", { name: "Navigation" })).toBeVisible();
-    await window.getByRole("link", { name: "Projets" }).click();
-    await expect(window.getByRole("dialog", { name: "Navigation" })).toBeHidden();
+
+    await window.keyboard.press("Meta+b");
+
+    await expect(window.getByText("chef.")).toBeHidden();
+
+    // A compact Project entry reveals the navigation with its Threads instead of toggling an invisible panel.
+    await sampleProject.click();
+
+    await expect(window.getByText("chef.")).toBeVisible();
+    await expect(noThreads).toBeVisible();
+
+    const nativeWindow = await app.browserWindow(window);
+
+    try {
+      await nativeWindow.evaluate((browserWindow) => browserWindow.setSize(720, 600));
+    } finally {
+      await nativeWindow.dispose();
+    }
+
+    await window.waitForFunction(() => globalThis.innerWidth <= 720);
+    const mobileNavigation = window.getByRole("dialog", { name: "Navigation" });
+    await window.getByRole("button", { name: "Toggle sidebar" }).click();
+
+    await expect(mobileNavigation).toBeVisible();
+
+    await mobileNavigation.getByRole("link", { name: "Settings", exact: true }).click();
+
+    await expect(mobileNavigation).toBeHidden();
+
     const machineId = await window.getByTestId("machine-id").innerText();
-    await window.getByRole("link", { name: "Ouvrir sample-project", exact: true }).click();
+    await window.getByRole("button", { name: "Toggle sidebar" }).click();
+    await mobileNavigation.getByRole("link", { name: "Projects", exact: true }).click();
+
+    await expect(mobileNavigation).toBeHidden();
+
+    await projectRow.click();
     await window.reload();
-    await expect(window.getByRole("heading", { name: "sample-project", exact: true })).toBeVisible();
-    expect(machineId).not.toBe("");
-    await app.close();
+
+    await expect(projectHeading).toBeVisible();
+
+    const desktopExited = once(app.process(), "exit");
+    // Close through the user's window lifecycle, after the inspector evaluation returns.
+    await app.evaluate(({ BrowserWindow }) => {
+      setImmediate(() => {
+        for (const browserWindow of BrowserWindow.getAllWindows()) browserWindow.close();
+      });
+    });
+
+    const [exitCode, signal] = await desktopExited;
+
+    expect(exitCode).toBe(0);
+    expect(signal).toBeNull();
+
     app = undefined;
 
     expect(await snapshotFromSocket(socketPath)).toBe(machineId);
 
     app = await launchDesktop();
     window = await app.firstWindow();
-    await expect(window.getByText("Service local connecté")).toBeVisible();
-    await expect.poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(!initiallyDark);
-    await expect(window.getByTestId("machine-id")).toHaveText(machineId);
-    await expect(window.getByRole("heading", { name: "sample-project", exact: true })).toBeVisible();
-    await expect(window).toHaveURL(projectUrl);
 
-    const { stdout } = await execFileAsync("lsof", ["-t", socketPath]);
-    for (const pid of new Set(stdout.trim().split(/\s+/).map(Number))) {
-      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) process.kill(pid, "SIGTERM");
-    }
-    await expect(window.getByRole("heading", { name: "Connexion interrompue" })).toBeVisible();
-    await expect(window.getByText("Connexion au service local interrompue")).toBeVisible();
-    await window.getByRole("button", { name: "Réessayer" }).click();
-    await expect(window.getByText("Service local connecté")).toBeVisible();
+    await expect(
+      window.getByRole("heading", { name: "sample-project", level: 1, exact: true }),
+    ).toBeVisible();
+
+    await expect(window).toHaveURL(projectUrl);
+    await expect
+      .poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark")))
+      .toBe(!initiallyDark);
+
+    await window.getByRole("link", { name: "General", exact: true }).click();
+
     await expect(window.getByTestId("machine-id")).toHaveText(machineId);
-    await expect(window.getByText("Service local reconnecté")).toBeVisible();
-    await expect(window.getByRole("heading", { name: "sample-project", exact: true })).toBeVisible();
-    await window.getByRole("link", { name: "Retour aux projets", exact: true }).click();
-    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ })).toBeVisible();
+
+    await stopDaemon(dataDir);
+
+    await expect(window.getByRole("heading", { name: "Connection lost" })).toBeVisible();
+    await expect(window.getByText("Connection to the local service lost")).toBeVisible();
+
+    await window.getByRole("button", { name: "Retry" }).click();
+
+    await expect(window.getByText("Local service reconnected")).toBeVisible();
+    await expect(window.getByTestId("machine-id")).toHaveText(machineId);
+
+    await window.getByRole("link", { name: "Projects", exact: true }).click();
+
+    await expect(
+      window
+        .getByRole("list", { name: "Projects" })
+        .getByRole("link", { name: "sample-project", exact: true }),
+    ).toBeVisible();
   } finally {
-    await app?.close();
-    // The daemon intentionally outlives Electron; locate only this test's socket owner.
     try {
-      const { stdout } = await execFileAsync("lsof", ["-t", socketPath]);
-      for (const pid of stdout.trim().split(/\s+/).map(Number)) {
-        if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) process.kill(pid, "SIGTERM");
+      // Teardown must not hide a failed assertion behind a hung renderer's close handler.
+      const child = app?.process();
+
+      if (child && child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, "exit");
+        child.kill("SIGKILL");
+        await exited;
       }
-    } catch { /* A failed launch may never have opened a socket. */ }
-    await rm(dataDir, { recursive: true, force: true });
+    } finally {
+      try {
+        // Only this fixture's daemon may outlive its Electron window.
+        await stopDaemon(dataDir);
+      } finally {
+        await rm(testDir, { recursive: true, force: true });
+      }
+    }
   }
 });

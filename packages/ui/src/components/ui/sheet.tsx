@@ -3,7 +3,7 @@ import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
 
 import { Button } from "./button"
-import { XIcon } from "lucide-react"
+import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium"
 
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -74,7 +74,7 @@ function SheetContent({
               />
             }
           >
-            <XIcon
+            <IconCrossMedium
             />
             <span className="sr-only">{closeLabel}</span>
           </SheetPrimitive.Close>

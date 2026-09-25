@@ -10,7 +10,7 @@
 
 ## Arborescence des workspaces
 
-La racine du dépôt contient les manifests et configurations du monorepo (`package.json`, `bun.lock`, `turbo.json`, `tsconfig.json`), les guides et éventuellement des scripts dans `tooling/` : **aucun fichier `.ts` à la racine**. Tout code TypeScript applicatif vit sous le `src/` de son app ou package ; les tests restent auprès du workspace qu'ils exercent. Un fichier de configuration propre à un outil appartient au workspace concerné, pas à la racine du dépôt.
+La racine du dépôt contient les manifests et configurations du monorepo (`package.json`, `bun.lock`, `turbo.json`, `tsconfig.json`, `oxlint.config.mjs`, `oxfmt.config.mjs`), les guides et éventuellement des scripts dans `tooling/` : **aucun fichier `.ts` à la racine**, d'où les configurations Oxlint/Oxfmt en `.mjs`, passées explicitement par `-c`. Tout code TypeScript applicatif vit sous le `src/` de son app ou package ; les tests restent auprès du workspace qu'ils exercent. Un fichier de configuration propre à un outil appartient au workspace concerné, pas à la racine du dépôt, sauf s'il couvre tout le monorepo.
 
 ```text
 apps/
