@@ -8,6 +8,10 @@ Le parcours accepté dans la [spec](https://github.com/Romariin/chef-new/issues/
 
 Quand les agents arrivent, prolonger ce même seam pour un Run parent et un sous-agent, leurs événements et l'annulation des processus. Utiliser un harness contrôlé pour les tests automatisés lorsque les vrais CLI d'agents exigent réseau ou facturation ; garder l'orchestrateur, le protocole et le daemon réels. Vérifier séparément l'adaptateur d'un CLI réellement installé par un smoke test ciblé. Les tests de PR/CI ne doivent pas écrire dans un dépôt GitHub réel par défaut.
 
+Le scénario livré pour l’import de Projects couvre un dépôt sans premier commit, l’import depuis un sous-dossier sans doublon, la sélection, retour/avance, le rafraîchissement de la route Project, la reprise de la dernière destination et la persistance après redémarrage du daemon. Les chemins absents, dossiers non Git, dépôts nus et dossiers `.git` doivent afficher une erreur avec focus sur le champ ; un rafraîchissement confirme qu’aucun Project partiel n’a été enregistré. Une route Project invalide permet de revenir à la liste.
+
+Pour un smoke interactif isolé sous Xvfb, fournir aussi `XDG_SESSION_TYPE=x11` et `--ozone-platform=x11` à `bun run start` si la session hôte annonce Wayland. Utiliser un `CHEF_DATA_DIR` temporaire distinct ; inspecter les états vide, erreur, import réussi, détail et reconnexion dans la vraie fenêtre. Deux fenêtres reliées au même daemon doivent recevoir un import sans rafraîchir la seconde.
+
 ## Seam UI : les stories du package partagé
 
 Le [ticket UI initial](https://github.com/Romariin/chef-new/issues/19) retient Storybook React/Vite comme consommateur des exports publics de `@chef/ui`, avec les vrais composants Base UI et le CSS Tailwind partagé. Les fonctions `play` servent à la démonstration interactive et aux tests via l'addon Vitest en mode navigateur Playwright/Chromium. Il n'y a pas de seconde suite DOM simulée ni de daemon à lancer pour ce seam.

@@ -33,8 +33,10 @@
       "name": "@chef/desktop",
       "version": "0.0.0",
       "dependencies": {
+        "@chef/domain": "workspace:*",
         "@chef/protocol": "workspace:*",
         "@tanstack/react-router": "1.132.0",
+        "effect": "^3.22.2",
         "react": "^19.1.1",
         "react-dom": "^19.1.1",
         "ws": "^8.18.3",

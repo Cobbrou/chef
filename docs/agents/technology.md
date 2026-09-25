@@ -18,6 +18,14 @@
 | Vérification | Bun test pour les vrais cas limites isolés, Playwright pour Electron ; Storybook/Vitest avec Chromium pour le package UI | Le runner Vitest est limité aux stories UI ; voir [Testing](testing.md). |
 | Catalogue UI | Storybook React/Vite dans le workspace UI, addon Vitest avec le fournisseur Playwright | Node ≥ 22.12 et Bun ≥ 1.3.14 ; dépendances de développement, sans service externe. |
 
+## Projects locaux
+
+La page Projets importe le chemin absolu d’un checkout Git existant, y compris sans premier commit. Le daemon valide le dépôt avec le Git local avant toute insertion SQLite ; un chemin absent, non Git, situé dans les métadonnées ou un dépôt nu est refusé. Aucun compte ni accès réseau n’est nécessaire.
+
+Le Project conserve un identifiant opaque, un nom et le chemin canonique du checkout importé. L’identité du dépôt repose sur le répertoire Git commun canonique : réimporter un sous-dossier, un lien symbolique ou un autre worktree du même dépôt retrouve le même Project, sans créer de Thread. SQLite conserve aussi la dernière destination Project ou liste.
+
+Le protocole expose `snapshot`, `import-project` et `select-project` dans une enveloppe `{ id, command }`. Chaque mutation répond avec le snapshot autoritaire et diffuse `snapshot-changed` aux fenêtres connectées. Les routes `#/` et `#/projects/<id>` possèdent l’écran actif ; la préférence du daemon initialise seulement un lancement sans route explicite. Un identifiant invalide ou inconnu affiche un retour vers la liste sans interpréter l’URL comme un chemin local.
+
 ## Contrats et effets
 
 - Le domaine définit Machine, Project (dépôt logique), Thread (checkout local ou worktree), Session (panneau) et Run (exécution). Un sous-agent est un Run lié à un parent, non une deuxième implémentation du moteur.

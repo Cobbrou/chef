@@ -8,6 +8,7 @@ import { decodeRequest, Response } from "@chef/protocol";
 import { Effect, Exit, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer } from "ws";
+import { inspectRepository, RepositoryError } from "./projects";
 initLogger({ env: { service: "chef-daemon" } });
 
 function reportError(action: string, error: unknown): void {
@@ -160,11 +161,28 @@ async function start(): Promise<void> {
           const payload: unknown = JSON.parse(data.toString());
           if (typeof payload === "object" && payload !== null && "id" in payload && typeof payload.id === "string") id = payload.id;
           const request = decodeRequest(payload);
+          if (request.command.type === "import-project") {
+            await store.importProject(await inspectRepository(request.command.path));
+          } else if (request.command.type === "select-project") {
+            await store.selectProject(request.command.projectId);
+          }
           const snapshot = await store.snapshot();
           const response: Response = { id: request.id, type: "snapshot", snapshot };
-          socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
-        } catch {
-          const response: Response = { id, type: "error", message: "Unable to process snapshot request" };
+          if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
+          if (request.command.type !== "snapshot") {
+            const changed: Response = { type: "snapshot-changed", snapshot };
+            const message = JSON.stringify(Schema.encodeSync(Response)(changed));
+            for (const client of sockets.clients) {
+              if (client.readyState === client.OPEN) client.send(message);
+            }
+          }
+        } catch (error) {
+          if (!(error instanceof RepositoryError)) reportError("request_failed", error);
+          const response: Response = {
+            id,
+            type: "error",
+            message: error instanceof RepositoryError ? error.message : "Impossible de traiter la demande. Réessayez depuis la liste des projets.",
+          };
           if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
         }
       });

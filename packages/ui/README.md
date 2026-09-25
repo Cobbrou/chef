@@ -39,6 +39,7 @@ Déclarer `@chef/ui` comme dépendance workspace et utiliser ses exports, sans a
 
 ```tsx
 import { Button } from "@chef/ui/components/button";
+import { Input } from "@chef/ui/components/input";
 import { Toggle } from "@chef/ui/components/toggle";
 import { Sidebar, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
 import { Toaster } from "@chef/ui/components/sonner";
@@ -64,6 +65,8 @@ Les sources générées et `components.json` appartiennent au package. Storybook
 | [#23](https://github.com/Romariin/chef-new/issues/23) | Composants avancés et entrées restantes | 9 |
 
 Sidebar et Sonner, avec les dépendances techniques de Sidebar, sont déjà disponibles pour le parcours desktop ; cela ne livre pas les autres entrées du ticket #20. Leurs stories `Sidebar / Navigation locale` et `Sonner / Feedback` montrent l'interaction et les deux thèmes dans le catalogue.
+
+`Input`, déjà présent comme dépendance technique de Sidebar, est exporté pour le formulaire d’import de Project. Sa composition métier est vérifiée dans le parcours desktop ; cela ne livre pas le catalogue de saisie/sélection du ticket #21.
 
 **Native Select est exclu**, y compris s'il réapparaît comme dépendance indirecte ; **Select reste prévu**. L'entrée `form` du registre est un marqueur vide, sans fichiers ni dépendances : elle n'est pas un composant installable. Les blocs, templates, recettes documentaires et utilitaires ne sont pas des composants supplémentaires à inventer.
 

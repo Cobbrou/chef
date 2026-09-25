@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createConnection } from "node:net";
 import path from "node:path";
-import { decodeResponse, type Request, type Snapshot } from "@chef/protocol";
+import { decodeCommand, decodeResponse, type Command, type Request, type Snapshot } from "@chef/protocol";
 import WebSocket from "ws";
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
@@ -69,6 +69,12 @@ function connectOnce(): Promise<WebSocket> {
     try {
       if (isBinary) throw new Error("Réponse binaire inattendue");
       const response = decodeResponse(JSON.parse(data.toString()));
+      if (response.type === "snapshot-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed()) window.webContents.send("chef:snapshot-changed", response.snapshot);
+        }
+        return;
+      }
       const request = pending.get(response.id);
       if (!request) return;
       pending.delete(response.id);
@@ -126,7 +132,7 @@ async function ensureConnected(): Promise<WebSocket> {
   return connecting;
 }
 
-async function snapshot(): Promise<Snapshot> {
+async function requestSnapshot(command: Command): Promise<Snapshot> {
   const client = await ensureConnected();
   const { promise, resolve, reject } = Promise.withResolvers<Snapshot>();
   const id = randomUUID();
@@ -136,7 +142,7 @@ async function snapshot(): Promise<Snapshot> {
     reject(new Error("Le service local ne répond pas"));
   }, 10000);
   pending.set(id, { resolve, reject, timer });
-  const request: Request = { id, type: "snapshot" };
+  const request: Request = { id, command };
   client.send(JSON.stringify(request), (error) => {
     if (error && pending.delete(id)) {
       clearTimeout(timer);
@@ -171,7 +177,7 @@ function createWindow(): void {
   }
 }
 
-ipcMain.handle("chef:snapshot", snapshot);
+ipcMain.handle("chef:command", (_event, command: unknown) => requestSnapshot(decodeCommand(command)));
 
 void app.whenReady().then(() => {
   createWindow();
