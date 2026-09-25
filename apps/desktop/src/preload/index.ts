@@ -1,10 +1,11 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { Command, Snapshot } from "@chef/protocol";
+import type { Command, Reply, Snapshot } from "@chef/protocol";
 
 type ConnectionState = { connected: boolean };
 
 contextBridge.exposeInMainWorld("chef", {
-  request: (command: Command): Promise<Snapshot> => ipcRenderer.invoke("chef:command", command),
+  request: (command: Command): Promise<Reply> => ipcRenderer.invoke("chef:command", command),
+  chooseDirectory: (): Promise<string | null> => ipcRenderer.invoke("chef:choose-directory"),
   onSnapshotChange: (listener: (snapshot: Snapshot) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: Snapshot) => listener(snapshot);
     ipcRenderer.on("chef:snapshot-changed", handler);

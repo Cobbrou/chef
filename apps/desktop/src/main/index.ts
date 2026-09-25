@@ -1,17 +1,17 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createConnection } from "node:net";
 import path from "node:path";
-import { decodeCommand, decodeResponse, type Command, type Request, type Snapshot } from "@chef/protocol";
+import { decodeCommand, decodeResponse, type Command, type Reply, type Request } from "@chef/protocol";
 import WebSocket from "ws";
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
 
 const pending = new Map<string, {
-  resolve: (snapshot: Snapshot) => void;
+  resolve: (reply: Reply) => void;
   reject: (reason: Error) => void;
   timer: NodeJS.Timeout;
 }>();
@@ -79,8 +79,7 @@ function connectOnce(): Promise<WebSocket> {
       if (!request) return;
       pending.delete(response.id);
       clearTimeout(request.timer);
-      if (response.type === "error") request.reject(new Error(response.message));
-      else request.resolve(response.snapshot);
+      request.resolve(response);
     } catch {
       // A malformed message invalidates the transport, not just one request.
       client.terminate();
@@ -132,15 +131,15 @@ async function ensureConnected(): Promise<WebSocket> {
   return connecting;
 }
 
-async function requestSnapshot(command: Command): Promise<Snapshot> {
+async function requestDaemon(command: Command): Promise<Reply> {
   const client = await ensureConnected();
-  const { promise, resolve, reject } = Promise.withResolvers<Snapshot>();
+  const { promise, resolve, reject } = Promise.withResolvers<Reply>();
   const id = randomUUID();
   const timer = setTimeout(() => {
     pending.delete(id);
     client.terminate();
     reject(new Error("Le service local ne répond pas"));
-  }, 10000);
+  }, "source" in command && command.source?.type === "clone" ? 180000 : command.type === "forge-repositories" ? 30000 : 10000);
   pending.set(id, { resolve, reject, timer });
   const request: Request = { id, command };
   client.send(JSON.stringify(request), (error) => {
@@ -177,7 +176,15 @@ function createWindow(): void {
   }
 }
 
-ipcMain.handle("chef:command", (_event, command: unknown) => requestSnapshot(decodeCommand(command)));
+ipcMain.handle("chef:command", (_event, command: unknown) => requestDaemon(decodeCommand(command)));
+ipcMain.handle("chef:choose-directory", async (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window) return null;
+  const result = await dialog.showOpenDialog(window, {
+    title: "Choisir un dossier", buttonLabel: "Choisir ce dossier", properties: ["openDirectory", "createDirectory"],
+  });
+  return result.canceled ? null : result.filePaths[0] ?? null;
+});
 
 void app.whenReady().then(() => {
   createWindow();

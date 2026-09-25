@@ -42,6 +42,7 @@ import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Toggle } from "@chef/ui/components/toggle";
 import { Sidebar, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@chef/ui/components/sheet";
 import { Toaster } from "@chef/ui/components/sonner";
 import "@chef/ui/styles.css";
 ```
@@ -49,6 +50,8 @@ import "@chef/ui/styles.css";
 Le consommateur React/Vite active Tailwind v4. La feuille partagée déclare ses sources de composants pour que leurs classes soient générées même depuis un autre workspace. Une classe `dark` sur un ancêtre active le thème sombre. React est une peer dependency ; Storybook et le runner sont des outils de développement et ne font pas partie des exports.
 
 `SidebarProvider` entoure `Sidebar` et le contenu associé ; `SidebarTrigger` ouvre la navigation, y compris en petit écran. Le package exporte aussi `TooltipProvider` depuis `@chef/ui/components/tooltip` pour les libellés des boutons repliés. Placer `Toaster` une seule fois à la racine du renderer, sous `ThemeProvider` de `next-themes` ; les actions appellent `toast` depuis `sonner`. Le desktop conserve le thème clair/sombre dans le stockage local d'Electron et signale avec Sonner la perte puis le retour de connexion au service local.
+
+`Sheet` compose le vrai dialogue Base UI (focus modal, Escape et retour au déclencheur). `SheetContent` accepte `side`, `closeLabel` pour traduire l’action de fermeture et `instant` pour supprimer la transition de cette ouverture/fermeture, sans modifier le comportement des autres consommateurs. La durée, le mouvement réduit et la politique clavier/pointeur appartiennent à l’appelant. La story **Sheet / Edition** vérifie son cycle de focus et un formulaire contrôlé ; les choix de dépôt restent dans le renderer.
 
 Les sources générées et `components.json` appartiennent au package. Storybook consomme les exports publics, sans alias de résolution spécial ni tokens dupliqués. Les compositions métier de Chef restent dans le renderer, pas dans les primitives.
 
@@ -66,7 +69,7 @@ Les sources générées et `components.json` appartiennent au package. Storybook
 
 Sidebar et Sonner, avec les dépendances techniques de Sidebar, sont déjà disponibles pour le parcours desktop ; cela ne livre pas les autres entrées du ticket #20. Leurs stories `Sidebar / Navigation locale` et `Sonner / Feedback` montrent l'interaction et les deux thèmes dans le catalogue.
 
-`Input`, déjà présent comme dépendance technique de Sidebar, est exporté pour le formulaire d’import de Project. Sa composition métier est vérifiée dans le parcours desktop ; cela ne livre pas le catalogue de saisie/sélection du ticket #21.
+`Input`, déjà présent comme dépendance technique de Sidebar, est exporté pour les formulaires Project. Sa composition métier est vérifiée dans le parcours desktop ; cela ne livre pas le catalogue de saisie/sélection du ticket #21. `Sheet`, également déjà présent pour Sidebar, est exporté et documenté dans sa propre story sans livrer les autres dialogues du ticket #22.
 
 **Native Select est exclu**, y compris s'il réapparaît comme dépendance indirecte ; **Select reste prévu**. L'entrée `form` du registre est un marqueur vide, sans fichiers ni dépendances : elle n'est pas un composant installable. Les blocs, templates, recettes documentaires et utilitaires ne sont pas des composants supplémentaires à inventer.
 

@@ -1,67 +1,112 @@
 import { randomUUID } from "node:crypto";
 import { SqlClient } from "@effect/sql";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Machine, Project, ProjectId } from "@chef/domain";
+import { Machine, Project, ProjectId, Repository, RepositoryLocation } from "@chef/domain";
 import { Effect, ManagedRuntime, Schema } from "effect";
 
 export interface Database {
   snapshot(): Promise<{ machine: Machine; projects: ReadonlyArray<Project>; lastProjectId: string | null }>;
-  importProject(project: { name: string; repositoryPath: string; gitDirectory: string }): Promise<void>;
+  createProject(name: string, repository: RepositoryLocation | null): Promise<string>;
+  renameProject(projectId: string, name: string): Promise<void>;
+  attachRepository(projectId: string, repository: RepositoryLocation): Promise<void>;
   selectProject(projectId: string | null): Promise<void>;
   close(): Promise<void>;
 }
 
+const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
+
 export async function openDatabase(filename: string): Promise<Database> {
   const runtime = ManagedRuntime.make(SqliteClient.layer({ filename }));
-
   try {
     await runtime.runPromise(Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`CREATE TABLE IF NOT EXISTS machine (
-        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-        id TEXT NOT NULL
-      )`;
-      yield* sql`CREATE TABLE IF NOT EXISTS projects (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL
-      )`;
-      const columns = yield* sql<{ name: string }>`PRAGMA table_info(projects)`;
-      if (!columns.some((column) => column.name === "repository_path")) {
-        yield* sql.withTransaction(Effect.gen(function* () {
-          yield* sql`ALTER TABLE projects ADD COLUMN repository_path TEXT NOT NULL DEFAULT ''`;
-          yield* sql`ALTER TABLE projects ADD COLUMN git_directory TEXT NOT NULL DEFAULT ''`;
-          yield* sql`CREATE UNIQUE INDEX projects_git_directory ON projects(git_directory)`;
-        }));
-      }
-      yield* sql`CREATE TABLE IF NOT EXISTS navigation (
-        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-        project_id TEXT REFERENCES projects(id)
-      )`;
-      yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
-      yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
+      yield* sql.withTransaction(Effect.gen(function* () {
+        yield* sql`CREATE TABLE IF NOT EXISTS machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL)`;
+        yield* sql`CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL)`;
+        yield* sql`CREATE TABLE IF NOT EXISTS repositories (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL REFERENCES projects(id),
+          name TEXT NOT NULL,
+          repository_path TEXT NOT NULL,
+          git_directory TEXT NOT NULL,
+          remote_url TEXT,
+          provider TEXT,
+          owner TEXT,
+          avatar_url TEXT,
+          UNIQUE(project_id, git_directory)
+        )`;
+        const columns = yield* sql<{ name: string }>`PRAGMA table_info(projects)`;
+        if (columns.some((column) => column.name === "repository_path")) {
+          const legacy = yield* sql<{ id: string; name: string; repository_path: string; git_directory: string }>`SELECT id, name, repository_path, git_directory FROM projects`;
+          for (const project of legacy) {
+            if (!project.repository_path) continue;
+            yield* sql`INSERT INTO repositories (id, project_id, name, repository_path, git_directory)
+              VALUES (${randomUUID()}, ${project.id}, ${project.name}, ${project.repository_path}, ${project.git_directory})`;
+          }
+          yield* sql`DROP INDEX IF EXISTS projects_git_directory`;
+          yield* sql`ALTER TABLE projects DROP COLUMN repository_path`;
+          yield* sql`ALTER TABLE projects DROP COLUMN git_directory`;
+        }
+        yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
+        yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
+        yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
+      }));
     }));
   } catch (error) {
     await runtime.dispose();
     throw error;
   }
 
+  const insertRepository = (projectId: string, repository: RepositoryLocation) => Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO repositories (id, project_id, name, repository_path, git_directory, remote_url, provider, owner, avatar_url)
+      VALUES (${randomUUID()}, ${projectId}, ${repository.name}, ${repository.repositoryPath}, ${repository.gitDirectory},
+        ${repository.remoteUrl}, ${repository.provider}, ${repository.owner}, ${repository.avatarUrl})
+      ON CONFLICT(project_id, git_directory) DO NOTHING`;
+  });
+
   return {
     snapshot: () => runtime.runPromise(Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const [machine] = yield* sql`SELECT id FROM machine WHERE singleton = 1`;
-      const projects = yield* sql`SELECT id, name, repository_path AS repositoryPath FROM projects ORDER BY name, id`;
+      const projects = yield* sql<{ id: string; name: string }>`SELECT id, name FROM projects ORDER BY name, id`;
+      const rows = yield* sql`SELECT id, project_id AS projectId, name, repository_path AS repositoryPath,
+        remote_url AS remoteUrl, provider, owner, avatar_url AS avatarUrl FROM repositories ORDER BY name, id`;
+      const repositories = Schema.decodeUnknownSync(Schema.Array(StoredRepository))(rows);
+      const byProject = new Map<string, Repository[]>();
+      for (const repository of repositories) {
+        const items = byProject.get(repository.projectId);
+        if (items) items.push(repository);
+        else byProject.set(repository.projectId, [repository]);
+      }
       const [navigation] = yield* sql`SELECT project_id AS lastProjectId FROM navigation WHERE singleton = 1`;
       return {
         machine: Schema.decodeUnknownSync(Machine)(machine),
-        projects: Schema.decodeUnknownSync(Schema.Array(Project))(projects),
+        projects: Schema.decodeUnknownSync(Schema.Array(Project))(projects.map((project) => ({ ...project, repositories: byProject.get(project.id) ?? [] }))),
         lastProjectId: Schema.decodeUnknownSync(Schema.Struct({ lastProjectId: Schema.NullOr(ProjectId) }))(navigation).lastProjectId,
       };
     })),
-    importProject: (project) => runtime.runPromise(Effect.gen(function* () {
+    createProject: (name, repository) => runtime.runPromise(Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO projects (id, name, repository_path, git_directory)
-        VALUES (${randomUUID()}, ${project.name}, ${project.repositoryPath}, ${project.gitDirectory})
-        ON CONFLICT(git_directory) DO NOTHING`;
+      const id = randomUUID();
+      yield* sql.withTransaction(Effect.gen(function* () {
+        yield* sql`INSERT INTO projects (id, name) VALUES (${id}, ${name.trim()})`;
+        if (repository) yield* insertRepository(id, repository);
+      }));
+      return id;
+    })),
+    renameProject: (projectId, name) => runtime.runPromise(Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* sql`UPDATE projects SET name = ${name.trim()} WHERE id = ${projectId} RETURNING id`;
+      if (rows.length === 0) return yield* Effect.fail(new Error("Projet introuvable"));
+    })),
+    attachRepository: (projectId, repository) => runtime.runPromise(Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql.withTransaction(Effect.gen(function* () {
+        const projects = yield* sql`SELECT id FROM projects WHERE id = ${projectId}`;
+        if (projects.length === 0) return yield* Effect.fail(new Error("Projet introuvable"));
+        yield* insertRepository(projectId, repository);
+      }));
     })),
     selectProject: (projectId) => runtime.runPromise(Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

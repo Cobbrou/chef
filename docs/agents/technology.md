@@ -14,21 +14,29 @@
 | Daemon et terminal | Node.js, `node-pty` | Le daemon conserve les PTY et Runs après fermeture de la fenêtre. |
 | Données locales | SQLite, `@effect/sql` et client SQLite Node | Métadonnées et historique nécessaires à la reprise ; Drizzle seulement si un besoin réel apparaît. |
 | Journalisation | evlog | Un seul adaptateur d'observabilité depuis le cœur Effect. |
-| Outils locaux | CLI `git`, puis `gh` pour GitHub ; `glab` plus tard pour GitLab | Réutiliser l'authentification installée, sans SDK ni secrets de forge recopiés. |
+| Outils locaux | CLI `git`, `gh` pour GitHub et `glab` pour GitLab | Réutiliser l'authentification installée, sans SDK ni secrets de forge recopiés. |
 | Vérification | Bun test pour les vrais cas limites isolés, Playwright pour Electron ; Storybook/Vitest avec Chromium pour le package UI | Le runner Vitest est limité aux stories UI ; voir [Testing](testing.md). |
 | Catalogue UI | Storybook React/Vite dans le workspace UI, addon Vitest avec le fournisseur Playwright | Node ≥ 22.12 et Bun ≥ 1.3.14 ; dépendances de développement, sans service externe. |
 
-## Projects locaux
+## Projects et Repositories locaux
 
-La page Projets importe le chemin absolu d’un checkout Git existant, y compris sans premier commit. Le daemon valide le dépôt avec le Git local avant toute insertion SQLite ; un chemin absent, non Git, situé dans les métadonnées ou un dépôt nu est refusé. Aucun compte ni accès réseau n’est nécessaire.
+Un Project est un groupe nommé de zéro ou plusieurs Repositories ; un Repository représente un dépôt Git logique avec un checkout local. Le [glossaire](../../CONTEXT.md) fait autorité. « Nouveau projet » crée seulement un groupe vide, sans `git init` ni création distante. Local et Git créent atomiquement un Project et son premier Repository ; le tiroir d’un Project permet ensuite de le renommer et d’y rattacher d’autres dépôts.
 
-Le Project conserve un identifiant opaque, un nom et le chemin canonique du checkout importé. L’identité du dépôt repose sur le répertoire Git commun canonique : réimporter un sous-dossier, un lien symbolique ou un autre worktree du même dépôt retrouve le même Project, sans créer de Thread. SQLite conserve aussi la dernière destination Project ou liste.
+Local utilise le sélecteur de dossier natif d’Electron ou un chemin absolu. Le daemon valide avec le Git installé un checkout existant, y compris sans premier commit. Un chemin absent, non Git, situé dans les métadonnées ou un dépôt nu est refusé avant insertion. Aucun compte ni accès réseau n’est nécessaire ; une forge reconnue dans le remote peut fournir son icône sans requête de métadonnées.
 
-Le protocole expose `snapshot`, `import-project` et `select-project` dans une enveloppe `{ id, command }`. Chaque mutation répond avec le snapshot autoritaire et diffuse `snapshot-changed` aux fenêtres connectées. Les routes `#/` et `#/projects/<id>` possèdent l’écran actif ; la préférence du daemon initialise seulement un lancement sans route explicite. Un identifiant invalide ou inconnu affiche un retour vers la liste sans interpréter l’URL comme un chemin local.
+Git parcourt les dépôts accessibles au compte déjà authentifié avec `gh` ou `glab`, y compris sur un hôte configuré, puis clone le dépôt choisi ; le mode URL Git utilise directement `git clone`. Le dossier de destination est réservé exclusivement : ne jamais réutiliser ni supprimer un dossier préexistant. Les URL contenant identifiants HTTP, mot de passe, query ou fragment sont refusées ; l’authentification reste celle du CLI. Les métadonnées facultatives après un clone de forge fournissent propriétaire et avatar ; leur indisponibilité ne bloque pas le dépôt local.
+
+La fermeture du tiroir ou la déconnexion du desktop n’annule pas un clone. L’arrêt du daemon, lui, interrompt les groupes de processus de clonage et attend la fin des requêtes et du nettoyage des dossiers réservés dans son Scope, avant de fermer SQLite ou de libérer son verrou. Une requête interrompue ne peut pas commencer son enregistrement après cette annulation.
+
+L’identité canonique repose sur le répertoire Git commun. Sous-dossiers, liens symboliques et autres worktrees du même dépôt sont dédupliqués **dans un Project** ; le même dépôt peut être rattaché à plusieurs Projects sans déplacement. La migration SQLite transforme chaque ancien Project avec chemin en Project avec un Repository, sans changer son UUID, son nom, son chemin ou la dernière destination conservée. Les noms historiques restent lisibles sans nouvelle contrainte rétroactive.
+
+Le protocole transporte `snapshot`, `create-project`, `rename-project`, `attach-repository` et `select-project` dans `{ id, command }`. Chaque mutation diffuse le snapshot autoritaire via `snapshot-changed`. La création répond `project-created` avec son propre `projectId` et le snapshot : ne jamais déduire l’identité créée de la préférence globale `lastProjectId`. Seule la sélection issue de la route actualise cette préférence ; fermer un tiroir pendant un clone ne permet pas à sa réponse tardive de changer l’écran ou la destination sauvegardée.
+
+Les routes `#/`, `#/projects/<id>` et `#/settings` possèdent l’écran actif ; la préférence du daemon initialise seulement un lancement sans route explicite vers un Project ou la liste. Un identifiant invalide affiche un retour vers la liste sans interpréter l’URL comme un chemin. Réglages appelle `tools` pour afficher l’état et la version de `git`, `gh`, `glab`, `codex`, `claude` et `opencode` ; cette disponibilité ne lance, n’installe et n’orchestre aucun harness.
 
 ## Contrats et effets
 
-- Le domaine définit Machine, Project (dépôt logique), Thread (checkout local ou worktree), Session (panneau) et Run (exécution). Un sous-agent est un Run lié à un parent, non une deuxième implémentation du moteur.
+- Le domaine définit Machine, Project (groupe nommé de dépôts), Repository (dépôt Git logique), Thread (checkout local ou worktree d’un Repository), Session (panneau) et Run (exécution). Un sous-agent est un Run lié à un parent, non une deuxième implémentation du moteur.
 - Définir une source de vérité pour les schémas de données traversant protocole et stockage. Déduire les types TypeScript d'Effect Schema ; valider les commandes entrantes, événements et données persistées à leur frontière. Ne pas confondre enregistrement SQL, modèle métier et projection exposée à l'UI.
 - Le daemon est l'autorité sur les Runs, terminaux et données durables. Effect gère les erreurs explicites et le cycle de vie des ressources ; fermer une Session UI n'autorise pas à tuer silencieusement un Run. Annulation et nettoyage doivent atteindre les enfants et les processus concernés.
 - Adapter chaque harness CLI au même contrat de lancement, capacités, flux d'événements et arrêt. L'orchestrateur du daemon contrôle la création de sous-agents, leurs permissions et la concurrence ; les messages normalisés évitent que le renderer dépende du format de Codex, Claude ou OpenCode.

@@ -7,8 +7,9 @@ import { openDatabase } from "@chef/database";
 import { decodeRequest, Response } from "@chef/protocol";
 import { Effect, Exit, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
-import { WebSocketServer } from "ws";
-import { inspectRepository, RepositoryError } from "./projects";
+import { WebSocketServer, type RawData } from "ws";
+import { RepositoryError, withRepository } from "./projects";
+import { listForgeRepositories, listTools, ToolError } from "./tools";
 initLogger({ env: { service: "chef-daemon" } });
 
 function reportError(action: string, error: unknown): void {
@@ -148,28 +149,51 @@ async function start(): Promise<void> {
     await chmod(join(dataDir, "chef.sqlite"), 0o600);
     const server = createServer();
     const sockets = new WebSocketServer({ server, maxPayload: 64 * 1024 });
+    const shutdownController = new AbortController();
+    const requests = new Set<Promise<void>>();
     await Effect.runPromise(Scope.addFinalizer(scope, Effect.promise(async () => {
-      for (const client of sockets.clients) client.terminate();
-      if (server.listening) await closeServer(server);
+      shutdownController.abort(new RepositoryError("Le service local s’arrête."));
+      try {
+        for (const client of sockets.clients) client.terminate();
+        if (server.listening) await closeServer(server);
+      } finally {
+        await Promise.allSettled(requests);
+      }
     })));
     const store = database;
     sockets.on("connection", (socket) => {
-      socket.on("message", async (data, binary) => {
+      const handleRequest = async (data: RawData, binary: boolean) => {
         let id = "";
         try {
           if (binary) throw new Error("Binary messages are not supported");
           const payload: unknown = JSON.parse(data.toString());
           if (typeof payload === "object" && payload !== null && "id" in payload && typeof payload.id === "string") id = payload.id;
           const request = decodeRequest(payload);
-          if (request.command.type === "import-project") {
-            await store.importProject(await inspectRepository(request.command.path));
-          } else if (request.command.type === "select-project") {
-            await store.selectProject(request.command.projectId);
+          const command = request.command;
+          if (command.type === "tools" || command.type === "forge-repositories") {
+            const response: Response = command.type === "tools"
+              ? { id, type: "tools", tools: await listTools() }
+              : { id, type: "forge-repositories", page: await listForgeRepositories(command.query) };
+            if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
+            return;
+          }
+          let createdProjectId: string | undefined;
+          if (command.type === "create-project") {
+            if (command.source) await withRepository(command.source, async (repository) => { createdProjectId = await store.createProject(command.name, repository); }, shutdownController.signal);
+            else createdProjectId = await store.createProject(command.name, null);
+          } else if (command.type === "rename-project") {
+            await store.renameProject(command.projectId, command.name);
+          } else if (command.type === "attach-repository") {
+            await withRepository(command.source, (repository) => store.attachRepository(command.projectId, repository), shutdownController.signal);
+          } else if (command.type === "select-project") {
+            await store.selectProject(command.projectId);
           }
           const snapshot = await store.snapshot();
-          const response: Response = { id: request.id, type: "snapshot", snapshot };
+          const response: Response = createdProjectId
+            ? { id, type: "project-created", snapshot, projectId: createdProjectId }
+            : { id, type: "snapshot", snapshot };
           if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
-          if (request.command.type !== "snapshot") {
+          if (command.type !== "snapshot") {
             const changed: Response = { type: "snapshot-changed", snapshot };
             const message = JSON.stringify(Schema.encodeSync(Response)(changed));
             for (const client of sockets.clients) {
@@ -177,14 +201,24 @@ async function start(): Promise<void> {
             }
           }
         } catch (error) {
-          if (!(error instanceof RepositoryError)) reportError("request_failed", error);
+          if (!(error instanceof RepositoryError || error instanceof ToolError)) reportError("request_failed", error);
           const response: Response = {
             id,
             type: "error",
-            message: error instanceof RepositoryError ? error.message : "Impossible de traiter la demande. Réessayez depuis la liste des projets.",
+            message: error instanceof RepositoryError || error instanceof ToolError ? error.message : "Impossible de traiter la demande. Vérifiez les champs puis réessayez.",
+            ...(error instanceof RepositoryError && error.field ? { field: error.field } : {}),
           };
           if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
         }
+      };
+      socket.on("message", (data, binary) => {
+        if (shutdownController.signal.aborted) return;
+        const operation = handleRequest(data, binary);
+        requests.add(operation);
+        void operation.then(
+          () => requests.delete(operation),
+          (error: unknown) => { requests.delete(operation); reportError("request_failed", error); },
+        );
       });
     });
     await listen(server, socketPath);

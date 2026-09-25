@@ -3,9 +3,8 @@ import { _electron as electron, type ElectronApplication } from "playwright";
 import { decodeResponse, type Response } from "@chef/protocol";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { execFileSync } from "node:child_process";
 import { createConnection } from "node:net";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -46,9 +45,6 @@ async function snapshotFromSocket(socketPath: string): Promise<string> {
 
 test("local daemon survives desktop close and keeps machine identity", async () => {
   const dataDir = await mkdtemp(path.join(tmpdir(), "chef-desktop-e2e-"));
-  const repository = path.join(dataDir, "sample-project");
-  const bareRepository = path.join(dataDir, "bare-project.git");
-  const repositorySubdirectory = path.join(repository, "src");
   const socketPath = path.join(dataDir, "daemon.sock");
   let app: ElectronApplication | undefined;
   const launchDesktop = () => electron.launch({
@@ -59,46 +55,33 @@ test("local daemon survives desktop close and keeps machine identity", async () 
   });
 
   try {
-    execFileSync("git", ["init", "--initial-branch=main", repository]);
-    execFileSync("git", ["init", "--bare", "--initial-branch=main", bareRepository]);
-    await mkdir(repositorySubdirectory);
     app = await launchDesktop();
     let window = await app.firstWindow();
     await expect(window.getByText("Service local connecté")).toBeVisible();
     await expect(window.getByRole("heading", { name: "Aucun projet pour le moment" })).toBeVisible();
-    for (const invalidPath of [path.join(dataDir, "missing"), dataDir, bareRepository, path.join(repository, ".git")]) {
-      await test.step(`Reject unusable repository: ${path.basename(invalidPath)}`, async () => {
-        await window.getByLabel("Chemin du dépôt Git").fill(invalidPath);
-        await window.getByRole("button", { name: "Importer le projet", exact: true }).click();
-        await expect(window.getByRole("alert")).toBeVisible();
-        await expect(window.getByLabel("Chemin du dépôt Git")).toBeFocused();
-        await window.reload();
-        await expect(window.getByRole("heading", { name: "Aucun projet pour le moment" })).toBeVisible();
-      });
-    }
-    await window.getByLabel("Chemin du dépôt Git").fill(repository);
-    await window.getByRole("button", { name: "Importer le projet", exact: true }).click();
-    await window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).click();
+    await window.getByRole("button", { name: "Ajouter un projet", exact: true }).click();
+    const createDrawer = window.getByRole("dialog", { name: "Ajouter un projet", exact: true });
+    await expect(createDrawer.getByRole("button", { name: "Local", exact: true })).toBeVisible();
+    await expect(createDrawer.getByRole("button", { name: "Git", exact: true })).toBeVisible();
+    await createDrawer.getByRole("button", { name: "Nouveau projet", exact: true }).click();
+    await createDrawer.getByLabel("Nom du projet").fill("sample-project");
+    await createDrawer.getByRole("button", { name: "Créer le projet", exact: true }).click();
+    await expect(createDrawer).toBeHidden();
+    await window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).first().click();
     await expect(window.getByRole("heading", { name: "sample-project", exact: true })).toBeVisible();
+    await expect(window.getByRole("heading", { name: "Aucun dépôt dans ce projet", exact: true })).toBeVisible();
     const projectUrl = window.url();
-    expect(decodeURIComponent(new URL(projectUrl).hash)).not.toContain(repository);
+    expect(new URL(projectUrl).hash).toMatch(/^#\/projects\/[0-9a-f-]+$/);
     await window.getByRole("link", { name: "Retour aux projets", exact: true }).click();
-    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ })).toBeVisible();
+    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).first()).toBeVisible();
     await window.goBack();
     await expect(window.getByRole("heading", { name: "sample-project", exact: true })).toBeVisible();
     await window.goForward();
-    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ })).toBeVisible();
-    await window.getByLabel("Chemin du dépôt Git").fill(repositorySubdirectory);
-    await window.getByRole("button", { name: "Importer le projet", exact: true }).click();
-    await expect(window.getByLabel("Chemin du dépôt Git")).toHaveValue("");
-    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ })).toHaveCount(1);
-    await window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).click();
-    await expect(window).toHaveURL(projectUrl);
-    await expect(window.getByText(repository, { exact: true })).toBeVisible();
+    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).first()).toBeVisible();
     await window.evaluate(() => { location.hash = "/projects/not-a-project"; });
     await expect(window.getByRole("alert")).toBeVisible();
     await window.getByRole("link", { name: "Retour aux projets", exact: true }).click();
-    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ })).toBeVisible();
+    await expect(window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).first()).toBeVisible();
     const initiallyDark = await window.locator("html").evaluate((element) => element.classList.contains("dark"));
     await window.getByRole("button", { name: `Passer au thème ${initiallyDark ? "clair" : "sombre"}` }).click();
     await expect.poll(() => window.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(!initiallyDark);
@@ -115,7 +98,7 @@ test("local daemon survives desktop close and keeps machine identity", async () 
     await window.getByRole("link", { name: "Projets" }).click();
     await expect(window.getByRole("dialog", { name: "Navigation" })).toBeHidden();
     const machineId = await window.getByTestId("machine-id").innerText();
-    await window.getByRole("link", { name: /^sample-project(?:\s|$)/ }).click();
+    await window.getByRole("link", { name: "Ouvrir sample-project", exact: true }).click();
     await window.reload();
     await expect(window.getByRole("heading", { name: "sample-project", exact: true })).toBeVisible();
     expect(machineId).not.toBe("");

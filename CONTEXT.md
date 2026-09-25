@@ -1,0 +1,29 @@
+# Chef
+
+Chef organise le travail local en Projects, composés des dépôts nécessaires à un même objectif.
+
+## Language
+
+**Project** :
+Un groupe nommé de zéro ou plusieurs Repositories, par exemple un produit regroupant ses dépôts client et API. Un Project vide est valide ; son identité ne dépend d’aucun dépôt ni compte de forge.
+_Avoid_ : dépôt, Repository, worktree
+
+**Repository** :
+Un dépôt Git logique rattaché à un Project, avec un checkout local utilisable. Les sous-dossiers, liens symboliques et worktrees du même dépôt représentent le même Repository dans un Project ; le dépôt peut être rattaché à plusieurs Projects sans déplacement.
+_Avoid_ : Project, dossier de projet
+
+**Forge account** :
+L’identité d’un propriétaire de Repository sur une forge, lorsqu’elle est connue. Les Repositories d’un Project peuvent appartenir à des comptes ou forges différents.
+_Avoid_ : compte du Project
+
+**Thread** :
+Un contexte de travail sur un checkout local ou un worktree d’un Repository.
+
+**Session** :
+Un panneau de travail restaurable dans un Thread.
+
+**Run** :
+Une exécution d’agent ; un sous-agent est un Run lié à un Run parent.
+
+**Machine** :
+Une instance locale de Chef et ses capacités disponibles.

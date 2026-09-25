@@ -11,6 +11,7 @@
     "./components/button": "./src/components/ui/button.tsx",
     "./components/input": "./src/components/ui/input.tsx",
     "./components/sidebar": "./src/components/ui/sidebar.tsx",
+    "./components/sheet": "./src/components/ui/sheet.tsx",
     "./components/sonner": "./src/components/ui/sonner.tsx",
     "./components/tooltip": "./src/components/ui/tooltip.tsx",
     "./components/toggle": "./src/components/ui/toggle.tsx",

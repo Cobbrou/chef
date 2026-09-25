@@ -1,2 +1,19 @@
 @import "@chef/ui/styles.css";
 @source "../";
+
+.project-drawer {
+  transition-property: transform, translate, opacity;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+.project-drawer[data-side="right"] {
+  width: min(100%, 32rem);
+  max-width: none;
+}
+.project-drawer[data-ending-style] { transition-duration: 150ms; }
+@media (prefers-reduced-motion: reduce) {
+  .project-drawer[data-side] {
+    translate: none;
+    transition-property: opacity;
+  }
+}

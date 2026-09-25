@@ -1,12 +1,14 @@
-import { createHashHistory, createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
+import { createHashHistory, createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
 import { ProjectId } from "@chef/domain";
 import { Schema } from "effect";
 import { ProjectsPage } from "../pages/projects";
 import { desktop } from "../shared/api";
+import { SettingsPage } from "../pages/settings";
+import { Layout } from "./Layout";
 
 let initialNavigation = true;
 const rootRoute = createRootRoute({
-  component: Outlet,
+  component: Layout,
   notFoundComponent: () => <ProjectsPage projectId="" />,
   beforeLoad: async () => {
     if (!initialNavigation) return;
@@ -32,7 +34,12 @@ const projectRoute = createRoute({
   errorComponent: () => <ProjectsPage projectId="" />,
 });
 
-const routeTree = rootRoute.addChildren([projectsRoute, projectRoute]);
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings",
+  component: SettingsPage,
+});
+const routeTree = rootRoute.addChildren([projectsRoute, projectRoute, settingsRoute]);
 export const router = createRouter({ routeTree, history: createHashHistory() });
 
 declare module "@tanstack/react-router" {
