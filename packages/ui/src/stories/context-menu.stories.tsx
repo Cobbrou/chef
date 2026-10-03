@@ -1,0 +1,133 @@
+import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
+import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
+import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuContent,
+  ContextMenuGroup,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@chef/ui/components/context-menu";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState, type ComponentProps } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
+function FileCard(args: ComponentProps<typeof ContextMenu>) {
+  const [lastAction, setLastAction] = useState("None");
+  const [pinned, setPinned] = useState(false);
+  const [color, setColor] = useState("none");
+
+  return (
+    <div className="flex flex-col items-start gap-4 p-8">
+      <ContextMenu {...args}>
+        <ContextMenuTrigger className="flex h-36 w-72 flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-sm">
+          <span className="font-medium">Quarterly report</span>
+          <span className="text-muted-foreground">Right-click this card</span>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-52">
+          <ContextMenuGroup>
+            <ContextMenuLabel>File</ContextMenuLabel>
+            <ContextMenuItem onClick={() => setLastAction("Renamed the file")}>
+              <IconPencil />
+              Rename
+              <ContextMenuShortcut>F2</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => setLastAction("Duplicated the file")}>
+              <IconSquareBehindSquare1 />
+              Duplicate
+              <ContextMenuShortcut>⌘D</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger>Move to</ContextMenuSubTrigger>
+              <ContextMenuSubContent>
+                <ContextMenuItem onClick={() => setLastAction("Moved to Drafts")}>
+                  Drafts
+                </ContextMenuItem>
+                <ContextMenuItem onClick={() => setLastAction("Moved to Shared")}>
+                  Shared
+                </ContextMenuItem>
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          </ContextMenuGroup>
+          <ContextMenuSeparator />
+          <ContextMenuCheckboxItem checked={pinned} onCheckedChange={setPinned}>
+            Pinned
+          </ContextMenuCheckboxItem>
+          <ContextMenuSeparator />
+          <ContextMenuGroup>
+            <ContextMenuLabel>Color label</ContextMenuLabel>
+            <ContextMenuRadioGroup value={color} onValueChange={setColor}>
+              <ContextMenuRadioItem value="none">None</ContextMenuRadioItem>
+              <ContextMenuRadioItem value="blue">Blue</ContextMenuRadioItem>
+              <ContextMenuRadioItem value="green">Green</ContextMenuRadioItem>
+            </ContextMenuRadioGroup>
+          </ContextMenuGroup>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onClick={() => setLastAction("Deleted the file")}>
+            <IconTrashCan />
+            Delete
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+      <ul aria-label="File details" className="space-y-1 text-sm text-muted-foreground">
+        <li>Pinned: {pinned ? "Yes" : "No"}</li>
+        <li>Color label: {color}</li>
+      </ul>
+      <p role="status" className="text-sm">
+        Last action: {lastAction}
+      </p>
+    </div>
+  );
+}
+
+const meta = {
+  title: "Primitives/Context Menu",
+  component: ContextMenu,
+  render: (args) => <FileCard {...args} />,
+  args: { disabled: false, loopFocus: true },
+  argTypes: {
+    disabled: { control: "boolean" },
+    loopFocus: { control: "boolean" },
+    open: { control: false },
+    defaultOpen: { control: false },
+    onOpenChange: { control: false },
+  },
+} satisfies Meta<typeof ContextMenu>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const RightClick: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const target = canvas.getByText("Right-click this card");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Last action: None");
+
+    await userEvent.pointer({ keys: "[MouseRight]", target });
+    const menu = within(await page.findByRole("menu"));
+    await userEvent.click(menu.getByRole("menuitem", { name: /Duplicate/ }));
+    await waitFor(() => expect(page.queryByRole("menu")).not.toBeInTheDocument());
+    await expect(canvas.getByRole("status")).toHaveTextContent("Last action: Duplicated the file");
+
+    await userEvent.pointer({ keys: "[MouseRight]", target });
+    const reopened = within(await page.findByRole("menu"));
+    const pinned = reopened.getByRole("menuitemcheckbox", { name: "Pinned" });
+    await userEvent.click(pinned);
+    await expect(pinned).toHaveAttribute("aria-checked", "true");
+    await expect(canvas.getByText("Pinned: Yes")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(page.queryByRole("menu")).not.toBeInTheDocument());
+    await expect(canvas.getByRole("status")).toHaveTextContent("Last action: Duplicated the file");
+  },
+};
