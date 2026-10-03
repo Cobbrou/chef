@@ -20,6 +20,7 @@ export class RequestError extends Error {
   constructor(
     message: string,
     readonly field?: RequestField,
+    readonly sourceIndex?: number,
   ) {
     super(message);
   }
@@ -39,7 +40,9 @@ declare global {
 async function send(command: Command): Promise<Reply> {
   const response = decodeResponse(await window.chef.request(command));
 
-  if (response.type === "error") throw new RequestError(response.message, response.field);
+  if (response.type === "error")
+    throw new RequestError(response.message, response.field, response.sourceIndex);
+
   if (response.type === "snapshot-changed")
     throw new Error("Unexpected response from the local service");
 

@@ -1,4 +1,6 @@
 import {
+  ForgeHost,
+  ForgeHostname,
   ForgeProvider,
   ForgeRepository,
   LocalTool,
@@ -13,6 +15,10 @@ export const Snapshot = Schema.Struct({
   machine: Machine,
   projects: Schema.Array(Project),
   lastProjectId: Schema.NullOr(ProjectId),
+  /** Where Chef clones Repositories, abbreviated with `~` for display. */
+  projectsDirectory: Schema.String,
+  /** Self-hosted forge instances added in Settings, browsed after `defaultForgeHosts`. */
+  forgeHosts: Schema.Array(ForgeHost),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -23,12 +29,12 @@ export const RepositorySource = Schema.Union(
     type: Schema.Literal("clone"),
     provider: Schema.Literal("git", "github", "gitlab"),
     url: Schema.NonEmptyString,
-    parentPath: Schema.NonEmptyString,
-    directoryName: Schema.String.pipe(Schema.pattern(/^[^/\\\0]+$/), Schema.minLength(1)),
   }),
 );
 
 export type RepositorySource = typeof RepositorySource.Type;
+
+const RepositorySources = Schema.Array(RepositorySource).pipe(Schema.maxItems(20));
 
 export const SnapshotCommand = Schema.Union(
   Schema.Struct({ type: Schema.Literal("snapshot") }),
@@ -38,11 +44,13 @@ export const SnapshotCommand = Schema.Union(
     name: ProjectName,
   }),
   Schema.Struct({
-    type: Schema.Literal("attach-repository"),
+    type: Schema.Literal("attach-repositories"),
     projectId: ProjectId,
-    source: RepositorySource,
+    sources: RepositorySources.pipe(Schema.minItems(1)),
   }),
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
+  Schema.Struct({ type: Schema.Literal("add-forge-host"), host: ForgeHost }),
+  Schema.Struct({ type: Schema.Literal("remove-forge-host"), hostname: ForgeHostname }),
 );
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
@@ -50,14 +58,14 @@ export type SnapshotCommand = typeof SnapshotCommand.Type;
 export const CreateProjectCommand = Schema.Struct({
   type: Schema.Literal("create-project"),
   name: ProjectName,
-  source: Schema.NullOr(RepositorySource),
+  sources: RepositorySources,
 });
 
 export type CreateProjectCommand = typeof CreateProjectCommand.Type;
 
 export const ForgeQuery = Schema.Struct({
   provider: ForgeProvider,
-  hostname: Schema.String.pipe(Schema.pattern(/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/)),
+  hostname: ForgeHostname,
   page: Schema.Int.pipe(Schema.greaterThanOrEqualTo(1)),
 });
 
@@ -84,7 +92,7 @@ export const Request = Schema.Struct({ id: Schema.String, command: Command });
 
 export type Request = typeof Request.Type;
 
-export const RequestField = Schema.Literal("name", "path", "url", "parentPath", "directoryName");
+export const RequestField = Schema.Literal("name", "source");
 
 export type RequestField = typeof RequestField.Type;
 
@@ -107,6 +115,8 @@ export const Response = Schema.Union(
     type: Schema.Literal("error"),
     message: Schema.String,
     field: Schema.optional(RequestField),
+    /** Index of the failing entry in the command's `sources`. */
+    sourceIndex: Schema.optional(Schema.Int),
   }),
   Schema.Struct({ type: Schema.Literal("snapshot-changed"), snapshot: Snapshot }),
 );

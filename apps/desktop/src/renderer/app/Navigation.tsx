@@ -1,7 +1,6 @@
 import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
@@ -19,7 +18,6 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
-  SidebarInput,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
@@ -35,9 +33,6 @@ import { ProjectDrawer } from "../features/manage-project";
 import { settingsSections } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
 
-// Compact rows: 28px high, Button `sm` type size, 14px icons; muted until hovered or active.
-const row = "text-[0.8rem] text-muted-foreground [&_img]:size-4";
-
 function ProjectEntry({
   project,
   open,
@@ -48,7 +43,6 @@ function ProjectEntry({
   onOpenChange(open: boolean): void;
 }) {
   const { state, isMobile, setOpen: setSidebarOpen, setOpenMobile } = useSidebar();
-  const [instant, setInstant] = useState(false);
 
   return (
     <Collapsible
@@ -60,21 +54,9 @@ function ProjectEntry({
           onOpenChange(true);
         } else onOpenChange(next);
       }}
-      data-instant={instant ? "" : undefined}
-      className="project-entry"
       render={<SidebarMenuItem />}
     >
-      <SidebarMenuButton
-        size="sm"
-        className={row}
-        tooltip={project.name}
-        render={
-          <CollapsibleTrigger
-            onPointerDown={() => setInstant(false)}
-            onKeyDown={() => setInstant(true)}
-          />
-        }
-      >
+      <SidebarMenuButton size="sm" tooltip={project.name} render={<CollapsibleTrigger />}>
         <RepositoryIcon
           repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
         />
@@ -98,7 +80,7 @@ function ProjectEntry({
       >
         <IconSettingsSliderHor aria-hidden="true" />
       </SidebarMenuAction>
-      <CollapsibleContent className="project-threads group-data-[collapsible=icon]:hidden">
+      <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
         <p className="py-1 pr-2 pl-7 text-xs text-sidebar-foreground/60">No threads yet</p>
       </CollapsibleContent>
     </Collapsible>
@@ -115,7 +97,7 @@ function NewThread() {
           <SidebarMenuButton
             size="sm"
             aria-disabled="true"
-            className={`${row} cursor-default aria-disabled:pointer-events-auto aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground aria-disabled:active:bg-transparent`}
+            className="cursor-default aria-disabled:pointer-events-auto"
           />
         }
       >
@@ -135,12 +117,12 @@ function ChefHeader() {
   const { setOpenMobile } = useSidebar();
 
   return (
-    <SidebarHeader className="h-10 justify-center py-0">
+    <SidebarHeader className="h-10 justify-center">
       <Link
         to="/"
         aria-label="Chef home"
         onClick={() => setOpenMobile(false)}
-        className="flex h-7 items-center gap-2 rounded-md px-1 text-base font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex h-6 items-center gap-2 rounded-md px-1 text-base font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
       >
         <span
           aria-hidden="true"
@@ -168,7 +150,7 @@ function MainNavigation({
   return (
     <SidebarContent>
       <nav aria-label="Main">
-        <SidebarGroup className="py-1">
+        <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem>
               <NewThread />
@@ -176,7 +158,6 @@ function MainNavigation({
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="sm"
-                className={row}
                 tooltip="Settings"
                 render={<Link to="/settings/general" onClick={() => setOpenMobile(false)} />}
               >
@@ -186,7 +167,7 @@ function MainNavigation({
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
-        <SidebarGroup className="py-1">
+        <SidebarGroup>
           <div className="flex items-center justify-between pr-1 group-data-[collapsible=icon]:hidden">
             <SidebarGroupLabel className="h-7">Projects</SidebarGroupLabel>
             <ProjectDrawer
@@ -224,20 +205,14 @@ function MainNavigation({
 
 function SettingsNavigation({ pathname }: { pathname: string }) {
   const { setOpenMobile } = useSidebar();
-  const [query, setQuery] = useState("");
-  const needle = query.trim().toLocaleLowerCase();
-  const sections = settingsSections.filter((section) =>
-    section.label.toLocaleLowerCase().includes(needle),
-  );
 
   return (
     <SidebarContent>
-      <SidebarGroup className="py-1">
+      <SidebarGroup>
         <SidebarMenu className="mb-2">
           <SidebarMenuItem>
             <SidebarMenuButton
               size="sm"
-              className={row}
               tooltip="Exit settings"
               render={
                 <Link to="/" aria-label="Exit settings" onClick={() => setOpenMobile(false)} />
@@ -248,30 +223,15 @@ function SettingsNavigation({ pathname }: { pathname: string }) {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        <div className="relative mb-2 group-data-[collapsible=icon]:hidden">
-          <IconMagnifyingGlass
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <SidebarInput
-            type="search"
-            aria-label="Search settings"
-            placeholder="Search settings"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="h-7 pl-7 text-[0.8rem] md:text-[0.8rem] [&::-webkit-search-cancel-button]:appearance-none"
-          />
-        </div>
         <nav aria-label="Settings">
           <SidebarMenu>
-            {sections.map(({ to, label, icon: Icon }) => {
+            {settingsSections.map(({ to, label, icon: Icon }) => {
               const active = pathname === to || pathname.startsWith(`${to}/`);
 
               return (
                 <SidebarMenuItem key={to}>
                   <SidebarMenuButton
                     size="sm"
-                    className={row}
                     isActive={active}
                     tooltip={label}
                     render={
@@ -289,11 +249,6 @@ function SettingsNavigation({ pathname }: { pathname: string }) {
               );
             })}
           </SidebarMenu>
-          {sections.length === 0 && (
-            <p role="status" className="px-2 py-1.5 text-xs text-muted-foreground">
-              No settings match “{query.trim()}”
-            </p>
-          )}
         </nav>
       </SidebarGroup>
     </SidebarContent>
@@ -317,7 +272,7 @@ export function Navigation({ view }: { view: DesktopView }) {
   const inSettings = pathname === "/settings" || pathname.startsWith("/settings/");
 
   return (
-    <Sidebar collapsible="icon" className="group-data-[side=left]:border-r-0">
+    <Sidebar collapsible="icon">
       <ChefHeader />
       {inSettings ? (
         <SettingsNavigation pathname={pathname} />

@@ -5,7 +5,7 @@ import { ForgeRepository, type LocalTool } from "@chef/domain";
 import type { ForgePage, ForgeQuery } from "@chef/protocol";
 import { Effect, type ParseResult, Schema } from "effect";
 
-import { attempt, hasErrorCode, runPromise } from "./errors";
+import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
 
 export const execute = promisify(execFile);
 
@@ -96,7 +96,9 @@ function forgeApi<A, I>(
       new ToolError(
         hasErrorCode(cause, "ENOENT")
           ? `${cli} isn't installed. Check Settings or use a Git URL.`
-          : `Couldn't reach ${hostname}. Check your connection and authenticate with ${cli} auth login.`,
+          : provider === "github" && isSystemError(cause) && cause.code === 4
+            ? `Sign in with gh auth login to browse your repositories on ${hostname}.`
+            : `Couldn't reach ${hostname}. Check your connection and authenticate with ${cli} auth login.`,
       ),
   }).pipe(Effect.flatMap(Schema.decodeUnknown(schema)));
 }
@@ -134,7 +136,7 @@ export function listForgeRepositories(query: ForgeQuery): Promise<ForgePage> {
               Schema.Array(GitHubRepository),
               provider,
               hostname,
-              `user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=50&page=${page}`,
+              `user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=100&page=${page}`,
             ),
           ],
           { concurrency: "unbounded" },
@@ -151,7 +153,7 @@ export function listForgeRepositories(query: ForgeQuery): Promise<ForgePage> {
               Schema.Array(GitLabRepository),
               provider,
               hostname,
-              `projects?membership=true&simple=true&order_by=last_activity_at&per_page=50&page=${page}`,
+              `projects?membership=true&simple=true&order_by=last_activity_at&per_page=100&page=${page}`,
             ),
           ],
           { concurrency: "unbounded" },
@@ -167,7 +169,7 @@ export function listForgeRepositories(query: ForgeQuery): Promise<ForgePage> {
       Effect.map(({ account, repositories }) => ({
         account,
         repositories,
-        nextPage: repositories.length === 50 ? page + 1 : null,
+        nextPage: repositories.length === 100 ? page + 1 : null,
       })),
     ),
   );

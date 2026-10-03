@@ -1,0 +1,68 @@
+import { ScrollArea, ScrollBar } from "@chef/ui/components/scroll-area";
+import { Separator } from "@chef/ui/components/separator";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Fragment } from "react";
+
+const releases = Array.from({ length: 40 }, (_, index) => `Version 1.${40 - index}.0`);
+
+const swatches = [
+  "Slate",
+  "Stone",
+  "Red",
+  "Orange",
+  "Amber",
+  "Lime",
+  "Emerald",
+  "Teal",
+  "Sky",
+  "Indigo",
+  "Violet",
+  "Rose",
+];
+
+const meta = {
+  title: "Primitives/Scroll Area",
+  component: ScrollArea,
+} satisfies Meta<typeof ScrollArea>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Releases: Story = {
+  render: (args) => (
+    <div className="h-72 w-56 overflow-hidden rounded-lg border">
+      <ScrollArea {...args} className="size-full">
+        <div className="p-4">
+          <h4 className="mb-4 text-sm font-medium">Releases</h4>
+          {releases.map((release) => (
+            <Fragment key={release}>
+              <div className="text-sm">{release}</div>
+              <Separator className="my-2" />
+            </Fragment>
+          ))}
+        </div>
+      </ScrollArea>
+    </div>
+  ),
+};
+
+export const Horizontal: Story = {
+  render: (args) => (
+    <div className="w-96 overflow-hidden rounded-lg border">
+      <ScrollArea {...args} className="w-full whitespace-nowrap">
+        <div className="flex w-max gap-4 p-4">
+          {swatches.map((name) => (
+            <figure key={name} className="shrink-0">
+              <div className="flex size-28 items-center justify-center rounded-md bg-muted text-2xl font-semibold text-muted-foreground">
+                {name.slice(0, 2)}
+              </div>
+              <figcaption className="pt-2 text-xs text-muted-foreground">{name}</figcaption>
+            </figure>
+          ))}
+        </div>
+        <ScrollBar orientation="horizontal" />
+      </ScrollArea>
+    </div>
+  ),
+};

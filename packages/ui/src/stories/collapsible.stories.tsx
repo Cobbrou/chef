@@ -11,27 +11,29 @@ import { expect, userEvent, waitFor } from "storybook/test";
 
 function DraftsFolder({ defaultOpen = false }: { defaultOpen?: boolean }) {
   return (
-    <Collapsible defaultOpen={defaultOpen} className="w-72 rounded-lg border p-2">
-      <CollapsibleTrigger
-        render={<Button variant="ghost" className="group w-full justify-start" />}
-      >
-        <IconFolder1 aria-hidden="true" />
-        <span>Drafts</span>
-        <IconChevronRight
-          aria-hidden="true"
-          className="ml-auto transition-transform duration-150 group-data-panel-open:rotate-90"
-        />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <ul
-          aria-label="Folder documents"
-          className="mt-1 space-y-1 pl-9 text-sm text-muted-foreground"
+    <div className="w-72 rounded-lg border p-2">
+      <Collapsible defaultOpen={defaultOpen}>
+        <CollapsibleTrigger
+          render={<Button variant="ghost" className="group w-full justify-start" />}
         >
-          <li>Launch plan</li>
-          <li>Meeting notes</li>
-        </ul>
-      </CollapsibleContent>
-    </Collapsible>
+          <IconFolder1 aria-hidden="true" />
+          <span>Drafts</span>
+          <IconChevronRight
+            aria-hidden="true"
+            className="ml-auto transition-transform duration-150 group-data-panel-open:rotate-90"
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <ul
+            aria-label="Folder documents"
+            className="mt-1 space-y-1 pl-9 text-sm text-muted-foreground"
+          >
+            <li>Launch plan</li>
+            <li>Meeting notes</li>
+          </ul>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
   );
 }
 

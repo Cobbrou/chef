@@ -62,20 +62,14 @@ export function ProjectsSettings() {
       ) : (
         <div>
           <div className="flex items-center justify-between gap-3">
-            <div className="relative w-full max-w-xs">
-              <IconMagnifyingGlass
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                type="search"
-                aria-label="Search projects"
-                placeholder="Search projects"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className="h-8 pl-8 [&::-webkit-search-cancel-button]:appearance-none"
-              />
-            </div>
+            <Input
+              type="search"
+              aria-label="Search projects"
+              placeholder="Search projects"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="max-w-xs"
+            />
             {newProject}
           </div>
           <div

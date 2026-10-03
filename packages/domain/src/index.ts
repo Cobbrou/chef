@@ -10,6 +10,22 @@ export const ForgeProvider = Schema.Literal("github", "gitlab");
 
 export type ForgeProvider = typeof ForgeProvider.Type;
 
+/** Lowercase DNS name of a forge instance, without scheme, port, or path. */
+export const ForgeHostname = Schema.String.pipe(
+  Schema.pattern(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/),
+  Schema.maxLength(253),
+);
+
+export const ForgeHost = Schema.Struct({ provider: ForgeProvider, hostname: ForgeHostname });
+
+export type ForgeHost = typeof ForgeHost.Type;
+
+/** Hosts Chef always browses; Settings adds self-hosted instances after them. */
+export const defaultForgeHosts: ReadonlyArray<ForgeHost> = [
+  { provider: "github", hostname: "github.com" },
+  { provider: "gitlab", hostname: "gitlab.com" },
+];
+
 export const Repository = Schema.Struct({
   id: Schema.UUID,
   name: Schema.String,
@@ -36,6 +52,35 @@ export const Project = Schema.Struct({
 });
 
 export type Project = typeof Project.Type;
+
+function folderName(input: string, fallback: string): string {
+  const name = input
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[-._]+|[-._]+$/g, "")
+    .slice(0, 64)
+    .replace(/[-._]+$/, "");
+
+  return name || fallback;
+}
+
+/** Folder that holds a Project's cloned Repositories inside Chef's projects directory. */
+export function projectFolderName(projectName: string): string {
+  return folderName(projectName, "project");
+}
+
+/** Default checkout folder for a clone URL, local path, or scp-like Git address. */
+export function cloneFolderName(url: string): string {
+  const last =
+    url
+      .split(/[/\\:]/)
+      .filter(Boolean)
+      .at(-1) ?? "";
+
+  return folderName(last.replace(/\.git$/i, ""), "repository");
+}
 
 export const LocalTool = Schema.Struct({
   id: Schema.Literal("git", "gh", "glab", "codex", "claude", "opencode"),

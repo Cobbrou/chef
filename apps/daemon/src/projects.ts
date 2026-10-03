@@ -1,18 +1,19 @@
 import { spawn } from "node:child_process";
-import { lstat, mkdir, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, realpath, rm, rmdir } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 
-import type { ForgeProvider, RepositoryLocation } from "@chef/domain";
+import { cloneFolderName, type ForgeProvider, type RepositoryLocation } from "@chef/domain";
 import type { RepositorySource, RequestField } from "@chef/protocol";
-import { Effect, Match, Option } from "effect";
+import { Either, Effect, Match, Option } from "effect";
 
-import { attempt, isSystemError, runPromise } from "./errors";
+import { attempt, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { execute, repositoryFromForge } from "./tools";
 
 export class RepositoryError extends Error {
   constructor(
     message: string,
     readonly field?: RequestField,
+    readonly sourceIndex?: number,
   ) {
     super(message);
   }
@@ -87,7 +88,7 @@ export function inspectRepository(
       return yield* Effect.fail(
         new RepositoryError(
           "Choose a Git repository with a working tree, not its metadata or a bare repository.",
-          "path",
+          "source",
         ),
       );
     }
@@ -156,14 +157,14 @@ export function inspectRepository(
                 () =>
                   new RepositoryError(
                     "This path isn't a usable Git repository. Check the folder and its access permissions.",
-                    "path",
+                    "source",
                   ),
               ),
             ),
           ),
         )
       : Effect.fail(
-          new RepositoryError("Enter the absolute path to a local Git repository.", "path"),
+          new RepositoryError("Enter the absolute path to a local Git repository.", "source"),
         ),
   );
 }
@@ -221,103 +222,114 @@ async function cloneRepository(
       else
         reject(
           new RepositoryError(
-            "Clone failed. Check the URL, your CLI authentication, and your connection.",
-            "url",
+            `Couldn't clone ${cloneFolderName(source.url)}. Check the URL, your CLI authentication, and your connection.`,
+            "source",
           ),
         );
     });
   });
 }
 
-export function withRepository(
-  source: RepositorySource,
-  save: (repository: RepositoryLocation) => Promise<void>,
+function validateCloneUrl(source: Extract<RepositorySource, { type: "clone" }>) {
+  const remote = parseUrl(source.url).pipe(
+    Option.filter(
+      (url) =>
+        ["https:", "http:", "ssh:", "git:", "file:"].includes(url.protocol) &&
+        !url.password &&
+        !url.search &&
+        !url.hash &&
+        !(["http:", "https:"].includes(url.protocol) && url.username),
+    ),
+  );
+
+  if (Option.isNone(remote)) {
+    const scp =
+      !source.url.includes("://") &&
+      /^(?:[a-zA-Z0-9._-]+@)?[a-zA-Z0-9.-]+:[^:\s][^\s]*$/.test(source.url);
+
+    if (
+      !(source.provider === "git" && (isAbsolute(source.url) || scp)) ||
+      source.url.startsWith("-")
+    ) {
+      return Effect.fail(
+        new RepositoryError(
+          "Use a Git URL without a password or token; authentication stays with your CLI.",
+          "source",
+        ),
+      );
+    }
+  }
+
+  if (
+    source.provider !== "git" &&
+    !Option.exists(remote, (url) => url.protocol === "https:" && !url.search && !url.hash)
+  ) {
+    return Effect.fail(
+      new RepositoryError("Select a repository from your account or add it by URL.", "source"),
+    );
+  }
+
+  return Effect.void;
+}
+
+// Exclusive reservation: never clone into, or remove, an existing user directory.
+const reserveCheckout = (projectDirectory: string, folder: string) =>
+  Effect.gen(function* () {
+    for (let suffix = 1; suffix <= 100; suffix++) {
+      const destination = join(projectDirectory, suffix === 1 ? folder : `${folder}-${suffix}`);
+      const created = yield* attempt(() => mkdir(destination)).pipe(noneOnErrorCode("EEXIST"));
+
+      if (Option.isSome(created)) return destination;
+    }
+
+    return yield* Effect.fail(new Error("No free checkout folder"));
+  }).pipe(
+    Effect.mapError(
+      () =>
+        new RepositoryError(
+          `Chef can't create a folder in ${projectDirectory}. Check its permissions.`,
+          "source",
+        ),
+    ),
+  );
+
+interface PreparedRepository {
+  repository: RepositoryLocation;
+  release: Effect.Effect<void, unknown>;
+}
+
+/**
+ * Resolves every source, cloning into `projectDirectory`, then saves them together.
+ * Any failure removes every checkout this call reserved, so no partial Project is left behind.
+ */
+export function withRepositories(
+  sources: ReadonlyArray<RepositorySource>,
+  projectDirectory: string,
+  save: (repositories: ReadonlyArray<RepositoryLocation>) => Promise<void>,
   signal: AbortSignal,
 ): Promise<void> {
-  const ensureActive = Effect.try({ try: () => signal.throwIfAborted(), catch: (cause) => cause });
+  const batch = new AbortController();
+  const cancelled = new Error("Another repository failed");
+  const active = AbortSignal.any([signal, batch.signal]);
+  const ensureActive = Effect.try({ try: () => active.throwIfAborted(), catch: (cause) => cause });
 
-  return runPromise(
+  const prepare = (
+    source: RepositorySource,
+    index: number,
+  ): Effect.Effect<PreparedRepository, unknown> =>
     Effect.gen(function* () {
       yield* ensureActive;
 
       if (source.type === "local") {
         const repository = yield* attempt(() => inspectRepository(source.path));
-        yield* ensureActive;
-        yield* attempt(() => save(repository));
 
-        return;
+        return { repository, release: Effect.void };
       }
 
-      if (!isAbsolute(source.parentPath))
-        return yield* Effect.fail(
-          new RepositoryError("Choose an absolute parent folder.", "parentPath"),
-        );
-
-      if ([".", ".."].includes(source.directoryName) || source.directoryName.startsWith("-")) {
-        return yield* Effect.fail(
-          new RepositoryError("Choose a new folder name.", "directoryName"),
-        );
-      }
-
-      const remote = parseUrl(source.url).pipe(
-        Option.filter(
-          (url) =>
-            ["https:", "http:", "ssh:", "git:", "file:"].includes(url.protocol) &&
-            !url.password &&
-            !url.search &&
-            !url.hash &&
-            !(["http:", "https:"].includes(url.protocol) && url.username),
-        ),
-      );
-
-      if (Option.isNone(remote)) {
-        const scp =
-          !source.url.includes("://") &&
-          /^(?:[a-zA-Z0-9._-]+@)?[a-zA-Z0-9.-]+:[^:\s][^\s]*$/.test(source.url);
-
-        if (
-          !(source.provider === "git" && (isAbsolute(source.url) || scp)) ||
-          source.url.startsWith("-")
-        ) {
-          return yield* Effect.fail(
-            new RepositoryError(
-              "Use a Git URL without a password or token; authentication stays with your CLI.",
-              "url",
-            ),
-          );
-        }
-      }
-
-      if (
-        source.provider !== "git" &&
-        !Option.exists(remote, (url) => url.protocol === "https:" && !url.search && !url.hash)
-      ) {
-        return yield* Effect.fail(
-          new RepositoryError("Select a repository from your account or use Git URL mode.", "url"),
-        );
-      }
-
-      const parent = yield* Effect.tryPromise({
-        try: () => realpath(source.parentPath),
-        catch: () =>
-          new RepositoryError("The parent folder doesn't exist or isn't accessible.", "parentPath"),
-      });
-
-      yield* ensureActive;
-      const destination = join(parent, source.directoryName);
-
-      // Exclusive reservation: never clone into, or remove, an existing user directory.
-      yield* Effect.tryPromise({
-        try: () => mkdir(destination),
-        catch: () =>
-          new RepositoryError(
-            "This folder already exists or can't be created. Choose another name.",
-            "directoryName",
-          ),
-      });
-
+      yield* validateCloneUrl(source);
+      const destination = yield* reserveCheckout(projectDirectory, cloneFolderName(source.url));
       const reserved = yield* attempt(() => lstat(destination));
-      const releaseReservation = Effect.gen(function* () {
+      const release = Effect.gen(function* () {
         const current = yield* attempt(() => lstat(destination)).pipe(Effect.option);
 
         if (
@@ -326,15 +338,61 @@ export function withRepository(
           yield* attempt(() => rm(destination, { recursive: true }));
       });
 
-      yield* Effect.gen(function* () {
-        yield* attempt(() => cloneRepository(source, destination, signal));
-        const repository = yield* attempt(() =>
+      const repository = yield* Effect.gen(function* () {
+        yield* attempt(() => cloneRepository(source, destination, active));
+
+        return yield* attempt(() =>
           inspectRepository(destination, source.provider === "git" ? undefined : source.provider),
         );
+      }).pipe(Effect.tapErrorCause(() => release));
 
+      return { repository, release };
+    }).pipe(
+      Effect.mapError((cause) =>
+        cause instanceof RepositoryError && cause.field
+          ? new RepositoryError(cause.message, "source", index)
+          : cause,
+      ),
+      Effect.tapError(() => Effect.sync(() => batch.abort(cancelled))),
+    );
+
+  return runPromise(
+    Effect.gen(function* () {
+      yield* ensureActive;
+      const createdDirectory = sources.some((source) => source.type === "clone")
+        ? yield* attempt(() => mkdir(projectDirectory, { recursive: true })).pipe(
+            Effect.mapError(
+              () =>
+                new RepositoryError(
+                  `Chef can't create ${projectDirectory}. Check its permissions.`,
+                ),
+            ),
+          )
+        : undefined;
+
+      const results = yield* Effect.all(sources.map(prepare), { concurrency: 3, mode: "either" });
+      const prepared = results.flatMap((result) => (Either.isRight(result) ? [result.right] : []));
+      const releaseAll = Effect.forEach(prepared, (item) => item.release, { discard: true }).pipe(
+        // Only an empty folder created by this call is removed; rmdir refuses anything else.
+        Effect.zipRight(
+          createdDirectory === undefined
+            ? Effect.void
+            : Effect.ignore(attempt(() => rmdir(projectDirectory))),
+        ),
+      );
+
+      const failures = results.flatMap((result) => (Either.isLeft(result) ? [result.left] : []));
+
+      if (failures.length > 0) {
+        yield* releaseAll;
+
+        return yield* Effect.fail(failures.find((failure) => failure !== cancelled) ?? failures[0]);
+      }
+
+      yield* Effect.gen(function* () {
         yield* ensureActive;
-        yield* attempt(() => save(repository));
-      }).pipe(Effect.tapErrorCause(() => releaseReservation));
+        yield* attempt(() => save(prepared.map((item) => item.repository)));
+      }).pipe(Effect.tapErrorCause(() => releaseAll));
     }),
   );
 }

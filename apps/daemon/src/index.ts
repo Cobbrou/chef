@@ -2,16 +2,17 @@ import type { Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, readFile, unlink } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 import { openDatabase } from "@chef/database";
+import { defaultForgeHosts, projectFolderName } from "@chef/domain";
 import { decodeRequest, Response } from "@chef/protocol";
 import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
 
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
-import { RepositoryError, withRepository } from "./projects";
+import { RepositoryError, withRepositories } from "./projects";
 import { listForgeRepositories, listTools, ToolError } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -159,7 +160,12 @@ function closeServer(server: Server): Promise<void> {
   return promise;
 }
 
-const serve = (scope: Scope.CloseableScope, dataDir: string, socketPath: string) =>
+const serve = (
+  scope: Scope.CloseableScope,
+  dataDir: string,
+  socketPath: string,
+  projectsDir: string,
+) =>
   Effect.gen(function* () {
     yield* recoverSocket(socketPath);
     const database = yield* attempt(() => openDatabase(join(dataDir, "chef.sqlite")));
@@ -192,6 +198,12 @@ const serve = (scope: Scope.CloseableScope, dataDir: string, socketPath: string)
     );
 
     const store = database;
+    const home = process.env.HOME;
+    const projectsDirectory =
+      home && (projectsDir === home || projectsDir.startsWith(home + sep))
+        ? `~${projectsDir.slice(home.length)}`
+        : projectsDir;
+
     sockets.on("connection", (socket) => {
       const send = (response: Response) => {
         if (socket.readyState === socket.OPEN)
@@ -230,34 +242,50 @@ const serve = (scope: Scope.CloseableScope, dataDir: string, socketPath: string)
           let createdProjectId: string | undefined;
 
           if (command.type === "create-project") {
-            const source = command.source;
+            const name = command.name;
 
-            if (source)
+            if (command.sources.length > 0)
               yield* attempt(() =>
-                withRepository(
-                  source,
-                  async (repository) => {
-                    createdProjectId = await store.createProject(command.name, repository);
+                withRepositories(
+                  command.sources,
+                  join(projectsDir, projectFolderName(name)),
+                  async (repositories) => {
+                    createdProjectId = await store.createProject(name, repositories);
                   },
                   shutdownController.signal,
                 ),
               );
-            else createdProjectId = yield* attempt(() => store.createProject(command.name, null));
+            else createdProjectId = yield* attempt(() => store.createProject(name, []));
           } else if (command.type === "rename-project") {
             yield* attempt(() => store.renameProject(command.projectId, command.name));
-          } else if (command.type === "attach-repository") {
+          } else if (command.type === "attach-repositories") {
+            const project = (yield* attempt(() => store.snapshot())).projects.find(
+              (item) => item.id === command.projectId,
+            );
+
+            if (!project)
+              return yield* Effect.fail(new RepositoryError("This project no longer exists."));
+
             yield* attempt(() =>
-              withRepository(
-                command.source,
-                (repository) => store.attachRepository(command.projectId, repository),
+              withRepositories(
+                command.sources,
+                join(projectsDir, projectFolderName(project.name)),
+                (repositories) => store.attachRepositories(command.projectId, repositories),
                 shutdownController.signal,
               ),
             );
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));
+          } else if (command.type === "add-forge-host") {
+            const { hostname } = command.host;
+
+            if (!defaultForgeHosts.some((host) => host.hostname === hostname))
+              yield* attempt(() => store.addForgeHost(command.host));
+          } else if (command.type === "remove-forge-host") {
+            yield* attempt(() => store.removeForgeHost(command.hostname));
           }
 
-          const snapshot = yield* attempt(() => store.snapshot());
+          const snapshot = { ...(yield* attempt(() => store.snapshot())), projectsDirectory };
           const response: Response = createdProjectId
             ? { id, type: "project-created", snapshot, projectId: createdProjectId }
             : { id, type: "snapshot", snapshot };
@@ -291,6 +319,7 @@ const serve = (scope: Scope.CloseableScope, dataDir: string, socketPath: string)
                       ? cause.message
                       : "Couldn't process the request. Check the fields and try again.",
                   field: cause instanceof RepositoryError ? cause.field : undefined,
+                  sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,
                 });
               }),
             ),
@@ -337,9 +366,9 @@ const serve = (scope: Scope.CloseableScope, dataDir: string, socketPath: string)
 
 const start = Effect.gen(function* () {
   process.umask(0o077);
-  const dataDir = resolve(
-    process.env.CHEF_DATA_DIR ?? join(process.env.HOME ?? process.cwd(), ".chef"),
-  );
+  const home = process.env.HOME ?? process.cwd();
+  const dataDir = resolve(process.env.CHEF_DATA_DIR ?? join(home, ".chef"));
+  const projectsDir = resolve(process.env.CHEF_PROJECTS_DIR ?? join(home, ".chef", "projects"));
 
   yield* attempt(() => mkdir(dataDir, { recursive: true, mode: 0o700 }));
   yield* attempt(() => chmod(dataDir, 0o700));
@@ -350,7 +379,7 @@ const start = Effect.gen(function* () {
 
   const scope = yield* Scope.make();
   yield* Scope.addFinalizer(scope, Effect.orDie(releaseLock.value));
-  yield* serve(scope, dataDir, socketPath).pipe(
+  yield* serve(scope, dataDir, socketPath, projectsDir).pipe(
     Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
   );
 });

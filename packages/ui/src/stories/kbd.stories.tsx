@@ -1,0 +1,77 @@
+import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
+import { Button } from "@chef/ui/components/button";
+import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+
+const meta = {
+  title: "Primitives/Kbd",
+  component: Kbd,
+  args: { children: "Esc" },
+  argTypes: { children: { control: "text" } },
+} satisfies Meta<typeof Kbd>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Key: Story = {};
+
+export const Shortcuts: Story = {
+  render: () => (
+    <dl className="grid w-72 grid-cols-2 items-center gap-x-6 gap-y-3 text-sm">
+      <dt>Search</dt>
+      <dd className="justify-self-end">
+        <KbdGroup>
+          <Kbd>⌘</Kbd>
+          <Kbd>K</Kbd>
+        </KbdGroup>
+      </dd>
+      <dt>New document</dt>
+      <dd className="justify-self-end">
+        <KbdGroup>
+          <Kbd>⌘</Kbd>
+          <Kbd>N</Kbd>
+        </KbdGroup>
+      </dd>
+      <dt>Redo</dt>
+      <dd className="justify-self-end">
+        <KbdGroup>
+          <Kbd>⌘</Kbd>
+          <Kbd>⇧</Kbd>
+          <Kbd>Z</Kbd>
+        </KbdGroup>
+      </dd>
+      <dt>Close panel</dt>
+      <dd className="justify-self-end">
+        <Kbd>Esc</Kbd>
+      </dd>
+    </dl>
+  ),
+};
+
+export const InText: Story = {
+  render: () => (
+    <p className="text-sm text-muted-foreground">
+      Press{" "}
+      <KbdGroup>
+        <Kbd>Ctrl</Kbd>
+        <span>+</span>
+        <Kbd>B</Kbd>
+      </KbdGroup>{" "}
+      to toggle the sidebar.
+    </p>
+  ),
+};
+
+export const InButton: Story = {
+  render: () => (
+    <Button variant="outline" className="w-64 justify-start">
+      <IconMagnifyingGlass data-icon="inline-start" className="text-muted-foreground" />
+      <span className="text-muted-foreground">Search…</span>
+      <KbdGroup className="ml-auto">
+        <Kbd>⌘</Kbd>
+        <Kbd>K</Kbd>
+      </KbdGroup>
+    </Button>
+  ),
+};

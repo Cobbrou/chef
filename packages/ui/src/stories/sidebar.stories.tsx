@@ -30,7 +30,9 @@ function NavigationContent() {
   return (
     <>
       <Sidebar collapsible="icon">
-        <SidebarHeader className="p-4 font-semibold">Workshop</SidebarHeader>
+        <SidebarHeader>
+          <span className="px-2 py-2 font-semibold">Workshop</span>
+        </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
             <SidebarGroupLabel>Explorer</SidebarGroupLabel>
@@ -62,9 +64,11 @@ function NavigationContent() {
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
-        <SidebarFooter className="p-4 text-xs text-muted-foreground">Local workspace</SidebarFooter>
+        <SidebarFooter>
+          <span className="px-2 py-2 text-xs text-muted-foreground">Local workspace</span>
+        </SidebarFooter>
       </Sidebar>
-      <SidebarInset className="min-h-[460px]">
+      <SidebarInset className="min-h-115">
         <header className="flex items-center gap-3 border-b p-4">
           <SidebarTrigger aria-label="Toggle sidebar" />
           <span role="status" className="text-sm text-muted-foreground">
