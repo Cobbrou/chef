@@ -3,6 +3,7 @@ import {
   ForgeHostname,
   ForgeProvider,
   ForgeRepository,
+  ForgeStatus,
   LocalTool,
   Machine,
   Project,
@@ -17,8 +18,10 @@ export const Snapshot = Schema.Struct({
   lastProjectId: Schema.NullOr(ProjectId),
   /** Where Chef clones Repositories, abbreviated with `~` for display. */
   projectsDirectory: Schema.String,
-  /** Self-hosted forge instances added in Settings, browsed after `defaultForgeHosts`. */
-  forgeHosts: Schema.Array(ForgeHost),
+  /** Hosts signed in with gh/glab that the user turned off; every other sign-in is browsed. */
+  disabledForgeHosts: Schema.Array(ForgeHost),
+  /** Forge the repository picker opens on; null picks the first installed CLI. */
+  defaultForge: Schema.NullOr(ForgeProvider),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -49,8 +52,15 @@ export const SnapshotCommand = Schema.Union(
     sources: RepositorySources.pipe(Schema.minItems(1)),
   }),
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
-  Schema.Struct({ type: Schema.Literal("add-forge-host"), host: ForgeHost }),
-  Schema.Struct({ type: Schema.Literal("remove-forge-host"), hostname: ForgeHostname }),
+  Schema.Struct({
+    type: Schema.Literal("set-forge-host-enabled"),
+    host: ForgeHost,
+    enabled: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-default-forge"),
+    provider: Schema.NullOr(ForgeProvider),
+  }),
 );
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
@@ -84,6 +94,7 @@ export const Command = Schema.Union(
   CreateProjectCommand,
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
+  Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
 );
 
 export type Command = typeof Command.Type;
@@ -110,6 +121,7 @@ export const Response = Schema.Union(
     tools: Schema.Array(LocalTool),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("forge-repositories"), page: ForgePage }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("forge-status"), status: ForgeStatus }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("error"),

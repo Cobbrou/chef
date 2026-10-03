@@ -16,15 +16,30 @@ export const ForgeHostname = Schema.String.pipe(
   Schema.maxLength(253),
 );
 
+/** A forge instance; Settings › Forges turns hosts off by this identity. */
 export const ForgeHost = Schema.Struct({ provider: ForgeProvider, hostname: ForgeHostname });
 
 export type ForgeHost = typeof ForgeHost.Type;
 
-/** Hosts Chef always browses; Settings adds self-hosted instances after them. */
-export const defaultForgeHosts: ReadonlyArray<ForgeHost> = [
-  { provider: "github", hostname: "github.com" },
-  { provider: "gitlab", hostname: "gitlab.com" },
-];
+/** A host the user signed in to with `gh` or `glab`; `login` is null when the CLI couldn't verify it. */
+export const ForgeSignIn = Schema.Struct({
+  hostname: ForgeHostname,
+  login: Schema.NullOr(Schema.String),
+});
+
+export type ForgeSignIn = typeof ForgeSignIn.Type;
+
+/**
+ * What a forge's CLI reports: `missing` when it isn't installed, `unavailable`
+ * when it ran but its sign-ins couldn't be read (too old, timed out).
+ */
+export const ForgeStatus = Schema.Struct({
+  provider: ForgeProvider,
+  cli: Schema.Literal("installed", "missing", "unavailable"),
+  signIns: Schema.Array(ForgeSignIn),
+});
+
+export type ForgeStatus = typeof ForgeStatus.Type;
 
 export const Repository = Schema.Struct({
   id: Schema.UUID,

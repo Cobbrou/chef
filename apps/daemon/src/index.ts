@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import { join, resolve, sep } from "node:path";
 
 import { openDatabase } from "@chef/database";
-import { defaultForgeHosts, projectFolderName } from "@chef/domain";
+import { projectFolderName } from "@chef/domain";
 import { decodeRequest, Response } from "@chef/protocol";
 import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
@@ -13,7 +13,7 @@ import { WebSocketServer, type RawData } from "ws";
 
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
-import { listForgeRepositories, listTools, ToolError } from "./tools";
+import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
 
@@ -224,15 +224,28 @@ const serve = (
           const request = decodeRequest(yield* payload);
           const command = request.command;
 
-          if (command.type === "tools" || command.type === "forge-repositories") {
-            const response: Response =
-              command.type === "tools"
-                ? { id, type: "tools", tools: yield* attempt(listTools) }
-                : {
-                    id,
-                    type: "forge-repositories",
-                    page: yield* attempt(() => listForgeRepositories(command.query)),
-                  };
+          if (
+            command.type === "tools" ||
+            command.type === "forge-repositories" ||
+            command.type === "forge-status"
+          ) {
+            const response: Response = yield* Match.value(command).pipe(
+              Match.withReturnType<Effect.Effect<Response, unknown>>(),
+              Match.when({ type: "tools" }, () =>
+                attempt(listTools).pipe(Effect.map((tools) => ({ id, type: "tools", tools }))),
+              ),
+              Match.when({ type: "forge-status" }, ({ provider }) =>
+                attempt(() => forgeStatus(provider)).pipe(
+                  Effect.map((status) => ({ id, type: "forge-status", status })),
+                ),
+              ),
+              Match.when({ type: "forge-repositories" }, ({ query }) =>
+                attempt(() => listForgeRepositories(query)).pipe(
+                  Effect.map((page) => ({ id, type: "forge-repositories", page })),
+                ),
+              ),
+              Match.exhaustive,
+            );
 
             send(response);
 
@@ -276,13 +289,10 @@ const serve = (
             );
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));
-          } else if (command.type === "add-forge-host") {
-            const { hostname } = command.host;
-
-            if (!defaultForgeHosts.some((host) => host.hostname === hostname))
-              yield* attempt(() => store.addForgeHost(command.host));
-          } else if (command.type === "remove-forge-host") {
-            yield* attempt(() => store.removeForgeHost(command.hostname));
+          } else if (command.type === "set-forge-host-enabled") {
+            yield* attempt(() => store.setForgeHostEnabled(command.host, command.enabled));
+          } else if (command.type === "set-default-forge") {
+            yield* attempt(() => store.setDefaultForge(command.provider));
           }
 
           const snapshot = { ...(yield* attempt(() => store.snapshot())), projectsDirectory };

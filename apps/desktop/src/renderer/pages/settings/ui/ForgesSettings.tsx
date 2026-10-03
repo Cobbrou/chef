@@ -1,9 +1,14 @@
-import { IconTrashCanSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCanSimple";
-import { defaultForgeHosts, ForgeHostname, type ForgeProvider } from "@chef/domain";
+import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
+import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
+import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
+import { IconStar } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStar";
+import type { ForgeHost, ForgeProvider, ForgeStatus } from "@chef/domain";
+import type { SnapshotCommand } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
-import { Input } from "@chef/ui/components/input";
-import { Schema } from "effect";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { Spinner } from "@chef/ui/components/spinner";
+import { Switch } from "@chef/ui/components/switch";
+import { Toggle } from "@chef/ui/components/toggle";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { RepositoryIcon } from "../../../entities/repository";
@@ -11,44 +16,118 @@ import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 
 const forges = [
-  { provider: "github", title: "GitHub", cli: "gh", example: "github.example.com" },
-  { provider: "gitlab", title: "GitLab", cli: "glab", example: "gitlab.example.com" },
+  { provider: "github", title: "GitHub", cli: "gh" },
+  { provider: "gitlab", title: "GitLab", cli: "glab" },
 ] as const;
 
-const isHostname = Schema.is(ForgeHostname);
+/** A forge CLI's report, or why it couldn't be asked. */
+type StatusLoad = ForgeStatus | { cli: "failed"; message: string };
 
-/** Accepts a bare hostname or a pasted URL and keeps only its hostname. */
-function parseHostname(input: string): string | undefined {
-  const trimmed = input.trim().toLowerCase();
+const defaultChoices = [
+  { value: null, label: "Automatic" },
+  { value: "github", label: "GitHub" },
+  { value: "gitlab", label: "GitLab" },
+] as const;
 
-  if (!trimmed) return undefined;
-
-  try {
-    const hostname = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`).hostname;
-
-    return isHostname(hostname) ? hostname : undefined;
-  } catch {
-    return undefined;
-  }
-}
+const code = (text: string) => <code className="rounded bg-muted px-1 font-mono">{text}</code>;
 
 export function ForgesSettings() {
   const { view } = useDesktopState();
+  const [statuses, setStatuses] = useState<Partial<Record<ForgeProvider, StatusLoad>>>({});
+  const generation = useRef(0);
+
+  // Each CLI answers on its own: gh in about a second, glab after checking every host.
+  const refresh = useCallback(() => {
+    const request = ++generation.current;
+    setStatuses({});
+
+    for (const { provider } of forges)
+      void desktop.forgeStatus(provider).then(
+        (status) => {
+          if (request === generation.current)
+            setStatuses((current) => ({ ...current, [provider]: status }));
+        },
+        (failure) => {
+          if (request === generation.current)
+            setStatuses((current) => ({
+              ...current,
+              [provider]: { cli: "failed", message: userMessage(failure) },
+            }));
+        },
+      );
+  }, []);
+
+  useEffect(() => {
+    refresh();
+
+    return () => {
+      generation.current++;
+    };
+  }, [refresh]);
 
   if (view.status !== "ready") return null;
-  const hosts = [...defaultForgeHosts, ...view.snapshot.forgeHosts];
+  const { defaultForge, disabledForgeHosts } = view.snapshot;
+  const checking = forges.some(({ provider }) => statuses[provider] === undefined);
+
+  async function save(command: SnapshotCommand) {
+    try {
+      await desktop.request(command);
+    } catch (failure) {
+      toast.error(userMessage(failure));
+    }
+  }
 
   return (
     <SettingsPage
       title="Forges"
-      description="Hosts Chef browses when you add repositories. Each one uses its CLI’s sign-in; Chef never stores a token."
+      description="Chef browses the hosts you signed in to with gh and glab. It reuses their sign-in and never stores a token."
+      actions={
+        <Button type="button" variant="outline" size="sm" disabled={checking} onClick={refresh}>
+          <IconArrowRotateClockwise aria-hidden="true" />
+          Refresh forges
+        </Button>
+      }
     >
+      <SettingsSection title="Default">
+        <div className={settingsCard}>
+          <SettingsRow
+            icon={<IconStar />}
+            title="Default forge"
+            description="Where the repository picker opens. Automatic picks the first installed CLI."
+          >
+            <div
+              role="group"
+              aria-label="Default forge"
+              className="flex shrink-0 gap-0.5 rounded-lg border bg-background p-0.5"
+            >
+              {defaultChoices.map(({ value, label }) => (
+                <Toggle
+                  key={label}
+                  size="sm"
+                  pressed={defaultForge === value}
+                  disabled={value !== null && statuses[value]?.cli === "missing"}
+                  onPressedChange={() => {
+                    if (defaultForge !== value)
+                      void save({ type: "set-default-forge", provider: value });
+                  }}
+                >
+                  {label}
+                </Toggle>
+              ))}
+            </div>
+          </SettingsRow>
+        </div>
+      </SettingsSection>
+
       {forges.map((forge) => (
         <ForgeSection
           key={forge.provider}
           {...forge}
-          hosts={hosts.filter((host) => host.provider === forge.provider)}
-          taken={hosts}
+          status={statuses[forge.provider]}
+          disabled={disabledForgeHosts}
+          onEnabledChange={(host, enabled) =>
+            void save({ type: "set-forge-host-enabled", host, enabled })
+          }
         />
       ))}
     </SettingsPage>
@@ -59,131 +138,93 @@ function ForgeSection({
   provider,
   title,
   cli,
-  example,
-  hosts,
-  taken,
+  status,
+  disabled,
+  onEnabledChange,
 }: {
   provider: ForgeProvider;
   title: string;
   cli: string;
-  example: string;
-  hosts: ReadonlyArray<{ provider: ForgeProvider; hostname: string }>;
-  taken: ReadonlyArray<{ provider: ForgeProvider; hostname: string }>;
+  status: StatusLoad | undefined;
+  disabled: ReadonlyArray<ForgeHost>;
+  onEnabledChange(host: ForgeHost, enabled: boolean): void;
 }) {
-  const [draft, setDraft] = useState("");
-  const [error, setError] = useState<string>();
-  const [pending, setPending] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const errorId = useId();
-  const helpId = useId();
-
-  function fail(message: string) {
-    setError(message);
-    input.current?.focus();
-  }
-
-  async function add(event: FormEvent) {
-    event.preventDefault();
-    const hostname = parseHostname(draft);
-
-    if (!hostname) return fail(`Enter a hostname like ${example}.`);
-    const existing = taken.find((host) => host.hostname === hostname);
-
-    if (existing)
-      return fail(
-        existing.provider === provider
-          ? `${hostname} is already in the list.`
-          : `${hostname} is already a ${existing.provider === "github" ? "GitHub" : "GitLab"} host.`,
-      );
-
-    setPending(true);
-
-    try {
-      await desktop.request({ type: "add-forge-host", host: { provider, hostname } });
-      setDraft("");
-      setError(undefined);
-    } catch (failure) {
-      fail(userMessage(failure));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function remove(hostname: string) {
-    try {
-      await desktop.request({ type: "remove-forge-host", hostname });
-      input.current?.focus();
-    } catch (failure) {
-      toast.error(userMessage(failure));
-    }
-  }
+  const notice = (icon: ReactNode, heading: string, description: ReactNode) => (
+    <SettingsRow icon={icon} title={heading} description={description} />
+  );
 
   return (
     <SettingsSection
       title={title}
-      description={`Repositories are listed through ${cli} on every host below.`}
+      description={`Hosts signed in with ${cli}. Turn one off to leave it out of the repository picker.`}
     >
       <div className={settingsCard}>
-        <ul aria-label={`${title} hosts`} className="divide-y">
-          {hosts.map(({ hostname }) => {
-            const custom = !defaultForgeHosts.some((host) => host.hostname === hostname);
-
-            return (
-              <li key={hostname}>
-                <SettingsRow
-                  icon={<RepositoryIcon repository={{ provider, avatarUrl: null }} />}
-                  title={hostname}
-                  description={custom ? "Self-hosted" : "Default"}
-                >
-                  {custom && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Remove ${hostname}`}
-                      onClick={() => void remove(hostname)}
-                    >
-                      <IconTrashCanSimple aria-hidden="true" />
-                    </Button>
-                  )}
-                </SettingsRow>
-              </li>
-            );
-          })}
-        </ul>
-        <form onSubmit={(event) => void add(event)} className="space-y-2 px-4 py-3">
-          <div className="flex gap-2">
-            <Input
-              ref={input}
-              aria-label={`${title} host`}
-              aria-describedby={error ? errorId : helpId}
-              aria-invalid={Boolean(error)}
-              value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setError(undefined);
-              }}
-              placeholder={example}
-              className="min-w-0"
-            />
-            <Button type="submit" variant="outline" disabled={pending || !draft.trim()}>
-              Add host
-            </Button>
+        {status === undefined && (
+          <div role="status">
+            {notice(<Spinner />, `Checking ${cli}…`, "Reading the hosts you signed in to.")}
           </div>
-          {error ? (
-            <p id={errorId} role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          ) : (
-            <p id={helpId} className="text-xs text-muted-foreground">
-              Sign in first with{" "}
-              <code className="rounded bg-muted px-1 font-mono">
-                {cli} auth login --hostname {example}
-              </code>
-              .
-            </p>
+        )}
+
+        {status?.cli === "missing" &&
+          notice(
+            <IconCircleDotted />,
+            `${cli} isn’t installed`,
+            <>
+              Install the {title} CLI, sign in with {code(`${cli} auth login`)}, then refresh.
+            </>,
           )}
-        </form>
+
+        {(status?.cli === "unavailable" || status?.cli === "failed") &&
+          notice(
+            <IconExclamationTriangle />,
+            `Couldn’t read your ${cli} sign-ins`,
+            status.cli === "failed" ? status.message : `Update ${cli}, then refresh.`,
+          )}
+
+        {status?.cli === "installed" &&
+          status.signIns.length === 0 &&
+          notice(
+            <IconCircleDotted />,
+            "Not signed in",
+            <>Sign in with {code(`${cli} auth login`)} in a terminal, then refresh.</>,
+          )}
+
+        {status?.cli === "installed" && status.signIns.length > 0 && (
+          <ul aria-label={`${title} hosts`} className="divide-y">
+            {status.signIns.map(({ hostname, login }) => {
+              const enabled = !disabled.some(
+                (host) => host.provider === provider && host.hostname === hostname,
+              );
+
+              return (
+                <li key={hostname}>
+                  <SettingsRow
+                    icon={<RepositoryIcon repository={{ provider, avatarUrl: null }} />}
+                    title={hostname}
+                    description={
+                      login ? (
+                        `Signed in as ${login}`
+                      ) : (
+                        <>
+                          Couldn’t verify this sign-in. Run{" "}
+                          {code(`${cli} auth login --hostname ${hostname}`)}.
+                        </>
+                      )
+                    }
+                  >
+                    <Switch
+                      aria-label={`Browse ${hostname}`}
+                      checked={enabled}
+                      onCheckedChange={(checked) =>
+                        onEnabledChange({ provider, hostname }, checked)
+                      }
+                    />
+                  </SettingsRow>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     </SettingsSection>
   );

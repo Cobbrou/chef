@@ -655,6 +655,120 @@ test("Settings probes genuine available and missing tools without depending on u
         .getByRole("article", { name: "git", exact: true })
         .getByText("Installed", { exact: true }),
     ).toBeVisible();
+
+    // Forges says which CLI is missing instead of listing hosts it can't browse.
+    await window.getByRole("link", { name: "Forges", exact: true }).click();
+
+    for (const cli of ["gh", "glab"])
+      await expect(window.getByText(`${cli} isn’t installed`, { exact: true })).toBeVisible();
+
+    await expect(
+      window
+        .getByRole("group", { name: "Default forge", exact: true })
+        .getByRole("button", { name: "GitLab", exact: true }),
+    ).toBeDisabled();
+  });
+});
+
+test("Forges lists gh and glab sign-ins, turns hosts off and sets the picker's default forge", async () => {
+  await withDesktop(async (desktop) => {
+    for (const cli of ["gh", "glab"]) {
+      try {
+        execFileSync(cli, ["--version"]);
+      } catch {
+        throw new Error(`The desktop test requires a real ${cli} executable`);
+      }
+    }
+
+    // glab verifies its stored token and lists projects through this API; the gh host never resolves.
+    const api = createServer((request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify(request.url === "/api/v4/user" ? { id: 1, username: "ada" } : []),
+      );
+    });
+
+    api.listen(0, "127.0.0.1");
+    await once(api, "listening");
+
+    try {
+      const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
+        api.address(),
+      );
+
+      await mkdir(path.join(desktop.directory, "gh"));
+      await writeFile(
+        path.join(desktop.directory, "gh", "hosts.yml"),
+        "ghe.invalid:\n  users:\n    bob:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: bob\n",
+      );
+
+      await mkdir(path.join(desktop.directory, "glab"));
+      await writeFile(
+        path.join(desktop.directory, "glab", "config.yml"),
+        `hosts:\n  gitlab.fixture.test:\n    token: glpat-fixture00000000000\n    api_protocol: http\n    api_host: 127.0.0.1:${port}\n`,
+        { mode: 0o600 },
+      );
+
+      const window = await desktop.launch();
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Forges", exact: true }).click();
+
+      const hosts = (forge: string) =>
+        window.getByRole("list", { name: `${forge} hosts`, exact: true }).getByRole("listitem");
+
+      await expect(hosts("GitLab")).toHaveCount(1);
+      await expect(hosts("GitLab")).toContainText("gitlab.fixture.testSigned in as ada");
+      // glab always reports gitlab.com; without a stored token it isn't a sign-in.
+      await expect(hosts("GitHub")).toHaveCount(1);
+      await expect(hosts("GitHub")).toContainText("ghe.invalidCouldn’t verify this sign-in.");
+      await expect(window.getByRole("button", { name: "Add host" })).toHaveCount(0);
+
+      await window
+        .getByRole("group", { name: "Default forge", exact: true })
+        .getByRole("button", { name: "GitLab", exact: true })
+        .click();
+
+      const openPicker = async () => {
+        await window.evaluate(() => {
+          location.hash = "#/";
+        });
+
+        await window.getByRole("button", { name: "Add project", exact: true }).click();
+
+        return window.getByRole("dialog", { name: "Add project", exact: true });
+      };
+
+      let drawer = await openPicker();
+
+      await expect(drawer.getByRole("button", { name: "GitLab", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+
+      await expect(
+        drawer.getByText("No repositories on gitlab.fixture.test for this account."),
+      ).toBeVisible();
+
+      await drawer.getByRole("button", { name: "Close", exact: true }).click();
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Forges", exact: true }).click();
+      const browse = window.getByRole("switch", { name: "Browse gitlab.fixture.test" });
+      await browse.click();
+
+      await expect(browse).not.toBeChecked();
+
+      await window.reload();
+
+      await expect(browse).not.toBeChecked();
+
+      drawer = await openPicker();
+
+      await expect(
+        drawer.getByText("Every GitLab host is turned off in Settings › Forges."),
+      ).toBeVisible();
+    } finally {
+      api.close();
+    }
   });
 });
 

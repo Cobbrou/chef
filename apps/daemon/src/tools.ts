@@ -1,9 +1,17 @@
 import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 
-import { ForgeRepository, type LocalTool } from "@chef/domain";
+import {
+  ForgeHostname,
+  ForgeRepository,
+  type ForgeProvider,
+  type ForgeSignIn,
+  type ForgeStatus,
+  type LocalTool,
+} from "@chef/domain";
 import type { ForgePage, ForgeQuery } from "@chef/protocol";
-import { Effect, type ParseResult, Schema } from "effect";
+import { Effect, Option, type ParseResult, Schema } from "effect";
 
 import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
 
@@ -196,5 +204,165 @@ export function repositoryFromForge(
           `projects/${encodeURIComponent(fullName)}`,
           1500,
         ).pipe(Effect.map((repository) => gitlabRepository(repository, url.hostname))),
+  );
+}
+
+const isHostname = Schema.is(ForgeHostname);
+
+const CliOutput = Schema.Struct({ stdout: Schema.String, stderr: Schema.String });
+
+const cliOutput = Schema.decodeUnknownOption(CliOutput);
+
+type AuthStatus =
+  | { type: "missing" }
+  | { type: "unavailable" }
+  | { type: "output"; stdout: string; stderr: string };
+
+const timedOut = Schema.is(Schema.Struct({ killed: Schema.Literal(true) }));
+
+/**
+ * Runs an `auth status` command. glab exits non-zero when any host fails to
+ * authenticate but still reports every host, so a failure's output is kept.
+ */
+function authStatus(
+  cli: "gh" | "glab",
+  args: ReadonlyArray<string>,
+  timeout: number,
+): Effect.Effect<AuthStatus> {
+  return attempt(() =>
+    execute(cli, args, {
+      encoding: "utf8",
+      timeout,
+      maxBuffer: 1024 * 1024,
+      // Without --all, older glab checks only the host of the working directory's remote.
+      cwd: tmpdir(),
+      env: { ...process.env, GH_PROMPT_DISABLED: "1", GLAB_CHECK_UPDATE: "false", NO_COLOR: "1" },
+    }),
+  ).pipe(
+    Effect.map(({ stdout, stderr }): AuthStatus => ({ type: "output", stdout, stderr })),
+    Effect.catchAll((cause) =>
+      Effect.succeed<AuthStatus>(
+        hasErrorCode(cause, "ENOENT")
+          ? { type: "missing" }
+          : timedOut(cause)
+            ? { type: "unavailable" }
+            : Option.match(cliOutput(cause), {
+                onNone: () => ({ type: "unavailable" }),
+                onSome: (output) => ({ type: "output", ...output }),
+              }),
+      ),
+    ),
+  );
+}
+
+const GitHubAuthStatus = Schema.parseJson(
+  Schema.Struct({
+    hosts: Schema.Record({
+      key: Schema.String,
+      value: Schema.Array(
+        Schema.Struct({
+          state: Schema.String,
+          active: Schema.Boolean,
+          login: Schema.optional(Schema.String),
+        }),
+      ),
+    }),
+  }),
+);
+
+/** Reads `gh auth status --json hosts`, keeping the active account of each host. */
+function githubSignIns(stdout: string): Option.Option<ReadonlyArray<ForgeSignIn>> {
+  return Schema.decodeUnknownOption(GitHubAuthStatus)(stdout).pipe(
+    Option.map(({ hosts }) =>
+      Object.entries(hosts).flatMap(([host, accounts]): ReadonlyArray<ForgeSignIn> => {
+        const hostname = host.toLowerCase();
+        const account = accounts.find((item) => item.active) ?? accounts[0];
+
+        return account && isHostname(hostname)
+          ? [{ hostname, login: account.state === "success" ? (account.login ?? null) : null }]
+          : [];
+      }),
+    ),
+  );
+}
+
+const ansiEscape = new RegExp(String.raw`\u001b\[[0-9;]*m`, "g");
+
+/**
+ * Reads the text of `glab auth status`, which has no JSON output yet
+ * (https://gitlab.com/gitlab-org/cli/-/work_items/8576): each host is
+ * an unindented line followed by indented details, including
+ * `Logged in to <host> as <user> (<source>)` on success. glab always lists
+ * gitlab.com, so hosts without a stored token are skipped. Output naming no
+ * host and not saying none is configured is unreadable.
+ */
+function gitlabSignIns(output: string): Option.Option<ReadonlyArray<ForgeSignIn>> {
+  const text = output.replace(ansiEscape, "");
+  const hosts: Array<{ hostname: string; login: string | null; token: boolean }> = [];
+  let current: (typeof hosts)[number] | undefined;
+
+  for (const line of text.split("\n")) {
+    if (!/^\s/.test(line)) {
+      const hostname = line.trim().toLowerCase();
+      current = isHostname(hostname) ? { hostname, login: null, token: true } : undefined;
+
+      if (current) hosts.push(current);
+    } else if (current) {
+      const login = / Logged in to (\S+) as (\S+) \(/.exec(line);
+
+      if (login?.[1] === current.hostname) current.login = login[2] ?? null;
+      if (line.includes("No token found")) current.token = false;
+    }
+  }
+
+  if (hosts.length === 0 && !text.includes("no GitLab instances have been authenticated"))
+    return Option.none();
+
+  return Option.some(
+    hosts.filter((host) => host.token).map(({ hostname, login }) => ({ hostname, login })),
+  );
+}
+
+function forgeStatusFrom(
+  provider: ForgeProvider,
+  status: AuthStatus,
+  read: (output: { stdout: string; stderr: string }) => Option.Option<ReadonlyArray<ForgeSignIn>>,
+): ForgeStatus {
+  if (status.type !== "output") return { provider, cli: status.type, signIns: [] };
+
+  return Option.match(read(status), {
+    onNone: () => ({ provider, cli: "unavailable", signIns: [] }),
+    onSome: (signIns) => ({ provider, cli: "installed", signIns }),
+  });
+}
+
+/** Whether a forge's CLI is installed and which hosts it is signed in to. */
+export function forgeStatus(provider: ForgeProvider): Promise<ForgeStatus> {
+  if (provider === "github")
+    return runPromise(
+      authStatus("gh", ["auth", "status", "--json", "hosts"], 15000).pipe(
+        Effect.map((status) =>
+          forgeStatusFrom(provider, status, ({ stdout }) => githubSignIns(stdout)),
+        ),
+      ),
+    );
+
+  // glab checks hosts one after another, up to 30 s each.
+  const glabStatus = (args: ReadonlyArray<string>) => authStatus("glab", args, 45000);
+
+  return runPromise(
+    glabStatus(["auth", "status", "--all"]).pipe(
+      // Older glab has no --all and checks every host by default.
+      Effect.flatMap((status) =>
+        status.type === "output" && status.stderr.includes("unknown flag: --all")
+          ? glabStatus(["auth", "status"])
+          : Effect.succeed(status),
+      ),
+      Effect.map((status) =>
+        forgeStatusFrom(provider, status, ({ stdout, stderr }) =>
+          gitlabSignIns(`${stdout}\n${stderr}`),
+        ),
+      ),
+    ),
   );
 }
