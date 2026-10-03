@@ -10,3 +10,4 @@ playwright-report/
 test-results/
 .turbo/
 out/
+.e2e/

@@ -20,6 +20,14 @@ Pour un smoke interactif isolé sous Xvfb, fournir aussi `XDG_SESSION_TYPE=x11` 
 
 Le smoke natif choisit réellement un dossier puis annule un second choix pour vérifier la conservation du brouillon. Si le portail de la session hôte ne cible pas Xvfb, l’option Electron `--xdg-portal-required-version=999` force le sélecteur GTK/KDE ; adapter sa taille à l’affichage isolé plutôt que remplacer le dialogue par un mock. Vérifier aussi clavier/Escape/restitution du focus, zoom 200 %, mouvement réduit et fermeture d’un tiroir pendant un vrai clone suivie d’une autre navigation. Les smokes forge utilisent les CLI réels et des lectures/clones sans écriture distante ; ne pas exposer noms de dépôts privés ou jetons dans les captures, et signaler explicitement une authentification absente plutôt que simuler son succès.
 
+## Seam agentique : e2e sur le desktop packagé
+
+[e2e](https://github.com/tester-army/e2e) pilote le même desktop packagé avec des objectifs en langage naturel (`agent.act`, `agent.assert`) et des locators déterministes dans un même test. La suite vit dans `apps/desktop/e2e/*.e2e.ts`, distincte des scénarios Playwright de `tests/`, et se lance avec `bun run test:agentic` (package puis `e2e run`). Utiliser le binaire du workspace : `bunx e2e` peut résoudre une autre version du runner.
+
+Le moteur web de e2e refusant les URL `file:`, `e2e/serve-renderer.mjs` sert le renderer construit sur une boucle locale et le fournisseur `chefDesktop()` (`e2e/chef-desktop.ts`) lance, pour chaque tentative, une copie relocalisée du package avec son propre `CHEF_DATA_DIR`, profil Electron et daemon. Le moteur s'attache à la fenêtre Chef par CDP, via un relais qui complète l'identifiant du contexte par défaut qu'Electron omet, puis y ouvre le renderer : le preload et l'IPC restent ceux du produit. `app.restart()` et `app.clearState()` ne sont pas disponibles (fermer la page quitte Chef) ; une nouvelle tentative repart d'un desktop neuf.
+
+Les étapes agent exigent `ANTHROPIC_API_KEY` ; marquer ces tests `{ tags: ["agent"] }` et vérifier leur résultat par une assertion déterministe quand l'UI l'expose. `--exclude-tag agent` lance le reste sans modèle, comme la CI quand le secret est absent (pull requests de forks). Rapport, traces et captures sont dans `apps/desktop/.e2e/`, publiés en artefact par le workflow `e2e`.
+
 ## Seam UI : les stories du package partagé
 
 Le [ticket UI initial](https://github.com/Romariin/chef-new/issues/19) retient Storybook React/Vite comme consommateur des exports publics de `@chef/ui`, avec les vrais composants Base UI et le CSS Tailwind partagé. Les fonctions `play` servent à la démonstration interactive et aux tests via l'addon Vitest en mode navigateur Playwright/Chromium. Il n'y a pas de seconde suite DOM simulée ni de daemon à lancer pour ce seam.
