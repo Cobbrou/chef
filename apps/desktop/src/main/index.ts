@@ -155,19 +155,24 @@ async function requestDaemon(command: Command): Promise<Reply> {
   const client = await ensureConnected();
   const { promise, resolve, reject } = Promise.withResolvers<Reply>();
   const id = randomUUID();
-  const timer = setTimeout(
-    () => {
-      pending.delete(id);
-      client.terminate();
-      reject(new Error("The local service isn't responding"));
-    },
-    (command.type === "create-project" || command.type === "attach-repository") &&
-      command.source?.type === "clone"
-      ? 180000
+  const clones =
+    command.type === "create-project" || command.type === "attach-repositories"
+      ? command.sources.filter((source) => source.type === "clone").length
+      : 0;
+
+  // The daemon clones three at a time, each bounded to 120 s.
+  const timeout =
+    clones > 0
+      ? 60000 + 120000 * Math.ceil(clones / 3)
       : command.type === "forge-repositories"
         ? 30000
-        : 10000,
-  );
+        : 10000;
+
+  const timer = setTimeout(() => {
+    pending.delete(id);
+    client.terminate();
+    reject(new Error("The local service isn't responding"));
+  }, timeout);
 
   pending.set(id, { resolve, reject, timer });
   const request: Request = { id, command };

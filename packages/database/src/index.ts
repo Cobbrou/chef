@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import { Machine, Project, ProjectId, Repository, RepositoryLocation } from "@chef/domain";
+import {
+  ForgeHost,
+  Machine,
+  Project,
+  ProjectId,
+  Repository,
+  RepositoryLocation,
+} from "@chef/domain";
 import { SqlClient } from "@effect/sql";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Effect, Exit, ManagedRuntime, Runtime, Schema } from "effect";
@@ -10,11 +17,18 @@ export interface Database {
     machine: Machine;
     projects: ReadonlyArray<Project>;
     lastProjectId: string | null;
+    forgeHosts: ReadonlyArray<ForgeHost>;
   }>;
-  createProject(name: string, repository: RepositoryLocation | null): Promise<string>;
+  createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
-  attachRepository(projectId: string, repository: RepositoryLocation): Promise<void>;
+  attachRepositories(
+    projectId: string,
+    repositories: ReadonlyArray<RepositoryLocation>,
+  ): Promise<void>;
   selectProject(projectId: string | null): Promise<void>;
+  /** Keeps the first provider recorded for a hostname. */
+  addForgeHost(host: ForgeHost): Promise<void>;
+  removeForgeHost(hostname: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -66,6 +80,12 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
           yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
+          yield* sql`CREATE TABLE IF NOT EXISTS forge_hosts (
+          hostname TEXT PRIMARY KEY,
+          provider TEXT NOT NULL,
+          added_at INTEGER NOT NULL
+        )`;
+
           yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
         }),
       );
@@ -115,6 +135,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           const [navigation] =
             yield* sql`SELECT project_id AS lastProjectId FROM navigation WHERE singleton = 1`;
 
+          const forgeHosts =
+            yield* sql`SELECT provider, hostname FROM forge_hosts ORDER BY added_at, hostname`;
+
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
             projects: Schema.decodeUnknownSync(Schema.Array(Project))(
@@ -126,10 +149,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             lastProjectId: Schema.decodeUnknownSync(
               Schema.Struct({ lastProjectId: Schema.NullOr(ProjectId) }),
             )(navigation).lastProjectId,
+            forgeHosts: Schema.decodeUnknownSync(Schema.Array(ForgeHost))(forgeHosts),
           };
         }),
       ),
-    createProject: (name, repository) =>
+    createProject: (name, repositories) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -138,7 +162,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               yield* sql`INSERT INTO projects (id, name) VALUES (${id}, ${name.trim()})`;
 
-              if (repository) yield* insertRepository(id, repository);
+              for (const repository of repositories) yield* insertRepository(id, repository);
             }),
           );
 
@@ -155,7 +179,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           if (rows.length === 0) return yield* Effect.fail(new Error("Projet introuvable"));
         }),
       ),
-    attachRepository: (projectId, repository) =>
+    attachRepositories: (projectId, repositories) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -164,7 +188,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               const projects = yield* sql`SELECT id FROM projects WHERE id = ${projectId}`;
 
               if (projects.length === 0) return yield* Effect.fail(new Error("Projet introuvable"));
-              yield* insertRepository(projectId, repository);
+              for (const repository of repositories) yield* insertRepository(projectId, repository);
             }),
           );
         }),
@@ -185,6 +209,21 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`UPDATE navigation SET project_id = ${projectId} WHERE singleton = 1`;
             }),
           );
+        }),
+      ),
+    addForgeHost: ({ provider, hostname }) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO forge_hosts (hostname, provider, added_at)
+          VALUES (${hostname}, ${provider}, ${Date.now()}) ON CONFLICT(hostname) DO NOTHING`;
+        }),
+      ),
+    removeForgeHost: (hostname) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM forge_hosts WHERE hostname = ${hostname}`;
         }),
       ),
     close: () => runtime.dispose(),

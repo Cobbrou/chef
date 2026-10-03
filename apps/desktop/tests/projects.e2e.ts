@@ -1,7 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { constants } from "node:fs";
-import { access, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { constants, writeFileSync } from "node:fs";
+import {
+  access,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,11 +19,17 @@ import { pathToFileURL } from "node:url";
 
 import { test, expect } from "@playwright/test";
 import { Schema } from "effect";
-import { _electron as electron, type ElectronApplication, type Page } from "playwright";
+import {
+  _electron as electron,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from "playwright";
 
 interface DesktopFixture {
   directory: string;
   dataDirectory: string;
+  projectsDirectory: string;
   launch(environment?: Record<string, string>): Promise<Page>;
   close(): Promise<void>;
   stopDaemon(): Promise<void>;
@@ -32,8 +48,10 @@ function killIfRunning(pid: number): void {
 }
 
 async function withDesktop(run: (fixture: DesktopFixture) => Promise<void>): Promise<void> {
-  const directory = await mkdtemp(path.join(tmpdir(), "chef-projects-e2e-"));
+  // Chef reports canonical paths; macOS tmpdir is a symlink into /private.
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-projects-e2e-")));
   const dataDirectory = path.join(directory, "data");
+  const projectsDirectory = path.join(directory, "projects");
   const packageName = `Chef-${process.platform}-${process.arch}`;
   const packageDirectory = path.join(directory, packageName);
   const executable =
@@ -88,6 +106,7 @@ async function withDesktop(run: (fixture: DesktopFixture) => Promise<void>): Pro
     await run({
       directory,
       dataDirectory,
+      projectsDirectory,
       launch: async (environment = {}) => {
         const env: Record<string, string> = {};
 
@@ -96,6 +115,13 @@ async function withDesktop(run: (fixture: DesktopFixture) => Promise<void>): Pro
         }
 
         env.CHEF_DATA_DIR = dataDirectory;
+        env.CHEF_PROJECTS_DIR = projectsDirectory;
+        // The drawer browses forges on open; keep the user's accounts out of the run.
+        env.GH_CONFIG_DIR = path.join(directory, "gh");
+        env.GLAB_CONFIG_DIR = path.join(directory, "glab");
+        delete env.GH_TOKEN;
+        delete env.GITHUB_TOKEN;
+        delete env.GITLAB_TOKEN;
 
         delete env.ELECTRON_RENDERER_URL;
         delete env.ELECTRON_RUN_AS_NODE;
@@ -207,6 +233,16 @@ test("legacy Project migrates its repository without changing name, identity or 
   });
 });
 
+async function pickSource(drawer: Locator, source: "Local" | "URL", value: string): Promise<void> {
+  await drawer
+    .getByRole("group", { name: "Repository source" })
+    .getByRole("button", { name: source, exact: true })
+    .click();
+
+  await drawer.getByLabel(source === "Local" ? "Repository path" : "Git URL").fill(value);
+  await drawer.getByRole("button", { name: "Add", exact: true }).click();
+}
+
 async function createLocalProject(window: Page, name: string, repository: string): Promise<void> {
   await window.evaluate(() => {
     location.hash = "/settings/projects";
@@ -214,18 +250,27 @@ async function createLocalProject(window: Page, name: string, repository: string
 
   await window.getByRole("button", { name: "New project", exact: true }).click();
   const drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-  await drawer.getByRole("button", { name: "Local", exact: true }).click();
+  await pickSource(drawer, "Local", repository);
   await drawer.getByLabel("Project name").fill(name);
-  await drawer.getByLabel("Git repository path").fill(repository);
   await drawer.getByRole("button", { name: "Create project", exact: true }).click();
 }
 
-async function attachLocalRepository(window: Page, repository: string): Promise<void> {
+async function attachLocalRepositories(
+  window: Page,
+  repositories: ReadonlyArray<string>,
+): Promise<void> {
   await window.getByRole("button", { name: "Add repository", exact: true }).click();
   const drawer = window.getByRole("dialog", { name: "Edit project", exact: true });
-  await drawer.getByRole("button", { name: "Local", exact: true }).click();
-  await drawer.getByLabel("Git repository path").fill(repository);
-  await drawer.getByRole("button", { name: "Attach repository", exact: true }).click();
+
+  for (const repository of repositories) await pickSource(drawer, "Local", repository);
+
+  await drawer
+    .getByRole("button", {
+      name:
+        repositories.length === 1 ? "Add repository" : `Add ${repositories.length} repositories`,
+      exact: true,
+    })
+    .click();
 
   await expect(drawer).toBeHidden();
 }
@@ -251,7 +296,9 @@ test("local Projects retain renamed groups and multiple repositories without mov
       const drawer = window.getByRole("dialog", { name: "Add project", exact: true });
 
       await expect(drawer.getByRole("alert")).toBeVisible();
-      await expect(drawer.getByLabel("Git repository path")).toBeFocused();
+      await expect(
+        drawer.getByRole("list", { name: "Selected repositories" }).getByRole("listitem"),
+      ).toBeFocused();
 
       await drawer.getByRole("button", { name: "Close", exact: true }).click();
       await window.reload();
@@ -266,8 +313,7 @@ test("local Projects retain renamed groups and multiple repositories without mov
     ).toBeVisible();
 
     const projectUrl = window.url();
-    await attachLocalRepository(window, backend);
-    await attachLocalRepository(window, path.join(frontend, "src"));
+    await attachLocalRepositories(window, [backend, path.join(frontend, "src")]);
     let repositories = window.getByRole("list", { name: "Project repositories" });
 
     await expect(repositories.getByRole("listitem")).toHaveCount(2);
@@ -277,7 +323,7 @@ test("local Projects retain renamed groups and multiple repositories without mov
     await window.getByRole("button", { name: "Edit project", exact: true }).click();
     const edit = window.getByRole("dialog", { name: "Edit project", exact: true });
     await edit.getByLabel("Project name").fill("Product renamed");
-    await edit.getByRole("button", { name: "Save name", exact: true }).click();
+    await edit.getByRole("button", { name: "Save changes", exact: true }).click();
 
     await expect(edit).toBeHidden();
     await expect(
@@ -337,69 +383,59 @@ test("local Projects retain renamed groups and multiple repositories without mov
   });
 });
 
-test("Git drawer clones a local remote into a fresh directory and never overwrites existing files", async () => {
-  await withDesktop(async (desktop) => {
-    const source = path.join(desktop.directory, "source");
-    const destination = path.join(desktop.directory, "checkouts");
-    initializeRepository(source);
-    await writeFile(path.join(source, "README.txt"), "Local clone fixture\n");
-    execFileSync("git", ["-C", source, "add", "README.txt"]);
-    execFileSync("git", [
-      "-C",
-      source,
-      "-c",
-      "user.name=Chef test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "-c",
-      "core.hooksPath=/dev/null",
-      "commit",
-      "-m",
-      "Fixture",
-    ]);
+function commitFixture(directory: string, readme: string): void {
+  initializeRepository(directory);
+  writeFileSync(path.join(directory, "README.txt"), readme);
+  execFileSync("git", ["-C", directory, "add", "README.txt"]);
+  execFileSync("git", [
+    "-C",
+    directory,
+    "-c",
+    "user.name=Chef test",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "commit",
+    "-m",
+    "Fixture",
+  ]);
+}
 
-    await mkdir(path.join(destination, "occupied"), { recursive: true });
-    await writeFile(path.join(destination, "occupied", "keep.txt"), "Do not replace\n");
+test("Git drawer clones several repositories into the Project folder without overwriting files or leaving partial clones", async () => {
+  await withDesktop(async (desktop) => {
+    const api = path.join(desktop.directory, "api");
+    const web = path.join(desktop.directory, "web");
+    const projectFolder = path.join(desktop.projectsDirectory, "cloned-product");
+    commitFixture(api, "API fixture\n");
+    commitFixture(web, "Web fixture\n");
+    await mkdir(path.join(projectFolder, "api"), { recursive: true });
+    await writeFile(path.join(projectFolder, "api", "keep.txt"), "Do not replace\n");
     const window = await desktop.launch();
+
+    // One failing source rolls back its sibling clone and saves no Project.
     await window.getByRole("button", { name: "Add project", exact: true }).click();
     let drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-    await drawer.getByRole("button", { name: "Git", exact: true }).click();
-    await drawer.getByRole("button", { name: "Git URL", exact: true }).click();
-    await drawer.getByLabel("Project name").fill("Cloned product");
-    await drawer.getByLabel("Git repository URL").fill(pathToFileURL(source).href);
-    await drawer.getByLabel("Parent folder").fill(destination);
-    await drawer.getByLabel("Folder name").fill("occupied");
-    await drawer.getByRole("button", { name: "Create project", exact: true }).click();
-
-    await expect(drawer.getByRole("alert")).toBeVisible();
-    expect(await readFile(path.join(destination, "occupied", "keep.txt"), "utf8")).toBe(
-      "Do not replace\n",
+    await pickSource(drawer, "URL", pathToFileURL(web).href);
+    await pickSource(
+      drawer,
+      "URL",
+      pathToFileURL(path.join(desktop.directory, "missing.git")).href,
     );
 
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
-    await window.reload();
-
-    await expect(window.getByRole("heading", { name: "No projects yet" })).toBeVisible();
-
-    await window.getByRole("button", { name: "Add project", exact: true }).click();
-    drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-    await drawer.getByRole("button", { name: "Git", exact: true }).click();
-    await drawer.getByRole("button", { name: "Git URL", exact: true }).click();
-    await drawer.getByLabel("Project name").fill("Cloned product");
-    await drawer
-      .getByLabel("Git repository URL")
-      .fill(pathToFileURL(path.join(desktop.directory, "missing.git")).href);
-
-    await drawer.getByLabel("Parent folder").fill(destination);
-    await drawer.getByLabel("Folder name").fill("checkout");
+    await drawer.getByLabel("Project name").fill("Broken product");
     await drawer.getByRole("button", { name: "Create project", exact: true }).click();
 
     await expect(drawer.getByRole("alert")).toBeVisible();
-    await expect(access(path.join(destination, "checkout"))).rejects.toMatchObject({
-      code: "ENOENT",
-    });
+    await expect(
+      drawer.getByRole("list", { name: "Selected repositories" }).getByRole("listitem").nth(1),
+    ).toBeFocused();
+
+    await expect(
+      access(path.join(desktop.projectsDirectory, "broken-product")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
 
     await drawer.getByRole("button", { name: "Close", exact: true }).click();
     await window.reload();
@@ -408,12 +444,9 @@ test("Git drawer clones a local remote into a fresh directory and never overwrit
 
     await window.getByRole("button", { name: "Add project", exact: true }).click();
     drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-    await drawer.getByRole("button", { name: "Git", exact: true }).click();
-    await drawer.getByRole("button", { name: "Git URL", exact: true }).click();
+    await pickSource(drawer, "URL", pathToFileURL(api).href);
+    await pickSource(drawer, "URL", pathToFileURL(web).href);
     await drawer.getByLabel("Project name").fill("Cloned product");
-    await drawer.getByLabel("Parent folder").fill(destination);
-    await drawer.getByLabel("Folder name").fill("checkout");
-    await drawer.getByLabel("Git repository URL").fill(pathToFileURL(source).href);
     await drawer.getByRole("button", { name: "Create project", exact: true }).click();
 
     await expect(drawer).toBeHidden();
@@ -421,20 +454,33 @@ test("Git drawer clones a local remote into a fresh directory and never overwrit
       window.getByRole("heading", { name: "Cloned product", level: 1, exact: true }),
     ).toBeVisible();
 
+    const repositories = window.getByRole("list", { name: "Project repositories" });
+
+    await expect(repositories.getByRole("listitem")).toHaveCount(2);
     await expect(
-      window
-        .getByRole("list", { name: "Project repositories" })
-        .getByText(path.join(destination, "checkout"), { exact: true }),
+      repositories.getByText(path.join(projectFolder, "api-2"), { exact: true }),
     ).toBeVisible();
 
-    expect(await readFile(path.join(destination, "checkout", "README.txt"), "utf8")).toBe(
-      "Local clone fixture\n",
+    await expect(
+      repositories.getByText(path.join(projectFolder, "web"), { exact: true }),
+    ).toBeVisible();
+
+    expect(await readFile(path.join(projectFolder, "api", "keep.txt"), "utf8")).toBe(
+      "Do not replace\n",
+    );
+
+    expect(await readFile(path.join(projectFolder, "api-2", "README.txt"), "utf8")).toBe(
+      "API fixture\n",
+    );
+
+    expect(await readFile(path.join(projectFolder, "web", "README.txt"), "utf8")).toBe(
+      "Web fixture\n",
     );
 
     expect(
       execFileSync(
         "git",
-        ["-C", path.join(destination, "checkout"), "symbolic-ref", "--short", "HEAD"],
+        ["-C", path.join(projectFolder, "api-2"), "symbolic-ref", "--short", "HEAD"],
         { encoding: "utf8" },
       ).trim(),
     ).toBe("main");
@@ -445,26 +491,9 @@ test("daemon shutdown finishes active clone cleanup before releasing its lock", 
   test.skip(process.platform !== "linux", "Observes real Git process groups with Linux ps");
   await withDesktop(async (desktop) => {
     const source = path.join(desktop.directory, "source");
-    const destination = path.join(desktop.directory, "checkout");
+    const interrupted = path.join(desktop.projectsDirectory, "interrupted-clone");
     const lock = path.join(desktop.dataDirectory, "daemon.lock");
-    initializeRepository(source);
-    await writeFile(path.join(source, "README.txt"), "Recovered clone\n");
-    execFileSync("git", ["-C", source, "add", "README.txt"]);
-    execFileSync("git", [
-      "-C",
-      source,
-      "-c",
-      "user.name=Chef test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "-c",
-      "core.hooksPath=/dev/null",
-      "commit",
-      "-m",
-      "Fixture",
-    ]);
+    commitFixture(source, "Recovered clone\n");
 
     // A real HTTP connection holds Git at its external boundary; no CLI output is substituted.
     const server = createServer();
@@ -500,13 +529,8 @@ test("daemon shutdown finishes active clone cleanup before releasing its lock", 
       daemonPid = Number(await readFile(lock, "utf8"));
       await window.getByRole("button", { name: "Add project", exact: true }).click();
       let drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-      await drawer.getByRole("button", { name: "Git", exact: true }).click();
-      await drawer.getByRole("button", { name: "Git URL", exact: true }).click();
+      await pickSource(drawer, "URL", `http://127.0.0.1:${port}/repository.git`);
       await drawer.getByLabel("Project name").fill("Interrupted clone");
-      await drawer.getByLabel("Git repository URL").fill(`http://127.0.0.1:${port}/repository.git`);
-
-      await drawer.getByLabel("Parent folder").fill(desktop.directory);
-      await drawer.getByLabel("Folder name").fill("checkout");
       await Promise.all([
         once(server, "request", { signal: AbortSignal.timeout(10_000) }),
         drawer.getByRole("button", { name: "Create project", exact: true }).click(),
@@ -538,7 +562,7 @@ test("daemon shutdown finishes active clone cleanup before releasing its lock", 
         ),
       ).toEqual([]);
 
-      await expect(access(destination)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(access(interrupted)).rejects.toMatchObject({ code: "ENOENT" });
       await expect.poll(() => processes().some((child) => child.pid === daemonPid)).toBe(false);
 
       daemonPid = undefined;
@@ -550,21 +574,20 @@ test("daemon shutdown finishes active clone cleanup before releasing its lock", 
 
       await window.getByRole("button", { name: "Add project", exact: true }).click();
       drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-      await drawer.getByRole("button", { name: "Git", exact: true }).click();
-      await drawer.getByRole("button", { name: "Git URL", exact: true }).click();
+      await pickSource(drawer, "URL", pathToFileURL(source).href);
       await drawer.getByLabel("Project name").fill("Recovered project");
-      await drawer.getByLabel("Git repository URL").fill(pathToFileURL(source).href);
-      await drawer.getByLabel("Parent folder").fill(desktop.directory);
-      await drawer.getByLabel("Folder name").fill("checkout");
       await drawer.getByRole("button", { name: "Create project", exact: true }).click();
 
       await expect(
         window.getByRole("heading", { name: "Recovered project", level: 1, exact: true }),
       ).toBeVisible();
 
-      expect(await readFile(path.join(destination, "README.txt"), "utf8")).toBe(
-        "Recovered clone\n",
-      );
+      expect(
+        await readFile(
+          path.join(desktop.projectsDirectory, "recovered-project", "source", "README.txt"),
+          "utf8",
+        ),
+      ).toBe("Recovered clone\n");
     } finally {
       for (const pid of [cloneGroupId === undefined ? undefined : -cloneGroupId, daemonPid]) {
         if (pid !== undefined) killIfRunning(pid);
@@ -640,7 +663,9 @@ test("background Project creations return their own identity without replacing t
     let window = await desktop.launch();
     await window.getByRole("button", { name: "Add project", exact: true }).click();
     const drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-    await drawer.getByRole("button", { name: "New project", exact: true }).click();
+
+    await expect(drawer.getByRole("group", { name: "Repository source" })).toBeVisible();
+
     await drawer.getByLabel("Project name").fill("Current work");
     await drawer.getByRole("button", { name: "Create project", exact: true }).click();
 
@@ -653,7 +678,7 @@ test("background Project creations return their own identity without replacing t
     const created = await window.evaluate(async () =>
       Promise.all(
         ["Background A", "Background B"].map((name) =>
-          globalThis.window.chef.request({ type: "create-project", name, source: null }),
+          globalThis.window.chef.request({ type: "create-project", name, sources: [] }),
         ),
       ),
     );

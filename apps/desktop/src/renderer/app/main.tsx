@@ -16,7 +16,8 @@ createRoot(root).render(
   <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
     <TooltipProvider delay={400}>
       <RouterProvider router={router} />
-      <Toaster position="bottom-right" />
+      {/* Left side: Project drawers open on the right and keep their primary action at the bottom. */}
+      <Toaster position="bottom-left" />
     </TooltipProvider>
   </ThemeProvider>,
 );

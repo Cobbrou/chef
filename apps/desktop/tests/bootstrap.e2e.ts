@@ -106,6 +106,13 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
   }
 
   env.CHEF_DATA_DIR = dataDir;
+  env.CHEF_PROJECTS_DIR = path.join(testDir, "projects");
+  // The drawer browses forges on open; keep the user's accounts out of the run.
+  env.GH_CONFIG_DIR = path.join(testDir, "gh");
+  env.GLAB_CONFIG_DIR = path.join(testDir, "glab");
+  delete env.GH_TOKEN;
+  delete env.GITHUB_TOKEN;
+  delete env.GITLAB_TOKEN;
   delete env.ELECTRON_RENDERER_URL;
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.NODE_PATH;
@@ -134,10 +141,12 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await window.getByRole("button", { name: "Add project", exact: true }).click();
     const createDrawer = window.getByRole("dialog", { name: "Add project", exact: true });
 
-    await expect(createDrawer.getByRole("button", { name: "Local", exact: true })).toBeVisible();
-    await expect(createDrawer.getByRole("button", { name: "Git", exact: true })).toBeVisible();
+    await expect(
+      createDrawer
+        .getByRole("group", { name: "Repository source" })
+        .getByRole("button", { name: "Local", exact: true }),
+    ).toBeVisible();
 
-    await createDrawer.getByRole("button", { name: "New project", exact: true }).click();
     await createDrawer.getByLabel("Project name").fill("sample-project");
     await createDrawer.getByRole("button", { name: "Create project", exact: true }).click();
 

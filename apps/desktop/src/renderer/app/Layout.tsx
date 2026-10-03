@@ -61,7 +61,7 @@ export function Layout() {
 
   return (
     <DesktopStateContext.Provider value={{ view, refresh }}>
-      <SidebarProvider className="h-svh bg-sidebar">
+      <SidebarProvider className="h-svh">
         <button
           type="button"
           onClick={() => document.getElementById("main-content")?.focus()}
@@ -70,7 +70,7 @@ export function Layout() {
           Skip to content
         </button>
         <Navigation view={view} />
-        <SidebarInset className="min-h-0 min-w-0 bg-sidebar">
+        <SidebarInset className="min-h-0 min-w-0">
           <header className="flex h-10 shrink-0 items-center gap-2 px-2">
             <SidebarTrigger aria-label="Toggle sidebar" />
           </header>
@@ -78,7 +78,7 @@ export function Layout() {
             id="main-content"
             tabIndex={-1}
             aria-busy={view.status === "loading"}
-            className="mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border bg-background outline-none md:ml-0"
+            className="mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border bg-muted/50 outline-none md:ml-0"
           >
             {view.status === "loading" ? (
               <p

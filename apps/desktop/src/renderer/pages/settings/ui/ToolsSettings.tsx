@@ -107,7 +107,7 @@ export function ToolsSettings() {
                   >
                     <Icon
                       aria-hidden="true"
-                      className={`mt-0.5 size-4 shrink-0 ${tool.status === "installed" ? "text-emerald-600" : "text-muted-foreground"}`}
+                      className={`mt-0.5 size-4 shrink-0 ${tool.status === "installed" ? "text-primary" : "text-muted-foreground"}`}
                     />
                     <div className="min-w-0 flex-1">
                       <h3 className="font-mono text-sm font-medium">{tool.id}</h3>
