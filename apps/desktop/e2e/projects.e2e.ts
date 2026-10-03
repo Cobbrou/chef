@@ -52,20 +52,24 @@ test(
 
 test(
   "a folder that is not a Git repository is refused",
-  { tags: ["agent", "jev"] },
+  { tags: ["agent"] },
   async ({ app, agent, screen }) => {
     const folder = path.join(directory, "notes");
     await mkdir(folder);
     await app.open("/");
 
-    await agent.act('Try to add a project named "notes" from the local folder at {path}', {
-      params: { path: unique(folder) },
-    });
+    // Refusing the folder is the outcome under test, so the goal must not count it as a failure.
+    await agent.act(
+      'Submit the Local project form once with the name "notes" and the folder {path}. ' +
+        "The step is done once the form is submitted, whether Chef accepts or rejects the folder.",
+      { params: { path: unique(folder) } },
+    );
 
     await agent.assert("an error explains that the folder is not a Git repository", {
       agent: "jev",
     });
 
-    await expect(screen.getByLabel("Git repository path")).toBeFocused();
+    // Focus depends on whatever the agent did after submitting, so check the visible refusal.
+    await expect(screen.getByRole("alert")).toContainText("isn't a usable Git repository");
   },
 );

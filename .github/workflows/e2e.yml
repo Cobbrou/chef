@@ -42,14 +42,11 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
         run: |
-          # Fork pull requests get no secrets: skip the steps whose model is unavailable.
+          # Fork pull requests get no secrets: run the deterministic tests and skip agent steps.
+          # Without TYPESAFE_API_KEY the config lets the OpenAI model judge "jev" assertions.
           if [ -z "$OPENAI_API_KEY" ]; then
             echo "::warning::OPENAI_API_KEY is not set; skipping tests tagged agent"
-            set -- "$@" --exclude-tag agent
-          fi
-          if [ -z "$TYPESAFE_API_KEY" ]; then
-            echo "::warning::TYPESAFE_API_KEY is not set; skipping tests tagged jev"
-            set -- "$@" --exclude-tag jev
+            set -- --exclude-tag agent
           fi
           xvfb-run --auto-servernum bun run test:agentic "$@"
 
