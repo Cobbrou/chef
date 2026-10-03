@@ -22,6 +22,9 @@ apps/
     tests/            # parcours desktop de bout en bout
   daemon/
     src/             # bootstrap Effect, Git, PTY, Runs, adaptateurs locaux
+  e2e/
+    src/             # fournisseur Electron, relais CDP, juge Jev, serveur du renderer
+    tests/           # suite e2e agentique sur le desktop packagé
 packages/
   domain/
     src/             # concepts et schémas partagés, sans I/O
@@ -41,7 +44,7 @@ Chaque workspace possède son manifest et sa configuration TypeScript. Créer se
 - Le **renderer** React affiche l'état et envoie des intentions. Il ne lit pas directement le système de fichiers et ne lance ni Git, ni PTY, ni agents.
 - Le **preload** expose une API minimale via `contextBridge` ; le **main** Electron gère la fenêtre et l'accès au daemon, pas la logique métier. Garder isolation de contexte et sandbox du renderer.
 - Le **daemon** Node est propriétaire des Projects, Threads, Sessions durables, Runs, processus et événements. Le protocole typé définit les commandes, résultats et événements entre UI et daemon ; décoder les messages à chaque frontière.
-- `apps/desktop` possède main, preload et renderer. Le renderer n'importe que des contrats compatibles navigateur ; le main/preload ne portent pas les règles des Projects, Threads ou Runs. `apps/daemon` est l'exécutable Node et garde ses intégrations Git, PTY et agents tant qu'un autre consommateur n'exige pas leur extraction.
+- `apps/desktop` possède main, preload et renderer. Le renderer n'importe que des contrats compatibles navigateur ; le main/preload ne portent pas les règles des Projects, Threads ou Runs. `apps/daemon` est l'exécutable Node et garde ses intégrations Git, PTY et agents tant qu'un autre consommateur n'exige pas leur extraction. `apps/e2e` fait exception à la règle des tests auprès de leur workspace : il isole les dépendances e2e et modèles du desktop, n'importe aucun workspace et ne lit du desktop que ses sorties de build (`out/`, `dist/renderer`).
 - `packages/domain` porte les invariants et schémas partagés sans React, Electron, SQL ni I/O. `packages/protocol` dépend du domaine et décrit les messages, pas le WebSocket lui-même. `packages/database` dépend du domaine, encapsule SQLite/migrations, et n'est accessible qu'au daemon ou à ses outils de migration. Les packages n'importent aucun `apps/*`.
 - Le desktop dépend des interfaces publiques du domaine/protocole ; le daemon dépend du domaine, protocole et database. Importer les packages par leurs `exports` déclarés, jamais par un chemin relatif entre workspaces, un alias vers leur `src/` ou un import profond non exporté. Éviter les cycles et les ré-exports de compatibilité.
 - `packages/ui` possède les primitives shadcn/Base UI et leur thème Tailwind v4 ; Storybook en est le premier consommateur réel, conformément à la [spec UI](https://github.com/Romariin/chef-new/issues/18). Le renderer consomme ses exports publics sans recopier les primitives ni ajouter une façade de ré-export. Le package UI ne dépend ni d'une app ni d'un runtime serveur et n'est pas une racine FSD. Les éventuels packages Git/agents/forges attendent une interface réelle ; voir [Technologies](technology.md).

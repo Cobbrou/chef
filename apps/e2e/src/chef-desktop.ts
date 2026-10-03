@@ -12,12 +12,15 @@ import WebSocket, { WebSocketServer } from "ws";
 
 /**
  * Leases one packaged Chef per attempt and hands its renderer to the web engine over CDP.
- * Each lease owns a relocated copy of the package, its own `CHEF_DATA_DIR`, Electron profile
- * and daemon, so attempts never share state with each other or with the user's Chef.
+ * Each lease owns a relocated copy of `apps/desktop/out`, its own `CHEF_DATA_DIR`, Electron
+ * profile and daemon, so attempts never share state with each other or with the user's Chef.
  */
 
 const packageName = `Chef-${process.platform}-${process.arch}`;
-const packageDirectory = fileURLToPath(new URL(`../out/${packageName}`, import.meta.url));
+
+const packageDirectory = fileURLToPath(
+  new URL(`../../desktop/out/${packageName}`, import.meta.url),
+);
 
 const executable =
   process.platform === "darwin"

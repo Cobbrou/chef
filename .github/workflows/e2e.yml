@@ -37,7 +37,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Run e2e
-        working-directory: apps/desktop
+        working-directory: apps/e2e
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
@@ -48,7 +48,7 @@ jobs:
             echo "::warning::OPENAI_API_KEY is not set; skipping tests tagged agent"
             set -- --exclude-tag agent
           fi
-          xvfb-run --auto-servernum bun run test:agentic "$@"
+          xvfb-run --auto-servernum bun run test "$@"
 
       - name: Upload report
         if: ${{ !cancelled() }}
@@ -56,8 +56,8 @@ jobs:
         with:
           name: e2e-report
           path: |
-            apps/desktop/.e2e/report.json
-            apps/desktop/.e2e/junit.xml
-            apps/desktop/.e2e/artifacts
+            apps/e2e/.e2e/report.json
+            apps/e2e/.e2e/junit.xml
+            apps/e2e/.e2e/artifacts
           if-no-files-found: warn
           retention-days: 7

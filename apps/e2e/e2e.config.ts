@@ -5,8 +5,8 @@ import { web } from "@e2e-dev/web";
 import type { E2EConfig } from "e2e";
 import { chatgpt } from "e2e/oauth/chatgpt";
 
-import { chefDesktop } from "./e2e/chef-desktop";
-import { jevJudge } from "./e2e/jev-judge";
+import { chefDesktop } from "./src/chef-desktop";
+import { jevJudge } from "./src/jev-judge";
 
 // Local keys (see .env.example); every worker re-imports this file, so they reach the workers too.
 const envFile = new URL(".env", import.meta.url);
@@ -21,8 +21,6 @@ const driver = {
 
 export default {
   projectId: "chef-desktop",
-  // Playwright owns tests/*.e2e.ts; e2e suites live beside it under e2e/.
-  tests: "e2e/**/*.e2e.ts",
   agents: {
     default: driver,
     // Pick per call: agent.assert("…", { agent: "jev" }). Without a TypeSafe key the default
@@ -37,7 +35,7 @@ export default {
       app: {
         url: "http://127.0.0.1:0",
         identity: "chef-desktop",
-        command: { executable: "node", args: ["e2e/serve-renderer.mjs", "{port}"] },
+        command: { executable: "node", args: ["src/serve-renderer.mjs", "{port}"] },
       },
     },
   ],

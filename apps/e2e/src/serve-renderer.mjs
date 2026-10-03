@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../dist/renderer/", import.meta.url));
+const root = fileURLToPath(new URL("../../desktop/dist/renderer/", import.meta.url));
 const port = Number(process.argv[2]);
 
 if (!Number.isSafeInteger(port) || port <= 0) throw new Error("Usage: serve-renderer.mjs <port>");

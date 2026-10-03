@@ -8,6 +8,7 @@ const root = path.resolve(import.meta.dirname, "..");
 const workspaces = [
   "apps/desktop",
   "apps/daemon",
+  "apps/e2e",
   "packages/domain",
   "packages/protocol",
   "packages/database",
@@ -26,6 +27,7 @@ const uiExports = Object.keys(uiManifest.exports).map((entry) => `@chef/ui${entr
 const allowed = {
   "apps/desktop": ["@chef/domain", "@chef/protocol", ...uiExports],
   "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database"],
+  "apps/e2e": [],
   "packages/domain": [],
   "packages/protocol": ["@chef/domain"],
   "packages/database": ["@chef/domain"],
