@@ -23,7 +23,6 @@ test("a new empty Project opens on its detail page", async ({ app, screen }) => 
 
   await screen.getByRole("button", "Add project").tap();
   const drawer = screen.getByRole("dialog", "Add project");
-  await drawer.getByRole("button", "New project").tap();
   await drawer.getByLabel("Project name").fill("sample-project");
   await drawer.getByRole("button", "Create project").tap();
 
@@ -59,9 +58,11 @@ test(
     await app.open("/");
 
     // Refusing the folder is the outcome under test, so the goal must not count it as a failure.
+    // The drawer drops a typed path that was never added, so the goal names the Add step.
     await agent.act(
-      'Submit the Local project form once with the name "notes" and the folder {path}. ' +
-        "The step is done once the form is submitted, whether Chef accepts or rejects the folder.",
+      'In Add project, add the local folder {path} to the repositories, name the project "notes" ' +
+        "and create it once. The step is done once Create project is pressed, whether Chef " +
+        "accepts or rejects the folder.",
       { params: { path: unique(folder) } },
     );
 

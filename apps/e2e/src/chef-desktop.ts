@@ -248,6 +248,13 @@ export function chefDesktop(): BrowserProvider {
         }
 
         env.CHEF_DATA_DIR = dataDirectory;
+        env.CHEF_PROJECTS_DIR = path.join(directory, "projects");
+        // The Add project drawer browses forges on open; keep the user's accounts out of the run.
+        env.GH_CONFIG_DIR = path.join(directory, "gh");
+        env.GLAB_CONFIG_DIR = path.join(directory, "glab");
+        delete env.GH_TOKEN;
+        delete env.GITHUB_TOKEN;
+        delete env.GITLAB_TOKEN;
         delete env.ELECTRON_RENDERER_URL;
         delete env.ELECTRON_RUN_AS_NODE;
         delete env.NODE_PATH;
