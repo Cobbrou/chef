@@ -52,7 +52,7 @@ test(
 
 test(
   "a folder that is not a Git repository is refused",
-  { tags: ["agent"] },
+  { tags: ["agent", "jev"] },
   async ({ app, agent, screen }) => {
     const folder = path.join(directory, "notes");
     await mkdir(folder);
@@ -62,7 +62,10 @@ test(
       params: { path: unique(folder) },
     });
 
-    await agent.assert("an error explains that the folder is not a Git repository");
+    await agent.assert("an error explains that the folder is not a Git repository", {
+      agent: "jev",
+    });
+
     await expect(screen.getByLabel("Git repository path")).toBeFocused();
   },
 );

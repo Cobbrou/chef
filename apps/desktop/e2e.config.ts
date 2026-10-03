@@ -1,8 +1,10 @@
-import { anthropic } from "@ai-sdk/anthropic";
+import { openai } from "@ai-sdk/openai";
 import { web } from "@e2e-dev/web";
 import type { E2EConfig } from "e2e";
+import { chatgpt } from "e2e/oauth/chatgpt";
 
 import { chefDesktop } from "./e2e/chef-desktop";
+import { jevJudge } from "./e2e/jev-judge";
 
 export default {
   projectId: "chef-desktop",
@@ -10,10 +12,13 @@ export default {
   tests: "e2e/**/*.e2e.ts",
   agents: {
     default: {
-      model: anthropic("claude-sonnet-5-5"),
+      // CI uses an API key; locally, `e2e login openai` lends the ChatGPT subscription.
+      model: process.env.OPENAI_API_KEY ? openai("gpt-6-luna") : chatgpt("gpt-6-luna"),
       system:
         "You are testing Chef, a desktop app. Verify every outcome on screen before finishing.",
     },
+    // Pick per call: agent.assert("…", { agent: "jev" }).
+    jev: { executor: jevJudge() },
   },
   targets: [
     {
