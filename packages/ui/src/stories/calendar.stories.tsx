@@ -23,17 +23,18 @@ function DeliveryDate({ showOutsideDays, showWeekNumber, disableWeekends }: Cale
 
   return (
     <div className="flex flex-col items-start gap-4">
-      <Calendar
-        mode="single"
-        today={today}
-        defaultMonth={september}
-        selected={date}
-        onSelect={setDate}
-        disabled={disableWeekends ? weekends : undefined}
-        showOutsideDays={showOutsideDays}
-        showWeekNumber={showWeekNumber}
-        className="rounded-lg border"
-      />
+      <div className="w-fit rounded-lg border">
+        <Calendar
+          mode="single"
+          today={today}
+          defaultMonth={september}
+          selected={date}
+          onSelect={setDate}
+          disabled={disableWeekends ? weekends : undefined}
+          showOutsideDays={showOutsideDays}
+          showWeekNumber={showWeekNumber}
+        />
+      </div>
       <p role="status" aria-label="Selected date" className="text-sm text-muted-foreground">
         {date ? `Delivery on ${formatDate(date)}` : "No date selected"}
       </p>
@@ -49,15 +50,16 @@ function TripDates() {
 
   return (
     <div className="flex flex-col items-start gap-4">
-      <Calendar
-        mode="range"
-        today={today}
-        defaultMonth={september}
-        numberOfMonths={2}
-        selected={range}
-        onSelect={setRange}
-        className="rounded-lg border"
-      />
+      <div className="w-fit rounded-lg border">
+        <Calendar
+          mode="range"
+          today={today}
+          defaultMonth={september}
+          numberOfMonths={2}
+          selected={range}
+          onSelect={setRange}
+        />
+      </div>
       <p role="status" aria-label="Selected range" className="text-sm text-muted-foreground">
         {range?.from
           ? `From ${formatDate(range.from)} to ${range.to ? formatDate(range.to) : "…"}`
@@ -132,14 +134,15 @@ export const Range: Story = {
 
 export const MonthAndYearDropdowns: Story = {
   render: () => (
-    <Calendar
-      mode="single"
-      today={today}
-      defaultMonth={september}
-      captionLayout="dropdown"
-      startMonth={new Date(2024, 0, 1)}
-      endMonth={new Date(2028, 11, 1)}
-      className="rounded-lg border"
-    />
+    <div className="w-fit rounded-lg border">
+      <Calendar
+        mode="single"
+        today={today}
+        defaultMonth={september}
+        captionLayout="dropdown"
+        startMonth={new Date(2024, 0, 1)}
+        endMonth={new Date(2028, 11, 1)}
+      />
+    </div>
   ),
 };

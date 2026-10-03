@@ -29,7 +29,7 @@ function ProfileForm({ orientation }: { orientation: Orientation }) {
   const usernameInvalid = !USERNAME_PATTERN.test(username);
 
   return (
-    <div className="flex w-[28rem] flex-col gap-6">
+    <div className="flex w-md flex-col gap-6">
       <FieldSet>
         <FieldLegend>Profile</FieldLegend>
         <FieldDescription>This information appears on your public page.</FieldDescription>

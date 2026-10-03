@@ -24,7 +24,7 @@ const meta = {
   args: { align: "start" },
   argTypes: { align: { control: "inline-radio", options: ["start", "end"] } },
   render: ({ align }) => (
-    <div className="w-[28rem]">
+    <div className="w-md">
       <Message align={align}>
         <MessageAvatar>
           <Avatar>
@@ -55,7 +55,7 @@ export const Outgoing: Story = { args: { align: "end" } };
 
 export const Group: Story = {
   render: () => (
-    <div className="flex w-[28rem] flex-col gap-6">
+    <div className="flex w-md flex-col gap-6">
       <MessageGroup>
         <Message>
           <MessageAvatar>
@@ -99,7 +99,7 @@ export const Group: Story = {
 
 export const Ghost: Story = {
   render: () => (
-    <div className="w-[28rem]">
+    <div className="w-md">
       <Message>
         <MessageContent>
           <MessageHeader>Assistant</MessageHeader>

@@ -16,13 +16,8 @@ const meta = {
     <p className="text-sm">
       Maintained by{" "}
       <HoverCard>
-        <HoverCardTrigger
-          href="#profile"
-          delay={100}
-          closeDelay={100}
-          className="font-medium underline underline-offset-4"
-        >
-          @design-team
+        <HoverCardTrigger href="#profile" delay={100} closeDelay={100}>
+          <span className="font-medium underline underline-offset-4">@design-team</span>
         </HoverCardTrigger>
         <HoverCardContent {...args}>
           <div className="flex gap-3">

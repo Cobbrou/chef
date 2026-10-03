@@ -36,7 +36,7 @@ function ResultsPager({ pageCount = 10 }: { pageCount?: number }) {
   };
 
   return (
-    <div className="flex w-[28rem] flex-col gap-4">
+    <div className="flex w-md flex-col gap-4">
       <ul aria-label="Results" className="space-y-1 rounded-lg border p-3 text-sm">
         {items.map((item) => (
           <li key={item}>{item}</li>

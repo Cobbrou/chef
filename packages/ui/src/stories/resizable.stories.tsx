@@ -14,7 +14,7 @@ function Workspace({ orientation, withHandle, ...args }: ResizableStoryArgs) {
   const vertical = orientation === "vertical";
 
   return (
-    <div className="h-72 w-[32rem] rounded-lg border">
+    <div className="h-72 w-lg rounded-lg border">
       <ResizablePanelGroup {...args} orientation={orientation}>
         <ResizablePanel defaultSize="35" minSize="20">
           <section aria-label={vertical ? "Editor" : "Files"} className="h-full p-4 text-sm">

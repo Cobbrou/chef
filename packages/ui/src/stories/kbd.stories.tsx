@@ -18,23 +18,23 @@ export const Key: Story = {};
 
 export const Shortcuts: Story = {
   render: () => (
-    <dl className="grid w-72 grid-cols-[1fr_auto] items-center gap-x-6 gap-y-3 text-sm">
+    <dl className="grid w-72 grid-cols-2 items-center gap-x-6 gap-y-3 text-sm">
       <dt>Search</dt>
-      <dd>
+      <dd className="justify-self-end">
         <KbdGroup>
           <Kbd>⌘</Kbd>
           <Kbd>K</Kbd>
         </KbdGroup>
       </dd>
       <dt>New document</dt>
-      <dd>
+      <dd className="justify-self-end">
         <KbdGroup>
           <Kbd>⌘</Kbd>
           <Kbd>N</Kbd>
         </KbdGroup>
       </dd>
       <dt>Redo</dt>
-      <dd>
+      <dd className="justify-self-end">
         <KbdGroup>
           <Kbd>⌘</Kbd>
           <Kbd>⇧</Kbd>
@@ -42,7 +42,7 @@ export const Shortcuts: Story = {
         </KbdGroup>
       </dd>
       <dt>Close panel</dt>
-      <dd>
+      <dd className="justify-self-end">
         <Kbd>Esc</Kbd>
       </dd>
     </dl>
@@ -65,9 +65,9 @@ export const InText: Story = {
 
 export const InButton: Story = {
   render: () => (
-    <Button variant="outline" className="w-64 justify-start text-muted-foreground">
-      <IconMagnifyingGlass data-icon="inline-start" />
-      Search…
+    <Button variant="outline" className="w-64 justify-start">
+      <IconMagnifyingGlass data-icon="inline-start" className="text-muted-foreground" />
+      <span className="text-muted-foreground">Search…</span>
       <KbdGroup className="ml-auto">
         <Kbd>⌘</Kbd>
         <Kbd>K</Kbd>

@@ -160,10 +160,10 @@ function Conversation({ autoScroll, defaultScrollPosition }: ProviderProps) {
 
   return (
     <MessageScrollerProvider autoScroll={autoScroll} defaultScrollPosition={defaultScrollPosition}>
-      <div className="flex h-[30rem] w-[32rem] flex-col gap-3 rounded-xl border bg-card p-3">
+      <div className="flex h-120 w-lg flex-col gap-3 rounded-xl border bg-card p-3">
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport aria-label="Conversation">
-            <MessageScrollerContent className="p-2">
+            <MessageScrollerContent className="mx-2">
               {entries.map((entry) => (
                 <MessageScrollerItem
                   key={entry.id}

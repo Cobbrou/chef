@@ -33,7 +33,7 @@ const allIds = invoices.map((invoice) => invoice.id);
 
 function Invoices() {
   return (
-    <Table className="min-w-[32rem]">
+    <Table className="min-w-lg">
       <TableCaption>Recent invoices</TableCaption>
       <TableHeader>
         <TableRow>
@@ -46,7 +46,9 @@ function Invoices() {
       <TableBody>
         {invoices.map((invoice) => (
           <TableRow key={invoice.id}>
-            <TableCell className="font-medium">{invoice.id}</TableCell>
+            <TableCell>
+              <span className="font-medium">{invoice.id}</span>
+            </TableCell>
             <TableCell>{invoice.status}</TableCell>
             <TableCell>{invoice.method}</TableCell>
             <TableCell className="text-right">{currency.format(invoice.amount)}</TableCell>
@@ -68,7 +70,7 @@ function SelectableInvoices() {
   const allSelected = selected.length === invoices.length;
 
   return (
-    <div className="flex min-w-[32rem] flex-col gap-3">
+    <div className="flex min-w-lg flex-col gap-3">
       <Table>
         <TableCaption>Select invoices to export</TableCaption>
         <TableHeader>
@@ -105,7 +107,9 @@ function SelectableInvoices() {
                     }
                   />
                 </TableCell>
-                <TableCell className="font-medium">{invoice.id}</TableCell>
+                <TableCell>
+                  <span className="font-medium">{invoice.id}</span>
+                </TableCell>
                 <TableCell>{invoice.status}</TableCell>
                 <TableCell className="text-right">{currency.format(invoice.amount)}</TableCell>
               </TableRow>

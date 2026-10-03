@@ -29,9 +29,10 @@ function Dimensions(props: Pick<ComponentProps<typeof PopoverContent>, "side" | 
             <PopoverTitle>Dimensions</PopoverTitle>
             <PopoverDescription>Set the size of the frame.</PopoverDescription>
           </PopoverHeader>
-          <div className="grid grid-cols-[5rem_1fr] items-center gap-2">
+          <div className="grid grid-cols-3 items-center gap-2">
             <Label htmlFor="popover-width">Width</Label>
             <Input
+              className="col-span-2"
               id="popover-width"
               inputMode="numeric"
               value={width}
@@ -39,6 +40,7 @@ function Dimensions(props: Pick<ComponentProps<typeof PopoverContent>, "side" | 
             />
             <Label htmlFor="popover-height">Height</Label>
             <Input
+              className="col-span-2"
               id="popover-height"
               inputMode="numeric"
               value={height}

@@ -53,9 +53,11 @@ function Tips({ orientation = "horizontal" }: ComponentProps<typeof Carousel>) {
           {tips.map((tip, index) => (
             <CarouselItem key={tip.title} aria-label={`${index + 1} of ${tips.length}`}>
               <Card className={vertical ? "h-44" : "aspect-square"}>
-                <CardContent className="flex h-full flex-col items-center justify-center gap-2 text-center">
-                  <span className="text-2xl font-semibold">{tip.title}</span>
-                  <span className="text-sm text-muted-foreground">{tip.body}</span>
+                <CardContent className="flex h-full flex-col items-center justify-center text-center">
+                  <div className="flex flex-col items-center gap-2">
+                    <span className="text-2xl font-semibold">{tip.title}</span>
+                    <span className="text-sm text-muted-foreground">{tip.body}</span>
+                  </div>
                 </CardContent>
               </Card>
             </CarouselItem>

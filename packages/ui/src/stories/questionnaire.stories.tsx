@@ -41,7 +41,7 @@ function PreferencesSurvey({ shortcuts }: SurveyProps) {
   const [result, setResult] = useState("Not submitted yet");
 
   return (
-    <div className="flex w-[26rem] flex-col gap-4">
+    <div className="flex w-104 flex-col gap-4">
       <Questionnaire
         shortcuts={shortcuts}
         onSubmit={(event) => {

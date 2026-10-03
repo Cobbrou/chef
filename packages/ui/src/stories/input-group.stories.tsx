@@ -10,6 +10,7 @@ import {
   InputGroupTextarea,
 } from "@chef/ui/components/input-group";
 import { Label } from "@chef/ui/components/label";
+import { Separator } from "@chef/ui/components/separator";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState, type ComponentProps } from "react";
 import { expect, userEvent } from "storybook/test";
@@ -119,7 +120,7 @@ export const TextAddons: Story = {
         <InputGroupAddon>
           <InputGroupText>https://</InputGroupText>
         </InputGroupAddon>
-        <InputGroupInput id="input-group-website" placeholder="example" className="pl-0.5" />
+        <InputGroupInput id="input-group-website" placeholder="example" className="-ml-2" />
         <InputGroupAddon align="inline-end">
           <InputGroupText>.com</InputGroupText>
         </InputGroupAddon>
@@ -133,7 +134,8 @@ export const WithTextarea: Story = {
     <div className="w-96">
       <InputGroup>
         <InputGroupTextarea aria-label="Message" placeholder="Write a message…" />
-        <InputGroupAddon align="block-end" className="border-t">
+        <Separator />
+        <InputGroupAddon align="block-end" className="mt-2">
           <InputGroupText>Markdown supported</InputGroupText>
           <InputGroupButton variant="default" size="icon-xs" className="ml-auto" aria-label="Send">
             <IconPaperPlaneTopRight />

@@ -50,7 +50,7 @@ function Composer({ size, orientation }: LayoutProps) {
   const [previewing, setPreviewing] = useState<string | null>(null);
 
   return (
-    <div className="flex w-[28rem] flex-col gap-3">
+    <div className="flex w-md flex-col gap-3">
       <AttachmentGroup role="list" aria-label="Attached files">
         {files.map((file) => (
           <Attachment

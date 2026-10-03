@@ -15,14 +15,20 @@ function AccountSettings({ variant, ...args }: TabsStoryArgs) {
           Billing
         </TabsTrigger>
       </TabsList>
-      <TabsContent value="profile" className="rounded-lg border p-4">
-        <p>Your name and email address are visible to your team.</p>
+      <TabsContent value="profile">
+        <div className="rounded-lg border p-4">
+          <p>Your name and email address are visible to your team.</p>
+        </div>
       </TabsContent>
-      <TabsContent value="password" className="rounded-lg border p-4">
-        <p>Choose a password with at least 12 characters.</p>
+      <TabsContent value="password">
+        <div className="rounded-lg border p-4">
+          <p>Choose a password with at least 12 characters.</p>
+        </div>
       </TabsContent>
-      <TabsContent value="billing" className="rounded-lg border p-4">
-        <p>Invoices are sent on the first day of each month.</p>
+      <TabsContent value="billing">
+        <div className="rounded-lg border p-4">
+          <p>Invoices are sent on the first day of each month.</p>
+        </div>
       </TabsContent>
     </Tabs>
   );

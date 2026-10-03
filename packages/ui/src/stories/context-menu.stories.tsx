@@ -29,9 +29,11 @@ function FileCard(args: ComponentProps<typeof ContextMenu>) {
   return (
     <div className="flex flex-col items-start gap-4 p-8">
       <ContextMenu {...args}>
-        <ContextMenuTrigger className="flex h-36 w-72 flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-sm">
-          <span className="font-medium">Quarterly report</span>
-          <span className="text-muted-foreground">Right-click this card</span>
+        <ContextMenuTrigger className="flex h-36 w-72">
+          <div className="flex size-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-sm">
+            <span className="font-medium">Quarterly report</span>
+            <span className="text-muted-foreground">Right-click this card</span>
+          </div>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-52">
           <ContextMenuGroup>

@@ -88,7 +88,7 @@ const meta = {
       title="Monthly visitors"
       description="Desktop and mobile visitors, January to June."
     >
-      <ChartContainer config={visitorsConfig} className="h-64 w-[32rem]">
+      <ChartContainer config={visitorsConfig} className="h-64 w-lg">
         <BarChart
           accessibilityLayer
           data={visitors}
@@ -139,7 +139,7 @@ export const LineVisitors: Story = {
   args: { indicator: "line" },
   render: ({ indicator, hideLabel }: TooltipArgs) => (
     <ChartFigure title="Visitor trend" description="Desktop and mobile visitors, January to June.">
-      <ChartContainer config={visitorsConfig} className="h-64 w-[32rem]">
+      <ChartContainer config={visitorsConfig} className="h-64 w-lg">
         <LineChart
           accessibilityLayer
           data={visitors}
@@ -186,7 +186,7 @@ export const StackedArea: Story = {
       title="Total visitors"
       description="Stacked desktop and mobile visitors, January to June."
     >
-      <ChartContainer config={visitorsConfig} className="h-64 w-[32rem]">
+      <ChartContainer config={visitorsConfig} className="h-64 w-lg">
         <AreaChart
           accessibilityLayer
           data={visitors}
@@ -235,7 +235,7 @@ export const BrowserShare: Story = {
       title="Visitors by browser"
       description="Share of visitors per browser, January to June."
     >
-      <ChartContainer config={browsersConfig} className="h-72 w-[24rem]">
+      <ChartContainer config={browsersConfig} className="h-72 w-sm">
         <PieChart
           title="Visitors by browser"
           desc="Share of visitors per browser, January to June."

@@ -31,34 +31,38 @@ type Story = StoryObj<typeof meta>;
 
 export const Releases: Story = {
   render: (args) => (
-    <ScrollArea {...args} className="h-72 w-56 rounded-lg border">
-      <div className="p-4">
-        <h4 className="mb-4 text-sm font-medium">Releases</h4>
-        {releases.map((release) => (
-          <Fragment key={release}>
-            <div className="text-sm">{release}</div>
-            <Separator className="my-2" />
-          </Fragment>
-        ))}
-      </div>
-    </ScrollArea>
+    <div className="h-72 w-56 overflow-hidden rounded-lg border">
+      <ScrollArea {...args} className="size-full">
+        <div className="p-4">
+          <h4 className="mb-4 text-sm font-medium">Releases</h4>
+          {releases.map((release) => (
+            <Fragment key={release}>
+              <div className="text-sm">{release}</div>
+              <Separator className="my-2" />
+            </Fragment>
+          ))}
+        </div>
+      </ScrollArea>
+    </div>
   ),
 };
 
 export const Horizontal: Story = {
   render: (args) => (
-    <ScrollArea {...args} className="w-96 rounded-lg border whitespace-nowrap">
-      <div className="flex w-max gap-4 p-4">
-        {swatches.map((name) => (
-          <figure key={name} className="shrink-0">
-            <div className="flex size-28 items-center justify-center rounded-md bg-muted text-2xl font-semibold text-muted-foreground">
-              {name.slice(0, 2)}
-            </div>
-            <figcaption className="pt-2 text-xs text-muted-foreground">{name}</figcaption>
-          </figure>
-        ))}
-      </div>
-      <ScrollBar orientation="horizontal" />
-    </ScrollArea>
+    <div className="w-96 overflow-hidden rounded-lg border">
+      <ScrollArea {...args} className="w-full whitespace-nowrap">
+        <div className="flex w-max gap-4 p-4">
+          {swatches.map((name) => (
+            <figure key={name} className="shrink-0">
+              <div className="flex size-28 items-center justify-center rounded-md bg-muted text-2xl font-semibold text-muted-foreground">
+                {name.slice(0, 2)}
+              </div>
+              <figcaption className="pt-2 text-xs text-muted-foreground">{name}</figcaption>
+            </figure>
+          ))}
+        </div>
+        <ScrollBar orientation="horizontal" />
+      </ScrollArea>
+    </div>
   ),
 };

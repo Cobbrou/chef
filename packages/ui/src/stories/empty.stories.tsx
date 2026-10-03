@@ -16,26 +16,28 @@ const meta = {
   title: "Primitives/Empty",
   component: Empty,
   render: (args) => (
-    <Empty {...args} className="w-md border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <IconFolder1 />
-        </EmptyMedia>
-        <EmptyTitle>No documents yet</EmptyTitle>
-        <EmptyDescription>
-          Create your first document or import an existing file to get started.
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <div className="flex gap-2">
-          <Button>
-            <IconPlusMedium data-icon="inline-start" />
-            New document
-          </Button>
-          <Button variant="outline">Import</Button>
-        </div>
-      </EmptyContent>
-    </Empty>
+    <div className="w-md rounded-xl border border-dashed">
+      <Empty {...args}>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <IconFolder1 />
+          </EmptyMedia>
+          <EmptyTitle>No documents yet</EmptyTitle>
+          <EmptyDescription>
+            Create your first document or import an existing file to get started.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <div className="flex gap-2">
+            <Button>
+              <IconPlusMedium data-icon="inline-start" />
+              New document
+            </Button>
+            <Button variant="outline">Import</Button>
+          </div>
+        </EmptyContent>
+      </Empty>
+    </div>
   ),
 } satisfies Meta<typeof Empty>;
 

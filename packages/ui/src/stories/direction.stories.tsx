@@ -16,14 +16,14 @@ function DirectionalLayout({ direction = "ltr" }: ComponentProps<typeof Directio
             <TabsTrigger value="activity">Activity</TabsTrigger>
             <TabsTrigger value="members">Members</TabsTrigger>
           </TabsList>
-          <TabsContent value="overview" className="rounded-lg border p-4">
-            A summary of recent progress.
+          <TabsContent value="overview">
+            <div className="rounded-lg border p-4">A summary of recent progress.</div>
           </TabsContent>
-          <TabsContent value="activity" className="rounded-lg border p-4">
-            The latest changes, newest first.
+          <TabsContent value="activity">
+            <div className="rounded-lg border p-4">The latest changes, newest first.</div>
           </TabsContent>
-          <TabsContent value="members" className="rounded-lg border p-4">
-            Everyone who can view this project.
+          <TabsContent value="members">
+            <div className="rounded-lg border p-4">Everyone who can view this project.</div>
           </TabsContent>
         </Tabs>
         <ButtonGroup aria-label="Review">

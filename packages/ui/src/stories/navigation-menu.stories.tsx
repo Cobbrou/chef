@@ -28,9 +28,11 @@ function LinkList({ items }: { items: typeof guides }) {
     <ul className="grid w-96 grid-cols-2 gap-1">
       {items.map((item) => (
         <li key={item.href}>
-          <NavigationMenuLink href={item.href} className="flex-col items-start gap-0.5">
-            <span className="font-medium">{item.title}</span>
-            <span className="text-muted-foreground">{item.description}</span>
+          <NavigationMenuLink href={item.href}>
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">{item.title}</span>
+              <span className="text-muted-foreground">{item.description}</span>
+            </span>
           </NavigationMenuLink>
         </li>
       ))}

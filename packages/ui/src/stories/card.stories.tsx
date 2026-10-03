@@ -50,9 +50,11 @@ const meta = {
           </div>
         </dl>
       </CardContent>
-      <CardFooter className="justify-end gap-2">
-        <Button variant="outline">Export</Button>
-        <Button>View details</Button>
+      <CardFooter className="justify-end">
+        <div className="flex gap-2">
+          <Button variant="outline">Export</Button>
+          <Button>View details</Button>
+        </div>
       </CardFooter>
     </Card>
   ),
@@ -77,8 +79,10 @@ export const WithCover: Story = {
           <Badge variant="secondary">Updated</Badge>
         </CardAction>
       </CardHeader>
-      <CardContent className="text-muted-foreground">
-        Shared rules that keep every screen consistent, from buttons to empty states.
+      <CardContent>
+        <p className="text-muted-foreground">
+          Shared rules that keep every screen consistent, from buttons to empty states.
+        </p>
       </CardContent>
       <CardFooter>
         <Button className="w-full">Open guide</Button>
