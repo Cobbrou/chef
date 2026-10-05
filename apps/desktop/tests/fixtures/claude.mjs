@@ -282,6 +282,30 @@ async function user(message) {
       }
     }
 
+    // A child that streams in phases, each released by the test's sentinel file
+    // (`$CHEF_FIXTURE_GATE.<phase>`), never by elapsed time: it outlives a closed window.
+    if (prompt.includes("fixture:child-gated")) {
+      const released = async (phase) => {
+        for (;;) {
+          try {
+            return await access(`${process.env.CHEF_FIXTURE_GATE}.${phase}`);
+          } catch {
+            await pause(20);
+          }
+        }
+      };
+
+      startMessage();
+      delta("before-close ");
+      await released("closed");
+      delta("while-closed ");
+      await released("reopened");
+      delta("after-reopen ");
+      await complete("gated-done");
+
+      return;
+    }
+
     if (prompt.includes("fixture:child-wait")) await pause(2500);
     await complete("Child result for " + prompt.split("Delegated task:\n")[1]);
 

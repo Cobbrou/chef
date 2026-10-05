@@ -1984,6 +1984,302 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
   });
 });
 
+/** Approves every pending delegation of a Thread, as the user would from the Thread. */
+async function approveDelegations(window: Page, threadId: string, count: number) {
+  await expect
+    .poll(
+      async () =>
+        (await events(window, threadId)).filter((event) => event.type === "approval-requested")
+          .length,
+      { timeout: 20000 },
+    )
+    .toBe(count);
+
+  for (const approval of await events(window, threadId))
+    if (approval.type === "approval-requested")
+      await request(window, {
+        type: "respond-approval",
+        threadId,
+        approvalId: approval.approvalId,
+        decision: "allow",
+      });
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Process start times keyed by PID: the recorded fixture processes and every descendant at the time
+ * of the call. A cleanup signals a PID only while it still has the same start time, never a reused
+ * PID or a process this test did not start.
+ */
+function ownedTree(roots: readonly number[]): Map<number, string> {
+  const table = execFileSync("ps", ["-axo", "pid=,ppid=,lstart="], { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const [pid, parent, ...start] = line.trim().split(/\s+/);
+
+      return { pid: Number(pid), parent: Number(parent), start: start.join(" ") };
+    });
+
+  const tree = new Map<number, string>();
+
+  for (const row of table) if (roots.includes(row.pid)) tree.set(row.pid, row.start);
+  let grown = true;
+
+  while (grown) {
+    grown = false;
+
+    for (const row of table)
+      if (tree.has(row.parent) && !tree.has(row.pid)) {
+        tree.set(row.pid, row.start);
+        grown = true;
+      }
+  }
+
+  return tree;
+}
+
+/** The processes of an owned tree that still run as the same, non-zombie processes. */
+function survivors(tree: ReadonlyMap<number, string>): number[] {
+  return execFileSync("ps", ["-axo", "pid=,stat=,lstart="], { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter(
+      ([pid, state, ...start]) =>
+        tree.get(Number(pid)) === start.join(" ") && !state?.startsWith("Z"),
+    )
+    .map(([pid]) => Number(pid));
+}
+
+test("controlled CLI: a Run tree keeps working with the window closed, and reopening shows its history then its live events without a gap or duplicate", async () => {
+  test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+    await commitFixture(repository);
+    // The child streams each phase only once the test releases it (see `fixture:child-gated`).
+    const gate = path.join(desktop.directory, "child-gate");
+    const environment = {
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+      CHEF_FIXTURE_GATE: gate,
+    };
+
+    let window = await desktop.launch(environment);
+    const selected = await project(window, [repository]);
+    const threadId = await start(
+      window,
+      selected,
+      `fixture:delegate=${JSON.stringify([{ task: "Gated child fixture:child-gated" }])}`,
+      [selected.repositories[0]!.id],
+    );
+
+    await approveDelegations(window, threadId, 1);
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+
+    const delegated = () => window.getByRole("region", { name: "Delegated task" });
+
+    await expect(delegated().getByText("before-close", { exact: false })).toBeVisible();
+
+    const log = async () =>
+      (await readFile(fixture.logFile, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+
+    const childPid = (await log()).find(
+      (entry) => entry.kind === "prompt" && entry.prompt.includes("Delegated task:\n"),
+    ).pid;
+
+    // The window closes; the daemon and the tree keep running. Only then does the child stream
+    // again, and the daemon records it with no window attached.
+    await desktop.close();
+    await writeFile(`${gate}.closed`, "");
+
+    const recordedWhileClosed = () =>
+      Number(
+        execFileSync(
+          "node",
+          [
+            "--input-type=module",
+            "-e",
+            `
+            import { DatabaseSync } from 'node:sqlite';
+            const [filename, threadId] = process.argv.slice(1);
+            const db = new DatabaseSync(filename, { readOnly: true });
+            const row = db.prepare("SELECT count(*) AS count FROM conversation_events WHERE thread_id = ? AND event LIKE '%while-closed%'").get(threadId);
+            db.close();
+            process.stdout.write(String(row.count));
+          `,
+            path.join(desktop.dataDirectory, "chef.sqlite"),
+            threadId,
+          ],
+          { encoding: "utf8" },
+        ),
+      );
+
+    await expect.poll(recordedWhileClosed).toBe(1);
+    expect(alive(childPid)).toBe(true);
+
+    // Reopen mid-run: the history recorded while closed first, then the live events.
+    window = await desktop.launch(environment);
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+
+    await expect(delegated()).toContainText("before-close while-closed");
+    await expect(delegated().getByText("Completed", { exact: true })).toHaveCount(0);
+    expect(alive(childPid)).toBe(true);
+
+    await writeFile(`${gate}.reopened`, "");
+
+    await expect(delegated().getByText("Completed", { exact: true })).toBeVisible();
+
+    await finished(window, threadId);
+
+    const expected = "before-close while-closed after-reopen gated-done";
+
+    // The child's rendered output is exactly its durable text: no replayed part shows twice.
+    await expect(delegated().locator("[data-state='complete']")).toHaveText(expected);
+    await expect(window.getByText("Response complete", { exact: true })).toBeVisible();
+
+    const transcript = await events(window, threadId);
+
+    expect(transcript.map((event) => event.sequence)).toEqual(
+      transcript.map((_event, index) => index + 1),
+    );
+
+    const child = transcript.find((event) => event.type === "run-started")!.runId;
+
+    expect(
+      transcript
+        .filter((event) => event.runId === child && event.type === "message-delta")
+        .map((event) => (event.type === "message-delta" ? event.text : ""))
+        .join(""),
+    ).toBe(expected);
+  });
+});
+
+for (const stop of ["SIGTERM", "SIGKILL"] as const) {
+  test(`controlled CLI: after a daemon ${stop}, a reopened Run tree shows its stopped Runs as interrupted, never as running`, async () => {
+    test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
+    await withDesktop(async (desktop) => {
+      const fixture = await installClaudeFixture(desktop.directory);
+      const repository = path.join(desktop.directory, "engine");
+      await commitFixture(repository);
+      const environment = {
+        PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+        CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+        CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      };
+
+      let window = await desktop.launch(environment);
+      const selected = await project(window, [repository]);
+      const threadId = await start(
+        window,
+        selected,
+        `fixture:delegate=${JSON.stringify([{ task: "Stuck child fixture:child-hang" }])}`,
+        [selected.repositories[0]!.id],
+      );
+
+      await approveDelegations(window, threadId, 1);
+
+      const owned = async () =>
+        (await readFile(fixture.pidFile, "utf8"))
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+          .filter((entry) => entry.delegated);
+
+      await expect.poll(async () => (await owned()).length, { timeout: 20000 }).toBe(1);
+
+      // Captured while the tree runs, so cleanup reaches descendants re-parented after a SIGKILL.
+      const tree = ownedTree((await owned()).flatMap((entry) => [entry.root, entry.child]));
+
+      expect(tree.size).toBeGreaterThanOrEqual(3);
+
+      await desktop.close();
+
+      try {
+        if (stop === "SIGTERM") {
+          // An orderly stop ends the tree's processes before the daemon exits.
+          await desktop.stopDaemon();
+
+          expect(survivors(tree)).toEqual([]);
+        } else {
+          const daemon = Number(
+            await readFile(path.join(desktop.dataDirectory, "daemon.lock"), "utf8"),
+          );
+
+          if (!Number.isSafeInteger(daemon) || daemon <= 1 || daemon === process.pid)
+            throw new Error("Invalid fixture daemon PID");
+
+          process.kill(daemon, "SIGKILL");
+
+          await expect.poll(() => alive(daemon)).toBe(false);
+        }
+
+        window = await desktop.launch(environment);
+        await window.evaluate((id) => {
+          location.hash = `/threads/${id}`;
+        }, threadId);
+
+        // Neither the parent nor the child is presented as still running.
+        const transcript = await events(window, threadId);
+        const parent = transcript[0]!.runId;
+        const child = transcript.find((event) => event.type === "run-started")!.runId;
+
+        for (const runId of [child, parent]) {
+          const statuses = transcript.filter(
+            (event) => event.type === "run-status" && event.runId === runId,
+          );
+
+          expect(statuses.at(-1)).toMatchObject({ status: "interrupted" });
+          expect(
+            statuses.filter(
+              (event) => event.type === "run-status" && event.status === "interrupted",
+            ),
+          ).toHaveLength(1);
+        }
+
+        const delegated = window.getByRole("region", { name: "Delegated task" });
+
+        await expect(delegated.getByText("Interrupted", { exact: true })).toBeVisible();
+        await expect(delegated.getByText("Running", { exact: true })).toHaveCount(0);
+        await expect(window.getByText("Agent interrupted", { exact: true })).toBeVisible();
+
+        // The Thread accepts a new Run: nothing remains recorded as active.
+        await request(window, {
+          type: "send-message",
+          threadId,
+          prompt: "Continue after the restart",
+          repositoryIds: [],
+        });
+
+        await finished(window, threadId);
+      } finally {
+        // A SIGKILL leaves the tree to this test: stop only the processes it captured.
+        for (const pid of survivors(tree)) process.kill(pid, "SIGKILL");
+
+        await expect.poll(() => survivors(tree)).toEqual([]);
+      }
+    });
+  });
+}
+
 test("controlled CLI: actual process-tree cancellation and bounded durable replay preserve partial output", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
   await withDesktop(async (desktop) => {
