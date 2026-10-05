@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ThreadConversation } from "./ThreadConversation";
+import { ThreadPullRequests } from "./ThreadPullRequests";
 import { ThreadTerminals } from "./ThreadTerminal";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
@@ -135,6 +136,7 @@ function WorkspaceThread({
           );
         })}
       </dl>
+      <ThreadPullRequests thread={thread} project={project} />
       <ThreadTerminals thread={thread} project={project} sessions={sessions} />
     </section>
   );

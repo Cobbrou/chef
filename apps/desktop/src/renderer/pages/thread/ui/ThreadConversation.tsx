@@ -12,6 +12,7 @@ import {
   StreamingResponse,
 } from "../../../shared/ui/conversation-transcript";
 import { useConversation } from "../model/use-conversation";
+import { ThreadPullRequests } from "./ThreadPullRequests";
 import { ThreadTerminals } from "./ThreadTerminal";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
@@ -147,6 +148,11 @@ export function ThreadConversation({
           </Button>
         )}
       </header>
+      {thread.workspaces.length > 0 && (
+        <div className="shrink-0 border-b py-3">
+          <ThreadPullRequests thread={thread} project={project} />
+        </div>
+      )}
       <div className="flex min-h-48 flex-1 flex-col">
         <MessageScroller
           busy={
