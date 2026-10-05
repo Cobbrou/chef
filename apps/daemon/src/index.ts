@@ -13,7 +13,7 @@ import { WebSocketServer, type RawData } from "ws";
 
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
-import { withThread } from "./threads";
+import { inspectThreadCheckout, openCheckoutThread, withThread } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -180,6 +180,7 @@ const serve = (
     const sockets = new WebSocketServer({ server, maxPayload: 64 * 1024 });
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
+    const threadRefreshes = new Map<string, { semaphore: Effect.Semaphore; pending: number }>();
     const closeConnections = Effect.gen(function* () {
       for (const client of sockets.clients) client.terminate();
       if (server.listening) yield* Effect.promise(() => closeServer(server));
@@ -286,16 +287,67 @@ const serve = (
               );
 
             const thread = yield* attempt(() =>
-              withThread(
-                command,
-                repository,
-                join(dataDir, "worktrees"),
-                (prepared) => store.createThread(prepared),
-                shutdownController.signal,
-              ),
+              command.mode === "checkout"
+                ? openCheckoutThread(
+                    command,
+                    repository,
+                    (prepared) => store.createThread(prepared),
+                    shutdownController.signal,
+                  )
+                : withThread(
+                    command,
+                    repository,
+                    join(dataDir, "worktrees"),
+                    (prepared) => store.createThread(prepared),
+                    shutdownController.signal,
+                  ),
             );
 
             createdThreadId = thread.id;
+          } else if (command.type === "refresh-thread") {
+            const thread = (yield* attempt(() => store.snapshot())).threads.find(
+              (item) => item.id === command.threadId,
+            );
+
+            if (!thread)
+              return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+
+            let refresh = threadRefreshes.get(thread.id);
+
+            if (!refresh) {
+              refresh = { semaphore: Effect.unsafeMakeSemaphore(1), pending: 0 };
+              threadRefreshes.set(thread.id, refresh);
+            }
+
+            refresh.pending += 1;
+            const operation = refresh;
+            yield* operation.semaphore
+              .withPermits(1)(
+                Effect.gen(function* () {
+                  const checkout = yield* attempt(() =>
+                    inspectThreadCheckout(thread.workspacePath, shutdownController.signal),
+                  );
+
+                  if (checkout.workspacePath !== thread.workspacePath)
+                    return yield* Effect.fail(
+                      new RepositoryError(
+                        "This Thread checkout has moved. Restore its original path, then refresh.",
+                      ),
+                    );
+
+                  yield* attempt(() => store.refreshThread(thread.id, checkout.branch));
+                }),
+              )
+              .pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    operation.pending -= 1;
+
+                    if (operation.pending === 0 && threadRefreshes.get(thread.id) === operation)
+                      threadRefreshes.delete(thread.id);
+                  }),
+                ),
+              );
           } else if (command.type === "rename-project") {
             yield* attempt(() => store.renameProject(command.projectId, command.name));
           } else if (command.type === "attach-repositories") {
