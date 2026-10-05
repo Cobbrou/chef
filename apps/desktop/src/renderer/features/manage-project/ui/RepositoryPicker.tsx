@@ -1,20 +1,15 @@
 import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import {
-  cloneFolderName,
-  defaultForgeHosts,
-  type ForgeHost,
-  type ForgeProvider,
-  type LocalTool,
-} from "@chef/domain";
+import { cloneFolderName, type ForgeHost, type ForgeProvider } from "@chef/domain";
 import type { ForgePage } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Toggle } from "@chef/ui/components/toggle";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { RepositoryIcon } from "../../../entities/repository";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { forgeProviders, useEnvironmentStore } from "../../../shared/model";
 import { remoteKey, type RepositoryDraft } from "../model/draft";
 
 type Tab = ForgeProvider | "local" | "url";
@@ -27,13 +22,27 @@ type ForgeListing =
 const tabs: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: "github", label: "GitHub" },
   { id: "gitlab", label: "GitLab" },
+  { id: "gitea", label: "Gitea / Codeberg" },
+  { id: "forgejo", label: "Forgejo" },
   { id: "local", label: "Local" },
   { id: "url", label: "URL" },
 ];
 
-const forgeNames = { github: "GitHub", gitlab: "GitLab" } as const;
-const forgeCli = { github: "gh", gitlab: "glab" } as const;
-const noCustomHosts: ReadonlyArray<ForgeHost> = [];
+const forgeNames: Record<ForgeProvider, string> = {
+  github: "GitHub",
+  gitlab: "GitLab",
+  gitea: "Gitea / Codeberg",
+  forgejo: "Forgejo",
+};
+
+const forgeCli: Record<ForgeProvider, string> = {
+  github: "gh",
+  gitlab: "glab",
+  gitea: "tea",
+  forgejo: "fj",
+};
+
+const noDisabledHosts: ReadonlyArray<ForgeHost> = [];
 const skeletonWidths = ["w-2/5", "w-3/5", "w-1/2", "w-2/3", "w-1/3", "w-3/4"];
 
 export function RepositoryPicker({
@@ -47,11 +56,19 @@ export function RepositoryPicker({
   attached: ReadonlySet<string>;
   onToggle(draft: RepositoryDraft): void;
 }) {
-  const [tab, setTab] = useState<Tab>();
-  const [tools, setTools] = useState<ReadonlyArray<LocalTool>>();
+  /** Tab the user picked; until then the first installed forge CLI. */
+  const [chosenTab, setTab] = useState<Tab>();
+  const tools = useEnvironmentStore((state) => state.tools);
+  const toolsError = useEnvironmentStore((state) => state.toolsError);
+  const statuses = useEnvironmentStore((state) => state.forgeStatuses);
+  const loadTools = useEnvironmentStore((state) => state.loadTools);
+  const loadForges = useEnvironmentStore((state) => state.loadForges);
+  const refreshForge = useEnvironmentStore((state) => state.refreshForge);
   const [listings, setListings] = useState<Record<string, ForgeListing>>({});
   const { view } = useDesktopState();
-  const customHosts = view.status === "ready" ? view.snapshot.forgeHosts : noCustomHosts;
+  const disabledHosts =
+    view.status === "ready" ? view.snapshot.disabledForgeHosts : noDisabledHosts;
+
   /** Hostname the list is narrowed to; unset or stale shows every host. */
   const [hostScope, setHostScope] = useState<string>();
   const [filter, setFilter] = useState("");
@@ -63,41 +80,49 @@ export function RepositoryPicker({
 
   useEffect(() => {
     mounted.current = true;
-    // Opens on the forge the user can actually browse, so the list loads without a click.
-    void desktop.tools().then(
-      (result) => {
-        if (!mounted.current) return;
-        const installed = (id: LocalTool["id"]) =>
-          result.some((tool) => tool.id === id && tool.status === "installed");
-
-        setTools(result);
-        setTab(
-          (current) =>
-            current ?? (installed("gh") ? "github" : installed("glab") ? "gitlab" : "local"),
-        );
-      },
-      () => {
-        if (mounted.current) setTab((current) => current ?? "github");
-      },
-    );
+    loadTools();
+    // gh answers in about a second; glab may take longer, so each forge loads on its own.
+    loadForges();
 
     return () => {
       mounted.current = false;
     };
-  }, []);
+  }, [loadTools, loadForges]);
 
-  const provider = tab === "github" || tab === "gitlab" ? tab : undefined;
-  const cliMissing =
-    provider !== undefined &&
-    tools?.some((tool) => tool.id === forgeCli[provider] && tool.status === "missing") === true;
+  const installed = (forge: ForgeProvider) =>
+    tools?.some((tool) => tool.id === forgeCli[forge] && tool.status === "installed") === true;
 
-  // Every host of the forge is listed together; Settings › Forges adds self-hosted ones.
+  // Opens on a forge the user can actually browse, so the list loads without a click.
+  // Tools cached from an earlier read win over a later failed re-read.
+  const tab: Tab | undefined =
+    chosenTab ??
+    (tools !== undefined
+      ? (forgeProviders.find(installed) ?? "local")
+      : toolsError !== undefined
+        ? "github"
+        : undefined);
+
+  const provider = tab !== undefined && tab !== "local" && tab !== "url" ? tab : undefined;
+  const status = provider ? statuses[provider] : undefined;
+  const cliMissing = provider !== undefined && status?.cli === "missing";
+  const cliLabel = provider ? forgeCli[provider] : "";
+  const signIn = (
+    <code className="rounded bg-muted px-1 font-mono text-xs">
+      {provider === "gitea" ? "tea login add" : `${cliLabel} auth login`}
+    </code>
+  );
+
+  // Every signed-in host left on in Settings › Forges is listed together.
+  const signIns = status?.cli === "installed" ? status.signIns : undefined;
   const hostnames = useMemo(
     () =>
-      [...defaultForgeHosts, ...customHosts]
-        .filter((host) => host.provider === provider)
-        .map((host) => host.hostname),
-    [provider, customHosts],
+      (signIns ?? [])
+        .filter(
+          ({ hostname }) =>
+            !disabledHosts.some((host) => host.provider === provider && host.hostname === hostname),
+        )
+        .map(({ hostname }) => hostname),
+    [provider, signIns, disabledHosts],
   );
 
   async function load(forge: ForgeProvider, hostname: string, page: number) {
@@ -230,7 +255,7 @@ export function RepositoryPicker({
       <div
         role="group"
         aria-label="Repository source"
-        className="grid grid-cols-4 gap-0.5 rounded-lg bg-muted p-0.5"
+        className="grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5"
       >
         {tabs.map((item) => (
           <button
@@ -252,11 +277,8 @@ export function RepositoryPicker({
         {provider && cliMissing && (
           <div className="space-y-3 rounded-lg border border-dashed p-4 text-sm leading-6">
             <p>
-              Install the {forgeNames[provider]} CLI and run{" "}
-              <code className="rounded bg-muted px-1 font-mono text-xs">
-                {forgeCli[provider]} auth login
-              </code>{" "}
-              to browse your repositories. Chef uses its authentication and never stores a token.
+              Install {cliLabel} and sign in with {signIn} to browse your repositories. Chef reuses
+              the CLI’s authentication and never stores a token.
             </p>
             <Button type="button" variant="outline" size="sm" onClick={() => setTab("url")}>
               Add by URL instead
@@ -264,7 +286,32 @@ export function RepositoryPicker({
           </div>
         )}
 
-        {provider && !cliMissing && (
+        {provider && !cliMissing && status && status.cli !== "installed" && (
+          <ForgeNotice onRetry={() => refreshForge(provider)} onUseUrl={() => setTab("url")}>
+            {status.cli === "failed"
+              ? `Couldn’t check your ${cliLabel} sign-ins. ${status.message}`
+              : `Chef couldn’t read your ${cliLabel} sign-ins. Check your CLI configuration or update ${cliLabel}, then try again.`}
+          </ForgeNotice>
+        )}
+
+        {provider && !cliMissing && signIns?.length === 0 && (
+          <ForgeNotice onRetry={() => refreshForge(provider)} onUseUrl={() => setTab("url")}>
+            Sign in with {signIn} to browse your {forgeNames[provider]} repositories, then try
+            again.
+          </ForgeNotice>
+        )}
+
+        {provider &&
+          !cliMissing &&
+          signIns !== undefined &&
+          signIns.length > 0 &&
+          hostnames.length === 0 && (
+            <ForgeNotice onUseUrl={() => setTab("url")}>
+              Every {forgeNames[provider]} host is turned off in Settings › Forges.
+            </ForgeNotice>
+          )}
+
+        {provider && !cliMissing && (status === undefined || hostnames.length > 0) && (
           <div className="space-y-2">
             <Input
               type="search"
@@ -299,6 +346,17 @@ export function RepositoryPicker({
               </div>
             )}
             <div className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border p-1">
+              {status === undefined && (
+                <div role="status">
+                  <span className="sr-only">Checking your {cliLabel} sign-ins…</span>
+                  {skeletonWidths.map((width) => (
+                    <div key={width} className="flex h-9 items-center gap-2.5 px-2.5">
+                      <div className="size-5 animate-pulse rounded-sm bg-muted" />
+                      <div className={`h-3 animate-pulse rounded bg-muted ${width}`} />
+                    </div>
+                  ))}
+                </div>
+              )}
               {(hostScope && hostnames.includes(hostScope) ? [hostScope] : hostnames).map(
                 (hostname) => (
                   <HostRepositories
@@ -388,6 +446,32 @@ export function RepositoryPicker({
             {inputError}
           </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+function ForgeNotice({
+  children,
+  onRetry,
+  onUseUrl,
+}: {
+  children: ReactNode;
+  onRetry?(): void;
+  onUseUrl(): void;
+}) {
+  return (
+    <div className="space-y-3 rounded-lg border border-dashed p-4 text-sm leading-6">
+      <p>{children}</p>
+      <div className="flex gap-2">
+        {onRetry && (
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        )}
+        <Button type="button" variant={onRetry ? "ghost" : "outline"} size="sm" onClick={onUseUrl}>
+          Add by URL instead
+        </Button>
       </div>
     </div>
   );

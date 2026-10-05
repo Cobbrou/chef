@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { readFile, stat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
 
@@ -21,8 +22,16 @@ let socket: WebSocket | undefined;
 let connecting: Promise<WebSocket> | undefined;
 
 function dataDirectory(): string {
-  return process.env.CHEF_DATA_DIR || app.getPath("userData");
+  if (process.env.CHEF_DATA_DIR) return process.env.CHEF_DATA_DIR;
+
+  // Each checkout builds its own daemon; a shared directory would hand its socket to another build.
+  return app.isPackaged
+    ? app.getPath("userData")
+    : path.resolve(app.getAppPath(), "../../.chef-dev");
 }
+
+// Concurrent dev runs must not share one Chromium profile either.
+if (!app.isPackaged) app.setPath("userData", path.join(dataDirectory(), "electron"));
 
 function connectionState(): { connected: boolean } {
   return { connected: socket?.readyState === WebSocket.OPEN };
@@ -120,10 +129,55 @@ async function startDaemon(): Promise<void> {
   child.unref();
 }
 
+function daemonListening(address: string): Promise<boolean> {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const probe = createConnection(address);
+  probe.once("connect", () => {
+    probe.destroy();
+    resolve(true);
+  });
+
+  probe.once("error", () => resolve(false));
+
+  return promise;
+}
+
+// In development a rebuilt daemon must replace the one still running the previous build;
+// otherwise the desktop speaks a protocol the old process can't decode.
+async function stopStaleDaemon(): Promise<void> {
+  if (app.isPackaged) return;
+  const lockPath = path.join(dataDirectory(), "daemon.lock");
+  const [entry, lock] = await Promise.all([
+    stat(daemonEntry()),
+    stat(lockPath).catch(() => undefined),
+  ]);
+
+  if (!lock || lock.mtimeMs >= entry.mtimeMs) return;
+  // Only a listening daemon proves the lock's PID is still a Chef daemon.
+  if (!(await daemonListening(path.join(dataDirectory(), "daemon.sock")))) return;
+  const pid = Number(await readFile(lockPath, "utf8"));
+
+  if (!Number.isSafeInteger(pid) || pid <= 0) return;
+  process.kill(pid, "SIGTERM");
+  // Shutdown waits for in-flight clones, so allow more than the startup budget.
+  const deadline = Date.now() + 15000;
+
+  while (Date.now() < deadline) {
+    const current = await stat(lockPath).catch(() => undefined);
+
+    if (!current || current.ino !== lock.ino) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 150));
+  }
+
+  throw new Error("The previous local service didn't stop");
+}
+
 async function ensureConnected(): Promise<WebSocket> {
   if (socket?.readyState === WebSocket.OPEN) return socket;
   if (!connecting) {
     connecting = (async () => {
+      await stopStaleDaemon();
+
       try {
         return await connectOnce();
       } catch {
@@ -160,13 +214,15 @@ async function requestDaemon(command: Command): Promise<Reply> {
       ? command.sources.filter((source) => source.type === "clone").length
       : 0;
 
-  // The daemon clones three at a time, each bounded to 120 s.
+  // The daemon clones three at a time, each bounded to 120 s; glab checks sign-ins for up to 45 s.
   const timeout =
     clones > 0
       ? 60000 + 120000 * Math.ceil(clones / 3)
       : command.type === "forge-repositories"
         ? 30000
-        : 10000;
+        : command.type === "forge-status"
+          ? 50000
+          : 10000;
 
   const timer = setTimeout(() => {
     pending.delete(id);
@@ -187,6 +243,8 @@ async function requestDaemon(command: Command): Promise<Reply> {
 }
 
 function createWindow(): void {
+  // Automated runs drive the page over CDP; the window never reaches the screen.
+  const hidden = process.env.CHEF_HIDE_WINDOW === "1";
   const window = new BrowserWindow({
     width: 1160,
     height: 760,
@@ -199,10 +257,14 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // Painted to memory at full frame rate, so animation frames keep running unseen.
+      offscreen: hidden,
     },
   });
 
-  window.once("ready-to-show", () => window.show());
+  if (hidden) app.dock?.hide();
+  else window.once("ready-to-show", () => window.show());
+
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
 

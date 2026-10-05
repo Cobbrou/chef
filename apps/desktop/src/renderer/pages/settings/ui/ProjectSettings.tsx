@@ -13,7 +13,12 @@ import { desktop, useDesktopState } from "../../../shared/api";
 import { repositorySummary } from "../lib/repositories";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 
-const providerNames = { github: "GitHub", gitlab: "GitLab" } as const;
+const providerNames = {
+  github: "GitHub",
+  gitlab: "GitLab",
+  gitea: "Gitea / Codeberg",
+  forgejo: "Forgejo",
+} as const;
 
 export function ProjectSettings({ projectId }: { projectId: string }) {
   const { view } = useDesktopState();

@@ -17,7 +17,7 @@ export interface Database {
     machine: Machine;
     projects: ReadonlyArray<Project>;
     lastProjectId: string | null;
-    forgeHosts: ReadonlyArray<ForgeHost>;
+    disabledForgeHosts: ReadonlyArray<ForgeHost>;
   }>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
@@ -26,9 +26,7 @@ export interface Database {
     repositories: ReadonlyArray<RepositoryLocation>,
   ): Promise<void>;
   selectProject(projectId: string | null): Promise<void>;
-  /** Keeps the first provider recorded for a hostname. */
-  addForgeHost(host: ForgeHost): Promise<void>;
-  removeForgeHost(hostname: string): Promise<void>;
+  setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -80,11 +78,25 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
           yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
-          yield* sql`CREATE TABLE IF NOT EXISTS forge_hosts (
-          hostname TEXT PRIMARY KEY,
+          // Hosts come from CLI sign-ins; manually added ones are retired.
+          yield* sql`DROP TABLE IF EXISTS forge_hosts`;
+          yield* sql`CREATE TABLE IF NOT EXISTS disabled_forge_hosts (
           provider TEXT NOT NULL,
-          added_at INTEGER NOT NULL
+          hostname TEXT NOT NULL,
+          PRIMARY KEY (provider, hostname)
         )`;
+
+          const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
+
+          if (version?.user_version === 0) {
+            // Preserve exclusions from the former shared CLI section, once.
+            yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname)
+              SELECT 'forgejo', hostname FROM disabled_forge_hosts WHERE provider = 'gitea'`;
+
+            yield* sql`PRAGMA user_version = 1`;
+          }
+
+          yield* sql`DROP TABLE IF EXISTS forge_preferences`;
 
           yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
         }),
@@ -135,8 +147,8 @@ export async function openDatabase(filename: string): Promise<Database> {
           const [navigation] =
             yield* sql`SELECT project_id AS lastProjectId FROM navigation WHERE singleton = 1`;
 
-          const forgeHosts =
-            yield* sql`SELECT provider, hostname FROM forge_hosts ORDER BY added_at, hostname`;
+          const disabledForgeHosts =
+            yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
 
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
@@ -149,7 +161,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             lastProjectId: Schema.decodeUnknownSync(
               Schema.Struct({ lastProjectId: Schema.NullOr(ProjectId) }),
             )(navigation).lastProjectId,
-            forgeHosts: Schema.decodeUnknownSync(Schema.Array(ForgeHost))(forgeHosts),
+            disabledForgeHosts: Schema.decodeUnknownSync(Schema.Array(ForgeHost))(
+              disabledForgeHosts,
+            ),
           };
         }),
       ),
@@ -211,19 +225,15 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    addForgeHost: ({ provider, hostname }) =>
+    setForgeHostEnabled: ({ provider, hostname }, enabled) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO forge_hosts (hostname, provider, added_at)
-          VALUES (${hostname}, ${provider}, ${Date.now()}) ON CONFLICT(hostname) DO NOTHING`;
-        }),
-      ),
-    removeForgeHost: (hostname) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`DELETE FROM forge_hosts WHERE hostname = ${hostname}`;
+
+          if (enabled)
+            yield* sql`DELETE FROM disabled_forge_hosts WHERE provider = ${provider} AND hostname = ${hostname}`;
+          else
+            yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname) VALUES (${provider}, ${hostname})`;
         }),
       ),
     close: () => runtime.dispose(),

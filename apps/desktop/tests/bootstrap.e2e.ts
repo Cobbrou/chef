@@ -106,13 +106,36 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
   }
 
   env.CHEF_DATA_DIR = dataDir;
+  env.CHEF_HIDE_WINDOW = "1";
   env.CHEF_PROJECTS_DIR = path.join(testDir, "projects");
   // The drawer browses forges on open; keep the user's accounts out of the run.
   env.GH_CONFIG_DIR = path.join(testDir, "gh");
   env.GLAB_CONFIG_DIR = path.join(testDir, "glab");
-  delete env.GH_TOKEN;
-  delete env.GITHUB_TOKEN;
-  delete env.GITLAB_TOKEN;
+  env.HOME = path.join(testDir, "home");
+  env.USERPROFILE = env.HOME;
+  env.XDG_CONFIG_HOME = path.join(testDir, "config");
+  env.APPDATA = env.XDG_CONFIG_HOME;
+  env.XDG_DATA_HOME = path.join(testDir, "share");
+  env.LOCALAPPDATA = env.XDG_DATA_HOME;
+
+  for (const key of [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GITLAB_TOKEN",
+    "GITEA_TOKEN",
+    "GITEA_INSTANCE_URL",
+    "GITEA_INSTANCE_SSH_HOST",
+    "GITEA_INSTANCE_INSECURE",
+    "GITEA_SERVER_URL",
+    "GITEA_SERVER_TOKEN",
+    "GITEA_SERVER_USER",
+    "GITEA_SERVER_PASSWORD",
+    "GITEA_SERVER_OTP",
+    "GITEA_SCOPES",
+    "FJ_FALLBACK_HOST",
+  ])
+    delete env[key];
+
   delete env.ELECTRON_RENDERER_URL;
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.NODE_PATH;

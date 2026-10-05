@@ -1,4 +1,4 @@
-import type { LocalTool } from "@chef/domain";
+import type { ForgeProvider, ForgeStatus, LocalTool } from "@chef/domain";
 import {
   decodeResponse,
   Snapshot,
@@ -79,6 +79,14 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response.page;
+  },
+  forgeStatus: async (provider: ForgeProvider): Promise<ForgeStatus> => {
+    const response = await send({ type: "forge-status", provider });
+
+    if (response.type !== "forge-status")
+      throw new Error("Unexpected response from the local service");
+
+    return response.status;
   },
   chooseDirectory: async (): Promise<string | null> =>
     Schema.decodeUnknownSync(Schema.NullOr(Schema.String))(await window.chef.chooseDirectory()),

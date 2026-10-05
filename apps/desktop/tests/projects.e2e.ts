@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { constants, writeFileSync } from "node:fs";
 import {
@@ -12,10 +12,12 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type RequestListener } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { test, expect } from "@playwright/test";
 import { Schema } from "effect";
@@ -115,13 +117,35 @@ async function withDesktop(run: (fixture: DesktopFixture) => Promise<void>): Pro
         }
 
         env.CHEF_DATA_DIR = dataDirectory;
+        env.CHEF_HIDE_WINDOW = "1";
         env.CHEF_PROJECTS_DIR = projectsDirectory;
         // The drawer browses forges on open; keep the user's accounts out of the run.
         env.GH_CONFIG_DIR = path.join(directory, "gh");
         env.GLAB_CONFIG_DIR = path.join(directory, "glab");
-        delete env.GH_TOKEN;
-        delete env.GITHUB_TOKEN;
-        delete env.GITLAB_TOKEN;
+        env.HOME = path.join(directory, "home");
+        env.USERPROFILE = env.HOME;
+        env.XDG_CONFIG_HOME = path.join(directory, "config");
+        env.APPDATA = env.XDG_CONFIG_HOME;
+        env.XDG_DATA_HOME = path.join(directory, "share");
+        env.LOCALAPPDATA = env.XDG_DATA_HOME;
+
+        for (const key of [
+          "GH_TOKEN",
+          "GITHUB_TOKEN",
+          "GITLAB_TOKEN",
+          "GITEA_TOKEN",
+          "GITEA_INSTANCE_URL",
+          "GITEA_INSTANCE_SSH_HOST",
+          "GITEA_INSTANCE_INSECURE",
+          "GITEA_SERVER_URL",
+          "GITEA_SERVER_TOKEN",
+          "GITEA_SERVER_USER",
+          "GITEA_SERVER_PASSWORD",
+          "GITEA_SERVER_OTP",
+          "GITEA_SCOPES",
+          "FJ_FALLBACK_HOST",
+        ])
+          delete env[key];
 
         delete env.ELECTRON_RENDERER_URL;
         delete env.ELECTRON_RUN_AS_NODE;
@@ -177,6 +201,22 @@ async function withDesktop(run: (fixture: DesktopFixture) => Promise<void>): Pro
 
 function initializeRepository(directory: string): void {
   execFileSync("git", ["init", "--initial-branch=main", directory]);
+}
+
+async function executablePath(binary: string): Promise<string> {
+  const filename = process.platform === "win32" ? `${binary}.exe` : binary;
+
+  for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
+    const candidate = path.join(directory, filename);
+
+    try {
+      await access(candidate, constants.X_OK);
+
+      return candidate;
+    } catch {}
+  }
+
+  throw new Error(`The desktop test requires a real ${binary} executable`);
 }
 
 test("legacy Project migrates its repository without changing name, identity or saved destination", async () => {
@@ -524,19 +564,28 @@ test("daemon shutdown finishes active clone cleanup before releasing its lock", 
             : [];
         });
 
+    const remoteUrl = `http://127.0.0.1:${port}/repository.git`;
+    const reservedDirectory = path.join(interrupted, "repository");
+
     try {
       let window = await desktop.launch();
       daemonPid = Number(await readFile(lock, "utf8"));
       await window.getByRole("button", { name: "Add project", exact: true }).click();
       let drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-      await pickSource(drawer, "URL", `http://127.0.0.1:${port}/repository.git`);
+      await pickSource(drawer, "URL", remoteUrl);
       await drawer.getByLabel("Project name").fill("Interrupted clone");
       await Promise.all([
         once(server, "request", { signal: AbortSignal.timeout(10_000) }),
         drawer.getByRole("button", { name: "Create project", exact: true }).click(),
       ]);
 
-      const clone = processes().find((child) => child.parentId === daemonPid);
+      const clone = processes().find(
+        (child) =>
+          child.parentId === daemonPid &&
+          /^(?:\S*\/)?git clone /.test(child.command) &&
+          child.command.includes(remoteUrl) &&
+          child.command.endsWith(reservedDirectory),
+      );
 
       if (!clone || clone.groupId !== clone.pid)
         throw new Error("Expected the daemon's real isolated Git clone process");
@@ -605,20 +654,7 @@ test("Settings probes genuine available and missing tools without depending on u
   await withDesktop(async (desktop) => {
     const binaries = path.join(desktop.directory, "bin");
     await mkdir(binaries);
-    let git: string | undefined;
-
-    for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
-      const candidate = path.join(directory, process.platform === "win32" ? "git.exe" : "git");
-
-      try {
-        await access(candidate, constants.X_OK);
-        git = candidate;
-
-        break;
-      } catch {}
-    }
-
-    if (!git) throw new Error("The desktop test requires a real Git executable");
+    const git = await executablePath("git");
     await symlink(git, path.join(binaries, "git"));
     const window = await desktop.launch({ PATH: binaries, CHEF_NODE_EXECUTABLE: process.execPath });
     await window.getByRole("link", { name: "Settings", exact: true }).click();
@@ -630,13 +666,43 @@ test("Settings probes genuine available and missing tools without depending on u
         .getByText("Installed", { exact: true }),
     ).toBeVisible();
 
-    for (const tool of ["gh", "glab", "codex", "claude", "opencode"]) {
+    for (const tool of ["codex", "claude", "opencode"]) {
       await expect(
         window
           .getByRole("article", { name: tool, exact: true })
           .getByText("Not installed", { exact: true }),
       ).toBeVisible();
     }
+
+    await window.getByRole("link", { name: "Forges", exact: true }).click();
+
+    for (const { provider, title } of [
+      { provider: "github", title: "GitHub" },
+      { provider: "gitlab", title: "GitLab" },
+      { provider: "gitea", title: "Gitea / Codeberg" },
+      { provider: "forgejo", title: "Forgejo" },
+    ] as const) {
+      const status = await window.evaluate(
+        (provider) => globalThis.window.chef.request({ type: "forge-status", provider }),
+        provider,
+      );
+
+      expect(status).toMatchObject({
+        type: "forge-status",
+        status: { cli: "missing", signIns: [] },
+      });
+
+      const region = window.getByRole("region", { name: title, exact: true });
+
+      await expect(region).toContainText(/isn.t installed/);
+      await expect(region).toContainText("Not installed");
+    }
+
+    await window.getByRole("link", { name: "Tools", exact: true }).click();
+
+    // Within the cache lifetime the revisit shows the cached rows without probing again.
+    await expect(window.getByRole("article", { name: "git", exact: true })).toBeVisible();
+    await expect(window.getByText("Looking for installed tools…", { exact: true })).toHaveCount(0);
 
     await rm(path.join(binaries, "git"));
     await window.getByRole("button", { name: "Refresh tools", exact: true }).click();
@@ -655,6 +721,127 @@ test("Settings probes genuine available and missing tools without depending on u
         .getByRole("article", { name: "git", exact: true })
         .getByText("Installed", { exact: true }),
     ).toBeVisible();
+  });
+});
+
+test("Forges lists CLI sign-ins and keeps disabled hosts out of the picker after daemon restart", async () => {
+  await withDesktop(async (desktop) => {
+    for (const cli of ["gh", "glab"]) {
+      try {
+        execFileSync(cli, ["--version"]);
+      } catch {
+        throw new Error(`The desktop test requires a real ${cli} executable`);
+      }
+    }
+
+    // glab verifies its stored token and lists projects through this API; the gh host never resolves.
+    const api = createServer((request, response) => {
+      const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+      response.setHeader("content-type", "application/json");
+
+      if (pathname === "/api/v4/user") {
+        response.end(JSON.stringify({ id: 1, username: "ada" }));
+      } else if (pathname === "/api/v4/projects") {
+        response.end(
+          JSON.stringify([
+            {
+              name: "engine",
+              path_with_namespace: "ada/engine",
+              web_url: "https://gitlab.fixture.test/ada/engine",
+              namespace: { full_path: "ada", avatar_url: null },
+            },
+          ]),
+        );
+      } else {
+        response.statusCode = 404;
+        response.end(JSON.stringify({ message: "Unknown fixture endpoint" }));
+      }
+    });
+
+    api.listen(0, "127.0.0.1");
+    await once(api, "listening");
+
+    try {
+      const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
+        api.address(),
+      );
+
+      await mkdir(path.join(desktop.directory, "gh"));
+      await writeFile(
+        path.join(desktop.directory, "gh", "hosts.yml"),
+        "ghe.invalid:\n  users:\n    bob:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: bob\n",
+      );
+
+      await mkdir(path.join(desktop.directory, "glab"));
+      await writeFile(
+        path.join(desktop.directory, "glab", "config.yml"),
+        `hosts:\n  gitlab.fixture.test:\n    token: glpat-fixture00000000000\n    api_protocol: http\n    api_host: 127.0.0.1:${port}\n`,
+        { mode: 0o600 },
+      );
+
+      let window = await desktop.launch();
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Forges", exact: true }).click();
+
+      const hosts = (forge: string) =>
+        window.getByRole("list", { name: `${forge} hosts`, exact: true }).getByRole("listitem");
+
+      await expect(hosts("GitLab")).toHaveCount(1);
+      await expect(hosts("GitLab")).toContainText("gitlab.fixture.test");
+      await expect(hosts("GitLab")).toContainText("ada");
+      // glab always reports gitlab.com; without a stored token it isn't a sign-in.
+      await expect(hosts("GitHub")).toHaveCount(1);
+      await expect(hosts("GitHub")).toContainText("ghe.invalid");
+
+      const openPicker = async () => {
+        await window.evaluate(() => {
+          location.hash = "#/";
+        });
+
+        await window.getByRole("button", { name: "Add project", exact: true }).click();
+
+        return window.getByRole("dialog", { name: "Add project", exact: true });
+      };
+
+      let drawer = await openPicker();
+
+      await drawer.getByRole("button", { name: "GitLab", exact: true }).click();
+
+      await expect(drawer.getByRole("button", { name: "ada/engine", exact: true })).toBeVisible();
+
+      await drawer.getByRole("button", { name: "Close", exact: true }).click();
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Forges", exact: true }).click();
+      const browse = window.getByRole("switch", { name: "Browse gitlab.fixture.test" });
+      await browse.click();
+
+      await expect(browse).not.toBeChecked();
+
+      await desktop.close();
+      await desktop.stopDaemon();
+      window = await desktop.launch();
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Forges", exact: true }).click();
+
+      await expect(
+        window.getByRole("switch", { name: "Browse gitlab.fixture.test" }),
+      ).not.toBeChecked();
+
+      drawer = await openPicker();
+
+      await drawer.getByRole("button", { name: "GitLab", exact: true }).click();
+
+      await expect(
+        drawer.getByRole("button", { name: "Add by URL instead", exact: true }),
+      ).toBeVisible();
+
+      await expect(drawer.getByRole("button", { name: "ada/engine", exact: true })).toHaveCount(0);
+    } finally {
+      api.closeAllConnections();
+      await new Promise<void>((resolve, reject) =>
+        api.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
   });
 });
 
@@ -717,3 +904,595 @@ test("background Project creations return their own identity without replacing t
     await expect(projects.getByRole("link", { name: "Background B", exact: true })).toBeVisible();
   });
 });
+
+const runCli = promisify(execFile);
+
+for (const cli of ["tea", "fj"] as const) {
+  const provider: "gitea" | "forgejo" = cli === "tea" ? "gitea" : "forgejo";
+  const otherProvider: "gitea" | "forgejo" = cli === "tea" ? "forgejo" : "gitea";
+  const title = cli === "tea" ? "Gitea / Codeberg" : "Forgejo";
+  const otherTitle = cli === "tea" ? "Forgejo" : "Gitea / Codeberg";
+
+  test(`${cli} isolates its provider, hosts and accounts across pagination, clone and daemon restart`, async () => {
+    await withDesktop(async (desktop) => {
+      const binaries = path.join(desktop.directory, "bin");
+      await mkdir(binaries);
+      await symlink(await executablePath(cli), path.join(binaries, cli));
+      await symlink(await executablePath("git"), path.join(binaries, "git"));
+      const environment: Record<string, string> = {
+        PATH: binaries,
+        CHEF_NODE_EXECUTABLE: process.execPath,
+        HOME: path.join(desktop.directory, "home"),
+        USERPROFILE: path.join(desktop.directory, "home"),
+        XDG_CONFIG_HOME: path.join(desktop.directory, "config"),
+        APPDATA: path.join(desktop.directory, "config"),
+        XDG_DATA_HOME: path.join(desktop.directory, "share"),
+        LOCALAPPDATA: path.join(desktop.directory, "share"),
+        LANG: "en_US.UTF-8",
+        LC_ALL: "en_US.UTF-8",
+        LANGUAGE: "en_US",
+        NO_PROXY: "127.0.0.1,127.0.0.2",
+        no_proxy: "127.0.0.1,127.0.0.2",
+      };
+
+      const scheme = cli === "fj" ? "https" : "http";
+      let tls: { key: Buffer; cert: Buffer } | undefined;
+
+      if (cli === "fj") {
+        const openssl = await executablePath("openssl");
+        const ca = path.join(desktop.directory, "ca.pem");
+        const caKey = path.join(desktop.directory, "ca.key");
+        const key = path.join(desktop.directory, "server.key");
+        const csr = path.join(desktop.directory, "server.csr");
+        const cert = path.join(desktop.directory, "server.pem");
+        execFileSync(openssl, [
+          "req",
+          "-x509",
+          "-newkey",
+          "rsa:2048",
+          "-nodes",
+          "-sha256",
+          "-days",
+          "1",
+          "-keyout",
+          caKey,
+          "-out",
+          ca,
+          "-subj",
+          "/CN=Chef fixture CA",
+          "-addext",
+          "basicConstraints=critical,CA:TRUE",
+          "-addext",
+          "keyUsage=critical,keyCertSign,cRLSign",
+        ]);
+
+        execFileSync(openssl, [
+          "req",
+          "-new",
+          "-newkey",
+          "rsa:2048",
+          "-nodes",
+          "-sha256",
+          "-keyout",
+          key,
+          "-out",
+          csr,
+          "-subj",
+          "/CN=Chef loopback fixture",
+          "-addext",
+          "subjectAltName=IP:127.0.0.1,IP:127.0.0.2",
+          "-addext",
+          "basicConstraints=critical,CA:FALSE",
+          "-addext",
+          "keyUsage=critical,digitalSignature,keyEncipherment",
+          "-addext",
+          "extendedKeyUsage=serverAuth",
+        ]);
+
+        execFileSync(openssl, [
+          "x509",
+          "-req",
+          "-in",
+          csr,
+          "-CA",
+          ca,
+          "-CAkey",
+          caKey,
+          "-CAcreateserial",
+          "-out",
+          cert,
+          "-days",
+          "1",
+          "-sha256",
+          "-copy_extensions",
+          "copy",
+        ]);
+
+        environment.SSL_CERT_FILE = ca;
+        tls = { key: await readFile(key), cert: await readFile(cert) };
+      }
+
+      const pageSize = cli === "tea" ? 100 : 50;
+      const methods: string[] = [];
+      let repositoryReply: "valid" | "malformed" | "empty" = "valid";
+      const accounts = [
+        { hostname: "127.0.0.1", login: "ada", token: "fixture-ada" },
+        { hostname: "127.0.0.2", login: "grace", token: "fixture-grace" },
+      ] as const;
+
+      for (const account of accounts) {
+        const source = path.join(desktop.directory, account.login);
+        commitFixture(source, `${account.login} clone\n`);
+
+        if (cli === "tea") {
+          const bare = path.join(desktop.directory, `${account.login}.git`);
+          execFileSync("git", ["clone", "--bare", source, bare]);
+          execFileSync("git", ["-C", bare, "update-server-info"]);
+        }
+      }
+
+      const apis = accounts.map((account) => {
+        const cloneName = account.login === "grace" ? "compiler" : "engine-1";
+        const gitPath = `/${account.login}/${cloneName}`;
+
+        const respond: RequestListener = (request, response) => {
+          methods.push(request.method ?? "");
+          const url = new URL(request.url ?? "/", `${scheme}://${request.headers.host}`);
+          response.setHeader("content-type", "application/json");
+
+          if (request.method !== "GET") {
+            response.statusCode = 405;
+            response.end(JSON.stringify({ message: "Read-only fixture" }));
+
+            return;
+          }
+
+          if (
+            cli === "tea" &&
+            (url.pathname.startsWith(`${gitPath}/`) || url.pathname.startsWith(`${gitPath}.git/`))
+          ) {
+            const relative = url.pathname.slice(
+              gitPath.length + (url.pathname.startsWith(`${gitPath}.git/`) ? 5 : 1),
+            );
+
+            const gitFile =
+              /^(?:HEAD|info\/refs|objects\/info\/packs|objects\/[a-f0-9]{2}\/[a-f0-9]{38}|objects\/pack\/pack-[a-f0-9]{40}\.(?:pack|idx))$/;
+
+            if (!gitFile.test(relative)) {
+              response.statusCode = 404;
+              response.end();
+
+              return;
+            }
+
+            void readFile(path.join(desktop.directory, `${account.login}.git`, relative)).then(
+              (bytes) => {
+                response.setHeader("content-type", "application/octet-stream");
+                response.end(bytes);
+              },
+              (cause: unknown) => {
+                response.statusCode = isErrno(cause) && cause.code === "ENOENT" ? 404 : 500;
+                response.end();
+              },
+            );
+
+            return;
+          }
+
+          if (url.pathname === "/api/v1/version") {
+            response.end(JSON.stringify({ version: "1.21.11" }));
+
+            return;
+          }
+
+          if (
+            request.headers.authorization !== `token ${account.token}` &&
+            request.headers.authorization !== `Bearer ${account.token}`
+          ) {
+            response.statusCode = 401;
+            response.end(JSON.stringify({ message: "Wrong fixture identity" }));
+
+            return;
+          }
+
+          if (url.pathname === "/api/v1/user") {
+            response.end(JSON.stringify({ id: 1, login: account.login }));
+          } else if (url.pathname === "/api/v1/user/repos") {
+            if (repositoryReply === "malformed") {
+              response.end(`{"message":"${account.token}",`);
+
+              return;
+            }
+
+            const page = Number(url.searchParams.get("page"));
+            const names =
+              repositoryReply === "empty" || page > 2
+                ? []
+                : account.login === "grace"
+                  ? ["compiler"]
+                  : page === 1
+                    ? Array.from({ length: pageSize }, (_, index) => `engine-${index + 1}`)
+                    : ["engine-tail"];
+
+            response.setHeader(
+              "x-total-count",
+              repositoryReply === "empty"
+                ? "0"
+                : account.login === "ada"
+                  ? String(pageSize + 1)
+                  : "1",
+            );
+
+            response.end(
+              JSON.stringify(
+                names.map((name, index) => ({
+                  id: index + 1,
+                  name,
+                  full_name: `${account.login}/${name}`,
+                  html_url: `${url.origin}/${account.login}/${name}`,
+                  clone_url: `${url.origin}/${account.login}/${name}.git`,
+                  owner: { login: account.login, avatar_url: null },
+                })),
+              ),
+            );
+          } else if (
+            url.pathname ===
+            `/api/v1/repos/${account.login}/${account.login === "grace" ? "compiler" : "engine-1"}`
+          ) {
+            const name = account.login === "grace" ? "compiler" : "engine-1";
+            response.end(
+              JSON.stringify({
+                id: 1,
+                name,
+                full_name: `${account.login}/${name}`,
+                html_url: `${url.origin}/${account.login}/${name}`,
+                clone_url:
+                  cli === "tea"
+                    ? `${url.origin}${gitPath}.git`
+                    : pathToFileURL(path.join(desktop.directory, account.login)).href,
+                owner: { login: account.login, avatar_url: null },
+              }),
+            );
+          } else {
+            response.statusCode = 404;
+            response.end(JSON.stringify({ message: "Unknown fixture endpoint" }));
+          }
+        };
+
+        return tls ? createHttpsServer(tls, respond) : createServer(respond);
+      });
+
+      try {
+        for (const [index, api] of apis.entries()) {
+          api.listen(0, accounts[index]?.hostname);
+          await once(api, "listening");
+        }
+
+        const urls = apis.map((api, index) => {
+          const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
+            api.address(),
+          );
+
+          return `${scheme}://${accounts[index]?.hostname}:${port}`;
+        });
+
+        if (cli === "tea") {
+          const configDirectory = path.join(desktop.directory, "config", "tea");
+          await mkdir(configDirectory, { recursive: true });
+          await writeFile(
+            path.join(configDirectory, "config.yml"),
+            [
+              "logins:",
+              `  - {name: bob, url: "${urls[0]}", token: fixture-bob, user: bob, default: false}`,
+              `  - {name: ada, url: "${urls[0]}", token: fixture-ada, user: ada, default: true}`,
+              `  - {name: grace, url: "${urls[1]}", token: fixture-grace, user: grace, default: false}`,
+            ].join("\n"),
+            { mode: 0o600 },
+          );
+        } else {
+          for (const [index, account] of accounts.entries()) {
+            const url = urls[index];
+
+            if (url === undefined) throw new Error("Fixture host has no API URL");
+            await runCli(
+              await executablePath(cli),
+              ["--host", url, "auth", "add-token", account.token],
+              {
+                cwd: desktop.directory,
+                env: { ...process.env, ...environment },
+                timeout: 10000,
+              },
+            );
+          }
+        }
+
+        if (cli === "fj") {
+          // Previously both CLIs shared the gitea exclusion; this is the shipped v0 database.
+          execFileSync(process.execPath, [
+            "--input-type=module",
+            "-e",
+            `
+            import { DatabaseSync } from 'node:sqlite';
+            const db = new DatabaseSync(process.argv[1]);
+            db.exec("CREATE TABLE disabled_forge_hosts (provider TEXT NOT NULL, hostname TEXT NOT NULL, PRIMARY KEY (provider, hostname)); INSERT INTO disabled_forge_hosts VALUES ('gitea', '127.0.0.2');");
+            db.close();
+          `,
+            path.join(desktop.dataDirectory, "chef.sqlite"),
+          ]);
+        }
+
+        let window = await desktop.launch(environment);
+
+        for (const [requestedProvider, expectedCli, expectedSignIns] of [
+          [provider, "installed", accounts.map(({ hostname, login }) => ({ hostname, login }))],
+          [otherProvider, "missing", []],
+        ] as const) {
+          const status = await window.evaluate(
+            (provider) => globalThis.window.chef.request({ type: "forge-status", provider }),
+            requestedProvider,
+          );
+
+          expect(status).toMatchObject({
+            type: "forge-status",
+            status: { cli: expectedCli, signIns: expectedSignIns },
+          });
+        }
+
+        const requestsBeforeOtherProvider = methods.length;
+        const rejectedRepositories = await window.evaluate(
+          (provider) =>
+            globalThis.window.chef.request({
+              type: "forge-repositories",
+              query: { provider, hostname: "127.0.0.1", page: 1 },
+            }),
+          otherProvider,
+        );
+
+        expect(rejectedRepositories.type).toBe("error");
+
+        const rejectedClone = await window.evaluate(
+          ({ provider, url }) =>
+            globalThis.window.chef.request({
+              type: "create-project",
+              name: "Wrong CLI",
+              sources: [{ type: "clone", provider, url }],
+            }),
+          { provider: otherProvider, url: `${urls[0]}/ada/engine-1` },
+        );
+
+        expect(rejectedClone.type).toBe("error");
+        expect(methods.length).toBe(requestsBeforeOtherProvider);
+        await expect(
+          access(path.join(desktop.projectsDirectory, "wrong-cli")),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+
+        const snapshot = await window.evaluate(() =>
+          globalThis.window.chef.request({ type: "snapshot" }),
+        );
+
+        expect(snapshot).toMatchObject({ type: "snapshot", snapshot: { projects: [] } });
+
+        if (cli === "fj") {
+          expect(snapshot).toMatchObject({
+            snapshot: {
+              disabledForgeHosts: [
+                { provider: "forgejo", hostname: "127.0.0.2" },
+                { provider: "gitea", hostname: "127.0.0.2" },
+              ],
+            },
+          });
+        }
+
+        const repositories = async (hostname: string, page: number) => {
+          const response = await window.evaluate(
+            (query) => globalThis.window.chef.request({ type: "forge-repositories", query }),
+            { provider, hostname, page },
+          );
+
+          if (response.type !== "forge-repositories")
+            throw new Error(`Expected repositories, received ${JSON.stringify(response)}`);
+
+          return response.page;
+        };
+
+        const first = await repositories("127.0.0.1", 1);
+
+        expect(first.account).toBe("ada");
+        expect(first.repositories.map((repository) => repository.fullName).sort()).toEqual(
+          Array.from({ length: pageSize }, (_, index) => `ada/engine-${index + 1}`).sort(),
+        );
+
+        expect(first.nextPage).toBe(2);
+
+        const second = await repositories("127.0.0.1", 2);
+
+        expect(second.account).toBe("ada");
+        expect(second.repositories.map((repository) => repository.fullName)).toEqual([
+          "ada/engine-tail",
+        ]);
+
+        expect(second.nextPage).toBeNull();
+
+        const otherHost = await repositories("127.0.0.2", 1);
+
+        expect(otherHost.account).toBe("grace");
+        expect(otherHost.repositories.map((repository) => repository.fullName)).toEqual([
+          "grace/compiler",
+        ]);
+
+        repositoryReply = "empty";
+        const empty = await repositories("127.0.0.1", 1);
+
+        expect(empty.repositories).toEqual([]);
+        expect(empty.nextPage).toBeNull();
+
+        repositoryReply = "malformed";
+        const malformed = await window.evaluate(
+          (provider) =>
+            globalThis.window.chef.request({
+              type: "forge-repositories",
+              query: { provider, hostname: "127.0.0.1", page: 1 },
+            }),
+          provider,
+        );
+
+        expect(malformed.type).toBe("error");
+        expect(JSON.stringify(malformed)).not.toContain("fixture-ada");
+
+        repositoryReply = "valid";
+
+        await window.getByRole("link", { name: "Settings", exact: true }).click();
+        await window.getByRole("link", { name: "Forges", exact: true }).click();
+        const hosts = window
+          .getByRole("list", { name: `${title} hosts`, exact: true })
+          .getByRole("listitem");
+
+        await expect(hosts).toHaveCount(2);
+        await expect(hosts.filter({ hasText: "127.0.0.1" })).toContainText("ada");
+        await expect(hosts.filter({ hasText: "127.0.0.2" })).toContainText("grace");
+        await expect(window.getByRole("region", { name: otherTitle, exact: true })).toContainText(
+          /isn.t installed/,
+        );
+
+        await hosts.getByRole("switch", { name: "Browse 127.0.0.1", exact: true }).click();
+
+        if (cli === "fj") {
+          await symlink(await executablePath("tea"), path.join(binaries, "tea"));
+          const configDirectory = path.join(desktop.directory, "config", "tea");
+          await mkdir(configDirectory, { recursive: true });
+          await writeFile(
+            path.join(configDirectory, "config.yml"),
+            [
+              "logins:",
+              `  - {name: grace, url: "${urls[1]}", token: fixture-grace, user: grace, default: true}`,
+            ].join("\n"),
+            { mode: 0o600 },
+          );
+
+          await window.getByRole("button", { name: "Refresh forges", exact: true }).click();
+          const teaHost = window.getByRole("list", {
+            name: "Gitea / Codeberg hosts",
+            exact: true,
+          });
+
+          const teaBrowse = teaHost.getByRole("switch", {
+            name: "Browse 127.0.0.2",
+            exact: true,
+          });
+
+          const fjBrowse = hosts.getByRole("switch", {
+            name: "Browse 127.0.0.2",
+            exact: true,
+          });
+
+          await expect(teaHost).toContainText("grace");
+          await expect(teaBrowse).not.toBeChecked();
+          await expect(fjBrowse).not.toBeChecked();
+
+          await fjBrowse.click();
+
+          await expect(fjBrowse).toBeChecked();
+          await expect(teaBrowse).not.toBeChecked();
+        }
+
+        await desktop.close();
+        await desktop.stopDaemon();
+        window = await desktop.launch(environment);
+
+        if (cli === "fj") {
+          await window.getByRole("link", { name: "Settings", exact: true }).click();
+          await window.getByRole("link", { name: "Forges", exact: true }).click();
+
+          for (const [forge, enabled] of [
+            ["Gitea / Codeberg", false],
+            ["Forgejo", true],
+          ] as const) {
+            const browse = window
+              .getByRole("list", { name: `${forge} hosts`, exact: true })
+              .getByRole("switch", { name: "Browse 127.0.0.2", exact: true });
+
+            if (enabled) await expect(browse).toBeChecked();
+            else await expect(browse).not.toBeChecked();
+          }
+
+          await window.evaluate(() => {
+            location.hash = "#/";
+          });
+        }
+
+        await window.getByRole("button", { name: "Add project", exact: true }).click();
+        const drawer = window.getByRole("dialog", { name: "Add project", exact: true });
+
+        await drawer.getByRole("button", { name: otherTitle, exact: true }).click();
+
+        await expect(
+          drawer.getByRole("button", { name: "Add by URL instead", exact: true }),
+        ).toBeVisible();
+
+        await expect(
+          drawer.getByRole("button", { name: "grace/compiler", exact: true }),
+        ).toHaveCount(0);
+
+        await drawer.getByRole("button", { name: title, exact: true }).click();
+
+        await expect(
+          drawer.getByRole("button", { name: "grace/compiler", exact: true }),
+        ).toBeVisible();
+
+        await expect(drawer.getByRole("button", { name: "ada/engine-1", exact: true })).toHaveCount(
+          0,
+        );
+
+        await drawer.getByRole("button", { name: "grace/compiler", exact: true }).click();
+        const projectName = `${cli} routed clone`;
+        await drawer.getByLabel("Project name").fill(projectName);
+        await drawer.getByRole("button", { name: "Create project", exact: true }).click();
+
+        await expect(
+          window.getByRole("heading", { name: projectName, level: 1, exact: true }),
+        ).toBeVisible();
+
+        expect(
+          await readFile(
+            path.join(desktop.projectsDirectory, `${cli}-routed-clone`, "compiler", "README.txt"),
+            "utf8",
+          ),
+        ).toBe("grace clone\n");
+
+        const cloned = await window.evaluate(() =>
+          globalThis.window.chef.request({ type: "snapshot" }),
+        );
+
+        expect(cloned).toMatchObject({
+          type: "snapshot",
+          snapshot: {
+            projects: [
+              {
+                name: projectName,
+                repositories: [
+                  {
+                    provider,
+                    repositoryPath: path.join(
+                      desktop.projectsDirectory,
+                      `${cli}-routed-clone`,
+                      "compiler",
+                    ),
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        expect(methods.every((method) => method === "GET")).toBe(true);
+      } finally {
+        for (const api of apis) {
+          api.closeAllConnections();
+          await new Promise<void>((resolve, reject) =>
+            api.close((error) => (error ? reject(error) : resolve())),
+          );
+        }
+      }
+    });
+  });
+}

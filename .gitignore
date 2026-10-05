@@ -11,3 +11,4 @@ test-results/
 .turbo/
 out/
 .e2e/
+.chef-dev/

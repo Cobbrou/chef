@@ -6,7 +6,7 @@ export type Machine = typeof Machine.Type;
 
 export const ProjectId = Schema.UUID;
 export const ProjectName = Schema.String.pipe(Schema.pattern(/\S/));
-export const ForgeProvider = Schema.Literal("github", "gitlab");
+export const ForgeProvider = Schema.Literal("github", "gitlab", "gitea", "forgejo");
 
 export type ForgeProvider = typeof ForgeProvider.Type;
 
@@ -16,15 +16,30 @@ export const ForgeHostname = Schema.String.pipe(
   Schema.maxLength(253),
 );
 
+/** A forge instance; Settings › Forges turns hosts off by this identity. */
 export const ForgeHost = Schema.Struct({ provider: ForgeProvider, hostname: ForgeHostname });
 
 export type ForgeHost = typeof ForgeHost.Type;
 
-/** Hosts Chef always browses; Settings adds self-hosted instances after them. */
-export const defaultForgeHosts: ReadonlyArray<ForgeHost> = [
-  { provider: "github", hostname: "github.com" },
-  { provider: "gitlab", hostname: "gitlab.com" },
-];
+/** A host signed in through a forge CLI; `login` is null when it couldn't be verified. */
+export const ForgeSignIn = Schema.Struct({
+  hostname: ForgeHostname,
+  login: Schema.NullOr(Schema.String),
+});
+
+export type ForgeSignIn = typeof ForgeSignIn.Type;
+
+/**
+ * What a forge's CLI reports: `missing` when it isn't installed, `unavailable`
+ * when it ran but its sign-ins couldn't be read (too old, timed out).
+ */
+export const ForgeStatus = Schema.Struct({
+  provider: ForgeProvider,
+  cli: Schema.Literal("installed", "missing", "unavailable"),
+  signIns: Schema.Array(ForgeSignIn),
+});
+
+export type ForgeStatus = typeof ForgeStatus.Type;
 
 export const Repository = Schema.Struct({
   id: Schema.UUID,
@@ -83,7 +98,7 @@ export function cloneFolderName(url: string): string {
 }
 
 export const LocalTool = Schema.Struct({
-  id: Schema.Literal("git", "gh", "glab", "codex", "claude", "opencode"),
+  id: Schema.Literal("git", "gh", "glab", "tea", "fj", "codex", "claude", "opencode"),
   category: Schema.Literal("git", "forge", "harness"),
   status: Schema.Literal("installed", "missing", "error"),
   version: Schema.NullOr(Schema.String),
