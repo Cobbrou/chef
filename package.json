@@ -17,6 +17,7 @@
     "format": "oxfmt -c oxfmt.config.mjs",
     "format:check": "oxfmt -c oxfmt.config.mjs --check",
     "test": "bun run --cwd apps/desktop test:e2e && bun run test:storybook",
+    "test:agentic": "bun run --cwd apps/e2e test",
     "storybook": "turbo run storybook --filter=@chef/ui",
     "build:storybook": "turbo run build:storybook --filter=@chef/ui",
     "test:storybook": "turbo run test:storybook --filter=@chef/ui"
