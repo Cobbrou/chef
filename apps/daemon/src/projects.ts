@@ -7,7 +7,7 @@ import type { RepositorySource, RequestField } from "@chef/protocol";
 import { Either, Effect, Match, Option } from "effect";
 
 import { attempt, isSystemError, noneOnErrorCode, runPromise } from "./errors";
-import { execute, repositoryFromForge } from "./tools";
+import { execute, giteaCloneCommand, repositoryFromForge } from "./tools";
 
 export class RepositoryError extends Error {
   constructor(
@@ -32,8 +32,9 @@ const parseUrl = Option.liftThrowable((input: string) => new URL(input));
 
 function remoteMetadata(
   remote: string | undefined,
+  knownProvider?: ForgeProvider,
 ): Pick<RepositoryLocation, "remoteUrl" | "provider" | "owner" | "avatarUrl"> {
-  const none = { remoteUrl: null, provider: null, owner: null, avatarUrl: null };
+  const none = { remoteUrl: null, provider: knownProvider ?? null, owner: null, avatarUrl: null };
 
   if (!remote) return none;
   const scp = /^(?:[^@/:]+@)?([^/:]+):(.+)$/.exec(remote);
@@ -51,12 +52,14 @@ function remoteMetadata(
           Match.withReturnType<ForgeProvider | null>(),
           Match.when("github.com", () => "github"),
           Match.when("gitlab.com", () => "gitlab"),
+          Match.when("codeberg.org", () => "gitea"),
+          Match.when("gitea.com", () => "gitea"),
           Match.orElse(() => null),
         );
 
         return {
           remoteUrl: url.href,
-          provider,
+          provider: knownProvider ?? provider,
           owner: provider
             ? url.pathname.split("/").filter(Boolean).slice(0, -1).join("/") || null
             : null,
@@ -111,7 +114,7 @@ export function inspectRepository(
       name: basename(repositoryPath),
       repositoryPath,
       gitDirectory,
-      ...remoteMetadata(Option.getOrUndefined(remote)),
+      ...remoteMetadata(Option.getOrUndefined(remote), knownProvider),
     };
 
     if (!knownProvider || !repository.remoteUrl) return repository;
@@ -174,17 +177,21 @@ async function cloneRepository(
   destination: string,
   signal: AbortSignal,
 ): Promise<void> {
-  const cli = Match.value(source.provider).pipe(
-    Match.when("github", () => "gh"),
-    Match.when("gitlab", () => "glab"),
-    Match.when("git", () => "git"),
-    Match.exhaustive,
-  );
-
-  const args =
-    cli === "git"
-      ? ["clone", "--", source.url, destination]
-      : ["repo", "clone", source.url, destination];
+  const { cli, args } =
+    source.provider === "gitea" || source.provider === "forgejo"
+      ? await giteaCloneCommand(source.provider, new URL(source.url), destination)
+      : Match.value(source.provider).pipe(
+          Match.when("github", () => ({
+            cli: "gh",
+            args: ["repo", "clone", source.url, destination],
+          })),
+          Match.when("gitlab", () => ({
+            cli: "glab",
+            args: ["repo", "clone", source.url, destination],
+          })),
+          Match.when("git", () => ({ cli: "git", args: ["clone", "--", source.url, destination] })),
+          Match.exhaustive,
+        );
 
   signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
@@ -262,7 +269,11 @@ function validateCloneUrl(source: Extract<RepositorySource, { type: "clone" }>) 
 
   if (
     source.provider !== "git" &&
-    !Option.exists(remote, (url) => url.protocol === "https:" && !url.search && !url.hash)
+    !Option.exists(
+      remote,
+      (url) =>
+        url.protocol === "https:" || (source.provider === "gitea" && url.protocol === "http:"),
+    )
   ) {
     return Effect.fail(
       new RepositoryError("Select a repository from your account or add it by URL.", "source"),

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
+import { useEnvironmentStore } from "../shared/model";
 import { Navigation } from "./Navigation";
 
 export function Layout() {
@@ -47,6 +48,7 @@ export function Layout() {
         disconnected.current = false;
         toast.success("Local service reconnected", { id: "service-connection" });
         void refresh();
+        useEnvironmentStore.getState().revalidate();
       }
     });
 

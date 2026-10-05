@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import {
   ForgeHost,
-  ForgeProvider,
   Machine,
   Project,
   ProjectId,
@@ -19,7 +18,6 @@ export interface Database {
     projects: ReadonlyArray<Project>;
     lastProjectId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
-    defaultForge: ForgeProvider | null;
   }>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
@@ -29,7 +27,6 @@ export interface Database {
   ): Promise<void>;
   selectProject(projectId: string | null): Promise<void>;
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
-  setDefaultForge(provider: ForgeProvider | null): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -81,7 +78,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
           yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
-          // Hosts now come from the gh/glab sign-ins; manually added ones are retired.
+          // Hosts come from CLI sign-ins; manually added ones are retired.
           yield* sql`DROP TABLE IF EXISTS forge_hosts`;
           yield* sql`CREATE TABLE IF NOT EXISTS disabled_forge_hosts (
           provider TEXT NOT NULL,
@@ -89,8 +86,17 @@ export async function openDatabase(filename: string): Promise<Database> {
           PRIMARY KEY (provider, hostname)
         )`;
 
-          yield* sql`CREATE TABLE IF NOT EXISTS forge_preferences (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), default_forge TEXT)`;
-          yield* sql`INSERT OR IGNORE INTO forge_preferences (singleton, default_forge) VALUES (1, NULL)`;
+          const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
+
+          if (version?.user_version === 0) {
+            // Preserve exclusions from the former shared CLI section, once.
+            yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname)
+              SELECT 'forgejo', hostname FROM disabled_forge_hosts WHERE provider = 'gitea'`;
+
+            yield* sql`PRAGMA user_version = 1`;
+          }
+
+          yield* sql`DROP TABLE IF EXISTS forge_preferences`;
 
           yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
         }),
@@ -144,9 +150,6 @@ export async function openDatabase(filename: string): Promise<Database> {
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
 
-          const [preferences] =
-            yield* sql`SELECT default_forge AS defaultForge FROM forge_preferences WHERE singleton = 1`;
-
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
             projects: Schema.decodeUnknownSync(Schema.Array(Project))(
@@ -161,9 +164,6 @@ export async function openDatabase(filename: string): Promise<Database> {
             disabledForgeHosts: Schema.decodeUnknownSync(Schema.Array(ForgeHost))(
               disabledForgeHosts,
             ),
-            defaultForge: Schema.decodeUnknownSync(
-              Schema.Struct({ defaultForge: Schema.NullOr(ForgeProvider) }),
-            )(preferences).defaultForge,
           };
         }),
       ),
@@ -234,13 +234,6 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`DELETE FROM disabled_forge_hosts WHERE provider = ${provider} AND hostname = ${hostname}`;
           else
             yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname) VALUES (${provider}, ${hostname})`;
-        }),
-      ),
-    setDefaultForge: (provider) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE forge_preferences SET default_forge = ${provider} WHERE singleton = 1`;
         }),
       ),
     close: () => runtime.dispose(),

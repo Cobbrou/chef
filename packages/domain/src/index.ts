@@ -6,7 +6,7 @@ export type Machine = typeof Machine.Type;
 
 export const ProjectId = Schema.UUID;
 export const ProjectName = Schema.String.pipe(Schema.pattern(/\S/));
-export const ForgeProvider = Schema.Literal("github", "gitlab");
+export const ForgeProvider = Schema.Literal("github", "gitlab", "gitea", "forgejo");
 
 export type ForgeProvider = typeof ForgeProvider.Type;
 
@@ -21,7 +21,7 @@ export const ForgeHost = Schema.Struct({ provider: ForgeProvider, hostname: Forg
 
 export type ForgeHost = typeof ForgeHost.Type;
 
-/** A host the user signed in to with `gh` or `glab`; `login` is null when the CLI couldn't verify it. */
+/** A host signed in through a forge CLI; `login` is null when it couldn't be verified. */
 export const ForgeSignIn = Schema.Struct({
   hostname: ForgeHostname,
   login: Schema.NullOr(Schema.String),
@@ -98,7 +98,7 @@ export function cloneFolderName(url: string): string {
 }
 
 export const LocalTool = Schema.Struct({
-  id: Schema.Literal("git", "gh", "glab", "codex", "claude", "opencode"),
+  id: Schema.Literal("git", "gh", "glab", "tea", "fj", "codex", "claude", "opencode"),
   category: Schema.Literal("git", "forge", "harness"),
   status: Schema.Literal("installed", "missing", "error"),
   version: Schema.NullOr(Schema.String),

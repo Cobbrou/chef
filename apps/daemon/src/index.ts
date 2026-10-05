@@ -291,8 +291,6 @@ const serve = (
             yield* attempt(() => store.selectProject(command.projectId));
           } else if (command.type === "set-forge-host-enabled") {
             yield* attempt(() => store.setForgeHostEnabled(command.host, command.enabled));
-          } else if (command.type === "set-default-forge") {
-            yield* attempt(() => store.setDefaultForge(command.provider));
           }
 
           const snapshot = { ...(yield* attempt(() => store.snapshot())), projectsDirectory };

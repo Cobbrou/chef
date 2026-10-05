@@ -243,6 +243,8 @@ async function requestDaemon(command: Command): Promise<Reply> {
 }
 
 function createWindow(): void {
+  // Automated runs drive the page over CDP; the window never reaches the screen.
+  const hidden = process.env.CHEF_HIDE_WINDOW === "1";
   const window = new BrowserWindow({
     width: 1160,
     height: 760,
@@ -255,10 +257,14 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // Painted to memory at full frame rate, so animation frames keep running unseen.
+      offscreen: hidden,
     },
   });
 
-  window.once("ready-to-show", () => window.show());
+  if (hidden) app.dock?.hide();
+  else window.once("ready-to-show", () => window.show());
+
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
 

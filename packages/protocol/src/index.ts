@@ -18,10 +18,8 @@ export const Snapshot = Schema.Struct({
   lastProjectId: Schema.NullOr(ProjectId),
   /** Where Chef clones Repositories, abbreviated with `~` for display. */
   projectsDirectory: Schema.String,
-  /** Hosts signed in with gh/glab that the user turned off; every other sign-in is browsed. */
+  /** Signed-in hosts the user turned off; every other sign-in is browsed. */
   disabledForgeHosts: Schema.Array(ForgeHost),
-  /** Forge the repository picker opens on; null picks the first installed CLI. */
-  defaultForge: Schema.NullOr(ForgeProvider),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -30,7 +28,7 @@ export const RepositorySource = Schema.Union(
   Schema.Struct({ type: Schema.Literal("local"), path: Schema.NonEmptyString }),
   Schema.Struct({
     type: Schema.Literal("clone"),
-    provider: Schema.Literal("git", "github", "gitlab"),
+    provider: Schema.Union(Schema.Literal("git"), ForgeProvider),
     url: Schema.NonEmptyString,
   }),
 );
@@ -56,10 +54,6 @@ export const SnapshotCommand = Schema.Union(
     type: Schema.Literal("set-forge-host-enabled"),
     host: ForgeHost,
     enabled: Schema.Boolean,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("set-default-forge"),
-    provider: Schema.NullOr(ForgeProvider),
   }),
 );
 
