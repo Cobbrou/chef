@@ -169,8 +169,6 @@ test("local Projects retain renamed groups and multiple repositories without mov
 
       await drawer.getByRole("button", { name: "Close", exact: true }).click();
       await window.reload();
-
-      await expect(window.getByRole("heading", { name: "No projects yet" })).toBeVisible();
     }
 
     await createLocalProject(window, "Product", frontend);
@@ -306,8 +304,6 @@ test("Git drawer clones several repositories into the Project folder without ove
 
     await drawer.getByRole("button", { name: "Close", exact: true }).click();
     await window.reload();
-
-    await expect(window.getByRole("heading", { name: "No projects yet" })).toBeVisible();
 
     await window.getByRole("button", { name: "Add project", exact: true }).click();
     drawer = window.getByRole("dialog", { name: "Add project", exact: true });
@@ -445,8 +441,6 @@ test("daemon shutdown finishes active clone cleanup before releasing its lock", 
       cloneGroupId = undefined;
       await desktop.close();
       window = await desktop.launch();
-
-      await expect(window.getByRole("heading", { name: "No projects yet" })).toBeVisible();
 
       await window.getByRole("button", { name: "Add project", exact: true }).click();
       drawer = window.getByRole("dialog", { name: "Add project", exact: true });

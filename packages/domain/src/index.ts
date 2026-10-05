@@ -70,21 +70,113 @@ export type Project = typeof Project.Type;
 
 export const ThreadId = Schema.UUID;
 
-export const Thread = Schema.Struct({
-  id: ThreadId,
-  projectId: ProjectId,
+export const HarnessId = Schema.Literal("claude", "codex", "opencode", "amp");
+
+export type HarnessId = typeof HarnessId.Type;
+
+export const HarnessStatus = Schema.Struct({
+  id: HarnessId,
+  name: Schema.String,
+  available: Schema.Boolean,
+  version: Schema.NullOr(Schema.String),
+  authentication: Schema.Literal("ready", "required", "unknown"),
+  message: Schema.NullOr(Schema.String),
+});
+
+export type HarnessStatus = typeof HarnessStatus.Type;
+
+export const ThreadWorkspace = Schema.Struct({
   repositoryId: Schema.UUID,
-  name: Schema.NonEmptyString,
-  mode: Schema.Literal("worktree", "checkout"),
   branch: Schema.NullOr(Schema.NonEmptyString),
   workspacePath: Schema.NonEmptyString,
 });
 
+export type ThreadWorkspace = typeof ThreadWorkspace.Type;
+
+export const Thread = Schema.Struct({
+  id: ThreadId,
+  projectId: ProjectId,
+  harnessId: Schema.NullOr(HarnessId),
+  name: Schema.NonEmptyString,
+  mode: Schema.Literal("worktree", "checkout"),
+  workspaces: Schema.Array(ThreadWorkspace),
+});
+
 export type Thread = typeof Thread.Type;
+
+const ConversationIdentity = {
+  threadId: ThreadId,
+  runId: Schema.UUID,
+  sequence: Schema.Int.pipe(Schema.greaterThanOrEqualTo(1)),
+  createdAt: Schema.String,
+};
+
+export const ConversationStatus = Schema.Literal(
+  "preparing",
+  "running",
+  "awaiting-approval",
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted",
+);
+
+export type ConversationStatus = typeof ConversationStatus.Type;
+
+export const ApprovalQuestion = Schema.Struct({
+  question: Schema.String,
+  options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String })),
+  multiSelect: Schema.Boolean,
+});
+
+export type ApprovalQuestion = typeof ApprovalQuestion.Type;
+
+export const ConversationEvent = Schema.Union(
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("message-start"),
+    messageId: Schema.UUID,
+    role: Schema.Literal("user", "assistant"),
+  }),
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("message-delta"),
+    messageId: Schema.UUID,
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("message-end"),
+    messageId: Schema.UUID,
+  }),
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("run-status"),
+    status: ConversationStatus,
+    message: Schema.NullOr(Schema.String),
+  }),
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("approval-requested"),
+    approvalId: Schema.String,
+    toolName: Schema.String,
+    input: Schema.String,
+    questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+  }),
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("approval-resolved"),
+    approvalId: Schema.String,
+    decision: Schema.Literal("allow", "deny"),
+  }),
+);
+
+export type ConversationEvent = typeof ConversationEvent.Type;
 
 export const Session = Schema.Struct({
   id: Schema.UUID,
   threadId: ThreadId,
+  repositoryId: Schema.optional(Schema.NullOr(Schema.UUID)),
   kind: Schema.Literal("terminal"),
   executionId: Schema.UUID,
   status: Schema.Literal("running", "exited", "interrupted"),
@@ -147,7 +239,7 @@ export function cloneFolderName(url: string): string {
 }
 
 export const LocalTool = Schema.Struct({
-  id: Schema.Literal("git", "gh", "glab", "tea", "fj", "codex", "claude", "opencode"),
+  id: Schema.Literal("git", "gh", "glab", "tea", "fj", "codex", "claude", "opencode", "amp"),
   category: Schema.Literal("git", "forge", "harness"),
   status: Schema.Literal("installed", "missing", "error"),
   version: Schema.NullOr(Schema.String),

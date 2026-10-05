@@ -10,7 +10,15 @@ import { connectTerminal, type TerminalConnection } from "../model/terminal-stre
 
 import "@xterm/xterm/css/xterm.css";
 
-export function ThreadTerminal({ threadId, session }: { threadId: string; session?: Session }) {
+export function ThreadTerminal({
+  threadId,
+  repositoryId,
+  session,
+}: {
+  threadId: string;
+  repositoryId: string;
+  session?: Session;
+}) {
   const { refresh } = useDesktopState();
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string>();
@@ -29,7 +37,13 @@ export function ThreadTerminal({ threadId, session }: { threadId: string; sessio
     setError(undefined);
 
     try {
-      await desktop.openTerminal({ type: "open-terminal", threadId, cols: 80, rows: 24 });
+      await desktop.openTerminal({
+        type: "open-terminal",
+        threadId,
+        repositoryId,
+        cols: 80,
+        rows: 24,
+      });
 
       // Identity comes from the authoritative snapshot, never a renderer-only panel.
       if (mounted.current) await refresh();

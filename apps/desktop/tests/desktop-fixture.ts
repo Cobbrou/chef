@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -11,6 +11,8 @@ interface DesktopFixture {
   dataDirectory: string;
   projectsDirectory: string;
   launch(environment?: Record<string, string>): Promise<Page>;
+  resize(width: number, height: number, zoomFactor?: number): Promise<void>;
+  screenshot(destination: string): Promise<void>;
   close(): Promise<void>;
   stopDaemon(): Promise<void>;
 }
@@ -62,16 +64,19 @@ export async function withDesktop(
     }
 
     await expect
-      .poll(() => {
-        try {
-          process.kill(pid, 0);
+      .poll(
+        () => {
+          try {
+            process.kill(pid, 0);
 
-          return false;
-        } catch (error) {
-          if (isErrno(error) && error.code === "ESRCH") return true;
-          throw error;
-        }
-      })
+            return false;
+          } catch (error) {
+            if (isErrno(error) && error.code === "ESRCH") return true;
+            throw error;
+          }
+        },
+        { message: `Owned daemon ${pid} in ${directory} must exit before fixture removal` },
+      )
       .toBe(true);
   };
 
@@ -143,6 +148,72 @@ export async function withDesktop(
 
         return window;
       },
+      resize: async (width, height, zoomFactor = 1) => {
+        if (!app) throw new Error("Desktop is not running");
+        const page = await app.firstWindow();
+        const nativeWindow = await app.browserWindow(page);
+
+        try {
+          const target = await nativeWindow.evaluate(
+            (browserWindow, bounds) => {
+              browserWindow.setMinimumSize(320, 320);
+              browserWindow.setSize(bounds.width, bounds.height);
+              browserWindow.webContents.setZoomFactor(bounds.zoomFactor);
+              const content = browserWindow.getContentBounds();
+
+              return {
+                content,
+                zoom: browserWindow.webContents.getZoomFactor(),
+                bounds: browserWindow.getBounds(),
+              };
+            },
+            { width, height, zoomFactor },
+          );
+
+          const scale = await app.evaluate(
+            ({ screen }, bounds) => screen.getDisplayMatching(bounds).scaleFactor,
+            target.bounds,
+          );
+
+          await page.waitForFunction(
+            (viewport) =>
+              innerWidth === viewport.width &&
+              innerHeight === viewport.height &&
+              Math.abs(devicePixelRatio - viewport.dpr) < 0.01,
+            {
+              width: Math.round(target.content.width / target.zoom),
+              height: Math.round(target.content.height / target.zoom),
+              dpr: scale * target.zoom,
+            },
+          );
+        } finally {
+          await nativeWindow.dispose();
+        }
+      },
+      screenshot: async (destination) => {
+        if (!app) throw new Error("Desktop is not running");
+        const page = await app.firstWindow();
+        const nativeWindow = await app.browserWindow(page);
+
+        try {
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+              ),
+          );
+
+          // CDP clips offscreen Electron screenshots at browser zoom; capture the actual native bitmap.
+          const png = await nativeWindow.evaluate(async (browserWindow) =>
+            (await browserWindow.webContents.capturePage()).toPNG().toString("base64"),
+          );
+
+          await mkdir(path.dirname(destination), { recursive: true });
+          await writeFile(destination, Buffer.from(png, "base64"));
+        } finally {
+          await nativeWindow.dispose();
+        }
+      },
       close: async () => {
         if (!app) throw new Error("Desktop is not running");
         const exited = once(app.process(), "exit");
@@ -169,11 +240,8 @@ export async function withDesktop(
         await exited;
       }
     } finally {
-      try {
-        await stopDaemon();
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
+      await stopDaemon();
+      await rm(directory, { recursive: true, force: true });
     }
   }
 }

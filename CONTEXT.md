@@ -17,7 +17,8 @@ L’identité d’un propriétaire de Repository sur une forge, lorsqu’elle es
 _Avoid_ : compte du Project
 
 **Thread** :
-Un contexte de travail sur un checkout local ou un worktree d’un Repository.
+Une conversation de travail appartenant à un Project, menée avec un harness d’agent et pouvant utiliser zéro, un ou plusieurs Repositories dans leurs checkouts locaux ou worktrees.
+_Avoid_ : trade, checkout, worktree, Repository
 
 **Session** :
 Un panneau de travail restaurable dans un Thread.

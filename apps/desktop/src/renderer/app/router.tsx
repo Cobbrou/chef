@@ -46,7 +46,16 @@ const rootRoute = createRootRoute({
   },
 });
 
-const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: HomePage });
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  validateSearch: (search: { projectId?: unknown }): { projectId?: string } => {
+    const projectId = Schema.decodeUnknownOption(ProjectId)(search.projectId);
+
+    return projectId._tag === "Some" ? { projectId: projectId.value } : {};
+  },
+  component: () => <HomePage initialProjectId={homeRoute.useSearch().projectId} />,
+});
 
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
 

@@ -1,6 +1,6 @@
 import { Button } from "@chef/ui/components/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,6 +9,7 @@ import { useEnvironmentStore } from "../shared/model";
 import { Navigation } from "./Navigation";
 
 export function Layout() {
+  const isNewThread = useLocation({ select: (location) => location.pathname === "/" });
   const [view, setView] = useState<DesktopView>({ status: "loading" });
   const [connectionLost, setConnectionLost] = useState(false);
   const hadConnected = useRef(false);
@@ -87,7 +88,7 @@ export function Layout() {
             id="main-content"
             tabIndex={-1}
             aria-busy={view.status === "loading"}
-            className="mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border bg-muted/50 outline-none md:ml-0"
+            className={`mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border outline-none md:ml-0 ${isNewThread ? "bg-background" : "bg-muted/50"}`}
           >
             {view.status === "ready" && connectionLost && (
               <section

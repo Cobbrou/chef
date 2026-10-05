@@ -3,8 +3,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { Repository, Thread } from "@chef/domain";
-import type { CreateThreadCommand } from "@chef/protocol";
+import type { Repository, ThreadWorkspace } from "@chef/domain";
 import { Effect, Either, Option } from "effect";
 
 import { attempt, noneOnErrorCode, runPromise } from "./errors";
@@ -101,58 +100,19 @@ export function inspectThreadCheckout(
   );
 }
 
-export function openCheckoutThread(
-  command: Extract<CreateThreadCommand, { mode: "checkout" }>,
-  repository: Repository,
-  save: (thread: Thread) => Promise<Thread>,
-  signal: AbortSignal,
-): Promise<Thread> {
-  return runPromise(
-    Effect.gen(function* () {
-      const name = command.name.trim();
-
-      if (!name)
-        return yield* Effect.fail(new RepositoryError("Enter a name for this Thread.", "name"));
-
-      const checkout = yield* attempt(() =>
-        inspectThreadCheckout(repository.repositoryPath, signal),
-      );
-
-      yield* Effect.try({ try: () => signal.throwIfAborted(), catch: (cause) => cause });
-
-      return yield* attempt(() =>
-        save({
-          id: randomUUID(),
-          projectId: command.projectId,
-          repositoryId: repository.id,
-          name,
-          mode: "checkout",
-          ...checkout,
-        }),
-      );
-    }),
-  );
-}
-
 /** Resources remain owned until the durable insert succeeds, including during shutdown. */
-export function withThread(
-  command: Extract<CreateThreadCommand, { mode: "worktree" }>,
+export function withWorktree(
   repository: Repository,
+  branch: string,
   worktreesDirectory: string,
-  save: (thread: Thread) => Promise<Thread>,
+  save: (workspace: ThreadWorkspace) => Promise<void>,
   signal: AbortSignal,
-): Promise<Thread> {
+): Promise<ThreadWorkspace> {
   const active = Effect.try({ try: () => signal.throwIfAborted(), catch: (cause) => cause });
 
   return runPromise(
     Effect.gen(function* () {
       yield* active;
-      const name = command.name.trim();
-
-      if (!name)
-        return yield* Effect.fail(new RepositoryError("Enter a name for this Thread.", "name"));
-
-      const branch = command.branch;
 
       if (!branch || branch.startsWith("-") || branch === "HEAD")
         return yield* Effect.fail(
@@ -171,7 +131,7 @@ export function withThread(
         ),
       );
 
-      if (inside !== "true" || repository.id !== command.repositoryId)
+      if (inside !== "true")
         return yield* Effect.fail(
           new RepositoryError(
             "Choose an available Repository checkout belonging to this Project.",
@@ -216,12 +176,8 @@ export function withThread(
       );
 
       const workspacePath = join(yield* attempt(() => realpath(worktreesDirectory)), id);
-      const thread: Thread = {
-        id,
-        projectId: command.projectId,
+      const workspace: ThreadWorkspace = {
         repositoryId: repository.id,
-        name,
-        mode: "worktree",
         branch,
         workspacePath,
       };
@@ -365,9 +321,9 @@ export function withThread(
           );
 
         yield* active;
-        yield* attempt(() => save(thread));
+        yield* attempt(() => save(workspace));
 
-        return thread;
+        return workspace;
       }).pipe(Effect.tapErrorCause(() => release));
     }),
   );

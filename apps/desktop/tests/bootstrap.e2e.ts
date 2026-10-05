@@ -159,8 +159,6 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     app = await launchDesktop();
     let window = await app.firstWindow();
 
-    await expect(window.getByRole("heading", { name: "No projects yet" })).toBeVisible();
-
     await window.getByRole("button", { name: "Add project", exact: true }).click();
     const createDrawer = window.getByRole("dialog", { name: "Add project", exact: true });
 
@@ -242,25 +240,31 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
 
-    await expect(window.getByRole("heading", { name: "No thread open" })).toBeVisible();
-
     const newThread = window
       .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("button", { name: "New thread", exact: true });
+      .getByRole("link", { name: "New thread", exact: true });
 
     await newThread.click();
-    const threadDrawer = window.getByRole("dialog", { name: "New thread", exact: true });
-    await threadDrawer.getByRole("combobox", { name: "Project", exact: true }).click();
+    const threadForm = window.getByRole("form", { name: "New thread", exact: true });
+    await window.getByRole("combobox", { name: "Project", exact: true }).click();
     await window.getByRole("option", { name: "sample-project", exact: true }).click();
 
     await expect(
-      threadDrawer.getByRole("button", { name: "Create thread", exact: true }),
-    ).toBeDisabled();
+      window.getByText(
+        "This Project has no repositories. The conversation can start without repository context.",
+        { exact: true },
+      ),
+    ).toBeVisible();
 
-    await window.keyboard.press("Escape");
+    await expect(threadForm.getByLabel("Prompt", { exact: true })).toBeVisible();
+    await expect(threadForm.getByRole("combobox", { name: "Harness", exact: true })).toBeVisible();
+    await expect(
+      threadForm.getByRole("button", { name: "Start conversation", exact: true }),
+    ).toBeVisible();
 
-    await expect(threadDrawer).toBeHidden();
-    await expect(newThread).toBeFocused();
+    await expect(threadForm.getByRole("combobox", { name: "Repository", exact: true })).toHaveCount(
+      0,
+    );
 
     const sampleProject = window.getByRole("button", { name: "sample-project", exact: true });
     const noThreads = window.getByText("No threads yet", { exact: true });

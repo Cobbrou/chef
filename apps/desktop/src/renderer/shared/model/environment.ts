@@ -1,4 +1,4 @@
-import type { ForgeProvider, ForgeStatus, LocalTool } from "@chef/domain";
+import type { ForgeProvider, ForgeStatus, HarnessStatus, LocalTool } from "@chef/domain";
 import { create } from "zustand";
 
 import { desktop, userMessage } from "../api";
@@ -16,6 +16,11 @@ type EnvironmentState = {
   tools: ReadonlyArray<LocalTool> | undefined;
   toolsLoading: boolean;
   toolsError: string | undefined;
+  harnesses: ReadonlyArray<HarnessStatus> | undefined;
+  harnessesLoading: boolean;
+  harnessesError: string | undefined;
+  loadHarnesses(): void;
+  refreshHarnesses(): void;
   /** Undefined entry means "never read" or "being read again on request". */
   forgeStatuses: Partial<Record<ForgeProvider, ForgeStatusLoad>>;
   loadTools(): void;
@@ -30,6 +35,8 @@ type EnvironmentState = {
 // Bookkeeping that never renders: request generations, read times and in-flight forges.
 let toolsRun = 0;
 let toolsReadAt: number | undefined;
+let harnessesRun = 0;
+let harnessesReadAt: number | undefined;
 const forgeRun: Record<ForgeProvider, number> = { github: 0, gitlab: 0, gitea: 0, forgejo: 0 };
 const forgeReadAt: Partial<Record<ForgeProvider, number>> = {};
 const forgePending = new Set<ForgeProvider>();
@@ -51,6 +58,24 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
       (failure) => {
         // Not cached: a transport failure is retried at the next mount.
         if (run === toolsRun) set({ toolsLoading: false, toolsError: userMessage(failure) });
+      },
+    );
+  }
+
+  function readHarnesses(force: boolean) {
+    if (get().harnessesLoading) return;
+    if (!force && harnessesReadAt !== undefined && Date.now() - harnessesReadAt < freshFor) return;
+    const run = ++harnessesRun;
+    set({ harnessesLoading: true, harnessesError: undefined });
+    void desktop.harnesses().then(
+      (harnesses) => {
+        if (run !== harnessesRun) return;
+        harnessesReadAt = Date.now();
+        set({ harnesses, harnessesLoading: false, harnessesError: undefined });
+      },
+      (failure) => {
+        if (run === harnessesRun)
+          set({ harnessesLoading: false, harnessesError: userMessage(failure) });
       },
     );
   }
@@ -86,6 +111,11 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
     tools: undefined,
     toolsLoading: false,
     toolsError: undefined,
+    harnesses: undefined,
+    harnessesLoading: false,
+    harnessesError: undefined,
+    loadHarnesses: () => readHarnesses(false),
+    refreshHarnesses: () => readHarnesses(true),
     forgeStatuses: {},
     loadTools: () => readTools(false),
     refreshTools: () => readTools(true),
@@ -100,6 +130,8 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
     revalidate: () => {
       toolsRun++;
       toolsReadAt = undefined;
+      harnessesRun++;
+      harnessesReadAt = undefined;
 
       for (const provider of forgeProviders) {
         forgeRun[provider]++;
@@ -107,10 +139,11 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
       }
 
       forgePending.clear();
-      set({ toolsLoading: false });
+      set({ toolsLoading: false, harnessesLoading: false });
 
       // Only what a screen already loaded is read again.
       if (get().tools !== undefined) readTools(true);
+      if (get().harnesses !== undefined) readHarnesses(true);
       for (const provider of forgeProviders)
         if (get().forgeStatuses[provider] !== undefined) readForge(provider, true);
     },

@@ -19,8 +19,6 @@ afterEach(async () => {
 test("a new empty Project opens on its detail page", async ({ app, screen }) => {
   await app.open("/");
 
-  await expect(screen.getByRole("heading", "No projects yet")).toBeVisible();
-
   await screen.getByRole("button", "Add project").tap();
   const drawer = screen.getByRole("dialog", "Add project");
   await drawer.getByLabel("Project name").fill("sample-project");

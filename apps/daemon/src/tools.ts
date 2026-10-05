@@ -29,6 +29,7 @@ export function listTools(): Promise<ReadonlyArray<LocalTool>> {
     { id: "codex", category: "harness" },
     { id: "claude", category: "harness" },
     { id: "opencode", category: "harness" },
+    { id: "amp", category: "harness" },
   ] as const;
 
   return runPromise(

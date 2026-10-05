@@ -1,4 +1,7 @@
 import {
+  ConversationEvent,
+  HarnessId,
+  HarnessStatus,
   ForgeHost,
   ForgeHostname,
   ForgeProvider,
@@ -72,23 +75,49 @@ export const CreateProjectCommand = Schema.Struct({
 
 export type CreateProjectCommand = typeof CreateProjectCommand.Type;
 
-const ThreadCreationFields = {
-  type: Schema.Literal("create-thread"),
-  projectId: ProjectId,
-  repositoryId: Schema.UUID,
-  name: Schema.String,
-};
+const ConversationPrompt = Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(16384));
+const RepositoryIds = Schema.Array(Schema.UUID).pipe(Schema.maxItems(20));
 
-export const CreateThreadCommand = Schema.Union(
+export const StartConversationCommand = Schema.Struct({
+  type: Schema.Literal("start-conversation"),
+  projectId: ProjectId,
+  harnessId: HarnessId,
+  mode: Schema.Literal("worktree", "checkout"),
+  prompt: ConversationPrompt,
+  repositoryIds: RepositoryIds,
+});
+
+export type StartConversationCommand = typeof StartConversationCommand.Type;
+
+export const SendMessageCommand = Schema.Struct({
+  type: Schema.Literal("send-message"),
+  threadId: Schema.UUID,
+  prompt: ConversationPrompt,
+  repositoryIds: RepositoryIds,
+});
+
+export type SendMessageCommand = typeof SendMessageCommand.Type;
+
+export const ConversationCommand = Schema.Union(
+  StartConversationCommand,
+  SendMessageCommand,
   Schema.Struct({
-    ...ThreadCreationFields,
-    mode: Schema.Literal("worktree"),
-    branch: Schema.String,
+    type: Schema.Literal("conversation"),
+    threadId: Schema.UUID,
+    after: Schema.optional(Schema.Int.pipe(Schema.greaterThanOrEqualTo(0))),
   }),
-  Schema.Struct({ ...ThreadCreationFields, mode: Schema.Literal("checkout") }),
+  Schema.Struct({ type: Schema.Literal("cancel-run"), threadId: Schema.UUID }),
+  Schema.Struct({
+    type: Schema.Literal("respond-approval"),
+    threadId: Schema.UUID,
+    approvalId: Schema.String,
+    decision: Schema.Literal("allow", "deny"),
+    answers: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
+  }),
+  Schema.Struct({ type: Schema.Literal("harnesses") }),
 );
 
-export type CreateThreadCommand = typeof CreateThreadCommand.Type;
+export type ConversationCommand = typeof ConversationCommand.Type;
 
 export const ForgeQuery = Schema.Struct({
   provider: ForgeProvider,
@@ -120,6 +149,7 @@ export const TerminalCommand = Schema.Union(
   Schema.Struct({
     type: Schema.Literal("open-terminal"),
     threadId: Schema.UUID,
+    repositoryId: Schema.optional(Schema.UUID),
     ...TerminalSize,
   }),
   Schema.Struct({
@@ -155,7 +185,7 @@ export type TerminalReplay = typeof TerminalReplay.Type;
 export const Command = Schema.Union(
   SnapshotCommand,
   CreateProjectCommand,
-  CreateThreadCommand,
+  ConversationCommand,
   Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: Schema.UUID }),
   TerminalCommand,
   Schema.Struct({ type: Schema.Literal("tools") }),
@@ -169,7 +199,15 @@ export const Request = Schema.Struct({ id: Schema.String, command: Command });
 
 export type Request = typeof Request.Type;
 
-export const RequestField = Schema.Literal("name", "source", "branch", "repository");
+export const RequestField = Schema.Literal(
+  "name",
+  "source",
+  "branch",
+  "repository",
+  "prompt",
+  "harness",
+  "project",
+);
 
 export type RequestField = typeof RequestField.Type;
 
@@ -183,10 +221,25 @@ export const Response = Schema.Union(
   }),
   Schema.Struct({
     id: Schema.String,
-    type: Schema.Literal("thread-created"),
+    type: Schema.Literal("conversation-started"),
     snapshot: Snapshot,
     threadId: Schema.UUID,
   }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("conversation-ack") }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("harnesses"),
+    harnesses: Schema.Array(HarnessStatus),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("conversation-state"),
+    thread: Thread,
+    events: Schema.Array(ConversationEvent),
+    cursor: Schema.Int,
+    watermark: Schema.Int,
+  }),
+  Schema.Struct({ type: Schema.Literal("conversation-event"), event: ConversationEvent }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("tools"),
@@ -215,7 +268,10 @@ export const Response = Schema.Union(
 
 export type Response = typeof Response.Type;
 
-export type Reply = Exclude<Response, { type: "snapshot-changed" | "terminal-event" }>;
+export type Reply = Exclude<
+  Response,
+  { type: "snapshot-changed" | "terminal-event" | "conversation-event" }
+>;
 
 export const decodeRequest = Schema.decodeUnknownSync(Request);
 export const decodeResponse = Schema.decodeUnknownSync(Response);

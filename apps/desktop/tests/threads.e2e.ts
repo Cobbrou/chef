@@ -1,32 +1,33 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import {
-  chmod,
-  mkdir,
-  readFile,
-  readdir,
-  realpath,
-  rename,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
-import { createServer } from "node:http";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import type { ConversationEvent, Project } from "@chef/domain";
+import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Schema } from "effect";
-import { type Page } from "playwright";
+import type { Page } from "playwright";
 
+import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
 
-function git(repository: string, ...args: string[]): string {
-  return execFileSync("git", ["-C", repository, ...args], { encoding: "utf8" }).trim();
+function git(repository: string, ...args: string[]) {
+  return execFileSync("git", ["-C", repository, ...args], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_SYSTEM: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
+  }).trim();
 }
 
-async function commitFixture(repository: string, content: string): Promise<void> {
+async function commitFixture(repository: string) {
   execFileSync("git", ["init", "--initial-branch=main", repository]);
-  await writeFile(path.join(repository, "README.txt"), content);
+  await writeFile(path.join(repository, "README.txt"), "Committed content\n");
   git(repository, "add", "README.txt");
   git(
     repository,
@@ -44,753 +45,758 @@ async function commitFixture(repository: string, content: string): Promise<void>
   );
 }
 
-async function createProject(window: Page, repositories: string[]): Promise<void> {
-  await window.getByRole("button", { name: "Add project", exact: true }).click();
-  const drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-
-  for (const repository of repositories) {
-    await drawer
-      .getByRole("group", { name: "Repository source" })
-      .getByRole("button", { name: "Local", exact: true })
-      .click();
-
-    await drawer.getByLabel("Repository path").fill(repository);
-    await drawer.getByRole("button", { name: "Add", exact: true }).click();
-  }
-
-  await drawer.getByLabel("Project name").fill("Product");
-  await drawer.getByRole("button", { name: "Create project", exact: true }).click();
-
-  await expect(
-    window.getByRole("heading", { name: "Product", exact: true, level: 1 }),
-  ).toBeVisible();
-}
-
-async function fillThread(window: Page, repository: string, name: string, branch?: string) {
-  await window.getByRole("button", { name: "New thread", exact: true }).first().click();
-  const drawer = window.getByRole("dialog", { name: "New thread", exact: true });
-  await drawer.getByRole("combobox", { name: "Project", exact: true }).click();
-  await window.getByRole("option", { name: "Product", exact: true }).click();
-  await drawer.getByRole("combobox", { name: "Repository", exact: true }).click();
-  await window.getByRole("option", { name: path.basename(repository), exact: true }).click();
-  await drawer.getByLabel("Thread name", { exact: true }).fill(name);
-
-  if (branch !== undefined) await drawer.getByLabel("Branch name", { exact: true }).fill(branch);
-  else {
-    await drawer.getByRole("combobox", { name: "Workspace", exact: true }).click();
-    await window.getByRole("option", { name: "Existing checkout", exact: true }).click();
-
-    await expect(drawer.getByLabel("Branch name", { exact: true })).toHaveCount(0);
-  }
-
-  return drawer;
+async function request(window: Page, command: Command): Promise<Reply> {
+  return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
 async function snapshot(window: Page) {
-  const response = await window.evaluate(() =>
-    globalThis.window.chef.request({ type: "snapshot" }),
-  );
+  const reply = await request(window, { type: "snapshot" });
 
-  if (response.type !== "snapshot") throw new Error("Expected the daemon snapshot");
-
-  return response.snapshot;
+  if (reply.type !== "snapshot") throw new Error("Expected snapshot");
+  return reply.snapshot;
 }
 
-async function workspaceEntries(dataDirectory: string): Promise<string[]> {
-  try {
-    return (await readdir(path.join(dataDirectory, "worktrees"))).sort();
-  } catch (error) {
-    if (Schema.is(Schema.Struct({ code: Schema.Literal("ENOENT") }))(error)) return [];
+async function project(window: Page, repositories: string[]): Promise<Project> {
+  const reply = await request(window, {
+    type: "create-project",
+    name: "Product",
+    sources: repositories.map((repository) => ({ type: "local", path: repository })),
+  });
 
-    throw error;
+  if (reply.type !== "project-created") throw new Error("Expected Project creation");
+  const created = reply.snapshot.projects.find((item) => item.id === reply.projectId);
+
+  if (!created) throw new Error("Expected registered Project");
+  return created;
+}
+
+async function events(window: Page, threadId: string): Promise<ConversationEvent[]> {
+  const collected: ConversationEvent[] = [];
+  let cursor = 0;
+
+  for (;;) {
+    const reply = await request(window, { type: "conversation", threadId, after: cursor });
+
+    if (reply.type !== "conversation-state") throw new Error("Expected conversation replay");
+
+    expect(reply.events.length).toBeLessThanOrEqual(128);
+
+    collected.push(...reply.events);
+
+    if (reply.cursor >= reply.watermark) return collected;
+
+    expect(reply.cursor).toBeGreaterThan(cursor);
+
+    cursor = reply.cursor;
   }
 }
 
-test("Thread uses the selected Repository's real worktree without changing dirty main, and survives reload and daemon restart", async () => {
+async function finished(window: Page, threadId: string, status = "completed") {
+  await expect
+    .poll(
+      async () =>
+        (await events(window, threadId)).filter((event) => event.type === "run-status").at(-1)
+          ?.status,
+      { timeout: 20000 },
+    )
+    .toBe(status);
+
+  return (await snapshot(window)).threads.find((item) => item.id === threadId)!;
+}
+
+async function start(
+  window: Page,
+  selected: Project,
+  prompt: string,
+  repositoryIds: string[],
+  mode: "worktree" | "checkout" = "worktree",
+) {
+  const reply = await request(window, {
+    type: "start-conversation",
+    projectId: selected.id,
+    harnessId: "claude",
+    mode,
+    prompt,
+    repositoryIds,
+  });
+
+  if (reply.type !== "conversation-started")
+    throw new Error("Expected durable conversation reservation: " + JSON.stringify(reply));
+
+  expect(reply.snapshot.threads.find((thread) => thread.id === reply.threadId)?.projectId).toBe(
+    selected.id,
+  );
+
+  return reply.threadId;
+}
+
+async function workspaceEntries(directory: string) {
+  try {
+    return await readdir(path.join(directory, "worktrees"));
+  } catch (cause) {
+    if (Schema.is(Schema.Struct({ code: Schema.Literal("ENOENT") }))(cause)) return [];
+    throw cause;
+  }
+}
+
+test("controlled CLI: multiple mentions acquire distinct real worktrees, preserve dirty original checkouts and resume the same conversation", async () => {
   await withDesktop(async (desktop) => {
-    const frontend = path.join(desktop.directory, "frontend");
-    const backend = path.join(desktop.directory, "backend");
-    await commitFixture(frontend, "Frontend committed content\n");
-    await commitFixture(backend, "Backend committed content\n");
-    await writeFile(path.join(backend, "README.txt"), "Uncommitted main work\n");
-    await writeFile(path.join(backend, "local.txt"), "Untracked main work\n");
-    const mainHead = git(backend, "rev-parse", "HEAD");
-    const mainStatus = git(backend, "status", "--porcelain=v1");
-    const frontendWorktrees = git(frontend, "worktree", "list", "--porcelain");
-    const frontendBranches = git(
-      frontend,
-      "for-each-ref",
-      "refs/heads",
-      "--format=%(refname) %(objectname)",
-    );
+    const unrelated = spawn("/bin/sleep", ["3600"], { detached: true, stdio: "ignore" });
+    const unrelatedExit = once(unrelated, "exit");
+    const unrelatedPid = unrelated.pid;
 
-    let window = await desktop.launch();
-    await createProject(window, [frontend, backend]);
-    const initial = await snapshot(window);
-    const project = initial.projects.find((item) => item.name === "Product");
-    const repository = project?.repositories.find((item) => item.repositoryPath === backend);
+    if (unrelatedPid === undefined) throw new Error("Unrelated native process did not start");
 
-    if (!project || !repository) throw new Error("The selected Repository must belong to Product");
+    try {
+      const fixture = await installClaudeFixture(desktop.directory);
+      const environment = {
+        PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+        CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+        SHELL: "/bin/sh",
+        ENV: "/dev/null",
+      };
 
-    const name = "Backend isolated work";
-    const branch = "feature/backend-isolated";
-    const drawer = await fillThread(window, backend, name, branch);
-    await drawer.getByRole("button", { name: "Create thread", exact: true }).click();
+      const frontend = path.join(desktop.directory, "frontend");
+      const backend = path.join(desktop.directory, "backend");
+      await commitFixture(frontend);
+      await commitFixture(backend);
+      await writeFile(path.join(frontend, "README.txt"), "Dirty frontend\n");
+      await writeFile(path.join(backend, "untracked.txt"), "Dirty backend\n");
+      const originals = [frontend, backend].map((repository) => ({
+        repository,
+        head: git(repository, "rev-parse", "HEAD"),
+        status: git(repository, "status", "--porcelain=v1"),
+      }));
 
-    await expect(window.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
-    await expect(window).toHaveURL(/#\/threads\/[^/]+$/);
+      let window = await desktop.launch(environment);
+      const selected = await project(window, [frontend, backend]);
+      const threadId = await start(
+        window,
+        selected,
+        "Work in @frontend and @backend",
+        selected.repositories.map((repository) => repository.id),
+      );
 
-    const threadUrl = window.url();
-    const workspace = await window
-      .getByRole("term")
-      .filter({ hasText: /^Workspace$/ })
-      .locator("..")
-      .getByRole("definition")
-      .innerText();
+      const thread = await finished(window, threadId);
 
-    const created = await snapshot(window);
+      expect(thread.harnessId).toBe("claude");
+      expect(thread.name).toBe("Fixture conversation");
+      expect(thread.workspaces).toHaveLength(2);
+      expect(new Set(thread.workspaces.map((workspace) => workspace.workspacePath)).size).toBe(2);
 
-    expect(created.threads).toEqual([
-      {
-        id: threadUrl.split("/").at(-1),
-        projectId: project.id,
-        repositoryId: repository.id,
-        name,
-        mode: "worktree",
-        branch,
-        workspacePath: workspace,
-      },
-    ]);
+      for (const workspace of thread.workspaces) {
+        const registered = selected.repositories.find(
+          (repository) => repository.id === workspace.repositoryId,
+        )!;
 
-    expect(workspace).not.toBe(backend);
-    expect(git(workspace, "rev-parse", "--show-toplevel")).toBe(workspace);
-    expect(git(workspace, "rev-parse", "--path-format=absolute", "--git-common-dir")).toBe(
-      git(backend, "rev-parse", "--path-format=absolute", "--git-common-dir"),
-    );
+        expect(workspace.workspacePath).not.toBe(registered.repositoryPath);
+        expect(git(workspace.workspacePath, "rev-parse", "--show-toplevel")).toBe(
+          workspace.workspacePath,
+        );
 
-    expect(git(workspace, "branch", "--show-current")).toBe(branch);
-    expect(git(workspace, "rev-parse", "HEAD")).toBe(mainHead);
-    expect(git(backend, "rev-parse", `refs/heads/${branch}`)).toBe(mainHead);
-    expect(await readFile(path.join(workspace, "README.txt"), "utf8")).toBe(
-      "Backend committed content\n",
-    );
+        expect(git(workspace.workspacePath, "branch", "--show-current")).toBe(workspace.branch);
+        expect(git(workspace.workspacePath, "rev-parse", "HEAD")).toBe(
+          git(registered.repositoryPath, "rev-parse", "HEAD"),
+        );
 
-    await writeFile(path.join(workspace, "README.txt"), "Thread-only edit\n");
-
-    const expectAssociation = async () => {
-      await expect(window.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
-
-      for (const [term, value] of [
-        ["Project", "Product"],
-        ["Repository", "backend"],
-        ["Branch", branch],
-        ["Workspace", workspace],
-      ] as const) {
-        await expect(
-          window
-            .getByRole("term")
-            .filter({ hasText: new RegExp(`^${term}$`) })
-            .locator("..")
-            .getByRole("definition"),
-        ).toHaveText(value);
+        expect(await readFile(path.join(workspace.workspacePath, "README.txt"), "utf8")).toBe(
+          "Committed content\n",
+        );
       }
 
-      expect((await snapshot(window)).threads).toEqual(created.threads);
-      expect(await readFile(path.join(workspace, "README.txt"), "utf8")).toBe("Thread-only edit\n");
-      expect(await readFile(path.join(backend, "README.txt"), "utf8")).toBe(
-        "Uncommitted main work\n",
+      const ambiguous = await request(window, {
+        type: "open-terminal",
+        threadId,
+        cols: 80,
+        rows: 24,
+      });
+
+      expect(ambiguous.type).toBe("error");
+
+      if (ambiguous.type === "error")
+        expect(ambiguous.message).toContain("Choose a Repository workspace");
+
+      const opened = await request(window, {
+        type: "open-terminal",
+        threadId,
+        repositoryId: thread.workspaces[1]!.repositoryId,
+        cols: 80,
+        rows: 24,
+      });
+
+      expect(opened).toMatchObject({ type: "terminal-opened" });
+
+      if (opened.type === "terminal-opened") {
+        expect(opened.session.repositoryId).toBe(thread.workspaces[1]!.repositoryId);
+
+        const stopped = await request(window, {
+          type: "terminate-terminal",
+          sessionId: opened.session.id,
+        });
+
+        expect(stopped.type).toBe("terminal-ack");
+
+        expect(
+          (await snapshot(window)).sessions.find((session) => session.id === opened.session.id)
+            ?.status,
+        ).toBe("interrupted");
+
+        expect(process.kill(unrelatedPid, 0)).toBe(true);
+      }
+
+      const before = await events(window, threadId);
+      const followUp = await request(window, {
+        type: "send-message",
+        threadId,
+        prompt: "Continue the same conversation",
+        repositoryIds: [],
+      });
+
+      expect(followUp.type).toBe("conversation-ack");
+
+      const after = await finished(window, threadId);
+
+      expect(after.workspaces).toEqual(thread.workspaces);
+      expect(after.id).toBe(thread.id);
+
+      const transcript = await events(window, threadId);
+
+      expect(
+        transcript
+          .filter((event) => event.type === "message-delta")
+          .map((event) => event.text)
+          .join(""),
+      ).toContain("Fixture resumed reply.");
+
+      expect(transcript.slice(0, before.length)).toEqual(before);
+
+      const log = (await readFile(fixture.logFile, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+
+      const turns = log.filter(
+        (entry) => entry.kind === "prompt" && !entry.prompt.includes("CHEF_METADATA_REQUEST"),
       );
 
-      expect(await readFile(path.join(backend, "local.txt"), "utf8")).toBe("Untracked main work\n");
-      expect(git(backend, "branch", "--show-current")).toBe("main");
-      expect(git(backend, "rev-parse", "HEAD")).toBe(mainHead);
-      expect(git(backend, "status", "--porcelain=v1")).toBe(mainStatus);
-      expect(git(frontend, "worktree", "list", "--porcelain")).toBe(frontendWorktrees);
-      expect(git(frontend, "for-each-ref", "refs/heads", "--format=%(refname) %(objectname)")).toBe(
-        frontendBranches,
+      expect(turns).toHaveLength(2);
+      expect(turns[1].resumed).toBe(true);
+      expect(turns[1].sessionId).toBe(turns[0].sessionId);
+
+      const execution = log
+        .filter(
+          (entry) =>
+            entry.kind === "spawn" &&
+            entry.arguments.some((value: string) => value.startsWith("--resume=")),
+        )
+        .at(-1);
+
+      expect(execution.arguments).toContain("--permission-mode");
+      expect(execution.arguments).toContain("default");
+      expect(execution.arguments.join(" ")).not.toMatch(
+        /dangerously-skip|bypassPermissions|acceptEdits/,
       );
+
+      const settingsIndex = execution.arguments.indexOf("--settings");
+      const settings = JSON.parse(execution.arguments[settingsIndex + 1]);
+
+      expect(settings.permissions.ask).toEqual(expect.arrayContaining(["Bash", "Edit", "Write"]));
+
+      for (const original of originals)
+        expect(settings.permissions.ask).toContain(`Read(/${original.repository}/**)`);
+
+      const directoryArguments = execution.arguments.filter(
+        (value: string, index: number) => execution.arguments[index - 1] === "--add-dir",
+      );
+
+      expect(directoryArguments.sort()).toEqual(
+        thread.workspaces.map((workspace) => workspace.workspacePath).sort(),
+      );
+
+      for (const original of originals) {
+        expect(git(original.repository, "rev-parse", "HEAD")).toBe(original.head);
+        expect(git(original.repository, "status", "--porcelain=v1")).toBe(original.status);
+      }
+
+      await window.evaluate((id) => {
+        location.hash = `/threads/${id}`;
+      }, threadId);
+
+      await expect(window.getByText("Fixture resumed reply.", { exact: false })).toBeVisible();
+
+      const url = window.url();
+      await window.reload();
+
+      await expect(window).toHaveURL(url);
+      expect(await events(window, threadId)).toEqual(transcript);
+
+      await desktop.close();
+      await desktop.stopDaemon();
+
+      expect(process.kill(unrelatedPid, 0)).toBe(true);
+
+      window = await desktop.launch(environment);
+      await window.evaluate((id) => {
+        location.hash = `/threads/${id}`;
+      }, threadId);
+
+      await expect(window.getByRole("heading", { name: thread.name, exact: true })).toBeVisible();
+      expect(await events(window, threadId)).toEqual(transcript);
+      expect((await snapshot(window)).threads.find((item) => item.id === threadId)).toEqual(thread);
+    } finally {
+      unrelated.kill("SIGKILL");
+      await unrelatedExit;
+    }
+  });
+});
+
+test("controlled CLI: general unmentioned and empty-Project conversations provision no Repository workspace", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "unused");
+    await commitFixture(repository);
+    const before = git(repository, "for-each-ref", "--format=%(refname) %(objectname)");
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const populated = await project(window, [repository]);
+    const general = await start(
+      window,
+      populated,
+      "fixture:no-repositories Discuss the product",
+      [],
+    );
+
+    expect((await finished(window, general)).workspaces).toEqual([]);
+    expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
+    expect(git(repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(before);
+
+    const empty = await project(window, []);
+    const emptyId = await start(window, empty, "Discuss a plan in an empty Project", []);
+
+    expect((await finished(window, emptyId)).workspaces).toEqual([]);
+    expect(
+      (await events(window, emptyId)).some(
+        (event) => event.type === "message-delta" && event.text.includes("Fixture streamed"),
+      ),
+    ).toBe(true);
+
+    const log = (await readFile(fixture.logFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+
+    const metadata = log.find(
+      (entry) => entry.kind === "prompt" && entry.prompt.includes("fixture:no-repositories"),
+    );
+
+    expect(metadata.prompt).toContain(populated.repositories[0]!.repositoryPath);
+  });
+});
+
+for (const failure of [
+  "metadata-failure",
+  "invalid-metadata",
+  "invalid-branch",
+  "duplicate-branch",
+  "partial-rollback",
+] as const) {
+  test(`controlled CLI: ${failure} never leaves newly owned Git resources`, async () => {
+    await withDesktop(async (desktop) => {
+      const fixture = await installClaudeFixture(desktop.directory);
+      const first = path.join(desktop.directory, "first");
+      const second = path.join(desktop.directory, "second");
+      await commitFixture(first);
+      await commitFixture(second);
+      await writeFile(path.join(first, "README.txt"), "Dirty original\n");
+      const before = [first, second].map((repository) => ({
+        repository,
+        refs: git(repository, "for-each-ref", "--format=%(refname) %(objectname)"),
+        worktrees: git(repository, "worktree", "list", "--porcelain"),
+        status: git(repository, "status", "--porcelain=v1"),
+      }));
+
+      const window = await desktop.launch({
+        PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      });
+
+      const selected = await project(window, [first, second]);
+      const ids =
+        failure === "partial-rollback"
+          ? selected.repositories.map((repository) => repository.id)
+          : [selected.repositories[0]!.id];
+
+      const id = await start(window, selected, `fixture:${failure}`, ids);
+
+      expect((await finished(window, id, "failed")).workspaces).toEqual([]);
+      expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
+
+      for (const original of before) {
+        expect(git(original.repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(
+          original.refs,
+        );
+
+        expect(git(original.repository, "worktree", "list", "--porcelain")).toBe(
+          original.worktrees,
+        );
+
+        expect(git(original.repository, "status", "--porcelain=v1")).toBe(original.status);
+      }
+
+      expect(
+        (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.message,
+      ).toBeTruthy();
+    });
+  });
+}
+
+test("controlled CLI: checkout conversations preserve dirty/unborn/detached checkouts and distinct conversation identities", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "checkout");
+    const unborn = path.join(desktop.directory, "unborn");
+    await commitFixture(repository);
+    execFileSync("git", ["init", "--initial-branch=unborn", unborn]);
+    await writeFile(path.join(repository, "README.txt"), "Dirty checkout\n");
+    const refs = git(repository, "for-each-ref", "--format=%(refname) %(objectname)");
+    const status = git(repository, "status", "--porcelain=v1");
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+    });
+
+    const selected = await project(window, [repository, unborn]);
+    const attached = selected.repositories.find((item) => item.repositoryPath === repository)!;
+    const id = await start(window, selected, "Inspect @checkout", [attached.id], "checkout");
+    const initial = await finished(window, id);
+
+    expect(initial.workspaces).toEqual([
+      { repositoryId: attached.id, branch: "main", workspacePath: repository },
+    ]);
+
+    const other = await start(
+      window,
+      selected,
+      "A separate conversation in @checkout",
+      [attached.id],
+      "checkout",
+    );
+
+    await finished(window, other);
+
+    expect(other).not.toBe(id);
+
+    git(repository, "checkout", "--detach");
+
+    expect((await request(window, { type: "refresh-thread", threadId: id })).type).toBe("snapshot");
+    expect(
+      (await snapshot(window)).threads.find((thread) => thread.id === id)?.workspaces[0]?.branch,
+    ).toBeNull();
+
+    const unbornRepository = selected.repositories.find((item) => item.repositoryPath === unborn)!;
+    const unbornId = await start(
+      window,
+      selected,
+      "Inspect @unborn",
+      [unbornRepository.id],
+      "checkout",
+    );
+
+    expect((await finished(window, unbornId)).workspaces[0]?.branch).toBe("unborn");
+    expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
+    expect(git(repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(refs);
+    expect(git(repository, "status", "--porcelain=v1")).toBe(status);
+    expect(await readFile(path.join(repository, "README.txt"), "utf8")).toBe("Dirty checkout\n");
+  });
+});
+
+test("controlled CLI: approvals bind to their run, single-flight is enforced, and restart interrupts pending execution", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const environment = {
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
     };
 
-    await expectAssociation();
-    await window.reload();
+    let window = await desktop.launch(environment);
+    const selected = await project(window, []);
+    const id = await start(window, selected, "fixture:approval", []);
+    await finished(window, id, "awaiting-approval");
+    const approval = (await events(window, id)).find(
+      (event) => event.type === "approval-requested",
+    );
 
-    await expect(window).toHaveURL(threadUrl);
+    if (!approval || approval.type !== "approval-requested") throw new Error("Expected approval");
 
-    await expectAssociation();
+    expect(
+      (
+        await request(window, {
+          type: "send-message",
+          threadId: id,
+          prompt: "Overlapping turn",
+          repositoryIds: [],
+        })
+      ).type,
+    ).toBe("error");
+
+    expect(
+      (
+        await request(window, {
+          type: "respond-approval",
+          threadId: id,
+          approvalId: approval.approvalId,
+          decision: "allow",
+        })
+      ).type,
+    ).toBe("conversation-ack");
+
+    await finished(window, id);
+    await request(window, {
+      type: "send-message",
+      threadId: id,
+      prompt: "fixture:approval",
+      repositoryIds: [],
+    });
+
+    await finished(window, id, "awaiting-approval");
+
+    expect(
+      (
+        await request(window, {
+          type: "respond-approval",
+          threadId: id,
+          approvalId: approval.approvalId,
+          decision: "allow",
+        })
+      ).type,
+    ).toBe("error");
+
     await desktop.close();
     await desktop.stopDaemon();
-    // Recreate the previous released Thread schema to exercise the atomic cutover.
+    window = await desktop.launch(environment);
+
+    expect(
+      (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.status,
+    ).toBe("interrupted");
+
+    expect(
+      (
+        await request(window, {
+          type: "respond-approval",
+          threadId: id,
+          approvalId: approval.approvalId,
+          decision: "allow",
+        })
+      ).type,
+    ).toBe("error");
+
+    await request(window, {
+      type: "send-message",
+      threadId: id,
+      prompt: "Continue after restart",
+      repositoryIds: [],
+    });
+
+    await finished(window, id);
+
+    expect(
+      (await events(window, id))
+        .filter((event) => event.type === "message-delta")
+        .map((event) => event.text)
+        .join(""),
+    ).toContain("Fixture resumed reply.");
+  });
+});
+
+test("controlled CLI: actual process-tree cancellation and bounded durable replay preserve partial output", async () => {
+  test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+    });
+
+    const selected = await project(window, []);
+    const id = await start(window, selected, "fixture:wait", []);
+
+    await expect.poll(async () => (await readFile(fixture.pidFile, "utf8")).trim()).not.toBe("");
+
+    const owned = JSON.parse((await readFile(fixture.pidFile, "utf8")).trim().split("\n").at(-1)!);
+    const table = execFileSync("ps", ["-axo", "pid=,ppid=,stat="], { encoding: "utf8" })
+      .trim()
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/));
+
+    const descendants = new Set<number>([owned.root, owned.child]);
+    let expanded = true;
+
+    while (expanded) {
+      expanded = false;
+
+      for (const [pid, parent] of table)
+        if (descendants.has(Number(parent)) && !descendants.has(Number(pid))) {
+          descendants.add(Number(pid));
+          expanded = true;
+        }
+    }
+
+    expect(descendants.size).toBeGreaterThanOrEqual(3);
+
+    const cancellation = await request(window, { type: "cancel-run", threadId: id });
+
+    expect(cancellation.type).toBe("conversation-ack");
+
+    await finished(window, id, "cancelled");
+    const remaining = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
+      .trim()
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/));
+
+    expect(
+      remaining.filter(([pid, state]) => descendants.has(Number(pid)) && !state?.startsWith("Z")),
+    ).toEqual([]);
+
+    expect(
+      (await events(window, id))
+        .filter((event) => event.type === "message-delta")
+        .map((event) => event.text)
+        .join(""),
+    ).toContain("Fixture waiting for cancellation.");
+
+    await request(window, {
+      type: "send-message",
+      threadId: id,
+      prompt: "fixture:many-deltas",
+      repositoryIds: [],
+    });
+
+    await finished(window, id);
+    const transcript = await events(window, id);
+
+    expect(transcript.length).toBeGreaterThan(300);
+    expect(transcript.map((event) => event.sequence)).toEqual(
+      transcript.map((_event, index) => index + 1),
+    );
+
+    expect(
+      transcript
+        .filter((event) => event.type === "message-delta")
+        .map((event) => event.text)
+        .join(""),
+    ).not.toContain("Controlled private subagent text");
+
+    const first = await request(window, { type: "conversation", threadId: id });
+
+    if (first.type !== "conversation-state") throw new Error("Expected replay");
+
+    expect(first.events).toHaveLength(128);
+    expect(first.cursor).toBeLessThan(first.watermark);
+  });
+});
+
+test("released historical Thread migration preserves Project, route, Session identity and real terminal history", async () => {
+  await withDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "legacy");
+    await commitFixture(repository);
+    let window = await desktop.launch({ SHELL: "/bin/sh", ENV: "/dev/null" });
+    const selected = await project(window, [repository]);
+    const registered = selected.repositories[0]!;
+    const threadId = randomUUID();
+    const sessionId = randomUUID();
+    const executionId = randomUUID();
+    const workspacePath = path.join(desktop.dataDirectory, "worktrees", threadId);
+    await mkdir(path.dirname(workspacePath), { recursive: true });
+    git(repository, "worktree", "add", "-b", "legacy/work", workspacePath);
+    await desktop.close();
+    await desktop.stopDaemon();
     execFileSync("node", [
       "--input-type=module",
       "-e",
       `
       import { DatabaseSync } from 'node:sqlite';
-      const db = new DatabaseSync(process.argv[1]);
-      db.exec(\`BEGIN;
-        CREATE TABLE legacy_threads (id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
-          repository_id TEXT NOT NULL, name TEXT NOT NULL, branch TEXT NOT NULL,
-          workspace_path TEXT NOT NULL UNIQUE,
-          FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id));
-        INSERT INTO legacy_threads SELECT id, project_id, repository_id, name, branch, workspace_path FROM threads;
-        DROP TABLE threads;
-        ALTER TABLE legacy_threads RENAME TO threads;
-        COMMIT;\`);
-      db.close();
+      const [filename, threadId, projectId, repositoryId, workspacePath, sessionId, executionId] = process.argv.slice(1);
+      const db = new DatabaseSync(filename);
+      db.exec('PRAGMA foreign_keys=OFF; BEGIN; DROP TABLE terminal_events; DROP TABLE sessions; DROP TABLE thread_workspaces; DROP TABLE threads;');
+      db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, repository_id TEXT NOT NULL, name TEXT NOT NULL, branch TEXT NOT NULL, workspace_path TEXT NOT NULL UNIQUE, FOREIGN KEY(project_id,repository_id) REFERENCES repositories(project_id,id));');
+      db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), kind TEXT NOT NULL, execution_id TEXT NOT NULL, status TEXT NOT NULL, exit_code INTEGER);");
+      db.exec('CREATE TABLE terminal_events (session_id TEXT NOT NULL REFERENCES sessions(id), sequence INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY(session_id,sequence));');
+      db.prepare('INSERT INTO threads VALUES (?,?,?,?,?,?)').run(threadId,projectId,repositoryId,'Historical terminal','legacy/work',workspacePath);
+      db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?)').run(sessionId,threadId,'terminal',executionId,'exited',0);
+      const history = [{ sessionId, executionId, sequence: 1, type: 'data', data: 'Saved historical terminal output\\r\\n' }, { sessionId, executionId, sequence: 2, type: 'exit', status: 'exited', exitCode: 0 }];
+      for (const event of history) db.prepare('INSERT INTO terminal_events VALUES (?,?,?)').run(sessionId,event.sequence,JSON.stringify(event));
+      db.exec('COMMIT'); db.close();
     `,
       path.join(desktop.dataDirectory, "chef.sqlite"),
+      threadId,
+      selected.id,
+      registered.id,
+      workspacePath,
+      sessionId,
+      executionId,
     ]);
 
-    window = await desktop.launch();
-    await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-    const projectEntry = window
-      .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("button", { name: "Product", exact: true });
+    window = await desktop.launch({ SHELL: "/bin/sh", ENV: "/dev/null" });
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
 
-    if ((await projectEntry.getAttribute("aria-expanded")) === "false") await projectEntry.click();
-    await window.getByRole("link", { name, exact: true }).click();
+    await expect(window).toHaveURL(new RegExp(`#/threads/${threadId}$`));
+    await expect(
+      window.getByRole("heading", { name: "Historical terminal", exact: true }),
+    ).toBeVisible();
 
-    await expect(window).toHaveURL(threadUrl);
+    await expect(window.locator(".xterm-accessibility-tree")).toContainText(
+      "Saved historical terminal output",
+    );
 
-    await expectAssociation();
-  });
-});
+    const current = await snapshot(window);
 
-for (const scenario of [
-  {
-    name: "duplicate branch",
-    branch: "foreign-work",
-    committed: true,
-    message: /branch.*already|already.*branch/i,
-  },
-  {
-    name: "invalid branch",
-    branch: "invalid..branch",
-    committed: true,
-    message: /valid.*branch|branch.*valid/i,
-  },
-  { name: "unborn Repository", branch: "feature/first", committed: false, message: /commit/i },
-]) {
-  test(`${scenario.name} leaves no Thread, worktree or owned branch and preserves foreign resources`, async () => {
-    await withDesktop(async (desktop) => {
-      const repository = path.join(desktop.directory, "repository");
-      const foreignWorkspace = path.join(desktop.directory, "foreign-workspace");
+    expect(current.projects.find((item) => item.id === selected.id)?.repositories).toEqual(
+      selected.repositories,
+    );
 
-      if (scenario.committed) {
-        await commitFixture(repository, "Committed content\n");
-        git(repository, "worktree", "add", "-b", "foreign-work", foreignWorkspace);
-        await writeFile(path.join(foreignWorkspace, "README.txt"), "Foreign uncommitted work\n");
-      } else {
-        execFileSync("git", ["init", "--initial-branch=main", repository]);
-      }
-
-      const worktrees = git(repository, "worktree", "list", "--porcelain");
-      const branches = git(
-        repository,
-        "for-each-ref",
-        "refs/heads",
-        "--format=%(refname) %(objectname)",
-      );
-
-      let window = await desktop.launch();
-      await createProject(window, [repository]);
-      const name = `Rejected ${scenario.name}`;
-      const drawer = await fillThread(window, repository, name, scenario.branch);
-      await drawer.getByRole("button", { name: "Create thread", exact: true }).click();
-
-      await expect(drawer.getByRole("alert")).toContainText(scenario.message);
-      await expect(
-        drawer.getByRole("button", { name: "Create thread", exact: true }),
-      ).toBeEnabled();
-
-      const expectNoPartialWork = async () => {
-        expect((await snapshot(window)).threads).toEqual([]);
-        expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
-        expect(git(repository, "worktree", "list", "--porcelain")).toBe(worktrees);
-        expect(
-          git(repository, "for-each-ref", "refs/heads", "--format=%(refname) %(objectname)"),
-        ).toBe(branches);
-
-        if (scenario.committed) {
-          expect(await readFile(path.join(foreignWorkspace, "README.txt"), "utf8")).toBe(
-            "Foreign uncommitted work\n",
-          );
-        }
-      };
-
-      await expectNoPartialWork();
-      await window.reload();
-
-      await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false");
-
-      await expectNoPartialWork();
-      await desktop.close();
-      await desktop.stopDaemon();
-      window = await desktop.launch();
-      await expectNoPartialWork();
-
-      await expect(window.getByRole("link", { name, exact: true })).toHaveCount(0);
-    });
-  });
-}
-
-for (const dataLocation of ["direct", "symlinked"] as const) {
-  test(`real post-checkout failure with ${dataLocation} data directory rolls back the new worktree and branch without deleting foreign work`, async () => {
-    test.skip(process.platform === "win32", "Uses an executable POSIX Git hook");
-    await withDesktop(
-      async (desktop) => {
-        const repository = path.join(desktop.directory, "repository");
-        const foreignWorkspace = path.join(desktop.directory, "foreign-workspace");
-        const hookDirectory = path.join(desktop.directory, "hooks");
-        const checkoutMarker = path.join(desktop.directory, "checkout-path");
-        await commitFixture(repository, "Committed content\n");
-        git(repository, "worktree", "add", "-b", "foreign-work", foreignWorkspace);
-        await writeFile(path.join(foreignWorkspace, "README.txt"), "Foreign work must survive\n");
-        const worktrees = git(repository, "worktree", "list", "--porcelain");
-        const branches = git(
-          repository,
-          "for-each-ref",
-          "refs/heads",
-          "--format=%(refname) %(objectname)",
-        );
-
-        await mkdir(hookDirectory);
-        const hook = path.join(hookDirectory, "post-checkout");
-        await writeFile(hook, `#!/bin/sh\npwd -P > '${checkoutMarker}'\nexit 1\n`);
-        await chmod(hook, 0o755);
-        git(repository, "config", "core.hooksPath", hookDirectory);
-        let window = await desktop.launch();
-        await createProject(window, [repository]);
-        const drawer = await fillThread(
-          window,
-          repository,
-          "Failed checkout",
-          "feature/failing-checkout",
-        );
-
-        await drawer.getByRole("button", { name: "Create thread", exact: true }).click();
-
-        await expect(drawer.getByRole("alert")).toContainText(/worktree|workspace|checkout/i);
-        await expect(
-          drawer.getByRole("button", { name: "Create thread", exact: true }),
-        ).toBeEnabled();
-
-        // Git reached post-checkout: this is rollback after creation, not a rejected precondition.
-        const failedWorkspace = (await readFile(checkoutMarker, "utf8")).trim();
-
-        expect(path.dirname(failedWorkspace)).toBe(
-          await realpath(path.join(desktop.dataDirectory, "worktrees")),
-        );
-
-        await expect(stat(failedWorkspace)).rejects.toMatchObject({ code: "ENOENT" });
-
-        const expectRollback = async () => {
-          expect((await snapshot(window)).threads).toEqual([]);
-          expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
-          expect(git(repository, "worktree", "list", "--porcelain")).toBe(worktrees);
-          expect(
-            git(repository, "for-each-ref", "refs/heads", "--format=%(refname) %(objectname)"),
-          ).toBe(branches);
-
-          expect(await readFile(path.join(foreignWorkspace, "README.txt"), "utf8")).toBe(
-            "Foreign work must survive\n",
-          );
-        };
-
-        await expectRollback();
-        await window.reload();
-
-        await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false");
-
-        await expectRollback();
-        await desktop.close();
-        await desktop.stopDaemon();
-        window = await desktop.launch();
-        await expectRollback();
-
-        await expect(
-          window.getByRole("link", { name: "Failed checkout", exact: true }),
-        ).toHaveCount(0);
+    expect(current.threads).toEqual([
+      {
+        id: threadId,
+        projectId: selected.id,
+        name: "Historical terminal",
+        mode: "worktree",
+        harnessId: null,
+        workspaces: [{ repositoryId: registered.id, branch: "legacy/work", workspacePath }],
       },
-      { symlinkDataDirectory: dataLocation === "symlinked" },
-    );
-  });
-}
+    ]);
 
-test("a dismissed Thread form's late Git completion cannot replace the user's new destination", async () => {
-  test.skip(process.platform === "win32", "Uses an executable POSIX Git hook");
-  await withDesktop(async (desktop) => {
-    const repository = path.join(desktop.directory, "repository");
-    await commitFixture(repository, "Committed content\n");
-    const hookDirectory = path.join(desktop.directory, "hooks");
-    await mkdir(hookDirectory);
-    const server = createServer();
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const address = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
-      server.address(),
-    );
+    expect(current.sessions).toEqual([
+      {
+        id: sessionId,
+        threadId,
+        repositoryId: registered.id,
+        kind: "terminal",
+        executionId,
+        status: "exited",
+        exitCode: 0,
+      },
+    ]);
 
-    try {
-      const script = path.join(hookDirectory, "wait-for-release.cjs");
-      await writeFile(
-        script,
-        `const http = require("node:http");\nhttp.get("http://127.0.0.1:${address.port}/checkout", response => {\n  response.resume();\n  response.on("end", () => process.exit(response.statusCode === 200 ? 0 : 1));\n}).on("error", () => process.exit(1));\n`,
-      );
+    const replay = await request(window, { type: "attach-terminal", sessionId, after: 0 });
 
-      const hook = path.join(hookDirectory, "post-checkout");
-      await writeFile(hook, `#!/bin/sh\nexec '${process.execPath}' '${script}'\n`);
-      await chmod(hook, 0o755);
-      git(repository, "config", "core.hooksPath", hookDirectory);
-      const window = await desktop.launch();
-      await createProject(window, [repository]);
-      const name = "Background thread";
-      const drawer = await fillThread(window, repository, name, "feature/background");
-      const [[, response]] = await Promise.all([
-        once(server, "request", { signal: AbortSignal.timeout(10_000) }),
-        drawer.getByRole("button", { name: "Create thread", exact: true }).click(),
-      ]);
+    if (replay.type !== "terminal-replay") throw new Error("Expected historical replay");
 
-      await window.keyboard.press("Escape");
-
-      await expect(drawer).toBeHidden();
-
-      await window.getByRole("link", { name: "Projects", exact: true }).click();
-
-      await expect(window).toHaveURL(/#\/settings\/projects$/);
-
-      const destination = window.url();
-
-      response.writeHead(200);
-      response.end();
-
-      await expect
-        .poll(async () => (await snapshot(window)).threads.map((thread) => thread.name))
-        .toEqual([name]);
-
-      const state = await snapshot(window);
-
-      await expect(window).toHaveURL(destination);
-      expect(state.threads.map((thread) => thread.name)).toEqual([name]);
-
-      await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-      const projectEntry = window
-        .getByRole("navigation", { name: "Main", exact: true })
-        .getByRole("button", { name: "Product", exact: true });
-
-      if ((await projectEntry.getAttribute("aria-expanded")) === "false")
-        await projectEntry.click();
-
-      const threadLink = window.getByRole("link", { name, exact: true });
-      await threadLink.click();
-
-      await expect(window.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
-
-      const thread = state.threads[0];
-
-      if (!thread) throw new Error("The completed Thread must be persisted");
-
-      expect(git(thread.workspacePath, "branch", "--show-current")).toBe("feature/background");
-      expect(await readFile(path.join(thread.workspacePath, "README.txt"), "utf8")).toBe(
-        "Committed content\n",
-      );
-    } finally {
-      server.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      );
-    }
-  });
-});
-
-test("existing checkout preserves dirty files and identity, refreshes real branches and supports full hash history", async () => {
-  await withDesktop(async (desktop) => {
-    const repository = path.join(desktop.directory, "checkout");
-    await commitFixture(repository, "Committed content\n");
-    await writeFile(path.join(repository, "README.txt"), "Dirty checkout\n");
-    await writeFile(path.join(repository, "untracked.txt"), "Untracked checkout\n");
-    const originalStatus = git(repository, "status", "--porcelain=v1");
-    const originalRefs = git(repository, "for-each-ref", "--format=%(refname) %(objectname)");
-    const originalWorktrees = git(repository, "worktree", "list", "--porcelain");
-    const alias = path.join(desktop.directory, "checkout-link");
-    await symlink(repository, alias, "dir");
-    let window = await desktop.launch();
-    await createProject(window, [alias]);
-    const drawer = await fillThread(window, repository, "Existing work");
-    const busyAnnouncement = drawer.getByRole("status").evaluate(
-      (element) =>
-        new Promise<string>((resolve) => {
-          const observer = new MutationObserver(() => {
-            if (element.textContent) {
-              observer.disconnect();
-              resolve(element.textContent);
-            }
-          });
-
-          observer.observe(element, { childList: true, subtree: true, characterData: true });
-        }),
-    );
-
-    await drawer.getByRole("button", { name: "Create thread", exact: true }).click();
-
-    expect(await busyAnnouncement).toBe("Opening existing checkout…");
-
-    await expect(window.getByRole("heading", { name: "Existing work", exact: true })).toBeVisible();
-
-    const threadUrl = window.url();
-    const initial = await snapshot(window);
-    const thread = initial.threads[0];
-
-    if (!thread) throw new Error("Checkout Thread missing");
-
-    expect(thread).toMatchObject({ mode: "checkout", branch: "main", workspacePath: repository });
-
-    const branch = window
-      .getByRole("term")
-      .filter({ hasText: /^Branch$/ })
-      .locator("..")
-      .getByRole("definition");
-
-    await expect(branch).toHaveText("main");
-    await expect(window.getByText("Existing checkout", { exact: true })).toBeVisible();
-    expect(git(repository, "status", "--porcelain=v1")).toBe(originalStatus);
-    expect(git(repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(originalRefs);
-    expect(git(repository, "worktree", "list", "--porcelain")).toBe(originalWorktrees);
-    expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
-
-    await window.screenshot({
-      path: test.info().outputPath("existing-checkout.png"),
-      fullPage: true,
+    expect(replay.replay.events).toHaveLength(2);
+    expect(replay.replay.events[0]).toMatchObject({
+      executionId,
+      type: "data",
+      data: "Saved historical terminal output\r\n",
     });
-
-    await window
-      .getByRole("definition")
-      .getByRole("link", { name: "Product", exact: true })
-      .click();
-
-    const projectUrl = window.url();
-    const reopened = await fillThread(window, repository, "Do not rename existing work");
-    await reopened.getByRole("button", { name: "Create thread", exact: true }).click();
-
-    await expect(window).toHaveURL(threadUrl);
-    await expect(window.getByRole("heading", { name: "Existing work", exact: true })).toBeVisible();
-    expect((await snapshot(window)).threads).toEqual(initial.threads);
-
-    const response = await window.evaluate(async (repositoryPath) => {
-      const project = await globalThis.window.chef.request({
-        type: "create-project",
-        name: "Other product",
-        sources: [{ type: "local", path: repositoryPath }],
-      });
-
-      if (project.type !== "project-created") throw new Error("Project creation failed");
-      const repository = project.snapshot.projects.find((item) => item.id === project.projectId)
-        ?.repositories[0];
-
-      if (!repository) throw new Error("Repository missing");
-      return globalThis.window.chef.request({
-        type: "create-thread",
-        mode: "checkout",
-        projectId: project.projectId,
-        repositoryId: repository.id,
-        name: "Other checkout",
-      });
-    }, repository);
-
-    expect(response.type).toBe("thread-created");
-    expect((await snapshot(window)).threads).toHaveLength(2);
-    expect((await snapshot(window)).threads.find((item) => item.id === thread.id)?.name).toBe(
-      "Existing work",
-    );
-
-    git(repository, "switch", "-c", "external-branch");
-    await window.getByRole("button", { name: "Refresh", exact: true }).click();
-
-    await expect(branch).toHaveText("external-branch");
-
-    const refreshed = await window.evaluate(
-      async (threadId) =>
-        Promise.all(
-          Array.from({ length: 12 }, () =>
-            globalThis.window.chef.request({ type: "refresh-thread", threadId }),
-          ),
-        ),
-      thread.id,
-    );
-
-    for (const response of refreshed) {
-      expect(response.type).toBe("snapshot");
-
-      if (response.type === "snapshot")
-        expect(response.snapshot.threads.find((item) => item.id === thread.id)?.branch).toBe(
-          "external-branch",
-        );
-    }
 
     await window.reload();
 
-    await expect(window).toHaveURL(threadUrl);
-    await expect(branch).toHaveText("external-branch");
-
-    // Exact #9 chain: list → Project → Thread, both directions, and explicit refresh.
-    await window.evaluate(() => {
-      globalThis.location.hash = "/settings/projects";
-    });
-
-    await expect(
-      window.getByRole("heading", { name: "Projects", exact: true, level: 1 }),
-    ).toBeVisible();
-
-    const listUrl = window.url();
-    await window
-      .getByRole("link", { name: /Product/ })
-      .filter({ hasText: /^Product/ })
-      .first()
-      .click();
-
-    await expect(window).toHaveURL(projectUrl);
-
-    const navigationDrawer = await fillThread(window, repository, "Existing work");
-    await navigationDrawer.getByRole("button", { name: "Create thread", exact: true }).click();
-
-    await expect(window).toHaveURL(threadUrl);
-
-    await window.goBack();
-
-    await expect(window).toHaveURL(projectUrl);
-
-    await window.goBack();
-
-    await expect(window).toHaveURL(listUrl);
-
-    await window.goForward();
-
-    await expect(window).toHaveURL(projectUrl);
-
-    await window.goForward();
-
-    await expect(window).toHaveURL(threadUrl);
-
-    await window.reload();
-
-    await expect(branch).toHaveText("external-branch");
-
-    await window.evaluate(() => {
-      globalThis.location.hash = "/threads/%2Fetc%2Fpasswd";
-    });
-
-    await expect(
-      window.getByRole("heading", { name: "Thread not found", exact: true }),
-    ).toBeVisible();
-
-    await window.getByRole("link", { name: "View projects", exact: true }).click();
-
-    await expect(window).toHaveURL(listUrl);
-
-    await window.evaluate((url) => {
-      globalThis.location.hash = new URL(url).hash;
-    }, threadUrl);
-
-    await expect(branch).toHaveText("external-branch");
-
-    await rename(repository, `${repository}-moved`);
-    const unavailable = await window.evaluate(
-      async (threadId) =>
-        Promise.all(
-          Array.from({ length: 4 }, () =>
-            globalThis.window.chef.request({ type: "refresh-thread", threadId }),
-          ),
-        ),
-      thread.id,
+    await expect(window.locator(".xterm-accessibility-tree")).toContainText(
+      "Saved historical terminal output",
     );
 
-    expect(unavailable.every((response) => response.type === "error")).toBe(true);
-
-    await window.getByRole("button", { name: "Refresh", exact: true }).click();
-
-    await expect(window.getByRole("alert")).toContainText("checkout is unavailable");
-    await expect(branch).toHaveText("Unavailable");
-    expect((await snapshot(window)).threads.find((item) => item.id === thread.id)?.branch).toBe(
-      "external-branch",
-    );
-
-    await rename(`${repository}-moved`, repository);
-    await window.getByRole("button", { name: "Refresh", exact: true }).click();
-
-    await expect(branch).toHaveText("external-branch");
-
-    await desktop.close();
-    await desktop.stopDaemon();
-    window = await desktop.launch();
-    await window.evaluate((url) => {
-      globalThis.location.hash = new URL(url).hash;
-    }, threadUrl);
-
-    await expect(window.getByRole("heading", { name: "Existing work", exact: true })).toBeVisible();
-    await expect(window.getByText("Existing checkout", { exact: true })).toBeVisible();
-    expect((await snapshot(window)).threads.find((item) => item.id === thread.id)).toMatchObject({
-      mode: "checkout",
-      branch: "external-branch",
-      name: "Existing work",
-      workspacePath: repository,
-    });
-
-    expect(git(repository, "status", "--porcelain=v1")).toBe(originalStatus);
-    expect(await readFile(path.join(repository, "README.txt"), "utf8")).toBe("Dirty checkout\n");
-    expect(await readFile(path.join(repository, "untracked.txt"), "utf8")).toBe(
-      "Untracked checkout\n",
-    );
+    expect(git(repository, "branch", "--show-current")).toBe("main");
   });
 });
-
-for (const state of ["detached", "unborn"] as const) {
-  test(`existing checkout opens honest ${state} HEAD without Git mutations`, async () => {
-    await withDesktop(async (desktop) => {
-      const repository = path.join(desktop.directory, state);
-
-      if (state === "detached") {
-        await commitFixture(repository, "Committed content\n");
-        git(repository, "checkout", "--detach");
-      } else execFileSync("git", ["init", "--initial-branch=unborn-work", repository]);
-
-      await writeFile(path.join(repository, "untracked.txt"), "Keep this\n");
-      const refs = git(repository, "for-each-ref", "--format=%(refname) %(objectname)");
-      const worktrees = git(repository, "worktree", "list", "--porcelain");
-      const status = git(repository, "status", "--porcelain=v1");
-      const window = await desktop.launch();
-      await createProject(window, [repository]);
-      const drawer = await fillThread(window, repository, `${state} work`);
-      await drawer.getByRole("button", { name: "Create thread", exact: true }).click();
-
-      await expect(
-        window.getByRole("heading", { name: `${state} work`, exact: true }),
-      ).toBeVisible();
-
-      const branch = window
-        .getByRole("term")
-        .filter({ hasText: /^Branch$/ })
-        .locator("..")
-        .getByRole("definition");
-
-      await expect(branch).toHaveText(state === "detached" ? "Detached HEAD" : "unborn-work");
-
-      await window.reload();
-
-      await expect(branch).toHaveText(state === "detached" ? "Detached HEAD" : "unborn-work");
-      expect((await snapshot(window)).threads[0]).toMatchObject({
-        mode: "checkout",
-        branch: state === "detached" ? null : "unborn-work",
-        workspacePath: repository,
-      });
-
-      expect(git(repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(refs);
-      expect(git(repository, "worktree", "list", "--porcelain")).toBe(worktrees);
-      expect(git(repository, "status", "--porcelain=v1")).toBe(status);
-      expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
-
-      await window.screenshot({
-        path: test.info().outputPath(`${state}-checkout.png`),
-        fullPage: true,
-      });
-    });
-  });
-}

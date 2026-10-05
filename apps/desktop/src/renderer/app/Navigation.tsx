@@ -28,10 +28,9 @@ import {
   useSidebar,
 } from "@chef/ui/components/sidebar";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { RepositoryIcon } from "../entities/repository";
-import { CreateThreadDrawer } from "../features/create-thread";
 import { ProjectDrawer } from "../features/manage-project";
 import { settingsSections } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
@@ -116,15 +115,27 @@ function ProjectEntry({
 }
 
 function NewThread({ disabled }: { disabled: boolean }) {
+  const { setOpenMobile } = useSidebar();
+  const pathname = useLocation({ select: (location) => location.pathname });
+
   return (
-    <CreateThreadDrawer
-      trigger={
-        <SidebarMenuButton size="sm" tooltip="New thread" disabled={disabled}>
-          <IconEditSmall1 aria-hidden="true" />
-          <span>New thread</span>
-        </SidebarMenuButton>
+    <SidebarMenuButton
+      size="sm"
+      tooltip="New thread"
+      isActive={pathname === "/"}
+      disabled={disabled}
+      render={
+        <Link
+          to="/"
+          search={{}}
+          state={(state) => ({ ...state, newThreadDraft: crypto.randomUUID() })}
+          onClick={() => setOpenMobile(false)}
+        />
       }
-    />
+    >
+      <IconEditSmall1 aria-hidden="true" />
+      <span>New thread</span>
+    </SidebarMenuButton>
   );
 }
 
@@ -277,6 +288,18 @@ export function Navigation({ view }: { view: DesktopView }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   // Owned here so expanded Projects survive a round trip through Settings.
   const [openProjects, setOpenProjects] = useState<ReadonlySet<string>>(() => new Set());
+  const activeProjectId =
+    view.status === "ready"
+      ? view.snapshot.threads.find((thread) => pathname === `/threads/${thread.id}`)?.projectId
+      : undefined;
+
+  useEffect(() => {
+    if (!activeProjectId) return;
+    setOpenProjects((current) =>
+      current.has(activeProjectId) ? current : new Set([...current, activeProjectId]),
+    );
+  }, [activeProjectId, pathname]);
+
   const setProjectOpen = (projectId: string, open: boolean) =>
     setOpenProjects((current) => {
       const next = new Set(current);

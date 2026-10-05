@@ -5,16 +5,17 @@ import { connect } from "node:net";
 import { join, resolve, sep } from "node:path";
 
 import { openDatabase } from "@chef/database";
-import { projectFolderName } from "@chef/domain";
+import { projectFolderName, type ThreadWorkspace } from "@chef/domain";
 import { decodeRequest, Response } from "@chef/protocol";
 import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
 
+import { ConversationError, ConversationManager } from "./conversations";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
 import { TerminalError, TerminalManager } from "./terminals";
-import { inspectThreadCheckout, openCheckoutThread, withThread } from "./threads";
+import { inspectThreadCheckout } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -178,6 +179,7 @@ const serve = (
 
     yield* attempt(() => chmod(join(dataDir, "chef.sqlite"), 0o600));
     yield* attempt(() => database.interruptTerminalSessions());
+    yield* attempt(() => database.interruptConversationRuns());
     const server = createServer();
     const sockets = new WebSocketServer({ server, maxPayload: 64 * 1024 });
     const shutdownController = new AbortController();
@@ -214,6 +216,13 @@ const serve = (
       reportError: (cause) => reportError("terminal_failed", cause),
     });
 
+    const conversations = new ConversationManager(store, dataDir, {
+      publish: (event) => broadcast({ type: "conversation-event", event }),
+      snapshotChanged: async () =>
+        broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
+      reportError: (cause) => reportError("conversation_failed", cause),
+    });
+
     async function readSnapshot() {
       const snapshot = await store.snapshot();
 
@@ -227,6 +236,11 @@ const serve = (
     yield* Scope.addFinalizer(
       scope,
       Effect.promise(() => terminals.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.promise(() => conversations.close()),
     );
 
     // Scope's LIFO order keeps SQLite alive through PTY event flush.
@@ -291,9 +305,65 @@ const serve = (
             return;
           }
 
+          if (command.type === "harnesses") {
+            const harnesses = yield* attempt(() => conversations.harnesses());
+            send({ id, type: "harnesses", harnesses });
+
+            return;
+          }
+
+          if (command.type === "conversation") {
+            const state = yield* attempt(() =>
+              conversations.replay(command.threadId, command.after),
+            );
+
+            send({ id, type: "conversation-state", ...state });
+
+            return;
+          }
+
+          if (command.type === "start-conversation") {
+            const thread = yield* attempt(() => conversations.start(command));
+            const snapshot = yield* attempt(() => readSnapshot());
+            send({ id, type: "conversation-started", threadId: thread.id, snapshot });
+            broadcast({ type: "snapshot-changed", snapshot });
+
+            return;
+          }
+
+          if (
+            command.type === "send-message" ||
+            command.type === "cancel-run" ||
+            command.type === "respond-approval"
+          ) {
+            yield* Match.value(command).pipe(
+              Match.when({ type: "send-message" }, (message) =>
+                attempt(() => conversations.send(message)),
+              ),
+              Match.when({ type: "cancel-run" }, (run) =>
+                attempt(() => conversations.cancel(run.threadId)),
+              ),
+              Match.when({ type: "respond-approval" }, (approval) =>
+                attempt(() =>
+                  conversations.respond(
+                    approval.threadId,
+                    approval.approvalId,
+                    approval.decision,
+                    approval.answers,
+                  ),
+                ),
+              ),
+              Match.exhaustive,
+            );
+
+            send({ id, type: "conversation-ack" });
+
+            return;
+          }
+
           if (command.type === "open-terminal") {
             const session = yield* attempt(() =>
-              terminals.open(command.threadId, command.cols, command.rows),
+              terminals.open(command.threadId, command.cols, command.rows, command.repositoryId),
             );
 
             send({ id, type: "terminal-opened", session });
@@ -330,7 +400,6 @@ const serve = (
           }
 
           let createdProjectId: string | undefined;
-          let createdThreadId: string | undefined;
 
           if (command.type === "create-project") {
             const name = command.name;
@@ -347,38 +416,6 @@ const serve = (
                 ),
               );
             else createdProjectId = yield* attempt(() => store.createProject(name, []));
-          } else if (command.type === "create-thread") {
-            const project = (yield* attempt(() => store.snapshot())).projects.find(
-              (item) => item.id === command.projectId,
-            );
-
-            const repository = project?.repositories.find(
-              (item) => item.id === command.repositoryId,
-            );
-
-            if (!repository)
-              return yield* Effect.fail(
-                new RepositoryError("Choose a Repository belonging to this Project.", "repository"),
-              );
-
-            const thread = yield* attempt(() =>
-              command.mode === "checkout"
-                ? openCheckoutThread(
-                    command,
-                    repository,
-                    (prepared) => store.createThread(prepared),
-                    shutdownController.signal,
-                  )
-                : withThread(
-                    command,
-                    repository,
-                    join(dataDir, "worktrees"),
-                    (prepared) => store.createThread(prepared),
-                    shutdownController.signal,
-                  ),
-            );
-
-            createdThreadId = thread.id;
           } else if (command.type === "refresh-thread") {
             const thread = (yield* attempt(() => store.snapshot())).threads.find(
               (item) => item.id === command.threadId,
@@ -399,18 +436,31 @@ const serve = (
             yield* operation.semaphore
               .withPermits(1)(
                 Effect.gen(function* () {
-                  const checkout = yield* attempt(() =>
-                    inspectThreadCheckout(thread.workspacePath, shutdownController.signal),
+                  const latest = (yield* attempt(() => store.snapshot())).threads.find(
+                    (item) => item.id === thread.id,
                   );
 
-                  if (checkout.workspacePath !== thread.workspacePath)
-                    return yield* Effect.fail(
-                      new RepositoryError(
-                        "This Thread checkout has moved. Restore its original path, then refresh.",
-                      ),
+                  if (!latest)
+                    return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+
+                  const workspaces: ThreadWorkspace[] = [];
+
+                  for (const workspace of latest.workspaces) {
+                    const checkout = yield* attempt(() =>
+                      inspectThreadCheckout(workspace.workspacePath, shutdownController.signal),
                     );
 
-                  yield* attempt(() => store.refreshThread(thread.id, checkout.branch));
+                    if (checkout.workspacePath !== workspace.workspacePath)
+                      return yield* Effect.fail(
+                        new RepositoryError(
+                          "This Thread checkout has moved. Restore its original path, then refresh.",
+                        ),
+                      );
+
+                    workspaces.push({ repositoryId: workspace.repositoryId, ...checkout });
+                  }
+
+                  yield* attempt(() => store.updateThread({ ...latest, workspaces }));
                 }),
               )
               .pipe(
@@ -450,9 +500,7 @@ const serve = (
           const snapshot = yield* attempt(readSnapshot);
           const response: Response = createdProjectId
             ? { id, type: "project-created", snapshot, projectId: createdProjectId }
-            : createdThreadId
-              ? { id, type: "thread-created", snapshot, threadId: createdThreadId }
-              : { id, type: "snapshot", snapshot };
+            : { id, type: "snapshot", snapshot };
 
           send(response);
 
@@ -469,7 +517,8 @@ const serve = (
                   !(
                     cause instanceof RepositoryError ||
                     cause instanceof ToolError ||
-                    cause instanceof TerminalError
+                    cause instanceof TerminalError ||
+                    cause instanceof ConversationError
                   )
                 )
                   reportError("request_failed", cause);
@@ -480,10 +529,14 @@ const serve = (
                   message:
                     cause instanceof RepositoryError ||
                     cause instanceof ToolError ||
-                    cause instanceof TerminalError
+                    cause instanceof TerminalError ||
+                    cause instanceof ConversationError
                       ? cause.message
                       : "Couldn't process the request. Check the fields and try again.",
-                  field: cause instanceof RepositoryError ? cause.field : undefined,
+                  field:
+                    cause instanceof RepositoryError || cause instanceof ConversationError
+                      ? cause.field
+                      : undefined,
                   sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,
                 });
               }),

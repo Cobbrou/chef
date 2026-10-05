@@ -1,15 +1,11 @@
-import { IconBubbles } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbles";
 import { IconCompassRound } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCompassRound";
-import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { CreateThreadDrawer } from "../../../features/create-thread";
-import { ProjectDrawer } from "../../../features/manage-project";
 import { desktop, useDesktopState } from "../../../shared/api";
+import { NewThreadComposer } from "./NewThreadComposer";
 
 function EmptyState({
   icon,
@@ -37,49 +33,27 @@ function EmptyState({
   );
 }
 
-export function HomePage() {
+export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
   const { view } = useDesktopState();
+  const draftKey = useLocation({ select: (location) => location.state.__TSR_key });
+  const selectedProjectId =
+    view.status === "ready" &&
+    view.snapshot.projects.some((project) => project.id === initialProjectId)
+      ? initialProjectId
+      : null;
+
   useEffect(() => {
     if (view.status !== "ready") return;
     void desktop
-      .request({ type: "select-project", projectId: null })
+      .request({ type: "select-project", projectId: selectedProjectId ?? null })
       .catch(() => toast.error("Couldn't save your last destination."));
-  }, [view.status]);
+  }, [view.status, selectedProjectId]);
 
   if (view.status !== "ready") return null;
-  if (view.snapshot.projects.length === 0)
-    return (
-      <EmptyState
-        icon={<IconFolders />}
-        title="No projects yet"
-        description="Start from a local repository, a Git remote, or an empty group."
-        action={
-          <ProjectDrawer
-            trigger={
-              <Button type="button" size="sm">
-                <IconPlusMedium aria-hidden="true" />
-                New project
-              </Button>
-            }
-          />
-        }
-      />
-    );
-
   return (
-    <EmptyState
-      icon={<IconBubbles />}
-      title="No thread open"
-      description="Choose a thread from the sidebar or create a new branch and worktree."
-      action={
-        <CreateThreadDrawer
-          trigger={
-            <Button type="button" size="sm">
-              New thread
-            </Button>
-          }
-        />
-      }
+    <NewThreadComposer
+      key={`${draftKey}:${initialProjectId ?? ""}`}
+      initialProjectId={initialProjectId}
     />
   );
 }

@@ -8,7 +8,6 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { RepositoryIcon } from "../../../entities/repository";
-import { CreateThreadDrawer } from "../../../features/create-thread";
 import { ProjectDrawer } from "../../../features/manage-project";
 import { desktop, useDesktopState } from "../../../shared/api";
 import { repositorySummary } from "../lib/repositories";
@@ -75,14 +74,9 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
       }
       actions={
         <>
-          <CreateThreadDrawer
-            projectId={project.id}
-            trigger={
-              <Button type="button" size="sm">
-                New thread
-              </Button>
-            }
-          />
+          <Button size="sm" render={<Link to="/" search={{ projectId: project.id }} />}>
+            New thread
+          </Button>
           <ProjectDrawer
             key={project.id}
             project={project}

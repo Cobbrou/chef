@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  ConversationEvent,
   ForgeHost,
   Machine,
   Project,
@@ -10,10 +11,15 @@ import {
   Session,
   TerminalEvent,
   Thread,
+  ThreadWorkspace,
 } from "@chef/domain";
 import { SqlClient } from "@effect/sql";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Effect, Exit, ManagedRuntime, Runtime, Schema } from "effect";
+
+type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
+
+export type ConversationEventInput = WithoutSequence<ConversationEvent>;
 
 export interface Database {
   snapshot(): Promise<{
@@ -31,8 +37,21 @@ export interface Database {
     repositories: ReadonlyArray<RepositoryLocation>,
   ): Promise<void>;
   selectProject(projectId: string | null): Promise<void>;
-  createThread(thread: Thread): Promise<Thread>;
-  refreshThread(threadId: string, branch: string | null): Promise<void>;
+  updateThread(thread: Thread): Promise<void>;
+  beginConversationRun(
+    thread: Thread,
+    runId: string,
+    prompt: string,
+    create: boolean,
+  ): Promise<ReadonlyArray<ConversationEvent>>;
+  appendConversationEvent(event: ConversationEventInput): Promise<ConversationEvent>;
+  conversationReplay(
+    threadId: string,
+    after: number,
+  ): Promise<{ events: ReadonlyArray<ConversationEvent>; cursor: number; watermark: number }>;
+  conversationSession(threadId: string): Promise<string | null>;
+  setConversationSession(threadId: string, sessionId: string): Promise<void>;
+  interruptConversationRuns(): Promise<void>;
   createTerminalSession(session: Session): Promise<void>;
   appendTerminalEvent(event: TerminalEvent): Promise<void>;
   terminalReplay(
@@ -58,11 +77,15 @@ export async function openDatabase(filename: string): Promise<Database> {
   const migration = await runtime.runPromiseExit(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql.withTransaction(
-        Effect.gen(function* () {
-          yield* sql`CREATE TABLE IF NOT EXISTS machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL)`;
-          yield* sql`CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL)`;
-          yield* sql`CREATE TABLE IF NOT EXISTS repositories (
+      // Rebuild the Thread parent without changing the identities referenced by Sessions.
+      // Foreign keys are checked inside the transaction before enforcement is restored.
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`CREATE TABLE IF NOT EXISTS machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL)`;
+            yield* sql`CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL)`;
+            yield* sql`CREATE TABLE IF NOT EXISTS repositories (
           id TEXT PRIMARY KEY,
           project_id TEXT NOT NULL REFERENCES projects(id),
           name TEXT NOT NULL,
@@ -75,60 +98,90 @@ export async function openDatabase(filename: string): Promise<Database> {
           UNIQUE(project_id, git_directory)
         )`;
 
-          const columns = yield* sql<{ name: string }>`PRAGMA table_info(projects)`;
+            const columns = yield* sql<{ name: string }>`PRAGMA table_info(projects)`;
 
-          if (columns.some((column) => column.name === "repository_path")) {
-            const legacy = yield* sql<{
-              id: string;
-              name: string;
-              repository_path: string;
-              git_directory: string;
-            }>`SELECT id, name, repository_path, git_directory FROM projects`;
+            if (columns.some((column) => column.name === "repository_path")) {
+              const legacy = yield* sql<{
+                id: string;
+                name: string;
+                repository_path: string;
+                git_directory: string;
+              }>`SELECT id, name, repository_path, git_directory FROM projects`;
 
-            for (const project of legacy) {
-              if (!project.repository_path) continue;
-              yield* sql`INSERT INTO repositories (id, project_id, name, repository_path, git_directory)
+              for (const project of legacy) {
+                if (!project.repository_path) continue;
+                yield* sql`INSERT INTO repositories (id, project_id, name, repository_path, git_directory)
               VALUES (${randomUUID()}, ${project.id}, ${project.name}, ${project.repository_path}, ${project.git_directory})`;
+              }
+
+              yield* sql`DROP INDEX IF EXISTS projects_git_directory`;
+              yield* sql`ALTER TABLE projects DROP COLUMN repository_path`;
+              yield* sql`ALTER TABLE projects DROP COLUMN git_directory`;
             }
 
-            yield* sql`DROP INDEX IF EXISTS projects_git_directory`;
-            yield* sql`ALTER TABLE projects DROP COLUMN repository_path`;
-            yield* sql`ALTER TABLE projects DROP COLUMN git_directory`;
-          }
+            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS repositories_project_identity ON repositories(project_id, id)`;
+            const threadColumns = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
+            const legacyThreads = threadColumns.some((column) => column.name === "repository_id")
+              ? yield* sql<{
+                  id: string;
+                  projectId: string;
+                  repositoryId: string;
+                  name: string;
+                  mode: "worktree" | "checkout";
+                  branch: string | null;
+                  workspacePath: string;
+                }>`
+                SELECT id, project_id AS projectId, repository_id AS repositoryId, name,
+                  ${sql.unsafe(threadColumns.some((column) => column.name === "mode") ? "mode" : "'worktree'")} AS mode,
+                  branch, workspace_path AS workspacePath FROM threads`
+              : [];
 
-          yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS repositories_project_identity ON repositories(project_id, id)`;
-          yield* sql`CREATE TABLE IF NOT EXISTS threads (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            repository_id TEXT NOT NULL,
-            name TEXT NOT NULL,
-            branch TEXT NOT NULL,
-            workspace_path TEXT NOT NULL UNIQUE,
+            if (threadColumns.some((column) => column.name === "repository_id")) {
+              yield* sql`CREATE TABLE threads_next (
+              id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+              name TEXT NOT NULL, mode TEXT NOT NULL CHECK (mode IN ('worktree', 'checkout')),
+              harness_id TEXT, harness_session_id TEXT, UNIQUE(id, project_id)
+            )`;
+
+              for (const thread of legacyThreads)
+                yield* sql`INSERT INTO threads_next (id, project_id, name, mode)
+                VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode})`;
+
+              yield* sql`DROP TABLE threads`;
+              yield* sql`ALTER TABLE threads_next RENAME TO threads`;
+            }
+
+            yield* sql`CREATE TABLE IF NOT EXISTS threads (
+            id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+            name TEXT NOT NULL, mode TEXT NOT NULL CHECK (mode IN ('worktree', 'checkout')),
+            harness_id TEXT, harness_session_id TEXT, UNIQUE(id, project_id)
+          )`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS thread_workspaces (
+            thread_id TEXT NOT NULL, project_id TEXT NOT NULL, repository_id TEXT NOT NULL,
+            branch TEXT, workspace_path TEXT NOT NULL,
+            PRIMARY KEY (thread_id, repository_id),
+            FOREIGN KEY (thread_id, project_id) REFERENCES threads(id, project_id),
             FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id)
           )`;
 
-          const threadColumns = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
+            for (const thread of legacyThreads)
+              yield* sql`INSERT INTO thread_workspaces (thread_id, project_id, repository_id, branch, workspace_path)
+              VALUES (${thread.id}, ${thread.projectId}, ${thread.repositoryId}, ${thread.branch}, ${thread.workspacePath})`;
 
-          if (!threadColumns.some((column) => column.name === "mode")) {
-            yield* sql`CREATE TABLE threads_next (
-              id TEXT PRIMARY KEY,
-              project_id TEXT NOT NULL,
-              repository_id TEXT NOT NULL,
-              name TEXT NOT NULL,
-              mode TEXT NOT NULL CHECK (mode IN ('worktree', 'checkout')),
-              branch TEXT,
-              workspace_path TEXT NOT NULL,
-              UNIQUE(project_id, workspace_path),
-              FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id)
-            )`;
+            yield* sql`CREATE TABLE IF NOT EXISTS conversation_runs (
+            id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), status TEXT NOT NULL
+          )`;
 
-            yield* sql`INSERT INTO threads_next
-              SELECT id, project_id, repository_id, name, 'worktree', branch, workspace_path FROM threads`;
+            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS conversation_active_run ON conversation_runs(thread_id)
+            WHERE status IN ('preparing', 'running', 'awaiting-approval')`;
 
-            yield* sql`DROP TABLE threads`;
-            yield* sql`ALTER TABLE threads_next RENAME TO threads`;
-          }
-          yield* sql`CREATE TABLE IF NOT EXISTS sessions (
+            yield* sql`CREATE TABLE IF NOT EXISTS conversation_events (
+            thread_id TEXT NOT NULL REFERENCES threads(id), run_id TEXT NOT NULL REFERENCES conversation_runs(id),
+            sequence INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY (thread_id, sequence)
+          )`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS sessions (
             id TEXT PRIMARY KEY,
             thread_id TEXT NOT NULL REFERENCES threads(id),
             kind TEXT NOT NULL CHECK (kind = 'terminal'),
@@ -137,38 +190,54 @@ export async function openDatabase(filename: string): Promise<Database> {
             exit_code INTEGER
           )`;
 
-          yield* sql`CREATE TABLE IF NOT EXISTS terminal_events (
+            const sessionColumns = yield* sql<{ name: string }>`PRAGMA table_info(sessions)`;
+
+            if (!sessionColumns.some((column) => column.name === "repository_id")) {
+              yield* sql`ALTER TABLE sessions ADD COLUMN repository_id TEXT REFERENCES repositories(id)`;
+              yield* sql`UPDATE sessions SET repository_id = (
+              SELECT repository_id FROM thread_workspaces WHERE thread_id = sessions.thread_id
+            ) WHERE (SELECT COUNT(*) FROM thread_workspaces WHERE thread_id = sessions.thread_id) = 1`;
+            }
+
+            yield* sql`CREATE TABLE IF NOT EXISTS terminal_events (
             session_id TEXT NOT NULL REFERENCES sessions(id),
             sequence INTEGER NOT NULL,
             event TEXT NOT NULL,
             PRIMARY KEY (session_id, sequence)
           )`;
 
-          yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
-          yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
-          // Hosts come from CLI sign-ins; manually added ones are retired.
-          yield* sql`DROP TABLE IF EXISTS forge_hosts`;
-          yield* sql`CREATE TABLE IF NOT EXISTS disabled_forge_hosts (
+            yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
+            yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
+            // Hosts come from CLI sign-ins; manually added ones are retired.
+            yield* sql`DROP TABLE IF EXISTS forge_hosts`;
+            yield* sql`CREATE TABLE IF NOT EXISTS disabled_forge_hosts (
           provider TEXT NOT NULL,
           hostname TEXT NOT NULL,
           PRIMARY KEY (provider, hostname)
         )`;
 
-          const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
+            const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
 
-          if (version?.user_version === 0) {
-            // Preserve exclusions from the former shared CLI section, once.
-            yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname)
+            if (version?.user_version === 0) {
+              // Preserve exclusions from the former shared CLI section, once.
+              yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname)
               SELECT 'forgejo', hostname FROM disabled_forge_hosts WHERE provider = 'gitea'`;
 
-            yield* sql`PRAGMA user_version = 1`;
-          }
+              yield* sql`PRAGMA user_version = 1`;
+            }
 
-          yield* sql`DROP TABLE IF EXISTS forge_preferences`;
+            yield* sql`DROP TABLE IF EXISTS forge_preferences`;
 
-          yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
-        }),
-      );
+            yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
+            const violations = yield* sql`PRAGMA foreign_key_check`;
+
+            if (violations.length)
+              return yield* Effect.fail(
+                new Error("Database migration violated workspace ownership"),
+              );
+          }),
+        )
+        .pipe(Effect.ensuring(sql`PRAGMA foreign_keys = ON`.pipe(Effect.orDie)));
     }),
   );
 
@@ -185,6 +254,42 @@ export async function openDatabase(filename: string): Promise<Database> {
       VALUES (${randomUUID()}, ${projectId}, ${repository.name}, ${repository.repositoryPath}, ${repository.gitDirectory},
         ${repository.remoteUrl}, ${repository.provider}, ${repository.owner}, ${repository.avatarUrl})
       ON CONFLICT(project_id, git_directory) DO NOTHING`;
+    });
+
+  const saveWorkspaces = (thread: Thread) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      for (const workspace of thread.workspaces)
+        yield* sql`INSERT INTO thread_workspaces (thread_id, project_id, repository_id, branch, workspace_path)
+        VALUES (${thread.id}, ${thread.projectId}, ${workspace.repositoryId}, ${workspace.branch}, ${workspace.workspacePath})`;
+    });
+
+  const insertConversationEvent = (input: ConversationEventInput) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [run] = yield* sql<{ status: string }>`SELECT status FROM conversation_runs
+      WHERE id = ${input.runId} AND thread_id = ${input.threadId}`;
+
+      if (!run || !["preparing", "running", "awaiting-approval"].includes(run.status))
+        return yield* Effect.fail(new Error("Invalid conversation event transition"));
+
+      const [last] = yield* sql<{ sequence: number }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
+      FROM conversation_events WHERE thread_id = ${input.threadId}`;
+
+      const event = Schema.decodeUnknownSync(ConversationEvent)({
+        ...input,
+        sequence: (last?.sequence ?? 0) + 1,
+        createdAt: new Date().toISOString(),
+      });
+
+      yield* sql`INSERT INTO conversation_events (thread_id, run_id, sequence, event)
+      VALUES (${event.threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+
+      if (event.type === "run-status")
+        yield* sql`UPDATE conversation_runs SET status = ${event.status} WHERE id = ${event.runId}`;
+
+      return event;
     });
 
   return {
@@ -218,16 +323,41 @@ export async function openDatabase(filename: string): Promise<Database> {
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
 
-          const threads = yield* sql`SELECT id, project_id AS projectId,
-            repository_id AS repositoryId, name, mode, branch, workspace_path AS workspacePath
-            FROM threads ORDER BY name, id`;
+          const threads = yield* sql<{
+            id: string;
+            projectId: string;
+            name: string;
+            mode: string;
+            harnessId: string | null;
+          }>`
+            SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId FROM threads ORDER BY name, id`;
 
-          const sessions = yield* sql`SELECT id, thread_id AS threadId, kind,
+          const workspaces = yield* sql<{
+            threadId: string;
+            repositoryId: string;
+            branch: string | null;
+            workspacePath: string;
+          }>`
+            SELECT thread_id AS threadId, repository_id AS repositoryId, branch, workspace_path AS workspacePath
+            FROM thread_workspaces ORDER BY thread_id, repository_id`;
+
+          const byThread = new Map<string, ThreadWorkspace[]>();
+
+          for (const { threadId, ...workspace } of workspaces) {
+            const items = byThread.get(threadId) ?? [];
+            items.push(workspace);
+            byThread.set(threadId, items);
+          }
+
+          const sessions =
+            yield* sql`SELECT id, thread_id AS threadId, repository_id AS repositoryId, kind,
             execution_id AS executionId, status, exit_code AS exitCode FROM sessions ORDER BY rowid`;
 
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
-            threads: Schema.decodeUnknownSync(Schema.Array(Thread))(threads),
+            threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
+              threads.map((thread) => ({ ...thread, workspaces: byThread.get(thread.id) ?? [] })),
+            ),
             sessions: Schema.decodeUnknownSync(Schema.Array(Session))(sessions),
             projects: Schema.decodeUnknownSync(Schema.Array(Project))(
               projects.map((project) => ({
@@ -284,7 +414,27 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    createThread: (input) =>
+    updateThread: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const thread = Schema.decodeUnknownSync(Thread)(input);
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [existing] =
+                yield* sql`SELECT id FROM threads WHERE id = ${thread.id} AND project_id = ${thread.projectId}`;
+
+              if (!existing)
+                return yield* Effect.fail(new Error("Thread no longer belongs to this Project"));
+
+              yield* sql`UPDATE threads SET name = ${thread.name}, harness_id = ${thread.harnessId} WHERE id = ${thread.id}`;
+              yield* sql`DELETE FROM thread_workspaces WHERE thread_id = ${thread.id}`;
+              yield* saveWorkspaces(thread);
+            }),
+          );
+        }),
+      ),
+    beginConversationRun: (input, runId, prompt, create) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const thread = Schema.decodeUnknownSync(Thread)(input);
@@ -292,40 +442,113 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const repositories = yield* sql`SELECT id FROM repositories
-                WHERE id = ${thread.repositoryId} AND project_id = ${thread.projectId}`;
+              if (create) {
+                yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id)
+              VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId})`;
 
-              if (repositories.length === 0)
-                return yield* Effect.fail(
-                  new Error("Repository no longer belongs to this Project"),
-                );
-
-              if (thread.mode === "checkout") {
-                const [existing] = yield* sql`SELECT id, project_id AS projectId,
-                  repository_id AS repositoryId, name, mode, branch, workspace_path AS workspacePath
-                  FROM threads WHERE project_id = ${thread.projectId} AND workspace_path = ${thread.workspacePath}`;
-
-                if (existing) {
-                  yield* sql`UPDATE threads SET branch = ${thread.branch} WHERE id = ${existing.id}`;
-
-                  return Schema.decodeUnknownSync(Thread)({ ...existing, branch: thread.branch });
-                }
+                yield* saveWorkspaces(thread);
               }
 
-              yield* sql`INSERT INTO threads (id, project_id, repository_id, name, mode, branch, workspace_path)
-                VALUES (${thread.id}, ${thread.projectId}, ${thread.repositoryId},
-                  ${thread.name}, ${thread.mode}, ${thread.branch}, ${thread.workspacePath})`;
+              yield* sql`INSERT INTO conversation_runs (id, thread_id, status) VALUES (${runId}, ${thread.id}, 'preparing')`;
+              const messageId = randomUUID();
+              const events: ConversationEvent[] = [];
 
-              return thread;
+              for (const event of [
+                { type: "message-start", messageId, role: "user" },
+                { type: "message-delta", messageId, text: prompt },
+                { type: "message-end", messageId },
+                { type: "run-status", status: "preparing", message: "Preparing Project context…" },
+              ] as const)
+                events.push(
+                  yield* insertConversationEvent({ ...event, threadId: thread.id, runId }),
+                );
+
+              return events;
             }),
           );
         }),
       ),
-    refreshThread: (threadId, branch) =>
+    appendConversationEvent: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE threads SET branch = ${branch} WHERE id = ${threadId}`;
+
+          return yield* sql.withTransaction(insertConversationEvent(input));
+        }),
+      ),
+    conversationReplay: (threadId, after) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [thread] = yield* sql`SELECT id FROM threads WHERE id = ${threadId}`;
+
+              if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
+              const [last] = yield* sql<{
+                sequence: number;
+              }>`SELECT COALESCE(MAX(sequence), 0) AS sequence FROM conversation_events WHERE thread_id = ${threadId}`;
+
+              const watermark = last?.sequence ?? 0;
+
+              if (!Number.isSafeInteger(after) || after < 0 || after > watermark)
+                return yield* Effect.fail(new Error("Invalid conversation replay cursor"));
+
+              const rows = yield* sql<{ event: string }>`SELECT event FROM conversation_events
+          WHERE thread_id = ${threadId} AND sequence > ${after} ORDER BY sequence LIMIT 128`;
+
+              const events = rows.map((row) =>
+                Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(row.event),
+              );
+
+              return { events, cursor: events.at(-1)?.sequence ?? after, watermark };
+            }),
+          );
+        }),
+      ),
+    conversationSession: (threadId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [thread] = yield* sql<{
+            sessionId: string | null;
+          }>`SELECT harness_session_id AS sessionId FROM threads WHERE id = ${threadId}`;
+
+          if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
+          return thread.sessionId;
+        }),
+      ),
+    setConversationSession: (threadId, sessionId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE threads SET harness_session_id = ${sessionId} WHERE id = ${threadId}`;
+        }),
+      ),
+    interruptConversationRuns: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const runs = yield* sql<{
+                id: string;
+                threadId: string;
+              }>`SELECT id, thread_id AS threadId FROM conversation_runs
+          WHERE status IN ('preparing', 'running', 'awaiting-approval')`;
+
+              for (const run of runs)
+                yield* insertConversationEvent({
+                  threadId: run.threadId,
+                  runId: run.id,
+                  type: "run-status",
+                  status: "interrupted",
+                  message:
+                    "The local service stopped during this run. Send a follow-up to resume the conversation.",
+                });
+            }),
+          );
         }),
       ),
     createTerminalSession: (input) =>
@@ -340,8 +563,8 @@ export async function openDatabase(filename: string): Promise<Database> {
               if (threads.length === 0)
                 return yield* Effect.fail(new Error("Thread no longer exists"));
 
-              yield* sql`INSERT INTO sessions (id, thread_id, kind, execution_id, status, exit_code)
-                VALUES (${session.id}, ${session.threadId}, ${session.kind}, ${session.executionId},
+              yield* sql`INSERT INTO sessions (id, thread_id, repository_id, kind, execution_id, status, exit_code)
+                VALUES (${session.id}, ${session.threadId}, ${session.repositoryId ?? null}, ${session.kind}, ${session.executionId},
                   ${session.status}, ${session.exitCode})`;
             }),
           );
@@ -387,7 +610,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const [row] = yield* sql`SELECT id, thread_id AS threadId, kind,
+              const [row] =
+                yield* sql`SELECT id, thread_id AS threadId, repository_id AS repositoryId, kind,
                 execution_id AS executionId, status, exit_code AS exitCode FROM sessions WHERE id = ${sessionId}`;
 
               const session = Schema.decodeUnknownSync(Session)(row);

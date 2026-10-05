@@ -96,13 +96,24 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
-      if (response.type === "terminal-event") {
+      if (response.type === "terminal-event" || response.type === "conversation-event") {
         for (const window of BrowserWindow.getAllWindows()) {
           if (!window.webContents.isDestroyed())
-            window.webContents.send("chef:terminal-event", response.event);
+            window.webContents.send(`chef:${response.type}`, response.event);
         }
 
         return;
+      }
+
+      if (
+        response.type === "snapshot" ||
+        response.type === "project-created" ||
+        response.type === "conversation-started"
+      ) {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:snapshot-changed", response.snapshot);
+        }
       }
 
       const request = pending.get(response.id);
@@ -223,25 +234,27 @@ async function requestDaemon(command: Command): Promise<Reply> {
       ? command.sources.filter((source) => source.type === "clone").length
       : 0;
 
-  // Worktree creation and clones are bounded to 120 s; allow validation and cleanup too.
-  const timeout =
-    clones > 0
-      ? 60000 + 120000 * Math.ceil(clones / 3)
-      : command.type === "forge-repositories"
-        ? 30000
-        : command.type === "forge-status"
-          ? 50000
-          : command.type === "create-thread"
-            ? 180000
-            : 10000;
+  // Clone execution is bounded to 120 s; conversation preparation runs after its ack.
+  let timeout = 10000;
+
+  if (clones > 0) timeout = 60000 + 120000 * Math.ceil(clones / 3);
+  else if (command.type === "forge-repositories") timeout = 30000;
+  else if (command.type === "forge-status") timeout = 50000;
+  else if (
+    command.type === "harnesses" ||
+    command.type === "start-conversation" ||
+    command.type === "send-message" ||
+    command.type === "cancel-run"
+  )
+    timeout = 30000;
 
   const timer = setTimeout(() => {
     pending.delete(id);
     client.terminate();
     reject(
       new Error(
-        command.type === "create-thread"
-          ? "The local service isn't responding. Thread creation may still finish; check your threads before trying again."
+        command.type === "start-conversation" || command.type === "send-message"
+          ? "The local service isn't responding. The conversation may still be running; reconnect and check its transcript before trying again."
           : "The local service isn't responding",
       ),
     );

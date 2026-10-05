@@ -1,5 +1,7 @@
 import {
   TerminalEvent,
+  ConversationEvent,
+  type HarnessStatus,
   type ForgeProvider,
   type ForgeStatus,
   type LocalTool,
@@ -10,7 +12,8 @@ import {
   Snapshot,
   type Command,
   type CreateProjectCommand,
-  type CreateThreadCommand,
+  type StartConversationCommand,
+  type SendMessageCommand,
   type ForgePage,
   type ForgeQuery,
   type Reply,
@@ -42,6 +45,7 @@ declare global {
       chooseDirectory(): Promise<string | null>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
+      onConversationEvent(listener: (event: ConversationEvent) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
     };
   }
@@ -53,7 +57,11 @@ async function send(command: Command): Promise<Reply> {
   if (response.type === "error")
     throw new RequestError(response.message, response.field, response.sourceIndex);
 
-  if (response.type === "snapshot-changed" || response.type === "terminal-event")
+  if (
+    response.type === "snapshot-changed" ||
+    response.type === "terminal-event" ||
+    response.type === "conversation-event"
+  )
     throw new Error("Unexpected response from the local service");
 
   return response;
@@ -76,15 +84,49 @@ export const desktop = {
 
     return response;
   },
-  createThread: async (
-    command: CreateThreadCommand,
-  ): Promise<{ threadId: string; snapshot: Snapshot }> => {
+  startConversation: async (command: StartConversationCommand) => {
     const response = await send(command);
 
-    if (response.type !== "thread-created")
+    if (response.type !== "conversation-started")
       throw new Error("Unexpected response from the local service");
 
     return response;
+  },
+  sendMessage: async (command: SendMessageCommand): Promise<void> => {
+    const response = await send(command);
+
+    if (response.type !== "conversation-ack")
+      throw new Error("Unexpected response from the local service");
+  },
+  conversation: async (threadId: string, after = 0) => {
+    const response = await send({ type: "conversation", threadId, after });
+
+    if (response.type !== "conversation-state")
+      throw new Error("Unexpected response from the local service");
+
+    return response;
+  },
+  cancelRun: async (threadId: string): Promise<void> => {
+    const response = await send({ type: "cancel-run", threadId });
+
+    if (response.type !== "conversation-ack")
+      throw new Error("Unexpected response from the local service");
+  },
+  respondApproval: async (
+    command: Extract<Command, { type: "respond-approval" }>,
+  ): Promise<void> => {
+    const response = await send(command);
+
+    if (response.type !== "conversation-ack")
+      throw new Error("Unexpected response from the local service");
+  },
+  harnesses: async (): Promise<ReadonlyArray<HarnessStatus>> => {
+    const response = await send({ type: "harnesses" });
+
+    if (response.type !== "harnesses")
+      throw new Error("Unexpected response from the local service");
+
+    return response.harnesses;
   },
   refreshThread: async (threadId: string): Promise<void> => {
     const response = await send({ type: "refresh-thread", threadId });
@@ -122,6 +164,10 @@ export const desktop = {
   onTerminalEvent: (listener: (event: TerminalEvent) => void): (() => void) =>
     window.chef.onTerminalEvent((event) =>
       listener(Schema.decodeUnknownSync(TerminalEvent)(event)),
+    ),
+  onConversationEvent: (listener: (event: ConversationEvent) => void): (() => void) =>
+    window.chef.onConversationEvent((event) =>
+      listener(Schema.decodeUnknownSync(ConversationEvent)(event)),
     ),
   tools: async (): Promise<ReadonlyArray<LocalTool>> => {
     const response = await send({ type: "tools" });

@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -40,8 +40,12 @@ try {
 
   // Copy the installed runtime closure, not workspace links or install-time tools.
   // better-sqlite3 uses bindings -> file-uri-to-path; prebuild-install is install-only.
-  async function copyRuntimePackage(requireFrom, name, files) {
-    const manifestPath = requireFrom.resolve(`${name}/package.json`);
+  async function copyRuntimePackage(
+    requireFrom,
+    name,
+    files,
+    manifestPath = requireFrom.resolve(`${name}/package.json`),
+  ) {
     const sourceDir = path.dirname(manifestPath);
     const destinationDir = path.join(modulesDir, name);
     await mkdir(destinationDir, { recursive: true });
@@ -55,6 +59,18 @@ try {
 
     return { sourceDir, destinationDir, require: createRequire(manifestPath) };
   }
+
+  // The SDK speaks the installed Claude CLI's stream/control protocol. Keep its
+  // runtime outside ASAR; Chef deliberately does not select the SDK's bundled CLI.
+  await copyRuntimePackage(
+    daemonRequire,
+    "@anthropic-ai/claude-agent-sdk",
+    ["sdk.mjs", "LICENSE.md", "README.md"],
+    path.join(
+      path.dirname(daemonRequire.resolve("@anthropic-ai/claude-agent-sdk")),
+      "package.json",
+    ),
+  );
 
   const sqlite = await copyRuntimePackage(daemonRequire, "better-sqlite3", ["lib", "LICENSE"]);
   const bindings = await copyRuntimePackage(sqlite.require, "bindings", [
@@ -91,11 +107,15 @@ try {
   }
 
   for (const directory of nativeDirectories) {
-    await cp(directory, path.join(pty.destinationDir, path.relative(pty.sourceDir, directory)), {
+    const destination = path.join(pty.destinationDir, path.relative(pty.sourceDir, directory));
+    await cp(directory, destination, {
       recursive: true,
       dereference: true,
       filter: (source) => !["obj.target", ".deps"].includes(path.basename(source)),
     });
+
+    // The published macOS prebuild can omit its executable bit; fork requires this helper.
+    if (process.platform === "darwin") await chmod(path.join(destination, "spawn-helper"), 0o755);
   }
 
   const outputPaths = await packager({

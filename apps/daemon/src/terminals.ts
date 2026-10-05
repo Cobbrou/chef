@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, readFile, readdir, realpath, stat } from "node:fs/promises";
+import { access, realpath, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,12 +10,14 @@ import { promisify } from "node:util";
 import type { Database } from "@chef/database";
 import type { Session, TerminalEvent } from "@chef/domain";
 import type { TerminalReplay } from "@chef/protocol";
-import { Effect, Either, Option } from "effect";
+import { Effect, Either } from "effect";
 import { spawn, type IDisposable, type IPty } from "node-pty";
 
-import { attempt, hasErrorCode, noneOnErrorCode, runPromise } from "./errors";
+import { attempt, hasErrorCode, runPromise } from "./errors";
+import { linuxProcess, processTable, terminateTree, type ProcessIdentity } from "./processes";
 
 const execute = promisify(execFile);
+
 const chunkSize = 16_384;
 const highWater = 256 * 1024;
 const lowWater = 64 * 1024;
@@ -27,199 +29,6 @@ const persistenceMessage =
   "The terminal has stopped, but its saved history may be incomplete. Check local storage before opening another terminal.";
 
 export class TerminalError extends Error {}
-
-interface ProcessIdentity {
-  pid: number;
-  parent: number;
-  session: string;
-  identity: string;
-  state: string;
-}
-
-function linuxProcess(pid: number): Promise<ProcessIdentity | undefined> {
-  return runPromise(
-    attempt(() => readFile(`/proc/${pid}/stat`, "utf8")).pipe(
-      Effect.map((contents): ProcessIdentity => {
-        const fields = contents
-          .slice(contents.lastIndexOf(")") + 2)
-          .trim()
-          .split(/\s+/);
-
-        return {
-          pid,
-          parent: Number(fields[1]),
-          session: fields[3]!,
-          identity: fields[19]!,
-          state: fields[0]!,
-        };
-      }),
-      noneOnErrorCode("ENOENT"),
-      noneOnErrorCode("ESRCH"),
-      Effect.map((value) => Option.getOrUndefined(Option.flatten(value))),
-    ),
-  );
-}
-
-async function processTable(): Promise<ProcessIdentity[]> {
-  if (process.platform === "linux") {
-    const entries = await readdir("/proc");
-    const processes = await Promise.all(
-      entries.filter((entry) => /^\d+$/.test(entry)).map((entry) => linuxProcess(Number(entry))),
-    );
-
-    return processes.filter((entry): entry is ProcessIdentity => entry !== undefined);
-  }
-
-  const { stdout } = await execute("/bin/ps", ["-axo", "pid=,ppid=,sess=,stat=,lstart="], {
-    timeout: 5000,
-    maxBuffer: 8 * 1024 * 1024,
-    env: { ...process.env, LC_ALL: "C" },
-  });
-
-  return stdout
-    .trim()
-    .split("\n")
-    .flatMap((line) => {
-      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.+)$/.exec(line);
-
-      return match
-        ? [
-            {
-              pid: Number(match[1]),
-              parent: Number(match[2]),
-              session: match[3]!,
-              state: match[4]!,
-              identity: match[5]!,
-            },
-          ]
-        : [];
-    });
-}
-
-function alive(entry: ProcessIdentity): boolean {
-  return !entry.state.startsWith("Z") && !entry.state.startsWith("X");
-}
-
-async function signalProcess(entry: ProcessIdentity, signal: NodeJS.Signals): Promise<void> {
-  // Recheck identity: cleanup must never signal an unrelated process that reused a PID.
-  const current =
-    process.platform === "linux"
-      ? await linuxProcess(entry.pid)
-      : (await processTable()).find((item) => item.pid === entry.pid);
-
-  if (!current || current.identity !== entry.identity || !alive(current)) return;
-  await runPromise(
-    Effect.try({ try: () => process.kill(entry.pid, signal), catch: (cause) => cause }).pipe(
-      noneOnErrorCode("ESRCH"),
-      Effect.asVoid,
-    ),
-  );
-}
-
-async function terminateTree(pty: IPty, rootIdentity: ProcessIdentity | undefined): Promise<void> {
-  if (process.platform === "win32") {
-    // ConPTY's kill starts asynchronous console enumeration; await taskkill's tree cleanup first.
-    await runPromise(
-      attempt(() =>
-        execute("taskkill.exe", ["/pid", String(pty.pid), "/T", "/F"], { timeout: 10_000 }),
-      ).pipe(
-        Effect.catchAll((cause) => {
-          const exists = Either.try(() => process.kill(pty.pid, 0));
-
-          return Either.isLeft(exists) && hasErrorCode(exists.left, "ESRCH")
-            ? Effect.void
-            : Effect.fail(cause);
-        }),
-      ),
-    );
-
-    pty.kill();
-
-    return;
-  }
-
-  // node-pty.kill() only signals the shell PID on Unix. Job-control foreground jobs
-  // have their own process groups; the observed session token also finds reparented jobs.
-  // Freeze it to a fixed point before killing: children cannot fork past cleanup.
-  const owned = new Map<number, ProcessIdentity>();
-  const deadline = Date.now() + 10_000;
-  const session = process.platform === "linux" ? String(pty.pid) : rootIdentity?.session;
-  await runPromise(
-    attempt(async () => {
-      for (;;) {
-        const table = await processTable();
-        const currentRoot = table.find((entry) => entry.pid === pty.pid);
-
-        if (rootIdentity && currentRoot && rootIdentity.identity !== currentRoot.identity) return;
-        const members = new Set([pty.pid, ...owned.keys()]);
-        let expanded = true;
-
-        while (expanded) {
-          expanded = false;
-
-          for (const entry of table) {
-            if (
-              !members.has(entry.pid) &&
-              (members.has(entry.parent) ||
-                (session && session !== "0" && entry.session === session))
-            ) {
-              members.add(entry.pid);
-              expanded = true;
-            }
-          }
-        }
-
-        const discovered = table.filter(
-          (entry) => members.has(entry.pid) && alive(entry) && !owned.has(entry.pid),
-        );
-
-        if (discovered.length === 0) break;
-        for (const entry of discovered) {
-          owned.set(entry.pid, entry);
-          await signalProcess(entry, "SIGSTOP");
-        }
-
-        if (Date.now() > deadline) throw new TerminalError("Couldn't stop the terminal processes.");
-      }
-
-      const root = owned.get(pty.pid);
-
-      for (const entry of owned.values()) {
-        if (entry.pid !== pty.pid) await signalProcess(entry, "SIGKILL");
-      }
-
-      if (root) await signalProcess(root, "SIGKILL");
-
-      for (;;) {
-        const remaining = (await processTable()).some((entry) => {
-          const previous = owned.get(entry.pid);
-
-          return previous?.identity === entry.identity && alive(entry);
-        });
-
-        if (!remaining) return;
-        if (Date.now() > deadline) throw new TerminalError("Couldn't stop the terminal processes.");
-        await delay(20);
-      }
-    }).pipe(
-      Effect.ensuring(
-        Effect.promise(async () => {
-          // Attempt every resume, even if a sibling disappeared or became inaccessible.
-          const resumed = await Promise.allSettled(
-            [...owned.values()].map((entry) => signalProcess(entry, "SIGCONT")),
-          );
-
-          const failures = resumed
-            .filter((result) => result.status === "rejected")
-            .map((result) => result.reason);
-
-          if (failures.length)
-            throw new AggregateError(failures, "Couldn't release stopped terminal processes.");
-        }),
-      ),
-    ),
-  );
-}
 
 // node-pty 1.1 exposes legacy EventEmitter methods at runtime, but omits them
 // from IPty. Its Unix stream error handler requires a second listener to avoid
@@ -233,6 +42,7 @@ interface LiveTerminal {
   session: Session;
   pty: IPty;
   rootIdentity: ProcessIdentity | undefined;
+  ownedProcesses: Map<number, ProcessIdentity>;
   committed: boolean;
   stopped: boolean;
   paused: boolean;
@@ -266,8 +76,8 @@ export class TerminalManager {
     private readonly callbacks: TerminalCallbacks,
   ) {}
 
-  open(threadId: string, cols: number, rows: number): Promise<Session> {
-    const operation = this.openTerminal(threadId, cols, rows);
+  open(threadId: string, cols: number, rows: number, repositoryId?: string): Promise<Session> {
+    const operation = this.openTerminal(threadId, cols, rows, repositoryId);
     this.opening.add(operation);
     void operation.then(
       () => this.opening.delete(operation),
@@ -277,18 +87,38 @@ export class TerminalManager {
     return operation;
   }
 
-  private async openTerminal(threadId: string, cols: number, rows: number): Promise<Session> {
+  private async openTerminal(
+    threadId: string,
+    cols: number,
+    rows: number,
+    repositoryId?: string,
+  ): Promise<Session> {
     this.ensureOpen();
     const thread = (await this.database.snapshot()).threads.find((item) => item.id === threadId);
 
     if (!thread) throw new TerminalError("This Thread no longer exists.");
+    const workspace = repositoryId
+      ? thread.workspaces.find((item) => item.repositoryId === repositoryId)
+      : thread.workspaces.length === 1
+        ? thread.workspaces[0]
+        : undefined;
+
+    if (!workspace)
+      throw new TerminalError(
+        thread.workspaces.length > 1
+          ? "Choose a Repository workspace before opening a terminal."
+          : "This Thread has no available Repository workspace.",
+      );
+
     await runPromise(
       attempt(async () => {
-        if ((await realpath(thread.workspacePath)) !== thread.workspacePath)
+        if ((await realpath(workspace.workspacePath)) !== workspace.workspacePath)
           throw new Error("Workspace path was redirected");
 
-        if (!(await stat(thread.workspacePath)).isDirectory()) throw new Error("Not a directory");
-        await access(thread.workspacePath, constants.X_OK);
+        if (!(await stat(workspace.workspacePath)).isDirectory())
+          throw new Error("Not a directory");
+
+        await access(workspace.workspacePath, constants.X_OK);
       }).pipe(
         Effect.mapError(
           () =>
@@ -352,7 +182,7 @@ export class TerminalManager {
 
     const spawned = Either.try(() =>
       spawn(shell, process.platform === "win32" ? [] : ["-i"], {
-        cwd: thread.workspacePath,
+        cwd: workspace.workspacePath,
         cols,
         rows,
         name: "xterm-256color",
@@ -373,6 +203,7 @@ export class TerminalManager {
       session: {
         id: randomUUID(),
         threadId,
+        repositoryId: workspace.repositoryId,
         kind: "terminal",
         executionId: randomUUID(),
         status: "running",
@@ -380,6 +211,7 @@ export class TerminalManager {
       },
       pty,
       rootIdentity: undefined,
+      ownedProcesses: new Map(),
       committed: false,
       stopped: false,
       paused: true,
@@ -506,7 +338,7 @@ export class TerminalManager {
 
         if (
           !current ||
-          current.session === "0" ||
+          (process.platform === "linux" && current.session === "0") ||
           (terminal.rootIdentity && terminal.rootIdentity.identity !== current.identity)
         )
           throw new TerminalError(launchMessage);
@@ -620,13 +452,17 @@ export class TerminalManager {
 
   private stop(terminal: LiveTerminal, interrupted = true): Promise<void> {
     if (interrupted && !terminal.exit) terminal.stopped = true;
-    terminal.stopping ??= this.finish(terminal);
+    terminal.stopping ??= this.finish(terminal).catch((cause: unknown) => {
+      terminal.stopping = undefined;
+
+      throw cause;
+    });
 
     return terminal.stopping;
   }
 
   private async finish(terminal: LiveTerminal): Promise<void> {
-    await terminateTree(terminal.pty, terminal.rootIdentity);
+    await terminateTree(terminal.pty, terminal.rootIdentity, terminal.ownedProcesses);
 
     if (!terminal.exit) {
       terminal.paused = false;

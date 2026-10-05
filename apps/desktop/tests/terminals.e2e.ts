@@ -21,6 +21,7 @@ type TerminalFixture = Desktop & {
   environment: Record<string, string>;
   repository: string;
   thread: Thread;
+  workspacePath: string;
   pidFiles: Set<string>;
 };
 
@@ -221,7 +222,7 @@ async function withTerminal(
       environment.GIT_WORK_TREE = repository;
     }
 
-    const window = await desktop.launch(environment);
+    let window = await desktop.launch(environment);
     const pidFiles = new Set<string>();
     const project = await request(window, {
       type: "create-project",
@@ -234,22 +235,48 @@ async function withTerminal(
       ?.repositories[0];
 
     if (!attached) throw new Error("Could not attach fixture Repository");
-    const command = {
-      type: "create-thread" as const,
-      projectId: project.projectId,
-      repositoryId: attached.id,
-      name: "Terminal work",
-      branch: "feature/terminal",
-      mode: "worktree" as const,
+    // A historical terminal-only Thread is fixture data, not an obsolete creation API.
+    const threadId = randomUUID();
+    const workspacePath = path.join(desktop.dataDirectory, "worktrees", threadId);
+    await mkdir(path.dirname(workspacePath), { recursive: true });
+    git("-C", repository, "worktree", "add", "-b", "feature/terminal", workspacePath);
+    await desktop.close();
+    await desktop.stopDaemon();
+    execFileSync("node", [
+      "--input-type=module",
+      "-e",
+      `
+      import { DatabaseSync } from 'node:sqlite';
+      const [filename, threadId, projectId, repositoryId, workspacePath] = process.argv.slice(1);
+      const db = new DatabaseSync(filename);
+      db.exec('BEGIN');
+      db.prepare('INSERT INTO threads (id, project_id, name, mode, harness_id) VALUES (?, ?, ?, ?, NULL)')
+        .run(threadId, projectId, 'Terminal work', 'worktree');
+      db.prepare('INSERT INTO thread_workspaces (thread_id, project_id, repository_id, branch, workspace_path) VALUES (?, ?, ?, ?, ?)')
+        .run(threadId, projectId, repositoryId, 'feature/terminal', workspacePath);
+      db.exec('COMMIT');
+      db.close();
+    `,
+      path.join(desktop.dataDirectory, "chef.sqlite"),
+      threadId,
+      project.projectId,
+      attached.id,
+      workspacePath,
+    ]);
+
+    window = await desktop.launch(environment);
+    const thread = (await snapshot(window)).threads.find((item) => item.id === threadId);
+
+    if (!thread) throw new Error("Expected the historical fixture Thread");
+    const fixture = {
+      ...desktop,
+      window,
+      environment,
+      repository,
+      thread,
+      workspacePath,
+      pidFiles,
     };
-
-    const created = await request(window, command);
-
-    if (created.type !== "thread-created") throw new Error("Could not create fixture Thread");
-    const thread = created.snapshot.threads.find((item) => item.id === created.threadId);
-
-    if (!thread) throw new Error("Expected the created Thread");
-    const fixture = { ...desktop, window, environment, repository, thread, pidFiles };
 
     try {
       await window.evaluate((id) => {
@@ -290,7 +317,7 @@ async function openTerminal(fixture: TerminalFixture): Promise<Session> {
     fixture.window.getByRole("button", { name: "Stop terminal", exact: true }),
   ).toBeEnabled();
 
-  const pidFile = path.join(fixture.thread.workspacePath, ".chef-shell.pid");
+  const pidFile = path.join(fixture.workspacePath, ".chef-shell.pid");
   fixture.pidFiles.add(pidFile);
   await input(
     fixture.window,
@@ -340,6 +367,7 @@ async function socketRequest(dataDirectory: string, command: Command): Promise<R
           if (
             reply.type !== "terminal-event" &&
             reply.type !== "snapshot-changed" &&
+            reply.type !== "conversation-event" &&
             reply.id === id
           ) {
             deadline.removeEventListener("abort", abort);
@@ -361,7 +389,7 @@ test("terminal runs in its worktree, preserves shell state through navigation an
   await withTerminal(
     async (fixture) => {
       const session = await openTerminal(fixture);
-      const { workspacePath } = fixture.thread;
+      const { workspacePath } = fixture;
       await mkdir(path.join(workspacePath, "nested"));
       await input(
         fixture.window,
@@ -446,8 +474,8 @@ test("terminal runs in its worktree, preserves shell state through navigation an
 });
 
 async function foregroundTree(fixture: TerminalFixture, command = ""): Promise<number[]> {
-  const filename = path.join(fixture.thread.workspacePath, ".chef-foreground.pids");
-  const script = path.join(fixture.thread.workspacePath, "foreground.sh");
+  const filename = path.join(fixture.workspacePath, ".chef-foreground.pids");
+  const script = path.join(fixture.workspacePath, "foreground.sh");
   fixture.pidFiles.add(filename);
   await writeFile(
     script,
@@ -459,7 +487,7 @@ async function foregroundTree(fixture: TerminalFixture, command = ""): Promise<n
   await expect.poll(() => recordedPids(filename)).toHaveLength(2);
 
   const children = await recordedPids(filename);
-  const [shell] = await recordedPids(path.join(fixture.thread.workspacePath, ".chef-shell.pid"));
+  const [shell] = await recordedPids(path.join(fixture.workspacePath, ".chef-shell.pid"));
   const inventory = processes();
   const shellGroup = inventory.find((entry) => entry.pid === shell)?.group;
   const foregroundGroup = inventory.find((entry) => entry.pid === children[0])?.group;
@@ -558,7 +586,7 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
     await fixture.window.getByRole("button", { name: "Open new terminal", exact: true }).click();
     await input(
       fixture.window,
-      `printf '%s\\n' "$$" > ${quote(path.join(fixture.thread.workspacePath, ".chef-shell.pid"))}; printf '%s%s\\n' 'CHEF_' 'NEW_EXECUTION'`,
+      `printf '%s\\n' "$$" > ${quote(path.join(fixture.workspacePath, ".chef-shell.pid"))}; printf '%s%s\\n' 'CHEF_' 'NEW_EXECUTION'`,
     );
 
     await visibleOutput(fixture.window, "CHEF_NEW_EXECUTION");
@@ -667,7 +695,7 @@ for (const failure of [
       async (fixture) => {
         const moved = path.join(fixture.directory, "temporarily-unavailable-workspace");
 
-        if (!failure.unavailableShell) await rename(fixture.thread.workspacePath, moved);
+        if (!failure.unavailableShell) await rename(fixture.workspacePath, moved);
         try {
           await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
 
@@ -685,7 +713,7 @@ for (const failure of [
 
           expect((await snapshot(fixture.window)).sessions).toEqual([]);
         } finally {
-          if (!failure.unavailableShell) await rename(moved, fixture.thread.workspacePath);
+          if (!failure.unavailableShell) await rename(moved, fixture.workspacePath);
         }
       },
       { unavailableShell: failure.unavailableShell },
@@ -698,11 +726,11 @@ test("a stored worktree redirected to the primary checkout is rejected without a
     const moved = path.join(fixture.directory, "original-thread-workspace");
     const originalContent = await readFile(path.join(fixture.repository, "README.txt"));
     const originalEntries = (await readdir(fixture.repository)).sort();
-    await rename(fixture.thread.workspacePath, moved);
+    await rename(fixture.workspacePath, moved);
     let linked = false;
 
     try {
-      await symlink(fixture.repository, fixture.thread.workspacePath, "dir");
+      await symlink(fixture.repository, fixture.workspacePath, "dir");
       linked = true;
       await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
 
@@ -723,9 +751,9 @@ test("a stored worktree redirected to the primary checkout is rejected without a
       expect((await snapshot(fixture.window)).sessions).toEqual([]);
     } finally {
       try {
-        if (linked) await unlink(fixture.thread.workspacePath);
+        if (linked) await unlink(fixture.workspacePath);
       } finally {
-        await rename(moved, fixture.thread.workspacePath);
+        await rename(moved, fixture.workspacePath);
       }
     }
   });
@@ -767,8 +795,8 @@ test("resize changes the real PTY dimensions and a natural shell exit preserves 
         .toContain(`SIZE_${rows} ${cols}`);
     }
 
-    const backgroundPids = path.join(fixture.thread.workspacePath, ".chef-background.pids");
-    const backgroundScript = path.join(fixture.thread.workspacePath, "background.sh");
+    const backgroundPids = path.join(fixture.workspacePath, ".chef-background.pids");
+    const backgroundScript = path.join(fixture.workspacePath, "background.sh");
     fixture.pidFiles.add(backgroundPids);
     await writeFile(
       backgroundScript,
@@ -929,7 +957,7 @@ test("large real shell output replays completely across bounded pages with a sta
 test("a large control-character paste preserves every PTY byte without disconnecting the terminal", async () => {
   await withTerminal(async (fixture) => {
     const session = await openTerminal(fixture);
-    const filename = path.join(fixture.thread.workspacePath, "pasted-control-bytes");
+    const filename = path.join(fixture.workspacePath, "pasted-control-bytes");
     const byteCount = 20_000;
     await input(
       fixture.window,
