@@ -15,6 +15,7 @@ import {
   Session,
   TerminalEvent,
   Thread,
+  PullRequest,
   WorkspacePullRequest,
 } from "@chef/domain";
 import { Schema } from "effect";
@@ -139,6 +140,9 @@ export type ForgePage = typeof ForgePage.Type;
 // JSON can encode one UTF-16 code unit as six bytes; leave room for the 64 KiB envelope.
 export const terminalInputLimit = 8192;
 
+/** A pull request description, bounded like terminal input so the request fits the envelope. */
+export const pullRequestDescriptionLimit = 8000;
+
 const TerminalCursor = Schema.Int.pipe(Schema.greaterThanOrEqualTo(0));
 
 const TerminalSize = {
@@ -189,6 +193,13 @@ export const Command = Schema.Union(
   ConversationCommand,
   Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("thread-pull-requests"), threadId: Schema.UUID }),
+  Schema.Struct({
+    type: Schema.Literal("create-pull-request"),
+    threadId: Schema.UUID,
+    repositoryId: Schema.UUID,
+    title: Schema.String,
+    body: Schema.String,
+  }),
   TerminalCommand,
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
@@ -209,6 +220,8 @@ export const RequestField = Schema.Literal(
   "prompt",
   "harness",
   "project",
+  "title",
+  "body",
 );
 
 export type RequestField = typeof RequestField.Type;
@@ -254,6 +267,12 @@ export const Response = Schema.Union(
     type: Schema.Literal("thread-pull-requests"),
     threadId: Schema.UUID,
     pullRequests: Schema.Array(WorkspacePullRequest),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("pull-request-created"),
+    repositoryId: Schema.UUID,
+    pullRequest: PullRequest,
   }),
   Schema.Struct({
     id: Schema.String,
