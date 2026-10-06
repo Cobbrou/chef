@@ -1,0 +1,145 @@
+/// <reference types="bun-types" />
+
+import { describe, expect, test } from "bun:test";
+
+import type { ConversationEvent, ConversationStatus } from "@chef/domain";
+
+import { projectConversation } from "../src/renderer/pages/thread/model/conversation-projection";
+
+type EventBody<Event = ConversationEvent> = Event extends ConversationEvent
+  ? Omit<Event, "threadId" | "runId" | "sequence" | "createdAt">
+  : never;
+
+function history() {
+  const events: ConversationEvent[] = [];
+  const append = (runId: string, body: EventBody) => {
+    events.push({
+      threadId: "thread",
+      runId,
+      sequence: events.length + 1,
+      createdAt: "2026-10-06",
+      ...body,
+    });
+  };
+
+  const message = (runId: string, messageId: string, text: string) => {
+    append(runId, { type: "message-start", messageId, role: "assistant" });
+    append(runId, { type: "message-delta", messageId, text });
+  };
+
+  return { events, append, message };
+}
+
+function responses(events: ReadonlyArray<ConversationEvent>) {
+  return projectConversation(events).entries.flatMap((entry) =>
+    entry.kind === "message" && entry.role === "assistant"
+      ? [{ text: entry.text, complete: entry.complete, responseError: entry.responseError }]
+      : [],
+  );
+}
+
+describe("conversation Run outcome projection", () => {
+  const outcomes: Array<[ConversationStatus, boolean]> = [
+    ["failed", true],
+    ["interrupted", true],
+    ["cancelled", false],
+  ];
+
+  test.each(outcomes)(
+    "%s ends only its own responses and preserves that outcome across a completed follow-up history",
+    (status, responseError) => {
+      const { events, append, message } = history();
+      message("historical", "historical-response", "Previously completed answer.");
+      append("historical", { type: "message-end", messageId: "historical-response" });
+      append("historical", { type: "run-status", status: "completed", message: null });
+
+      message("affected", "affected-first", "First part of the affected answer.");
+      // A CLI can finish one message before its Run ultimately fails or is interrupted.
+      append("affected", { type: "message-end", messageId: "affected-first" });
+      message("affected", "affected-second", "Partial second answer.");
+      append("affected", { type: "run-status", status, message: "Run ended." });
+
+      const ended = [
+        { text: "Previously completed answer.", complete: true, responseError: false },
+        { text: "First part of the affected answer.", complete: true, responseError },
+        { text: "Partial second answer.", complete: true, responseError },
+      ];
+
+      expect(responses(events)).toEqual(ended);
+
+      append("follow-up", { type: "run-status", status: "running", message: null });
+      message("follow-up", "follow-up-response", "Recovered answer.");
+
+      expect(responses(events).slice(0, 3)).toEqual(ended);
+
+      append("follow-up", { type: "message-end", messageId: "follow-up-response" });
+      append("follow-up", { type: "run-status", status: "completed", message: null });
+
+      // Replaying the whole durable history must not repaint earlier outcomes as this latest Run.
+      expect(responses(events)).toEqual([
+        ...ended,
+        { text: "Recovered answer.", complete: true, responseError: false },
+      ]);
+
+      expect(projectConversation(events).status).toBe("completed");
+    },
+  );
+
+  test("a failed child retains its output and outcome without failing or ending its working parent response", () => {
+    const { events, append, message } = history();
+    append("parent", { type: "run-status", status: "running", message: null });
+    message("parent", "parent-response", "Parent is still working.");
+    append("child", {
+      type: "run-started",
+      parentRunId: "parent",
+      task: "Inspect the repository",
+      tools: ["Read"],
+    });
+
+    message("child", "child-response", "Child partial output.");
+    append("child", { type: "run-status", status: "failed", message: "Child execution failed." });
+
+    const working = projectConversation(events);
+
+    expect(working.status).toBe("running");
+    expect(responses(events)).toEqual([
+      { text: "Parent is still working.", complete: false, responseError: false },
+    ]);
+
+    expect(working.entries.filter((entry) => entry.kind === "delegation")).toEqual([
+      expect.objectContaining({
+        text: "Child partial output.",
+        status: "failed",
+        statusMessage: "Child execution failed.",
+      }),
+    ]);
+
+    append("parent", {
+      type: "message-delta",
+      messageId: "parent-response",
+      text: " Parent finished independently.",
+    });
+
+    append("parent", { type: "message-end", messageId: "parent-response" });
+    append("parent", { type: "run-status", status: "completed", message: null });
+
+    const completed = projectConversation(events);
+
+    expect(completed.status).toBe("completed");
+    expect(responses(events)).toEqual([
+      {
+        text: "Parent is still working. Parent finished independently.",
+        complete: true,
+        responseError: false,
+      },
+    ]);
+
+    expect(completed.entries.filter((entry) => entry.kind === "delegation")).toEqual([
+      expect.objectContaining({
+        text: "Child partial output.",
+        status: "failed",
+        statusMessage: "Child execution failed.",
+      }),
+    ]);
+  });
+});

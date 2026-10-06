@@ -1,25 +1,25 @@
+import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import type { ConversationEvent, Project, Thread } from "@chef/domain";
+import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
+import { MessageScroller } from "@chef/ui/agentui/message-scroller";
+import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
-import { Link } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { ConversationPrompt, mentionedRepositoryIds } from "../../../shared/ui/conversation-prompt";
-import {
-  Message,
-  MessageScroller,
-  StreamingResponse,
-} from "../../../shared/ui/conversation-transcript";
-import { useConversation, type Delegation } from "../model/use-conversation";
+import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
+import type { ConversationState } from "../model/use-conversation";
+import { Message, ResponseMarkdown } from "./conversation-transcript";
 import { ThreadPullRequests } from "./ThreadPullRequests";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
 const statusLabels = {
-  preparing: "Preparing workspace…",
+  preparing: "Preparing project context…",
   running: "Agent responding…",
   "awaiting-approval": "Waiting for your approval",
   completed: "Response complete",
@@ -32,6 +32,14 @@ const DelegationInput = Schema.parseJson(
   Schema.Struct({ task: Schema.String, tools: Schema.optional(Schema.Array(Schema.String)) }),
 );
 
+const ToolInput = Schema.parseJson(
+  Schema.Struct({
+    command: Schema.optional(Schema.String),
+    description: Schema.optional(Schema.String),
+    file_path: Schema.optional(Schema.String),
+  }),
+);
+
 const delegationStatusLabels: Record<Delegation["status"], string> = {
   preparing: "Starting",
   running: "Running",
@@ -42,41 +50,166 @@ const delegationStatusLabels: Record<Delegation["status"], string> = {
   interrupted: "Interrupted",
 };
 
-/** A child Run the agent delegated through Chef: its task, granted tools, status and output. */
 function DelegatedRun({ delegation }: { delegation: Delegation }) {
+  const active = ["preparing", "running", "awaiting-approval"].includes(delegation.status);
+  const label = `Delegated task · ${delegationStatusLabels[delegation.status]}`;
+  const items: AgentActivityItem[] = [
+    {
+      id: `${delegation.id}-task`,
+      type: "text",
+      content: (
+        <div className="space-y-2">
+          <p className="whitespace-pre-wrap break-words">{delegation.task}</p>
+          <p>{`Tools: ${delegation.tools.join(", ")}`}</p>
+        </div>
+      ),
+    },
+  ];
+
+  if (delegation.text)
+    items.push({
+      id: `${delegation.id}-output`,
+      type: "text",
+      content: <ResponseMarkdown text={delegation.text} />,
+    });
+
   return (
-    <section
-      aria-label="Delegated task"
-      className="space-y-2 rounded-xl border border-border bg-card p-4"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Delegated task</h2>
-        <Badge variant={delegation.status === "failed" ? "destructive" : "secondary"}>
-          {delegationStatusLabels[delegation.status]}
-        </Badge>
-      </div>
-      <p className="text-sm whitespace-pre-wrap break-words">{delegation.task}</p>
-      <p className="text-xs text-muted-foreground">{`Tools: ${delegation.tools.join(", ")}`}</p>
-      {delegation.text && (
-        <StreamingResponse
-          text={delegation.text}
-          streaming={delegation.status === "running" || delegation.status === "awaiting-approval"}
-        />
-      )}
-      {delegation.statusMessage && (
-        <p
-          role={delegation.status === "failed" ? "alert" : undefined}
-          className="text-sm break-words text-muted-foreground"
-        >
-          {delegation.statusMessage}
-        </p>
-      )}
+    <section aria-label="Delegated task" className="min-w-0">
+      <AgentActivity
+        items={items}
+        status={active ? "working" : "complete"}
+        activeLabel={label}
+        summary={label}
+      />
+      {delegation.statusMessage &&
+        (delegation.status === "failed" || delegation.status === "interrupted" ? (
+          <div className="mt-2 space-y-2">
+            <p role="alert" className="text-xs text-muted-foreground">
+              {delegation.status === "failed"
+                ? "The delegated task failed."
+                : "The delegated task was interrupted."}
+            </p>
+            <details>
+              <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                Error details
+              </summary>
+              <pre
+                role="region"
+                aria-label="Delegated task error details"
+                tabIndex={0}
+                className="mt-2 max-h-40 overflow-auto rounded-md border border-border bg-muted p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {delegation.statusMessage}
+              </pre>
+            </details>
+          </div>
+        ) : (
+          <p className="mt-2 text-sm break-words text-muted-foreground">
+            {delegation.statusMessage}
+          </p>
+        ))}
     </section>
   );
 }
 
-export function ThreadConversation({ thread, project }: { thread: Thread; project: Project }) {
-  const conversation = useConversation(thread.id);
+function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
+  const active = ["preparing", "running", "awaiting-approval"].includes(activity.status);
+  const completed = activity.tools.filter((tool) => tool.status === "completed").length;
+  const failed = activity.tools.filter((tool) => tool.status === "failed").length;
+  const unresolved = activity.tools.length - completed - failed;
+  const count = `${activity.tools.length} ${activity.tools.length === 1 ? "tool" : "tools"}`;
+  const summary = [
+    count,
+    ...(completed ? [`${completed} completed`] : []),
+    ...(failed ? [`${failed} failed`] : []),
+    ...(unresolved
+      ? [
+          activity.status === "cancelled"
+            ? "Stopped"
+            : activity.status === "interrupted"
+              ? "Interrupted"
+              : `${unresolved} without a result`,
+        ]
+      : []),
+  ].join(" · ");
+
+  const items: AgentActivityItem[] = activity.tools.map((tool) => {
+    const terminal = tool.status === "completed" || tool.status === "failed";
+    const label = terminal
+      ? tool.status === "failed"
+        ? "Failed"
+        : "Completed"
+      : activity.status === "cancelled"
+        ? "Stopped"
+        : activity.status === "interrupted"
+          ? "Interrupted"
+          : activity.status === "failed" || activity.status === "completed"
+            ? "Result unavailable"
+            : tool.awaitingApproval
+              ? "Waiting for your approval"
+              : tool.status === "pending"
+                ? "Receiving input"
+                : "Running";
+
+    const detail = [
+      tool.operation.command,
+      tool.operation.path,
+      tool.operation.pattern ? `Search: ${tool.operation.pattern}` : undefined,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    return {
+      id: tool.callId,
+      type: "step",
+      status: tool.status === "completed" ? "complete" : active && !terminal ? "active" : "pending",
+      label: (
+        <div className="min-w-0">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="break-words">{tool.toolName}</span>
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+              {tool.status === "failed" && (
+                <IconExclamationTriangle aria-hidden="true" className="size-3.5" />
+              )}
+              {label}
+            </span>
+          </span>
+          {detail && (
+            <p className="font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
+              {detail}
+            </p>
+          )}
+        </div>
+      ),
+    };
+  });
+
+  return (
+    <section aria-label="Agent activity" className="min-w-0">
+      <AgentActivity
+        items={items}
+        status={active ? "working" : "complete"}
+        maxHeight={208}
+        activeLabel={
+          activity.status === "awaiting-approval"
+            ? statusLabels["awaiting-approval"]
+            : `Agent working · ${count}`
+        }
+        summary={summary}
+      />
+    </section>
+  );
+}
+
+export function ThreadConversation({
+  thread,
+  project,
+  conversation,
+}: {
+  thread: Thread;
+  project: Project;
+  conversation: ConversationState;
+}) {
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -85,7 +218,15 @@ export function ThreadConversation({ thread, project }: { thread: Thread; projec
   const submitting = useRef(false);
   const input = useRef<HTMLTextAreaElement | null>(null);
   const restoreFocus = useRef(false);
+  const viewport = useRef<HTMLElement>(null);
+  const [following, setFollowing] = useState(true);
   const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
+  const responseIssue =
+    conversation.status === "failed"
+      ? "Response failed"
+      : conversation.status === "interrupted"
+        ? "Response interrupted"
+        : undefined;
 
   useEffect(() => {
     mounted.current = true;
@@ -158,59 +299,77 @@ export function ThreadConversation({ thread, project }: { thread: Thread; projec
 
   return (
     <section
-      className="mx-auto flex h-full min-h-0 w-full max-w-4xl shrink-0 flex-col px-6 py-4"
+      className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4 py-3"
       aria-label="Thread conversation"
     >
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-lg font-semibold break-words">{thread.name}</h1>
-          <p className="text-xs text-muted-foreground">
-            <Link
-              to="/settings/projects/$projectId"
-              params={{ projectId: project.id }}
-              className="underline underline-offset-4"
-            >
-              {project.name}
-            </Link>
-            {` · ${thread.harnessId} · ${thread.mode === "worktree" ? "New worktree" : "Existing checkout"}`}
-          </p>
-        </div>
-        {active && !conversation.loading && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={stopping}
-            onClick={() => void stop()}
-          >
-            {stopping ? "Stopping agent…" : "Stop agent"}
-          </Button>
-        )}
-      </header>
-      {thread.workspaces.length > 0 && (
-        <div className="shrink-0 border-b py-3">
-          <ThreadPullRequests thread={thread} project={project} />
-        </div>
-      )}
-      <div className="flex min-h-48 flex-1 flex-col">
+      <div className="relative min-h-0 flex-1">
         <MessageScroller
-          busy={
-            conversation.loading ||
-            conversation.status === "preparing" ||
-            conversation.status === "running"
-          }
+          className="h-full"
+          navigation="rail"
+          contentClassName="mx-auto w-full max-w-3xl space-y-7 py-6"
+          smooth={false}
+          onFollowChange={setFollowing}
+          viewportRef={viewport}
+          viewportProps={{
+            role: "region",
+            "aria-label": "Conversation transcript",
+            tabIndex: 0,
+          }}
+          contentProps={{
+            role: "log",
+            "aria-label": "Messages",
+            "aria-live": "polite",
+            "aria-relevant": "additions text",
+            "aria-busy":
+              conversation.loading ||
+              conversation.status === "preparing" ||
+              conversation.status === "running",
+          }}
         >
+          {thread.workspaces.length > 0 && <ThreadPullRequests thread={thread} project={project} />}
           {conversation.entries.map((entry) =>
-            entry.kind === "delegation" ? (
+            entry.kind === "activity" ? (
+              entry.tools.length > 0 ? (
+                <PrimaryRunActivity key={entry.id} activity={entry} />
+              ) : null
+            ) : entry.kind === "delegation" ? (
               <DelegatedRun key={entry.id} delegation={entry} />
-            ) : (
+            ) : entry.role === "assistant" && !entry.text && active && !entry.complete ? null : (
               <Message
                 key={entry.id}
                 from={entry.role}
                 label={entry.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
               >
                 {entry.role === "assistant" ? (
-                  <StreamingResponse text={entry.text} streaming={active && !entry.complete} />
+                  <StreamingResponse
+                    status={
+                      entry.responseError
+                        ? "error"
+                        : active && !entry.complete
+                          ? "streaming"
+                          : "complete"
+                    }
+                    announce={false}
+                    showActions={false}
+                  >
+                    <ResponseMarkdown
+                      text={entry.text}
+                      streaming={
+                        active &&
+                        !entry.complete &&
+                        !entry.responseError &&
+                        !conversation.loading &&
+                        !conversation.error
+                      }
+                    />
+                    {!entry.text && (
+                      <p className="text-muted-foreground">
+                        {active && !entry.complete
+                          ? "Waiting for the agent…"
+                          : "No response text was returned."}
+                      </p>
+                    )}
+                  </StreamingResponse>
                 ) : (
                   <p className="text-sm leading-6 whitespace-pre-wrap break-words">{entry.text}</p>
                 )}
@@ -231,36 +390,80 @@ export function ThreadConversation({ thread, project }: { thread: Thread; projec
             <ApprovalRequest key={approval.approvalId} threadId={thread.id} approval={approval} />
           ))}
         </MessageScroller>
-      </div>
-      <div className="shrink-0 space-y-3 border-t pt-3">
-        <p role="status" className="text-xs text-muted-foreground">
-          {conversation.loading
-            ? "Loading conversation history…"
-            : statusLabels[conversation.status]}
-        </p>
-        {conversation.statusMessage && (
-          <p
-            role={
-              conversation.status === "failed" || conversation.status === "interrupted"
-                ? "alert"
-                : undefined
-            }
-            className="text-sm break-words"
-          >
-            {conversation.statusMessage}
-            {conversation.status === "failed" || conversation.status === "interrupted"
-              ? " Check your harness sign-in and workspace, then send a message to try again."
-              : ""}
-          </p>
-        )}
-        {conversation.error && (
-          <div className="space-y-2">
-            <p role="alert" className="text-sm text-destructive">
-              {conversation.error}
-            </p>
-            <Button type="button" variant="outline" size="sm" onClick={conversation.retry}>
-              Retry conversation
+        {!following && (
+          <div className="absolute inset-x-0 bottom-3 flex justify-center">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const node = viewport.current;
+                node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
+              }}
+            >
+              Jump to latest
             </Button>
+          </div>
+        )}
+      </div>
+      <div className="mx-auto w-full max-w-3xl shrink-0 space-y-3 pt-3">
+        {conversation.statusMessage && !responseIssue && !conversation.error && (
+          <p className="text-sm break-words">{conversation.statusMessage}</p>
+        )}
+        {(responseIssue || conversation.error) && (
+          <div className="rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+            <div className="flex items-start gap-2">
+              <IconExclamationTriangle
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0 text-destructive"
+              />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div role="alert" className="space-y-1">
+                  <h2 className="text-sm font-medium">
+                    {conversation.error ? "Conversation history unavailable" : responseIssue}
+                  </h2>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {conversation.error
+                      ? "Retry loading the transcript before sending another message."
+                      : conversation.status === "interrupted"
+                        ? "The response was interrupted. Send a message to continue."
+                        : "Review the error details, then send a message when ready."}
+                  </p>
+                  {conversation.error && responseIssue && (
+                    <p className="text-xs leading-5 text-muted-foreground">{responseIssue}.</p>
+                  )}
+                </div>
+                {(conversation.statusMessage || conversation.error) && (
+                  <details>
+                    <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                      Error details
+                    </summary>
+                    <div
+                      role="region"
+                      aria-label="Technical error details"
+                      tabIndex={0}
+                      className="mt-2 max-h-40 overflow-y-auto overscroll-contain rounded-md border border-border bg-background p-2 text-xs leading-5 focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      {conversation.statusMessage && (
+                        <pre className="font-mono whitespace-pre-wrap break-words">
+                          {conversation.statusMessage}
+                        </pre>
+                      )}
+                      {conversation.error && conversation.error !== conversation.statusMessage && (
+                        <pre className="font-mono whitespace-pre-wrap break-words not-first:mt-2">
+                          {conversation.error}
+                        </pre>
+                      )}
+                    </div>
+                  </details>
+                )}
+                {conversation.error && (
+                  <Button type="button" variant="outline" size="sm" onClick={conversation.retry}>
+                    Retry history
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
         )}
         <ConversationPrompt
@@ -274,7 +477,25 @@ export function ThreadConversation({ thread, project }: { thread: Thread; projec
           inputRef={(element) => {
             input.current = element;
           }}
-        />
+          submitLabel="Send message"
+        >
+          <p role="status" className="min-w-0 text-xs text-muted-foreground">
+            {conversation.loading
+              ? "Loading conversation history…"
+              : statusLabels[conversation.status]}
+          </p>
+          {active && !conversation.loading && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={stopping}
+              onClick={() => void stop()}
+            >
+              {stopping ? "Stopping agent…" : "Stop agent"}
+            </Button>
+          )}
+        </ConversationPrompt>
       </div>
     </section>
   );
@@ -338,18 +559,24 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
       ? Option.getOrUndefined(Schema.decodeUnknownOption(DelegationInput)(approval.input))
       : undefined;
 
+  const toolInput = Option.getOrUndefined(Schema.decodeUnknownOption(ToolInput)(approval.input));
+
   return (
     <section
       aria-label="Agent approval"
-      className="space-y-3 rounded-xl border border-border bg-card p-4"
+      aria-busy={busy}
+      className="space-y-4 rounded-2xl border border-border bg-card p-4"
     >
-      <h2 className="text-sm font-semibold">
-        {approval.questions?.length
-          ? "The agent has a question"
-          : delegation
-            ? "Approve a delegated task"
-            : "Agent approval required"}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">
+          {approval.questions?.length
+            ? "The agent has a question"
+            : delegation
+              ? "Approve a delegated task"
+              : "Allow this tool to run?"}
+        </h2>
+        <Badge variant="secondary">{busy ? "Sending decision…" : "Approval required"}</Badge>
+      </div>
       {delegation ? (
         <div className="space-y-1">
           <p className="text-sm whitespace-pre-wrap break-words">{delegation.task}</p>
@@ -360,13 +587,23 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
           </p>
         </div>
       ) : (
-        <p className="text-sm break-words">{approval.toolName}</p>
+        <div className="space-y-2">
+          <p className="font-mono text-xs break-words text-muted-foreground">{approval.toolName}</p>
+          {toolInput?.description && (
+            <p className="text-sm leading-6 break-words">{toolInput.description}</p>
+          )}
+          {(toolInput?.command || toolInput?.file_path) && (
+            <pre className="rounded-lg bg-muted p-3 font-mono text-xs leading-6 whitespace-pre-wrap break-words">
+              {toolInput.command ?? toolInput.file_path}
+            </pre>
+          )}
+        </div>
       )}
       <details>
         <summary className="cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-ring">
           Review request details
         </summary>
-        <pre className="mt-2 max-h-64 overflow-auto text-xs whitespace-pre-wrap break-all">
+        <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-muted p-3 text-xs leading-6 whitespace-pre-wrap break-words">
           {approval.input}
         </pre>
       </details>
@@ -434,7 +671,7 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
           {error}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
         <Button
           type="button"
           variant="outline"

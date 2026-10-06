@@ -1,124 +1,10 @@
-import type { ConversationEvent, ConversationStatus } from "@chef/domain";
+import type { ConversationEvent } from "@chef/domain";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { projectConversation, type ConversationProjection } from "./conversation-projection";
 
-type ConversationMessage = {
-  kind: "message";
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  complete: boolean;
-};
-
-/** A child Run delegated through Chef, shown where it started in the transcript. */
-export type Delegation = {
-  kind: "delegation";
-  id: string;
-  task: string;
-  tools: ReadonlyArray<string>;
-  status: ConversationStatus;
-  statusMessage: string | null;
-  text: string;
-};
-
-type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
-
-const terminal = (status: ConversationStatus) =>
-  ["completed", "failed", "cancelled", "interrupted"].includes(status);
-
-export function projectConversation(events: ReadonlyArray<ConversationEvent>) {
-  const entries: Array<ConversationMessage | Delegation> = [];
-  const byId = new Map<string, ConversationMessage>();
-  const delegations = new Map<string, Delegation>();
-  const approvals = new Map<string, Approval>();
-  let status: ConversationStatus = "preparing";
-  let statusMessage: string | null = null;
-
-  for (const event of events) {
-    const delegation = delegations.get(event.runId);
-
-    switch (event.type) {
-      case "run-started": {
-        const started: Delegation = {
-          kind: "delegation",
-          id: event.runId,
-          task: event.task,
-          tools: event.tools,
-          status: "running",
-          statusMessage: null,
-          text: "",
-        };
-
-        entries.push(started);
-        delegations.set(started.id, started);
-
-        break;
-      }
-      case "message-start": {
-        if (delegation) break;
-        const message: ConversationMessage = {
-          kind: "message",
-          id: event.messageId,
-          role: event.role,
-          text: "",
-          complete: false,
-        };
-
-        entries.push(message);
-        byId.set(message.id, message);
-
-        break;
-      }
-      case "message-delta": {
-        if (delegation) delegation.text += event.text;
-        else {
-          const message = byId.get(event.messageId);
-
-          if (message) message.text += event.text;
-        }
-
-        break;
-      }
-      case "message-end": {
-        const message = byId.get(event.messageId);
-
-        if (message) message.complete = true;
-        break;
-      }
-      case "run-status":
-        if (delegation) {
-          delegation.status = event.status;
-          delegation.statusMessage = event.message;
-
-          if (terminal(event.status))
-            for (const [id, approval] of approvals)
-              if (approval.runId === delegation.id) approvals.delete(id);
-
-          break;
-        }
-
-        status = event.status;
-        statusMessage = event.message;
-        if (terminal(status)) {
-          approvals.clear();
-
-          for (const entry of entries) if (entry.kind === "message") entry.complete = true;
-        }
-        break;
-      case "approval-requested":
-        approvals.set(event.approvalId, event);
-        break;
-      case "approval-resolved":
-        approvals.delete(event.approvalId);
-        break;
-    }
-  }
-
-  return { entries, approvals: [...approvals.values()], status, statusMessage };
-}
-
-export function useConversation(threadId: string) {
+export function useConversation(threadId: string): ConversationState {
   const [events, setEvents] = useState<ReadonlyArray<ConversationEvent>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -160,6 +46,7 @@ export function useConversation(threadId: string) {
       }
 
       reading = true;
+      setLoading(true);
 
       try {
         do {
@@ -191,7 +78,7 @@ export function useConversation(threadId: string) {
       } catch (failure) {
         if (active) {
           setLoading(false);
-          setError(`${userMessage(failure)} Retry to restore the conversation.`);
+          setError(userMessage(failure));
         }
       } finally {
         reading = false;
@@ -228,3 +115,9 @@ export function useConversation(threadId: string) {
 
   return { ...projection, loading, error, retry };
 }
+
+export type ConversationState = ConversationProjection & {
+  loading: boolean;
+  error: string | undefined;
+  retry: () => void;
+};

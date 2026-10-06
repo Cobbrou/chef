@@ -400,8 +400,17 @@ test("a Thread shows the GitHub pull request of its published branch and all its
       // Without gh on PATH, the same Thread says what to install instead of failing vaguely.
       await desktop.close();
       await desktop.stopDaemon();
+      const withoutGh = path.join(desktop.directory, "without-gh");
+      await mkdir(withoutGh);
+      await symlink(process.execPath, path.join(withoutGh, "node"));
+      for (const command of ["git", "ps"]) {
+        const executable = execFileSync("/bin/sh", ["-c", `command -v ${command}`], {
+          encoding: "utf8",
+        }).trim();
+        await symlink(executable, path.join(withoutGh, command));
+      }
       window = await desktop.launch({
-        PATH: "/usr/bin:/bin",
+        PATH: withoutGh,
         CHEF_NODE_EXECUTABLE: process.execPath,
       });
 

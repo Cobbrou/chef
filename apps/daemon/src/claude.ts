@@ -7,12 +7,27 @@ import {
   type Query,
   type SDKResultSuccess,
 } from "@anthropic-ai/claude-agent-sdk";
-import { Effect } from "effect";
+import type { RunUsage, ToolActivity, ToolOperation } from "@chef/domain";
+import { Effect, Option, Schema } from "effect";
 
 import { attempt, runPromise } from "./errors";
 import { processTable, terminateTree, type ProcessIdentity } from "./processes";
 
 export type ClaudeToolInput = Parameters<CanUseTool>[1];
+
+/** Parse the SDK boundary without carrying arbitrary input fields into the activity projection. */
+const ActivityInput = Schema.Struct({
+  command: Schema.optional(Schema.Unknown),
+  file_path: Schema.optional(Schema.Unknown),
+  path: Schema.optional(Schema.Unknown),
+  pattern: Schema.optional(Schema.Unknown),
+});
+
+const decodeActivityInput = Schema.decodeUnknownOption(ActivityInput);
+const decodeActivityText = Schema.decodeUnknownOption(Schema.String);
+const decodeStreamActivityInput = Schema.decodeUnknownOption(Schema.parseJson(ActivityInput));
+const isReplayedUserMessage = Schema.is(Schema.Struct({ isReplay: Schema.Literal(true) }));
+const isDetachedToolResult = Schema.is(Schema.Struct({ detachedToolCall: Schema.Literal(true) }));
 
 interface ClaudeRequest {
   executable: string;
@@ -25,6 +40,8 @@ interface ClaudeRequest {
   schema?: NonNullable<Options["outputFormat"]>["schema"];
   onSession?(sessionId: string): Promise<void>;
   onText?(text: string): Promise<void>;
+  onToolActivity?(activity: ToolActivity): Promise<void>;
+  onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
   canUseTool: CanUseTool;
   /** Restricts the built-in tools, for a delegated child Run. */
   tools?: readonly string[];
@@ -85,6 +102,107 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
   let messageId: string | undefined;
   let sessionId: string | undefined;
   let result: SDKResultSuccess | undefined;
+  const tools = new Map<string, ToolActivity>();
+  const toolBlocks = new Map<number, { callId: string; json: string; oversized: boolean }>();
+  // Bound private streamed input in memory; only complete objects project allowlisted fields.
+  const toolInputLimit = 65536;
+
+  const operation = (
+    toolName: string,
+    input: Option.Option<typeof ActivityInput.Type>,
+  ): ToolOperation => {
+    if (Option.isNone(input)) return {};
+
+    const text = (key: keyof typeof ActivityInput.Type, limit: number) => {
+      const value = decodeActivityText(input.value[key]);
+
+      if (Option.isNone(value)) return undefined;
+
+      const field = value.value;
+      let end = Math.min(field.length, limit);
+
+      // Keep a non-BMP path/command character intact at the descriptive field boundary.
+      if (
+        end < field.length &&
+        field.charCodeAt(end - 1) >= 0xd800 &&
+        field.charCodeAt(end - 1) <= 0xdbff &&
+        field.charCodeAt(end) >= 0xdc00 &&
+        field.charCodeAt(end) <= 0xdfff
+      )
+        end--;
+
+      return field.slice(0, end);
+    };
+
+    if (toolName === "Bash") return { command: text("command", 1024) };
+    if (toolName === "Read" || toolName === "Edit" || toolName === "Write")
+      return { path: text("file_path", 1024) };
+
+    if (toolName === "Grep" || toolName === "Glob")
+      return { path: text("path", 1024), pattern: text("pattern", 512) };
+
+    return {};
+  };
+
+  const updateTool = async (
+    callId: string,
+    toolName: string,
+    status: ToolActivity["status"],
+    projected?: ToolOperation,
+  ) => {
+    if (
+      !request.onToolActivity ||
+      !callId ||
+      callId.length > 256 ||
+      !toolName ||
+      toolName.length > 256
+    )
+      return;
+
+    const previous = tools.get(callId);
+
+    // A final assistant copy or late progress cannot resurrect a tool with an actual result.
+    if (previous && (previous.status === "completed" || previous.status === "failed")) return;
+    // Permission control can precede its streamed start; preserve the already observed input.
+    if (previous && status === "pending") return;
+    const activity: ToolActivity = {
+      callId,
+      toolName: previous?.toolName ?? toolName,
+      status,
+      operation: projected ?? previous?.operation ?? {},
+    };
+
+    if (
+      previous &&
+      previous.status === activity.status &&
+      previous.toolName === activity.toolName &&
+      previous.operation.command === activity.operation.command &&
+      previous.operation.path === activity.operation.path &&
+      previous.operation.pattern === activity.operation.pattern
+    )
+      return;
+
+    tools.set(callId, activity);
+    await request.onToolActivity(activity);
+  };
+
+  const finishInput = async (index: number) => {
+    const block = toolBlocks.get(index);
+
+    if (!block || block.oversized || !block.json) return;
+    const input = decodeStreamActivityInput(block.json);
+
+    if (Option.isNone(input)) return;
+    const activity = tools.get(block.callId);
+
+    if (activity)
+      await updateTool(
+        block.callId,
+        activity.toolName,
+        "running",
+        operation(activity.toolName, input),
+      );
+  };
 
   return runPromise(
     attempt(async () => {
@@ -120,7 +238,17 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
             ],
           },
         },
-        canUseTool: request.canUseTool,
+        canUseTool: async (toolName, input, permission) => {
+          if (!permission.agentID)
+            await updateTool(
+              permission.toolUseID,
+              toolName,
+              "running",
+              operation(toolName, decodeActivityInput(input)),
+            );
+
+          return request.canUseTool(toolName, input, permission);
+        },
         includePartialMessages: true,
         systemPrompt: { type: "preset", preset: "claude_code" },
         spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
@@ -164,6 +292,7 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
         options.outputFormat = { type: "json_schema", schema: request.schema };
       }
 
+      await request.onUsage?.(null, request.resume);
       activeQuery = query({ prompt: request.prompt, options });
 
       for await (const message of activeQuery) {
@@ -178,8 +307,53 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
           await request.onSession?.(sessionId);
         }
 
-        if (message.type === "stream_event" && !message.parent_tool_use_id) {
-          if (message.event.type === "message_start") messageId = message.event.message.id;
+        if (
+          message.type === "stream_event" &&
+          (message.parent_tool_use_id === null || message.parent_tool_use_id === undefined)
+        ) {
+          if (message.event.type === "message_start") {
+            messageId = message.event.message.id;
+            toolBlocks.clear();
+          }
+
+          if (
+            message.event.type === "content_block_start" &&
+            message.event.content_block.type === "tool_use"
+          ) {
+            const block = message.event.content_block;
+            toolBlocks.set(message.event.index, { callId: block.id, json: "", oversized: false });
+            await updateTool(
+              block.id,
+              block.name,
+              "pending",
+              operation(block.name, decodeActivityInput(block.input)),
+            );
+          }
+
+          if (
+            message.event.type === "content_block_delta" &&
+            message.event.delta.type === "input_json_delta"
+          ) {
+            const block = toolBlocks.get(message.event.index);
+
+            if (block && !block.oversized) {
+              const json = block.json + message.event.delta.partial_json;
+
+              if (Buffer.byteLength(json, "utf8") > toolInputLimit) {
+                block.json = "";
+                block.oversized = true;
+              } else {
+                block.json = json;
+                await finishInput(message.event.index);
+              }
+            }
+          }
+
+          if (message.event.type === "content_block_stop") {
+            await finishInput(message.event.index);
+            toolBlocks.delete(message.event.index);
+          }
+
           if (
             message.event.type === "content_block_delta" &&
             message.event.delta.type === "text_delta"
@@ -189,12 +363,65 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
           }
         } else if (
           message.type === "assistant" &&
-          !message.parent_tool_use_id &&
-          !streamed.has(message.message.id)
+          (message.parent_tool_use_id === null || message.parent_tool_use_id === undefined)
         ) {
-          for (const block of message.message.content)
-            if (block.type === "text") await request.onText?.(block.text);
+          for (const block of message.message.content) {
+            if (block.type === "text" && !streamed.has(message.message.id))
+              await request.onText?.(block.text);
+
+            if (block.type === "tool_use")
+              await updateTool(
+                block.id,
+                block.name,
+                "running",
+                operation(block.name, decodeActivityInput(block.input)),
+              );
+          }
+        } else if (
+          message.type === "tool_progress" &&
+          (message.parent_tool_use_id === null || message.parent_tool_use_id === undefined)
+        ) {
+          await updateTool(message.tool_use_id, message.tool_name, "running");
+        } else if (
+          message.type === "user" &&
+          (message.parent_tool_use_id === null || message.parent_tool_use_id === undefined) &&
+          !isReplayedUserMessage(message) &&
+          Array.isArray(message.message.content) &&
+          !isDetachedToolResult(message.tool_use_result)
+        ) {
+          for (const block of message.message.content) {
+            if (block.type !== "tool_result") continue;
+            const activity = tools.get(block.tool_use_id);
+
+            if (activity)
+              await updateTool(
+                block.tool_use_id,
+                activity.toolName,
+                block.is_error ? "failed" : "completed",
+              );
+          }
         } else if (message.type === "result") {
+          const amount = (value: number | undefined): number | null =>
+            value !== undefined && Number.isFinite(value) && value >= 0 ? value : null;
+
+          await request.onUsage?.(
+            {
+              complete: message.subtype === "success" && !message.is_error,
+              costUsd: amount(message.total_cost_usd),
+              durationMs: amount(message.duration_ms),
+              apiDurationMs: amount(message.duration_api_ms),
+              models: Object.entries(message.modelUsage ?? {}).map(([model, usage]) => ({
+                model,
+                costUsd: amount(usage.costUSD),
+                inputTokens: amount(usage.inputTokens),
+                outputTokens: amount(usage.outputTokens),
+                cacheReadTokens: amount(usage.cacheReadInputTokens),
+                cacheWriteTokens: amount(usage.cacheCreationInputTokens),
+              })),
+            },
+            message.session_id || sessionId || request.resume,
+          );
+
           if (message.subtype !== "success")
             throw new Error(
               message.errors.join("\n") || "Claude Code could not complete this turn.",

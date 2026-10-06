@@ -1,0 +1,228 @@
+import { MessageScroller } from "@chef/ui/agentui/message-scroller";
+import { Button } from "@chef/ui/components/button";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
+const turns = [
+  "What should the first release include?",
+  "Start with the smallest workflow that still feels complete. Keep the conversation, its activity, and the next action together.",
+  "Include streaming and recovery states too.",
+  "The viewport should follow new content at the live edge. When a reader moves away, leave their reading position alone.",
+  "How should we present tool results?",
+  "Keep results close to the action that produced them. Show the actual output rather than inventing a summary or a successful result.",
+  "What about actions that need confirmation?",
+  "Pause the run, explain the impact, and ask before continuing. Keyboard navigation must leave every control reachable.",
+  "Can the transcript stay easy to navigate, including very long labels such as repository/workspaces/conversation/navigation/reader-owned-position?",
+  "Use the rail to jump between turns without losing your place. Returning to the last turn resumes following new output.",
+];
+
+function Conversation({ smooth = false, short = false }: { smooth?: boolean; short?: boolean }) {
+  const viewport = useRef<HTMLElement>(null);
+  const [chunks, setChunks] = useState(0);
+  const [following, setFollowing] = useState(true);
+  const [compact, setCompact] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [host] = useState(() => document.createElement("div"));
+  const parking = useRef<HTMLDivElement>(null);
+  const slot = useRef<HTMLDivElement>(null);
+  const messages = short ? turns.slice(0, 2) : turns;
+
+  useLayoutEffect(() => {
+    (hidden ? parking.current : slot.current)?.append(host);
+
+    return () => host.remove();
+  }, [hidden, host]);
+
+  return (
+    <div className="grid w-full max-w-xl gap-3">
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => setChunks((count) => count + 1)}>Deliver next chunk</Button>
+        <Button variant="outline" onClick={() => setCompact((value) => !value)}>
+          Resize transcript
+        </Button>
+        <Button variant="outline" onClick={() => setHidden((value) => !value)}>
+          {hidden ? "Show transcript" : "Hide transcript"}
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() =>
+            viewport.current?.scrollTo({ top: viewport.current.scrollHeight, behavior: "instant" })
+          }
+        >
+          Jump to latest
+        </Button>
+      </div>
+      <p role="status">{following ? "Following latest output" : "Reading earlier messages"}</p>
+      <div ref={parking} hidden inert />
+      <div ref={slot} />
+      {createPortal(
+        <MessageScroller
+          navigation="rail"
+          label="Conversation transcript"
+          smooth={smooth}
+          onFollowChange={setFollowing}
+          viewportRef={viewport}
+          className={compact ? "h-64" : "h-96"}
+          contentClassName="grid gap-6 p-4"
+          contentProps={{ "aria-label": "Messages" }}
+        >
+          {messages.map((text, index) => (
+            <article
+              key={text}
+              data-slot="message"
+              data-from={index % 2 === 0 ? "user" : "assistant"}
+              aria-label={`Message ${index + 1}`}
+              className="min-w-0 space-y-3 wrap-anywhere"
+            >
+              <p className="text-sm font-medium">{index % 2 === 0 ? "You" : "Assistant"}</p>
+              <p data-slot="message-content">{text}</p>
+              {index === messages.length - 1
+                ? Array.from({ length: chunks }, (_, chunk) => (
+                    <p key={chunk}>
+                      Received chunk {chunk + 1}. This new content increases the actual response
+                      height. The reader can keep reviewing an earlier turn while this response
+                      grows.
+                    </p>
+                  ))
+                : null}
+            </article>
+          ))}
+        </MessageScroller>,
+        host,
+      )}
+    </div>
+  );
+}
+
+const meta = {
+  title: "Agents/Message Scroller",
+  component: MessageScroller,
+  render: () => <Conversation />,
+} satisfies Meta<typeof MessageScroller>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+function distanceFromEnd(viewport: HTMLElement) {
+  return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+}
+
+export const ReaderOwnedScroll: Story = {
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    const rail = within(canvas.getByRole("navigation", { name: "Message navigation" }));
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+
+    const earlier = await rail.findByRole("button", { name: "Go to user message 5 of 10" });
+    earlier.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(earlier).toHaveFocus();
+    await waitFor(() => expect(earlier).toHaveAttribute("aria-current", "location"));
+    await expect(canvas.getByRole("status")).toHaveTextContent("Reading earlier messages");
+    const readingPosition = viewport.scrollTop;
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await waitFor(() => expect(canvas.getByText(/Received chunk 2\./)).toBeInTheDocument());
+    await expect(viewport.scrollTop).toBe(readingPosition);
+    await userEvent.click(canvas.getByRole("button", { name: "Resize transcript" }));
+    await expect(viewport.scrollTop).toBe(readingPosition);
+
+    const latest = rail.getByRole("button", { name: "Go to assistant message 10 of 10" });
+    latest.focus();
+    await userEvent.keyboard(" ");
+    await expect(latest).toHaveFocus();
+    await waitFor(() => expect(latest).toHaveAttribute("aria-current", "location"));
+    await expect(distanceFromEnd(viewport)).toBeLessThan(2);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+  },
+};
+
+export const ResizeAndRestore: Story = {
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+    await userEvent.click(canvas.getByRole("button", { name: "Resize transcript" }));
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+    await userEvent.click(canvas.getByRole("button", { name: "Hide transcript" }));
+    await expect(
+      canvas.queryByRole("region", { name: "Conversation transcript" }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Show transcript" }));
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+    const earlier = await canvas.findByRole("button", { name: "Go to user message 5 of 10" });
+    earlier.focus();
+    await userEvent.keyboard("{Enter}");
+    const readingPosition = viewport.scrollTop;
+    await expect(readingPosition).toBeGreaterThan(0);
+    await userEvent.click(canvas.getByRole("button", { name: "Hide transcript" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Show transcript" }));
+    await waitFor(() => expect(viewport.scrollTop).toBe(readingPosition));
+    await expect(canvas.getByRole("status")).toHaveTextContent("Reading earlier messages");
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await expect(viewport.scrollTop).toBe(readingPosition);
+  },
+};
+
+export const KeyboardWithSmoothDefault: Story = {
+  render: () => <Conversation smooth />,
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    const first = await canvas.findByRole("button", { name: "Go to user message 1 of 10" });
+    first.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(viewport.scrollTop).toBe(0);
+    await expect(first).toHaveFocus();
+    await expect(first).toHaveAttribute("aria-current", "location");
+    const last = canvas.getByRole("button", { name: "Go to assistant message 10 of 10" });
+    last.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(distanceFromEnd(viewport)).toBeLessThan(2);
+    await expect(last).toHaveFocus();
+  },
+};
+
+export const ShortTranscriptNavigation: Story = {
+  render: () => <Conversation short />,
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    const first = await canvas.findByRole("button", { name: "Go to user message 1 of 2" });
+    const latest = canvas.getByRole("button", { name: "Go to assistant message 2 of 2" });
+    await expect(viewport.scrollHeight - viewport.clientHeight).toBeLessThan(2);
+
+    first.focus();
+    await userEvent.keyboard(" ");
+    await expect(first).toHaveFocus();
+    await expect(viewport.scrollTop).toBe(0);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+
+    await userEvent.click(canvas.getByRole("button", { name: "Resize transcript" }));
+    await waitFor(() => expect(viewport.scrollHeight - viewport.clientHeight).toBeLessThan(2));
+    await expect(first).toBeVisible();
+    await expect(latest).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+    first.focus();
+    await userEvent.tab();
+    await expect(latest).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(viewport.scrollTop).toBe(0);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+
+    await userEvent.click(canvas.getByRole("button", { name: "Resize transcript" }));
+    first.focus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await waitFor(() => expect(canvas.getByText(/Received chunk 1\./)).toBeInTheDocument());
+    await expect(distanceFromEnd(viewport)).toBeLessThan(2);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+    await expect(first).toBeVisible();
+    await expect(latest).toBeVisible();
+  },
+};

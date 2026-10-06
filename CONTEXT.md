@@ -26,5 +26,8 @@ Un panneau de travail restaurable dans un Thread.
 **Run** :
 Une exécution d’agent ; un sous-agent est un Run lié à un Run parent.
 
+**Tool activity** :
+L’activité observée d’un appel d’outil appartenant à un Run, de sa préparation à son résultat lorsqu’il est connu. Elle décrit une opération réelle, distincte d’une tâche déléguée, de la préparation du Run et du raisonnement privé de l’agent.
+
 **Machine** :
 Une instance locale de Chef et ses capacités disponibles.

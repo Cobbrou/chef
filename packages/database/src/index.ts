@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   ConversationEvent,
+  defaultThreadLayout,
   DiffSession,
   ForgeHost,
   Machine,
@@ -15,6 +16,8 @@ import {
   Thread,
   ThreadId,
   ThreadLayout,
+  ThreadPane,
+  ThreadSplit,
   ThreadWorkspace,
 } from "@chef/domain";
 import { SqlClient } from "@effect/sql";
@@ -231,16 +234,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "harness_session_cwd"))
               yield* sql`ALTER TABLE threads ADD COLUMN harness_session_cwd TEXT`;
 
-            // Each Thread keeps its panel arrangement; existing Threads start with the default.
-            if (!threadColumnsNow.some((column) => column.name === "layout_panel")) {
-              yield* sql`ALTER TABLE threads ADD COLUMN layout_panel TEXT NOT NULL DEFAULT 'terminal'
-              CHECK (layout_panel IN ('terminal', 'changes'))`;
-
-              yield* sql`ALTER TABLE threads ADD COLUMN layout_size REAL NOT NULL DEFAULT 40
-              CHECK (layout_size BETWEEN 15 AND 85)`;
-
-              yield* sql`ALTER TABLE threads ADD COLUMN layout_repository_id TEXT REFERENCES repositories(id)`;
-            }
+            // The old fixed panel columns are migrated below, after Session repository repair.
 
             // One Git changes review per Thread workspace; terminal Sessions keep their own table.
             yield* sql`CREATE TABLE IF NOT EXISTS diff_sessions (
@@ -258,6 +252,130 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`UPDATE sessions SET repository_id = (
               SELECT repository_id FROM thread_workspaces WHERE thread_id = sessions.thread_id
             ) WHERE (SELECT COUNT(*) FROM thread_workspaces WHERE thread_id = sessions.thread_id) = 1`;
+            }
+
+            if (!threadColumnsNow.some((column) => column.name === "layout_json")) {
+              yield* sql.unsafe(
+                `ALTER TABLE threads ADD COLUMN layout_json TEXT NOT NULL DEFAULT '${JSON.stringify(defaultThreadLayout)}'`,
+              );
+
+              const legacyLayouts = threadColumnsNow.some(
+                (column) => column.name === "layout_panel",
+              )
+                ? yield* sql<{
+                    id: string;
+                    panel: string;
+                    size: number;
+                    repositoryId: string | null;
+                  }>`
+                    SELECT id, layout_panel AS panel, layout_size AS size,
+                      layout_repository_id AS repositoryId FROM threads`
+                : (yield* sql<{ id: string }>`SELECT id FROM threads`).map((thread) => ({
+                    ...thread,
+                    panel: "terminal",
+                    size: 40,
+                    repositoryId: null,
+                  }));
+
+              for (const legacy of legacyLayouts) {
+                const workspaces = yield* sql<{ repositoryId: string }>`
+                  SELECT repository_id AS repositoryId FROM thread_workspaces WHERE thread_id = ${legacy.id}`;
+
+                const repositoryId =
+                  legacy.repositoryId ??
+                  (workspaces.length === 1 ? workspaces[0]!.repositoryId : null);
+
+                const terminals = yield* sql<{ id: string; repositoryId: string | null }>`
+                  SELECT id, repository_id AS repositoryId FROM sessions WHERE thread_id = ${legacy.id} ORDER BY rowid`;
+
+                let selected: (typeof terminals)[number] | undefined;
+
+                for (const session of terminals)
+                  if (repositoryId !== null && session.repositoryId === repositoryId)
+                    selected = session;
+
+                const panes: ThreadLayout["panes"][number][] = [
+                  { id: "chat", kind: "chat", repositoryId: null, sessionId: null },
+                  {
+                    id: "terminal",
+                    kind: "terminal",
+                    repositoryId,
+                    sessionId: selected?.id ?? null,
+                  },
+                ];
+
+                // Older shells stay available in Reopen, not silently replaced by the latest shell.
+                for (const session of terminals)
+                  if (
+                    session.id !== selected?.id &&
+                    session.repositoryId !== null &&
+                    panes.length < 31
+                  )
+                    panes.push({
+                      id: session.id,
+                      kind: "terminal",
+                      repositoryId: session.repositoryId,
+                      sessionId: session.id,
+                    });
+
+                if (legacy.panel === "changes")
+                  panes.push({ id: "changes", kind: "changes", repositoryId, sessionId: null });
+
+                const layout: ThreadLayout = {
+                  rootId: "initial-split",
+                  panes,
+                  groups: panes.map((pane) => ({
+                    id: pane.id,
+                    tabIds: [pane.id],
+                    activeTabId: pane.id,
+                  })),
+                  splits: [
+                    {
+                      id: "initial-split",
+                      orientation: "vertical",
+                      first: "chat",
+                      second: legacy.panel === "changes" ? "changes" : "terminal",
+                      ratio: 100 - legacy.size,
+                    },
+                  ],
+                };
+
+                yield* sql`UPDATE threads SET layout_json = ${JSON.stringify(layout)} WHERE id = ${legacy.id}`;
+              }
+
+              if (threadColumnsNow.some((column) => column.name === "layout_panel")) {
+                yield* sql`ALTER TABLE threads DROP COLUMN layout_panel`;
+                yield* sql`ALTER TABLE threads DROP COLUMN layout_size`;
+                yield* sql`ALTER TABLE threads DROP COLUMN layout_repository_id`;
+              }
+            }
+
+            // Upgrade the former one-view-per-pane tree without replacing any Session or split.
+            const ungrouped = yield* sql<{ id: string; layout: string }>`
+              SELECT id, layout_json AS layout FROM threads
+              WHERE json_type(layout_json, '$.groups') IS NULL`;
+
+            for (const row of ungrouped) {
+              const previous = Schema.decodeUnknownSync(
+                Schema.parseJson(
+                  Schema.Struct({
+                    rootId: Schema.NullOr(Schema.String),
+                    panes: Schema.Array(ThreadPane),
+                    splits: Schema.Array(ThreadSplit),
+                  }),
+                ),
+              )(row.layout);
+
+              const layout = Schema.decodeUnknownSync(ThreadLayout)({
+                ...previous,
+                groups: previous.panes.map((pane) => ({
+                  id: pane.id,
+                  tabIds: [pane.id],
+                  activeTabId: pane.id,
+                })),
+              });
+
+              yield* sql`UPDATE threads SET layout_json = ${JSON.stringify(layout)} WHERE id = ${row.id}`;
             }
 
             yield* sql`CREATE TABLE IF NOT EXISTS terminal_events (
@@ -396,12 +514,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             name: string;
             mode: string;
             harnessId: string | null;
-            panel: string;
-            size: number;
-            layoutRepositoryId: string | null;
+            layout: string;
           }>`
-            SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
-              layout_panel AS panel, layout_size AS size, layout_repository_id AS layoutRepositoryId
+            SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId, layout_json AS layout
             FROM threads ORDER BY name, id`;
 
           const workspaces = yield* sql<{
@@ -437,10 +552,10 @@ export async function openDatabase(filename: string): Promise<Database> {
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
-              threads.map(({ panel, size, layoutRepositoryId, ...thread }) => ({
+              threads.map(({ layout, ...thread }) => ({
                 ...thread,
                 workspaces: byThread.get(thread.id) ?? [],
-                layout: { panel, size, repositoryId: layoutRepositoryId },
+                layout: Schema.decodeUnknownSync(Schema.parseJson(ThreadLayout))(layout),
               })),
             ),
             sessions: Schema.decodeUnknownSync(Schema.Array(Session))([
@@ -538,9 +653,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               if (create) {
-                yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id, layout_panel, layout_size)
+                yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id, layout_json)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
-                ${thread.layout.panel}, ${thread.layout.size})`;
+                ${JSON.stringify(thread.layout)})`;
 
                 yield* saveWorkspaces(thread);
               }
@@ -896,16 +1011,27 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              if (layout.repositoryId !== null) {
-                const workspaces = yield* sql`SELECT repository_id FROM thread_workspaces
-                  WHERE thread_id = ${threadId} AND repository_id = ${layout.repositoryId}`;
+              for (const pane of layout.panes) {
+                if (pane.repositoryId !== null) {
+                  const workspaces = yield* sql`SELECT repository_id FROM thread_workspaces
+                    WHERE thread_id = ${threadId} AND repository_id = ${pane.repositoryId}`;
 
-                if (workspaces.length === 0)
-                  return yield* Effect.fail(new Error("This Thread has no such workspace"));
+                  if (workspaces.length === 0)
+                    return yield* Effect.fail(new Error("This Thread has no such workspace"));
+                }
+
+                if (pane.sessionId !== null) {
+                  const sessions = yield* sql`SELECT id FROM sessions WHERE id = ${pane.sessionId}
+                    AND thread_id = ${threadId} AND repository_id = ${pane.repositoryId}`;
+
+                  if (sessions.length === 0)
+                    return yield* Effect.fail(
+                      new Error("This terminal Session does not belong to this Thread workspace"),
+                    );
+                }
               }
 
-              const updated = yield* sql`UPDATE threads SET layout_panel = ${layout.panel},
-                layout_size = ${layout.size}, layout_repository_id = ${layout.repositoryId}
+              const updated = yield* sql`UPDATE threads SET layout_json = ${JSON.stringify(layout)}
                 WHERE id = ${threadId} RETURNING id`;
 
               if (updated.length === 0)

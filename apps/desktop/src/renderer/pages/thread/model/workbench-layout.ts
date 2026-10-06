@@ -1,0 +1,89 @@
+import type { ThreadLayout, ThreadPane, ThreadSplit } from "@chef/domain";
+
+export type PanePlacement = "left" | "right" | "above" | "below";
+
+export function visiblePaneIds(layout: ThreadLayout): ReadonlySet<string> {
+  const visible = new Set<string>();
+  const splits = new Map(layout.splits.map((split) => [split.id, split]));
+  const visit = (id: string) => {
+    const split = splits.get(id);
+
+    if (split) {
+      visit(split.first);
+      visit(split.second);
+    } else visible.add(id);
+  };
+
+  if (layout.rootId) visit(layout.rootId);
+  return visible;
+}
+
+/** Collapse the vacated branch but retain the pane and its Session for reopening. */
+export function closePane(layout: ThreadLayout, paneId: string): ThreadLayout {
+  if (layout.rootId === paneId) return { ...layout, rootId: null };
+  const parent = layout.splits.find((split) => split.first === paneId || split.second === paneId);
+
+  if (!parent) return layout;
+  const sibling = parent.first === paneId ? parent.second : parent.first;
+
+  return {
+    ...layout,
+    rootId: layout.rootId === parent.id ? sibling : layout.rootId,
+    splits: layout.splits
+      .filter((split) => split.id !== parent.id)
+      .map((split) => ({
+        ...split,
+        first: split.first === parent.id ? sibling : split.first,
+        second: split.second === parent.id ? sibling : split.second,
+      })),
+  };
+}
+
+export function placePane(
+  input: ThreadLayout,
+  paneId: string,
+  targetId: string | null,
+  placement: PanePlacement,
+): ThreadLayout {
+  if (paneId === targetId) return input;
+  const layout = closePane(input, paneId);
+  const target = targetId ?? layout.rootId;
+
+  if (!target) return { ...layout, rootId: paneId };
+  const before = placement === "left" || placement === "above";
+  const split: ThreadSplit = {
+    id: crypto.randomUUID(),
+    orientation: placement === "left" || placement === "right" ? "horizontal" : "vertical",
+    first: before ? paneId : target,
+    second: before ? target : paneId,
+    ratio: 50,
+  };
+
+  return {
+    ...layout,
+    rootId: layout.rootId === target ? split.id : layout.rootId,
+    splits: [
+      ...layout.splits.map((node) => ({
+        ...node,
+        first: node.first === target ? split.id : node.first,
+        second: node.second === target ? split.id : node.second,
+      })),
+      split,
+    ],
+  };
+}
+
+export function paneTitle(pane: ThreadPane, panes: ThreadLayout["panes"]): string {
+  if (pane.kind === "chat") return "Chat";
+  const number =
+    panes.filter((item) => item.kind === pane.kind).findIndex((item) => item.id === pane.id) + 1;
+
+  return `${pane.kind === "terminal" ? "Terminal" : "Changes"} ${number}`;
+}
+
+export function groupTitle(layout: ThreadLayout, id: string): string {
+  const group = layout.groups.find((item) => item.id === id);
+  const tab = layout.panes.find((item) => item.id === group?.activeTabId);
+
+  return tab ? paneTitle(tab, layout.panes) : "New tab";
+}

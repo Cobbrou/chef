@@ -22,6 +22,17 @@ const sessionId = resume ?? randomUUID();
 const output = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+// Tests release each observable stream phase explicitly; elapsed time never advances it.
+async function released(phase) {
+  for (;;) {
+    try {
+      return await access(`${process.env.CHEF_FIXTURE_GATE}.${phase}`);
+    } catch {
+      await pause(20);
+    }
+  }
+}
+
 const record = async (value) => {
   if (process.env.CHEF_FIXTURE_LOG_FILE)
     await appendFile(process.env.CHEF_FIXTURE_LOG_FILE, JSON.stringify(value) + "\n");
@@ -32,8 +43,77 @@ await record({ kind: "spawn", arguments: args, pid: process.pid, sessionId });
 const pending = new Map();
 const delegation = { pending: new Map(), remaining: 0, results: [] };
 let currentMessage;
+const primaryApprovals = new Map();
 
-function result(text, structured, error = false) {
+function toolStream(event) {
+  output({
+    type: "stream_event",
+    uuid: randomUUID(),
+    session_id: sessionId,
+    parent_tool_use_id: null,
+    event,
+  });
+}
+
+function toolStart(id, name, index = 0) {
+  toolStream({
+    type: "content_block_start",
+    index,
+    content_block: { type: "tool_use", id, name, input: {} },
+  });
+}
+
+function toolInput(id, name, input, index = 0) {
+  const json = JSON.stringify(input);
+  const boundary = Math.floor(json.length / 2);
+
+  for (const partial_json of [json.slice(0, boundary), json.slice(boundary)])
+    toolStream({
+      type: "content_block_delta",
+      index,
+      delta: { type: "input_json_delta", partial_json },
+    });
+
+  toolStream({ type: "content_block_stop", index });
+  output({
+    type: "assistant",
+    uuid: randomUUID(),
+    session_id: sessionId,
+    parent_tool_use_id: null,
+    message: {
+      id: currentMessage,
+      type: "message",
+      role: "assistant",
+      model: "controlled-fixture",
+      content: [{ type: "tool_use", id, name, input }],
+      stop_reason: "tool_use",
+      stop_sequence: null,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    },
+  });
+}
+
+function toolResult(id, is_error = false) {
+  output({
+    type: "user",
+    uuid: randomUUID(),
+    session_id: sessionId,
+    parent_tool_use_id: null,
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: id,
+          content: "Private tool result must not be rendered",
+          is_error,
+        },
+      ],
+    },
+  });
+}
+
+function result(text, structured, error = false, usageReport) {
   output({
     type: "result",
     subtype: "success",
@@ -49,6 +129,7 @@ function result(text, structured, error = false) {
     total_cost_usd: 0,
     usage: { input_tokens: 0, output_tokens: 0 },
     modelUsage: {},
+    ...usageReport,
     permission_denials: [],
   });
 }
@@ -86,8 +167,8 @@ function startMessage() {
   });
 }
 
-async function complete(text) {
-  delta(text);
+async function complete(text, alreadyStreamed = false, usageReport) {
+  if (!alreadyStreamed) delta(text);
   output({
     type: "stream_event",
     uuid: randomUUID(),
@@ -114,7 +195,7 @@ async function complete(text) {
     },
   });
 
-  result(text);
+  result(text, undefined, false, usageReport);
 }
 
 async function user(message) {
@@ -170,6 +251,8 @@ async function user(message) {
   if (prompt.includes("CHEF_METADATA_REQUEST\n")) {
     const context = JSON.parse(prompt.split("CHEF_METADATA_REQUEST\n")[1]);
 
+    if (process.env.CHEF_FIXTURE_METADATA_GATE === "1") await released("metadata");
+
     if (context.prompt.includes("fixture:metadata-failure")) {
       result("Controlled metadata failure", undefined, true);
 
@@ -204,12 +287,70 @@ async function user(message) {
               : "fixture/" + randomUUID().slice(0, 8),
     }));
 
-    result("", { name: "Fixture conversation", repositories });
+    result(
+      "",
+      { name: "Fixture conversation", repositories },
+      false,
+      context.prompt.includes("fixture:usage-gated")
+        ? {
+            total_cost_usd: 0.25,
+            duration_ms: 200,
+            duration_api_ms: 100,
+            modelUsage: {
+              "claude-haiku-4-5-20251001": {
+                costUSD: 0.25,
+                inputTokens: 10,
+                outputTokens: 2,
+                cacheReadInputTokens: 3,
+                cacheCreationInputTokens: 4,
+              },
+            },
+          }
+        : undefined,
+    );
 
     return;
   }
 
   startMessage();
+
+  if (
+    process.env.CHEF_FIXTURE_FAILURE &&
+    prompt.endsWith(`\nUser prompt:\n${process.env.CHEF_FIXTURE_FAILURE_PROMPT}`)
+  ) {
+    await released("failure");
+    result(process.env.CHEF_FIXTURE_FAILURE, undefined, true);
+
+    return;
+  }
+
+  if (prompt.includes("fixture:usage-gated")) {
+    delta("Usage report pending.");
+    await released(resume ? "usage-resumed" : "usage-initial");
+    await complete("Usage report complete.", false, {
+      total_cost_usd: resume ? 1.75 : 0.75,
+      duration_ms: resume ? 600 : 400,
+      duration_api_ms: resume ? 450 : 250,
+      modelUsage: {
+        "claude-sonnet-4-5-20250929": {
+          costUSD: resume ? 1.75 : 0.75,
+          inputTokens: resume ? 100 : 60,
+          outputTokens: resume ? 40 : 20,
+          cacheReadInputTokens: resume ? 20 : 10,
+          cacheCreationInputTokens: resume ? 9 : 7,
+        },
+        // A reported model can have tokens without a usable cost; Chef must not invent zero.
+        "controlled-model-with-an-unreported-cost-and-a-long-native-name": {
+          inputTokens: 5,
+          outputTokens: 3,
+          cacheReadInputTokens: 1,
+          cacheCreationInputTokens: 0,
+        },
+      },
+    });
+
+    return;
+  }
 
   if (prompt.includes("fixture:failure")) {
     delta("Fixture partial answer. ");
@@ -234,8 +375,124 @@ async function user(message) {
     return;
   }
 
+  if (prompt.includes("fixture:primary-tools")) {
+    await released("primary-start");
+    toolStart("primary-read", "Read");
+    await released("primary-input");
+    toolInput("primary-read", "Read", {
+      file_path: "/workspace/src/main.ts",
+      private_token: "private-argument-not-for-activity",
+    });
+
+    await released("primary-result");
+    toolResult("primary-read");
+    const calls = [
+      ["primary-grep", "Grep", { pattern: "projectConversation", path: "/workspace/src" }],
+      [
+        "primary-bash",
+        "Bash",
+        { command: "bun run typecheck", description: "Check the desktop types" },
+      ],
+      [
+        "primary-edit",
+        "Edit",
+        {
+          file_path: "/workspace/src/main.ts",
+          old_string: "private-source-not-for-activity",
+          new_string: "updated",
+        },
+      ],
+      [
+        "primary-unknown",
+        "custom_workspace_probe",
+        { private_token: "private-argument-not-for-activity" },
+      ],
+    ];
+
+    for (const [index, [id, name, input]] of calls.entries()) {
+      toolStart(id, name, index + 1);
+      toolInput(id, name, input, index + 1);
+    }
+
+    // A native subagent carrier is not a tool of this primary Run.
+    output({
+      type: "assistant",
+      uuid: randomUUID(),
+      session_id: sessionId,
+      parent_tool_use_id: "native-child",
+      message: {
+        id: "child-message",
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "child-read",
+            name: "Read",
+            input: { file_path: "/private/child-only.ts" },
+          },
+        ],
+      },
+    });
+
+    await released("primary-rest");
+
+    for (const [id] of calls) toolResult(id, id === "primary-edit");
+    await released("primary-answer");
+    startMessage();
+    await complete("The primary response arrived after the tool results.");
+
+    return;
+  }
+
+  if (prompt.includes("fixture:primary-cancel")) {
+    toolStart("primary-cancel", "Bash");
+    toolInput("primary-cancel", "Bash", { command: "sleep 3600" });
+    const child = spawn("/bin/sh", ["-c", "sleep 3600 & wait"], {
+      detached: true,
+      stdio: "ignore",
+    });
+
+    if (process.env.CHEF_FIXTURE_PID_FILE)
+      await appendFile(
+        process.env.CHEF_FIXTURE_PID_FILE,
+        JSON.stringify({ root: process.pid, child: child.pid }) + "\n",
+      );
+
+    return;
+  }
+
+  if (prompt.includes("fixture:primary-approval")) {
+    const id = "primary-approval";
+    const input = { command: "printf approval-check", private_token: "private-approval-argument" };
+    toolStart(id, "Bash");
+    toolInput(id, "Bash", input);
+    const requestId = randomUUID();
+    primaryApprovals.set(requestId, id);
+    output({
+      type: "control_request",
+      request_id: requestId,
+      request: {
+        subtype: "can_use_tool",
+        tool_name: "Bash",
+        tool_use_id: id,
+        input,
+        permission_suggestions: [],
+      },
+    });
+
+    return;
+  }
+
   // A child run delegated by Chef: a short wait keeps it active for concurrency checks.
   if (prompt.includes("Delegated task:\n")) {
+    if (prompt.includes("fixture:child-error-gated")) {
+      delta("Child partial answer before failure.");
+      await released("child-error");
+      result("Controlled delegated execution failure", undefined, true);
+
+      return;
+    }
+
     // A working child that never finishes on its own: it streams, then holds a descendant in its
     // own process group that ignores SIGTERM and SIGHUP, as a stuck tool would.
     if (prompt.includes("fixture:child-hang")) {
@@ -285,16 +542,6 @@ async function user(message) {
     // A child that streams in phases, each released by the test's sentinel file
     // (`$CHEF_FIXTURE_GATE.<phase>`), never by elapsed time: it outlives a closed window.
     if (prompt.includes("fixture:child-gated")) {
-      const released = async (phase) => {
-        for (;;) {
-          try {
-            return await access(`${process.env.CHEF_FIXTURE_GATE}.${phase}`);
-          } catch {
-            await pause(20);
-          }
-        }
-      };
-
       startMessage();
       delta("before-close ");
       await released("closed");
@@ -333,6 +580,117 @@ async function user(message) {
         },
       });
     }
+
+    return;
+  }
+
+  if (prompt.includes("fixture:reveal-gated")) {
+    await released("reveal-start");
+    const opening =
+      "## A response in progress\n\n[Read the guide](https://example.invalid/guide)\n\n" +
+      "The first paragraph stays readable while the next part arrives.\n\nA second **stream";
+
+    delta(opening);
+    await released("reveal-next");
+    const next =
+      "ed paragraph** arrives.\n\nEntities &amp; escapes \\*literal\\* and café \u{1f469}\u{1f3fd}\u200d\u{1f4bb} remain intact.\n\n" +
+      '```ts\nconst answer = "ready";\n';
+
+    delta(next);
+    await released("reveal-finish");
+    const ending = "return answer;\n```\n\nThe final received sentence must remain readable.";
+    delta(ending);
+
+    if (prompt.includes("fixture:reveal-error")) {
+      result("Controlled reveal failure", undefined, true);
+    } else if (!prompt.includes("fixture:reveal-cancel")) {
+      await complete(opening + next + ending, true);
+    }
+
+    return;
+  }
+
+  if (prompt.includes("fixture:markdown-gated")) {
+    const opening = [
+      "# Release checklist",
+      "",
+      "A **reviewed** answer with `inlineCode`.",
+      "",
+      "- Preserve the draft",
+      "- Review the approval",
+      "",
+      "1. Read the response",
+      "2. Send a follow-up",
+      "",
+      "```ts",
+      'const release = "safe";',
+      "",
+    ].join("\n");
+
+    delta(opening);
+    await released("markdown");
+    const ending = [
+      "return release;",
+      `// ${"long-code-boundary-".repeat(24)}`,
+      "```",
+      "",
+      "| Check | Result |",
+      "| --- | --- |",
+      "| Markdown | Passed |",
+      "| Replay | Durable |",
+      "",
+      "[HTTPS guide](https://chef-markdown.invalid/guide)",
+      "[HTTP guide](http://chef-markdown.invalid/guide)",
+      "[Email reviewer](mailto:reviewer@example.invalid)",
+      "",
+      "[Unsafe script](javascript:alert%281%29)",
+      "[Unsafe data](data:text/html,unsafe)",
+      "[Local file](file:///etc/passwd)",
+      "[Relative path](/private)",
+      "",
+      "![Remote diagram](https://chef-markdown.invalid/remote.png)",
+      "",
+      '<div><button>Injected HTML control</button><img src="https://chef-markdown.invalid/raw.png"></div>',
+      "",
+      "<script>globalThis.chefMarkdownInjected = true</script>",
+      "",
+      "Formatted answer complete.",
+    ].join("\n");
+
+    delta(ending);
+    await complete(opening + ending, true);
+
+    return;
+  }
+
+  if (prompt.includes("fixture:live-edge-gated")) {
+    const paragraphs = (prefix, count) =>
+      Array.from(
+        { length: count },
+        (_, index) => `${prefix} paragraph ${index}: durable streamed content for the reader.\n\n`,
+      ).join("");
+
+    let text = "## Reading position\n\n" + paragraphs("Initial", 36);
+    delta(text);
+
+    for (const phase of [
+      "keyboard",
+      "following",
+      "scroll",
+      "hidden-reader",
+      "resize",
+      "hidden-follow",
+    ]) {
+      await released(phase);
+      const next = paragraphs(phase, 12) + `Latest ${phase} boundary.\n\n`;
+      text += next;
+      delta(next);
+    }
+
+    await released("done");
+    text += "Live edge complete.";
+    delta("Live edge complete.");
+    await complete(text, true);
 
     return;
   }
@@ -418,6 +776,18 @@ for await (const line of input) {
   } else if (message.type === "user") await user(message);
   else if (message.type === "control_response") {
     const requestId = message.response.request_id;
+    const primaryCall = primaryApprovals.get(requestId);
+
+    if (primaryCall) {
+      primaryApprovals.delete(requestId);
+      const denied = message.response.response?.behavior !== "allow";
+      toolResult(primaryCall, denied);
+      startMessage();
+      await complete(denied ? "The requested tool was denied." : "The requested tool was allowed.");
+
+      continue;
+    }
+
     const step = delegation.pending.get(requestId);
 
     if (step) {

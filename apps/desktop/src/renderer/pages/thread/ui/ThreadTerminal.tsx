@@ -1,116 +1,48 @@
-import type { TerminalSession, Thread } from "@chef/domain";
+import type { TerminalSession } from "@chef/domain";
 import { terminalInputLimit } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { desktop, userMessage, useDesktopState } from "../../../shared/api";
+import { desktop, userMessage } from "../../../shared/api";
 import { connectTerminal, type TerminalConnection } from "../model/terminal-stream";
 
 import "@xterm/xterm/css/xterm.css";
 
-/** The terminal of the workspace the Thread's panels show, with its latest Session if any. */
-export function ThreadTerminals({
-  thread,
-  repositoryId,
-  sessions,
-}: {
-  thread: Thread;
-  repositoryId: string | undefined;
-  sessions: ReadonlyArray<TerminalSession>;
-}) {
-  const session = sessions.findLast(
-    (item) =>
-      item.repositoryId === repositoryId || (thread.workspaces.length === 1 && !item.repositoryId),
-  );
-
-  return repositoryId ? (
-    <ThreadTerminal
-      key={`${thread.id}:${repositoryId}`}
-      threadId={thread.id}
-      repositoryId={repositoryId}
-      session={session}
-    />
-  ) : (
-    <p className="text-sm text-muted-foreground">
-      {thread.workspaces.length === 0
-        ? "This thread has no prepared workspace. A terminal needs a Repository workspace."
-        : "Choose an available workspace before opening a terminal."}
-    </p>
-  );
-}
-
-function ThreadTerminal({
-  threadId,
-  repositoryId,
+/** One explicitly bound Session; pane navigation never chooses a workspace's latest shell. */
+export function ThreadTerminal({
   session,
+  opening,
+  onOpen,
 }: {
-  threadId: string;
-  repositoryId: string;
   session?: TerminalSession;
+  opening: boolean;
+  onOpen(): void;
 }) {
-  const { refresh } = useDesktopState();
-  const [opening, setOpening] = useState(false);
-  const [error, setError] = useState<string>();
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  async function open() {
-    setOpening(true);
-    setError(undefined);
-
-    try {
-      await desktop.openTerminal({
-        type: "open-terminal",
-        threadId,
-        repositoryId,
-        cols: 80,
-        rows: 24,
-      });
-
-      // Identity comes from the authoritative snapshot, never a renderer-only panel.
-      if (mounted.current) await refresh();
-    } catch (cause) {
-      if (mounted.current) setError(userMessage(cause));
-    } finally {
-      if (mounted.current) setOpening(false);
-    }
-  }
-
   return (
-    <section aria-label="Terminal" tabIndex={-1} className="min-w-0 space-y-3">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">Terminal</h2>
-        {!session && (
-          <Button type="button" variant="outline" disabled={opening} onClick={() => void open()}>
+    <section
+      aria-label="Terminal"
+      tabIndex={-1}
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
+    >
+      {!session && (
+        <>
+          <Button type="button" variant="outline" disabled={opening} onClick={onOpen}>
             {opening ? "Opening terminal…" : "Open terminal"}
           </Button>
-        )}
-      </header>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+          <p className="text-sm text-muted-foreground">
+            Open an independent shell in this workspace. Closing its pane keeps it running.
+          </p>
+        </>
       )}
-      {session ? (
+      {session && (
         <TerminalView
           key={`${session.id}:${session.executionId}`}
           session={session}
           opening={opening}
-          onOpen={() => void open()}
+          onOpen={onOpen}
         />
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          Open a shell in this thread’s workspace. It keeps running when you leave this page.
-        </p>
       )}
     </section>
   );
@@ -340,7 +272,11 @@ function TerminalView({
   }
 
   return (
-    <div data-session-id={session.id} data-execution-id={session.executionId} className="space-y-3">
+    <div
+      data-session-id={session.id}
+      data-execution-id={session.executionId}
+      className="flex min-h-0 flex-1 flex-col gap-3"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p role="status" className="text-sm text-muted-foreground">
           {status.status === "running"
@@ -380,7 +316,7 @@ function TerminalView({
       )}
       <div
         ref={host}
-        className="h-96 min-h-64 min-w-0 overflow-hidden rounded-md border bg-background p-2 text-foreground"
+        className="min-h-32 min-w-0 flex-1 overflow-hidden rounded-md border bg-background p-2 text-foreground"
       />
       <p id={keyboardHintId} className="text-xs text-muted-foreground">
         Press Shift+Escape to leave terminal input and focus its controls. Tab and Escape go to the

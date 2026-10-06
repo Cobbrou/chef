@@ -1,0 +1,145 @@
+{
+  "retrieved": "2026-10-06",
+  "license": "MIT (official component documentation metadata)",
+  "registry": [
+    {
+      "url": "https://www.agentui.pro/r/message-scroller.json",
+      "sha256": "b33f6c4e78cd9dad264cc1622ce5892e469ee0a9aa634e2c558dfd7c544310d9",
+      "files": [
+        "components/agents/message-scroller.tsx",
+        "components/motion/preview-rail.tsx",
+        "lib/utils.ts",
+        "lib/ease.ts",
+        "lib/hooks/use-dismiss.ts",
+        "lib/hooks/use-hover-gesture.ts",
+        "lib/hooks/use-tap-gesture.ts",
+        "lib/touch.ts"
+      ]
+    },
+    {
+      "url": "https://www.agentui.pro/r/streaming-response.json",
+      "sha256": "2b5aeab23e34637428f06124fe787a085c00526464b24d6177cb6a4b45ee16e6",
+      "files": [
+        "components/agents/streaming-response.tsx",
+        "components/agents/agent-disclosure.tsx",
+        "components/agents/citations.tsx",
+        "lib/ease.ts",
+        "lib/utils.ts",
+        "lib/hooks/use-favicon.ts",
+        "lib/favicon.ts"
+      ]
+    },
+    {
+      "url": "https://www.agentui.pro/r/agent-activity.json",
+      "sha256": "6fad2e59ab963521e6f81f28b2256feca98606ef8f19c9726d21ff636279c1ac",
+      "files": [
+        "components/agents/agent-activity/index.tsx",
+        "components/agents/agent-activity/activity-row.tsx",
+        "components/agents/agent-activity/types.ts",
+        "components/agents/agent-disclosure.tsx",
+        "components/agents/loading-states/thinking-shimmer.tsx",
+        "lib/ease.ts",
+        "lib/utils.ts",
+        "components/motion/text-shimmer.tsx",
+        "lib/text-shimmer.ts"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "components/agents/message-scroller.tsx",
+      "sha256": "0efe5aeb572075d5e00defd0a64d7ff80e6e27bdd1e60f9238d5f35f824c8af1",
+      "local": "src/components/agentui/components/agents/message-scroller.tsx"
+    },
+    {
+      "path": "components/motion/preview-rail.tsx",
+      "sha256": "1f95783020d5f0e8401acbd73985fe11223f6e4164d3486ec364f0bb75d290b4",
+      "local": "src/components/agentui/components/motion/preview-rail.tsx"
+    },
+    {
+      "path": "lib/hooks/use-dismiss.ts",
+      "sha256": "af14b2fed0bf0e79a7ad3d3890ca6b5d0d1ffce9f7e289dc5840a34c16fabedd",
+      "local": "src/components/agentui/lib/hooks/use-dismiss.ts"
+    },
+    {
+      "path": "lib/hooks/use-hover-gesture.ts",
+      "sha256": "d381531c81668faf22cada58671451f4e7b53cf8d8718d6768e485139810755d",
+      "local": "src/components/agentui/lib/hooks/use-hover-gesture.ts"
+    },
+    {
+      "path": "lib/hooks/use-tap-gesture.ts",
+      "sha256": "b91954bf9f1cdc1771b2a6eac815d2f4e2493cb2cde5f508b2d96509dd71aeee",
+      "local": "src/components/agentui/lib/hooks/use-tap-gesture.ts"
+    },
+    {
+      "path": "lib/touch.ts",
+      "sha256": "f2a15c243c86c8bd1abb6e2e65a423b3a4c45cc1d797ebd83997f21cd1beadb9",
+      "local": "src/components/agentui/lib/touch.ts"
+    },
+    {
+      "path": "components/agents/streaming-response.tsx",
+      "sha256": "a37ff41ef18f9d9faf7947e64a041aff2a05472692f3dd3cbec9815bc8a7b7b9",
+      "local": "src/components/agentui/components/agents/streaming-response.tsx"
+    },
+    {
+      "path": "components/agents/agent-disclosure.tsx",
+      "sha256": "5113ab48b4ff542edda92ace14d0c4de89e3e3f06fca9e354b133fec93ce4265",
+      "local": "src/components/agentui/components/agents/agent-disclosure.tsx"
+    },
+    {
+      "path": "components/agents/citations.tsx",
+      "sha256": "40a2ef16b21cbd4049a26760fbb51538c378462486f5a32db07fb0245751bf92",
+      "local": "src/components/agentui/components/agents/citations.tsx"
+    },
+    {
+      "path": "lib/ease.ts",
+      "sha256": "bdfa2814cffaa4d974a5fc8614868ddb89e0310a0ead9e7105f2e8132b219ff3",
+      "local": "src/components/agentui/lib/ease.ts"
+    },
+    {
+      "path": "lib/utils.ts",
+      "sha256": "7c8c3dfc0cdd370d44932828eb067ef771c8fe7996693221d5d4b90af6d54f2d",
+      "local": "existing cn package"
+    },
+    {
+      "path": "lib/hooks/use-favicon.ts",
+      "sha256": "9bebff4e7a510e0936d02c60a2c0590f370e3aeb4c6b10d8a385eb85054ec7fb",
+      "local": "src/components/agentui/lib/hooks/use-favicon.ts"
+    },
+    {
+      "path": "lib/favicon.ts",
+      "sha256": "ffdf23b912e14c58113ca7b4749230ffe2f15594fa21811efa338f05683bce27",
+      "local": "src/components/agentui/lib/favicon.ts"
+    },
+    {
+      "path": "components/agents/agent-activity/index.tsx",
+      "sha256": "a595fb1c03c1ec324ce1ae210c20f4824736c41b49debc3bbc352e334a41aa6c",
+      "local": "src/components/agentui/components/agents/agent-activity/index.tsx"
+    },
+    {
+      "path": "components/agents/agent-activity/activity-row.tsx",
+      "sha256": "81eca79e4a921ab1862ff930a4177ba9098bb9f83b7356196cc1094dca2fa511",
+      "local": "src/components/agentui/components/agents/agent-activity/activity-row.tsx"
+    },
+    {
+      "path": "components/agents/agent-activity/types.ts",
+      "sha256": "4e0038a255aead2d9d6aaf9dd9544346570d099928e7d361149ee8ab17ae39d3",
+      "local": "src/components/agentui/components/agents/agent-activity/types.ts"
+    },
+    {
+      "path": "components/agents/loading-states/thinking-shimmer.tsx",
+      "sha256": "2879bd5fd406c014610be6f304bb4b71e1aac0ac6eec531de4cd3eba4827b7bf",
+      "local": "src/components/agentui/components/agents/loading-states/thinking-shimmer.tsx"
+    },
+    {
+      "path": "components/motion/text-shimmer.tsx",
+      "sha256": "a8ae8ca2966009a4c9d14085985cb2e571af1b5c75e8e64cb1f4dd99f3fb3236",
+      "local": "src/components/agentui/components/motion/text-shimmer.tsx"
+    },
+    {
+      "path": "lib/text-shimmer.ts",
+      "sha256": "03aa05316b2378b86b8a09b594085a7b1ee38bbba33ea8ad405b539afe54564f",
+      "local": "src/components/agentui/lib/text-shimmer.ts"
+    }
+  ]
+}

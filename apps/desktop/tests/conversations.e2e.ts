@@ -2,10 +2,389 @@ import { execFileSync } from "node:child_process";
 import { mkdir, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
+import {
+  expectNoPaneScrollAbove,
+  expectReachableWithoutScrolling,
+  withDesktop,
+} from "./desktop-fixture";
+
+type Desktop = Parameters<Parameters<typeof withDesktop>[0]>[0];
+
+async function openControlledConversation(
+  desktop: Desktop,
+  prompt: string,
+  environment: Record<string, string> = {},
+) {
+  const fixture = await installClaudeFixture(desktop.directory);
+  await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+  const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+  const gate = path.join(desktop.directory, "conversation-gate");
+  const launchEnvironment = {
+    PATH: fixture.binDirectory,
+    CHEF_NODE_EXECUTABLE: process.execPath,
+    CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+    CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    CHEF_FIXTURE_GATE: gate,
+    ...environment,
+  };
+
+  const window = await desktop.launch(launchEnvironment);
+
+  await window.emulateMedia({ reducedMotion: "reduce" });
+  const project = await window.evaluate(() =>
+    globalThis.window.chef.request({
+      type: "create-project",
+      name: "Controlled conversation",
+      sources: [],
+    }),
+  );
+
+  if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+  await window.getByRole("link", { name: "New thread", exact: true }).click();
+  const harness = window.getByRole("combobox", { name: "Harness", exact: true });
+
+  await expect(harness).toContainText("Claude");
+
+  await harness.click();
+  await window.getByRole("option", { name: /^Claude/ }).click();
+  await window.getByLabel("Prompt", { exact: true }).fill(prompt);
+  await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+  return { window, gate, launchEnvironment };
+}
+
+async function expectReachable(control: Locator) {
+  await control.scrollIntoViewIfNeeded();
+
+  await expect(control).toBeInViewport();
+  await expect
+    .poll(() =>
+      control.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+        );
+
+        return (
+          rect.left >= 0 &&
+          rect.right <= innerWidth &&
+          rect.top >= 0 &&
+          rect.bottom <= innerHeight &&
+          !!hit &&
+          element.contains(hit)
+        );
+      }),
+    )
+    .toBe(true);
+}
+
+test("controlled long Run failure preserves raw details, drafts, history recovery, and readable bubbles", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const originalError = [
+      "OAuth token refresh failed: invalid_grant (HTTP 401).",
+      "Request ID: controlled-request-4c58; provider: Claude; endpoint: https://auth.example.invalid/oauth/token",
+      "The refresh token has expired or been revoked. Reauthenticate with `claude auth login`.",
+      "",
+      ...Array.from(
+        { length: 18 },
+        (_, index) =>
+          `    at refreshCredential${index} (/controlled/sdk/auth/token-refresh.ts:${index + 40}:17)`,
+      ),
+      "Caused by: credential_exchange_rejected; retry-after: none",
+      "Diagnostic boundary: " + "credential-refresh-boundary-".repeat(16),
+    ].join("\n");
+
+    const { window, gate } = await openControlledConversation(desktop, "Hi", {
+      CHEF_FIXTURE_FAILURE_PROMPT: "Hi",
+      CHEF_FIXTURE_FAILURE: originalError,
+    });
+
+    const conversation = window.getByRole("region", { name: "Thread conversation", exact: true });
+    const draft = window.getByLabel("Message", { exact: true });
+    const send = window.getByRole("button", { name: "Send message", exact: true });
+    const issue = conversation.getByRole("alert");
+    const disclosure = conversation.getByText("Error details", { exact: true });
+    const technical = conversation.getByRole("region", {
+      name: "Technical error details",
+      exact: true,
+    });
+
+    const proof = (name: string) =>
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
+
+    await expect(
+      conversation.getByRole("article", { name: "You message", exact: true }),
+    ).toContainText("Hi");
+
+    await draft.fill("Keep this follow-up draft.");
+    await writeFile(`${gate}.failure`, "");
+
+    await expect(
+      issue.getByRole("heading", { name: "Response failed", exact: true }),
+    ).toBeVisible();
+
+    await expect(issue).toHaveCount(1);
+    await expect(technical).not.toBeVisible();
+    await expect(draft).toHaveValue("Keep this follow-up draft.");
+    await expect(send).toBeEnabled();
+    await expect(
+      conversation.getByRole("link", { name: "Controlled conversation", exact: true }),
+    ).toHaveCount(0);
+
+    await expect(conversation.getByText(/ · claude · /)).toHaveCount(0);
+
+    await desktop.screenshot(proof("failure-collapsed-short-message.png"));
+
+    await disclosure.focus();
+    await disclosure.press("Enter");
+
+    await expect(technical).toBeVisible();
+    expect(await technical.textContent()).toBe(originalError);
+
+    await disclosure.press("Tab");
+
+    await expect(technical).toBeFocused();
+
+    await technical.press("End");
+
+    await expect
+      .poll(() =>
+        technical.evaluate(
+          (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
+        ),
+      )
+      .toBeLessThan(2);
+
+    await technical.press("Home");
+    await desktop.screenshot(proof("failure-expanded-original-details.png"));
+    await disclosure.focus();
+    await disclosure.press("Space");
+
+    await expect(technical).not.toBeVisible();
+    await expect(draft).toHaveValue("Keep this follow-up draft.");
+
+    const threadRoute = await window.evaluate(() => location.hash);
+
+    for (const theme of ["Light", "Dark"]) {
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Appearance", exact: true }).click();
+      await window
+        .getByRole("group", { name: "Color theme" })
+        .getByRole("button", { name: theme, exact: true })
+        .click();
+
+      await window.evaluate((route) => {
+        location.hash = route;
+      }, threadRoute);
+
+      await expect(
+        issue.getByRole("heading", { name: "Response failed", exact: true }),
+      ).toBeVisible();
+
+      await desktop.screenshot(proof(`failure-collapsed-${theme.toLowerCase()}.png`));
+      await disclosure.focus();
+      await disclosure.press("Enter");
+
+      expect(await technical.textContent()).toBe(originalError);
+
+      await desktop.screenshot(proof(`failure-expanded-${theme.toLowerCase()}.png`));
+      await disclosure.press("Space");
+    }
+
+    for (const viewport of [
+      { width: 720, height: 600, zoom: 1, name: "narrow" },
+      { width: 1280, height: 900, zoom: 2, name: "200-percent" },
+    ]) {
+      await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+      await expectReachable(disclosure);
+      await expectReachable(draft);
+      await expectReachable(send);
+      await desktop.screenshot(proof(`failure-collapsed-${viewport.name}.png`));
+      await disclosure.focus();
+      await disclosure.press("Enter");
+      await expectReachable(technical);
+      await technical.focus();
+      await technical.press("End");
+
+      await expect
+        .poll(() =>
+          technical.evaluate(
+            (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
+          ),
+        )
+        .toBeLessThan(2);
+
+      await expect
+        .poll(() =>
+          conversation.evaluate((element) => ({
+            page: document.documentElement.scrollWidth <= innerWidth,
+            conversation: element.scrollWidth <= element.clientWidth,
+          })),
+        )
+        .toEqual({ page: true, conversation: true });
+
+      await desktop.screenshot(proof(`failure-expanded-${viewport.name}.png`));
+      await disclosure.focus();
+      await disclosure.press("Space");
+    }
+
+    await desktop.resize(1280, 900);
+    await window.reload();
+
+    await expect(
+      issue.getByRole("heading", { name: "Response failed", exact: true }),
+    ).toBeVisible();
+
+    await expect(technical).not.toBeVisible();
+
+    await disclosure.press("Enter");
+
+    expect(await technical.textContent()).toBe(originalError);
+
+    const threadId = threadRoute.split("/").at(-1)!;
+    const database = path.join(desktop.dataDirectory, "chef.sqlite");
+    const missing = execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      import { DatabaseSync } from "node:sqlite";
+      const db = new DatabaseSync(process.argv[1]);
+      const row = db.prepare("DELETE FROM conversation_events WHERE thread_id = ? AND sequence = 2 RETURNING *").get(process.argv[2]);
+      db.close();
+      process.stdout.write(JSON.stringify(row));
+    `,
+        database,
+        threadId,
+      ],
+      { encoding: "utf8" },
+    );
+
+    await window.reload();
+
+    await expect(
+      issue.getByRole("heading", { name: "Conversation history unavailable", exact: true }),
+    ).toBeVisible();
+
+    await expect(issue).toHaveCount(1);
+    await expect(send).toBeDisabled();
+    await expect(draft).toBeDisabled();
+
+    await disclosure.press("Enter");
+
+    await expect(technical).toContainText("Conversation history is incomplete");
+
+    execFileSync(process.execPath, [
+      "--input-type=module",
+      "-e",
+      `
+      import { DatabaseSync } from "node:sqlite";
+      const db = new DatabaseSync(process.argv[1]);
+      const row = JSON.parse(process.argv[2]);
+      db.prepare("INSERT INTO conversation_events (thread_id, run_id, sequence, event) VALUES (?, ?, ?, ?)").run(row.thread_id, row.run_id, row.sequence, row.event);
+      db.close();
+    `,
+      database,
+      missing,
+    ]);
+
+    await conversation.getByRole("button", { name: "Retry history", exact: true }).click();
+
+    await expect(
+      issue.getByRole("heading", { name: "Response failed", exact: true }),
+    ).toBeVisible();
+
+    await expect(draft).toBeEnabled();
+    await expect(
+      conversation.getByRole("article", { name: "You message", exact: true }),
+    ).toHaveCount(1);
+
+    await draft.fill("Continue after restoring history.");
+
+    await expect(send).toBeEnabled();
+
+    await desktop.resize(1280, 900, 2);
+    await expectReachable(send);
+    await send.click();
+
+    await expect(
+      conversation.getByRole("article", { name: "claude message", exact: true }).last(),
+    ).toContainText("Fixture resumed reply.");
+
+    await expect(issue).toHaveCount(0);
+    await expect(draft).toHaveValue("");
+
+    await desktop.screenshot(proof("recovered-follow-up-200-percent.png"));
+
+    const longPrompt =
+      "Review the failure details without changing credentials. ".repeat(12) +
+      "Unbroken diagnostic reference: " +
+      "reference-boundary-".repeat(20);
+
+    await draft.fill(longPrompt);
+    await send.click();
+
+    await expect(
+      conversation.getByRole("article", { name: "You message", exact: true }).last(),
+    ).toContainText(longPrompt);
+
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
+
+    for (const viewport of [
+      { width: 1280, height: 900, zoom: 2, name: "200-percent" },
+      { width: 720, height: 600, zoom: 1, name: "narrow" },
+    ]) {
+      await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+      const message = conversation
+        .getByRole("article", { name: "You message", exact: true })
+        .last();
+
+      await message.scrollIntoViewIfNeeded();
+
+      expect(await message.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      );
+
+      await expectReachable(draft);
+      await expectReachable(send);
+      await desktop.screenshot(proof(`long-user-message-${viewport.name}.png`));
+    }
+
+    await desktop.resize(1280, 900);
+    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await window.getByRole("link", { name: "Appearance", exact: true }).click();
+    await window
+      .getByRole("group", { name: "Color theme" })
+      .getByRole("button", { name: "Light", exact: true })
+      .click();
+
+    await window.evaluate((route) => {
+      location.hash = route;
+    }, threadRoute);
+
+    await expect(
+      conversation.getByRole("article", { name: "You message", exact: true }).last(),
+    ).toContainText(longPrompt);
+
+    await desktop.resize(720, 600);
+    await conversation
+      .getByRole("article", { name: "You message", exact: true })
+      .last()
+      .scrollIntoViewIfNeeded();
+
+    await desktop.screenshot(proof("long-user-message-light-narrow.png"));
+  });
+});
 
 test("New Thread uses prompt mentions, preserves unavailable-harness drafts, and supports an empty Project", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
@@ -363,7 +742,12 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     expect(thread.harnessId).toBe("claude");
     expect(thread.workspaces).toEqual([]);
 
-    await window.getByRole("tab", { name: "Terminal", exact: true }).click();
+    await window.getByRole("button", { name: "Add pane", exact: true }).click();
+    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+
+    await expect(
+      window.getByRole("region", { name: "Terminal 1 pane", exact: true }),
+    ).toBeVisible();
 
     await expect(window.getByRole("button", { name: "Open terminal", exact: true })).toHaveCount(0);
     await expect(
@@ -419,5 +803,1593 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }).last(),
     ).toHaveText(transcript ?? "");
+  });
+});
+
+test("Thread usage preserves reported model costs across resume and exposes optional metrics by keyboard at narrow widths", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { window, gate } = await openControlledConversation(
+      desktop,
+      "fixture:no-repositories fixture:usage-gated",
+    );
+
+    const trigger = window.getByRole("button", { name: /^Thread usage:/ });
+    const popup = window.getByRole("dialog", { name: "Thread usage", exact: true });
+    const moreInfo = popup.getByRole("button", { name: "More info", exact: true });
+    const total = popup.locator("p").filter({ hasText: /^\$[\d,.]+$/ });
+    const modelCost = (model: string) =>
+      popup
+        .locator("dl > div")
+        .filter({ has: window.getByText(model, { exact: true }) })
+        .locator("dd");
+
+    const expectUsd = async (amount: Locator, expected: number) => {
+      await expect(amount).toBeVisible();
+      await expect
+        .poll(async () => {
+          const match = (await amount.innerText()).match(/\$([\d,]+(?:\.\d+)?)/);
+
+          return match ? Number(match[1]!.replaceAll(",", "")) : null;
+        })
+        .toBe(expected);
+    };
+
+    const metrics = [
+      "Input tokens",
+      "Output tokens",
+      "Cache read tokens",
+      "Cache write tokens",
+      "Query duration",
+      "API duration",
+    ];
+
+    const expectCollapsed = async () => {
+      await expect(moreInfo).toHaveAttribute("aria-expanded", "false");
+
+      for (const metric of metrics) {
+        await expect(popup.getByText(metric, { exact: true })).not.toBeVisible();
+      }
+    };
+
+    const expectMetrics = async (tokens: number[]) => {
+      await expect(moreInfo).toHaveAttribute("aria-expanded", "true");
+
+      for (const [index, metric] of metrics.entries()) {
+        const row = popup
+          .locator("dl > div")
+          .filter({ has: window.getByText(metric, { exact: true }) });
+
+        await expect(row.locator("dt")).toBeVisible();
+
+        if (index < tokens.length) {
+          await expect
+            .poll(async () => Number((await row.locator("dd").innerText()).replaceAll(",", "")))
+            .toBe(tokens[index]);
+        }
+      }
+    };
+
+    const expectPopupFits = async () => {
+      await expect
+        .poll(() =>
+          popup.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+
+            return (
+              rect.left >= 0 &&
+              rect.right <= innerWidth &&
+              element.scrollWidth <= element.clientWidth &&
+              Array.from(element.querySelectorAll("*")).every(
+                (child) =>
+                  !(child instanceof HTMLElement) || child.scrollWidth <= child.clientWidth,
+              )
+            );
+          }),
+        )
+        .toBe(true);
+
+      await expectReachable(moreInfo);
+    };
+
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }),
+    ).toContainText("Usage report pending.");
+
+    await trigger.click();
+    await expectCollapsed();
+    await expectUsd(total, 0.25);
+    await expectUsd(modelCost("claude-haiku-4-5-20251001"), 0.25);
+
+    await expect(popup.getByText("Partial", { exact: true }).first()).toBeVisible();
+
+    await writeFile(`${gate}.usage-initial`, "");
+
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
+
+    await expectUsd(total, 1);
+    await expectUsd(modelCost("claude-haiku-4-5-20251001"), 0.25);
+    await expectUsd(modelCost("claude-sonnet-4-5-20250929"), 0.75);
+
+    const unknown = modelCost("controlled-model-with-an-unreported-cost-and-a-long-native-name");
+
+    await expect(unknown).toHaveText(/^Unavailable$/i);
+    await expect(unknown).toBeVisible();
+
+    await expectCollapsed();
+    await expectPopupFits();
+    await desktop.screenshot(test.info().outputPath("thread-usage-collapsed.png"));
+    await moreInfo.focus();
+    await moreInfo.press("Enter");
+    await expectMetrics([75, 25, 14, 11]);
+    await expectPopupFits();
+    await desktop.screenshot(test.info().outputPath("thread-usage-expanded.png"));
+    await moreInfo.press("Space");
+    await expectCollapsed();
+
+    await expect(moreInfo).toBeFocused();
+
+    await moreInfo.press("Escape");
+
+    await expect(popup).not.toBeVisible();
+    await expect(trigger).toBeFocused();
+
+    await window.getByLabel("Message", { exact: true }).fill("fixture:usage-gated");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }).last(),
+    ).toContainText("Usage report pending.");
+
+    await trigger.click();
+    await expectCollapsed();
+    await expectUsd(total, 1.25);
+    await expectUsd(modelCost("claude-sonnet-4-5-20250929"), 0.75);
+
+    await expect(unknown).toHaveText(/^Unavailable$/i);
+    await expect(popup.getByText("Partial", { exact: true }).first()).toBeVisible();
+
+    await moreInfo.focus();
+    await moreInfo.press("Enter");
+    await writeFile(`${gate}.usage-resumed`, "");
+
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
+    // Native response counters are cumulative; preparation queries have distinct sessions.
+
+    await expectUsd(total, 2.25);
+    await expectUsd(modelCost("claude-haiku-4-5-20251001"), 0.5);
+    await expectUsd(modelCost("claude-sonnet-4-5-20250929"), 1.75);
+
+    await expect(unknown).toHaveText(/^Unavailable$/i);
+    await expect(unknown).toBeVisible();
+
+    await expectMetrics([125, 47, 27, 17]);
+    await moreInfo.press("Space");
+    await expectCollapsed();
+    await moreInfo.press("Escape");
+
+    await expect(popup).not.toBeVisible();
+    await expect(trigger).toBeFocused();
+
+    await window.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
+
+    for (const viewport of [
+      { width: 329, height: 600, zoom: 1, name: "narrow" },
+      { width: 658, height: 1200, zoom: 2, name: "200-percent" },
+      { width: 329, height: 600, zoom: 1, name: "dark" },
+    ]) {
+      await window.emulateMedia({ colorScheme: viewport.name === "dark" ? "dark" : "light" });
+      await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+      await expectReachable(trigger);
+      await trigger.click();
+      await expectCollapsed();
+      await expectUsd(total, 2.25);
+
+      await expect(unknown).toHaveText(/^Unavailable$/i);
+      await expect(unknown).toBeVisible();
+
+      await expectPopupFits();
+      await desktop.screenshot(
+        test.info().outputPath(`thread-usage-${viewport.name}-collapsed.png`),
+      );
+
+      await moreInfo.focus();
+      await moreInfo.press("Enter");
+      await expectMetrics([125, 47, 27, 17]);
+      await expectPopupFits();
+      await desktop.screenshot(
+        test.info().outputPath(`thread-usage-${viewport.name}-expanded.png`),
+      );
+
+      const lowerDetails = popup.locator("p").last();
+
+      await expectReachable(lowerDetails);
+
+      await expect
+        .poll(() =>
+          lowerDetails.evaluate((element) => {
+            for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+              if (
+                parent.scrollHeight > parent.clientHeight &&
+                /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)
+              ) {
+                return parent.scrollTop > 0;
+              }
+            }
+
+            return false;
+          }),
+        )
+        .toBe(true);
+
+      await desktop.screenshot(
+        test.info().outputPath(`thread-usage-${viewport.name}-expanded-scrolled.png`),
+      );
+
+      await expectReachable(moreInfo);
+      await moreInfo.focus();
+
+      await moreInfo.press("Space");
+      await expectCollapsed();
+      await moreInfo.press("Escape");
+
+      await expect(popup).not.toBeVisible();
+      await expect(trigger).toBeFocused();
+    }
+  });
+});
+
+test("controlled SDK Markdown renders partial fences, safe formatted answers, and accessible reflow", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { window, gate } = await openControlledConversation(
+      desktop,
+      "fixture:no-repositories fixture:markdown-gated",
+    );
+
+    const externalRequests: string[] = [];
+    await window.route(/https?:\/\/chef-markdown\.invalid\//, async (route) => {
+      externalRequests.push(route.request().url());
+      await route.abort();
+    });
+
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
+    const messages = transcript.getByRole("log", { name: "Messages", exact: true });
+    const reply = messages.getByRole("article", { name: "claude message", exact: true });
+
+    await expect(messages).toHaveAttribute("aria-busy", "true");
+    await expect(
+      reply.getByRole("heading", { name: "Release checklist", exact: true }),
+    ).toBeVisible();
+
+    await expect(reply.getByRole("list")).toHaveCount(2);
+    await expect(reply.getByRole("listitem")).toHaveText([
+      "Preserve the draft",
+      "Review the approval",
+      "Read the response",
+      "Send a follow-up",
+    ]);
+
+    await expect(reply.locator("strong")).toHaveText("reviewed");
+    await expect(reply.locator("p code")).toHaveText("inlineCode");
+
+    const code = reply.locator("pre code");
+
+    await expect(code).toHaveCount(1);
+    await expect(code).toHaveText('const release = "safe";\n');
+    await expect(window.getByRole("button", { name: "Stop agent", exact: true })).toBeEnabled();
+
+    await writeFile(`${gate}.markdown`, "");
+
+    await expect(messages).toHaveAttribute("aria-busy", "false");
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
+
+    await expect(code).toHaveCount(1);
+    await expect(code).toHaveText(
+      'const release = "safe";\nreturn release;\n// ' + "long-code-boundary-".repeat(24) + "\n",
+    );
+
+    const table = reply.getByRole("table");
+
+    await expect(table.getByRole("columnheader")).toHaveText(["Check", "Result"]);
+    await expect(table.getByRole("cell")).toHaveText(["Markdown", "Passed", "Replay", "Durable"]);
+
+    for (const [name, href] of [
+      ["HTTPS guide", "https://chef-markdown.invalid/guide"],
+      ["HTTP guide", "http://chef-markdown.invalid/guide"],
+      ["Email reviewer", "mailto:reviewer@example.invalid"],
+    ] as const) {
+      await expect(reply.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+    }
+
+    for (const name of ["Unsafe script", "Unsafe data", "Local file", "Relative path"]) {
+      await expect(reply.getByText(name, { exact: true })).toBeVisible();
+      await expect(reply.getByRole("link", { name, exact: true })).toHaveCount(0);
+    }
+
+    await expect(reply.locator("img, script, button")).toHaveCount(0);
+    await expect(reply).not.toContainText("Injected HTML control");
+    await expect(reply).not.toContainText("chefMarkdownInjected");
+    expect(externalRequests).toEqual([]);
+
+    const threadRoute = await window.evaluate(() => location.hash);
+    const opened = await desktop.captureExternalLinks(async (readOpened) => {
+      const expected: string[] = [];
+
+      for (const [name, href] of [
+        ["HTTPS guide", "https://chef-markdown.invalid/guide"],
+        ["HTTP guide", "http://chef-markdown.invalid/guide"],
+        ["Email reviewer", "mailto:reviewer@example.invalid"],
+      ] as const) {
+        await reply.getByRole("link", { name, exact: true }).click();
+        expected.push(href);
+
+        await expect.poll(readOpened).toEqual(expected);
+      }
+
+      for (const name of ["Unsafe script", "Unsafe data", "Local file", "Relative path"]) {
+        await reply.getByText(name, { exact: true }).click();
+      }
+
+      expect(await readOpened()).toEqual(expected);
+      expect(await window.evaluate(() => location.hash)).toBe(threadRoute);
+    });
+
+    expect(opened).toEqual([
+      "https://chef-markdown.invalid/guide",
+      "http://chef-markdown.invalid/guide",
+      "mailto:reviewer@example.invalid",
+    ]);
+
+    // Choose themes through the real settings controls; no renderer theme state is fabricated.
+    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await window.getByRole("link", { name: "Appearance", exact: true }).click();
+    await window
+      .getByRole("group", { name: "Color theme" })
+      .getByRole("button", { name: "Light", exact: true })
+      .click();
+
+    await window.evaluate((route) => {
+      location.hash = route;
+    }, threadRoute);
+
+    await expect(
+      reply.getByRole("heading", { name: "Release checklist", exact: true }),
+    ).toBeVisible();
+
+    await transcript.focus();
+    await transcript.press("Home");
+
+    await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
+
+    await desktop.screenshot(test.info().outputPath("conversation-formatted-answer.png"));
+    await table.scrollIntoViewIfNeeded();
+    await desktop.screenshot(test.info().outputPath("conversation-formatted-table-and-links.png"));
+    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await window.getByRole("link", { name: "Appearance", exact: true }).click();
+    await window
+      .getByRole("group", { name: "Color theme" })
+      .getByRole("button", { name: "Dark", exact: true })
+      .click();
+
+    await window.evaluate((route) => {
+      location.hash = route;
+    }, threadRoute);
+
+    await expect(
+      reply.getByRole("heading", { name: "Release checklist", exact: true }),
+    ).toBeVisible();
+
+    await transcript.focus();
+    await transcript.press("Home");
+
+    await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
+
+    await desktop.screenshot(test.info().outputPath("conversation-formatted-answer-dark.png"));
+    await table.scrollIntoViewIfNeeded();
+    await desktop.screenshot(
+      test.info().outputPath("conversation-formatted-table-and-links-dark.png"),
+    );
+
+    for (const viewport of [
+      { width: 720, height: 600, zoom: 1, name: "narrow" },
+      { width: 1280, height: 900, zoom: 2, name: "200-percent" },
+    ]) {
+      await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+      await expectReachable(window.getByLabel("Message", { exact: true }));
+      await expectReachable(window.getByRole("button", { name: "Send message", exact: true }));
+
+      await expect
+        .poll(() =>
+          window.evaluate(() => {
+            const main = document.querySelector("#main-content")!;
+            const region = document.querySelector('[aria-label="Conversation transcript"]')!;
+
+            return {
+              screen: document.documentElement.scrollWidth <= innerWidth,
+              main: main.scrollWidth <= main.clientWidth,
+              transcript: region.scrollWidth <= region.clientWidth,
+            };
+          }),
+        )
+        .toEqual({ screen: true, main: true, transcript: true });
+
+      await transcript.focus();
+      await transcript.press("Home");
+
+      await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
+
+      await desktop.screenshot(
+        test.info().outputPath(`conversation-formatted-answer-${viewport.name}.png`),
+      );
+    }
+
+    await window.getByLabel("Message", { exact: true }).fill("Follow up on the formatted answer.");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(
+      messages.getByRole("article", { name: "claude message", exact: true }).last(),
+    ).toContainText("Fixture resumed reply.");
+
+    await window.reload();
+    const restored = window.getByRole("article", { name: "claude message", exact: true }).first();
+
+    await expect(
+      restored.getByRole("heading", { name: "Release checklist", exact: true }),
+    ).toHaveCount(1);
+
+    await expect(restored.locator("pre code")).toHaveText(
+      'const release = "safe";\nreturn release;\n// ' + "long-code-boundary-".repeat(24) + "\n",
+    );
+
+    await expect(restored.getByRole("table").getByRole("cell")).toHaveText([
+      "Markdown",
+      "Passed",
+      "Replay",
+      "Durable",
+    ]);
+  });
+});
+
+test("reader PageUp and wheel release the live edge; hidden Chat preserves draft and scroll ownership; rail navigation is instant", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(180_000);
+  await withDesktop(async (desktop) => {
+    const { window, gate } = await openControlledConversation(
+      desktop,
+      "fixture:no-repositories fixture:live-edge-gated",
+    );
+
+    await window.emulateMedia({ reducedMotion: "no-preference" });
+
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
+    const reply = transcript.getByRole("article", { name: "claude message", exact: true });
+    const jump = window.getByRole("button", { name: "Jump to latest", exact: true });
+    const draft = window.getByLabel("Message", { exact: true });
+    const closeChat = window.getByRole("button", { name: "Close tab: Chat", exact: true });
+    const hiddenReply = window
+      .getByRole("region", {
+        name: "Conversation transcript",
+        exact: true,
+        includeHidden: true,
+      })
+      .getByRole("article", { name: "claude message", exact: true, includeHidden: true });
+
+    const reopenChat = async () => {
+      await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Reopen Chat", exact: true }).click();
+
+      await expect(transcript).toBeVisible();
+      await expect(draft).toHaveValue("Keep this draft while Chat is hidden.");
+    };
+
+    const distanceFromEnd = () =>
+      transcript.evaluate(
+        (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
+      );
+
+    await expect(reply).toContainText("Initial paragraph 35:");
+    await expect.poll(distanceFromEnd).toBeLessThan(2);
+
+    // PageUp must release following even before the next stream phase grows the transcript.
+    const keyboardLatest = await transcript.evaluate((element) => element.scrollTop);
+    await transcript.focus();
+    const pageUpSettled = transcript.evaluate(
+      (element) =>
+        new Promise<void>((resolve) =>
+          element.addEventListener("scrollend", () => resolve(), { once: true }),
+        ),
+    );
+
+    await transcript.press("PageUp");
+    await pageUpSettled;
+
+    await expect
+      .poll(() => transcript.evaluate((element) => element.scrollTop))
+      .toBeLessThan(keyboardLatest - 100);
+
+    const keyboardPosition = await transcript.evaluate((element) => element.scrollTop);
+
+    await expect(jump).toBeVisible();
+
+    await writeFile(`${gate}.keyboard`, "");
+
+    await expect(reply).toContainText("Latest keyboard boundary.");
+    await expect
+      .poll(() => transcript.evaluate((element) => element.scrollTop))
+      .toBeCloseTo(keyboardPosition, 0);
+
+    await expect(jump).toBeVisible();
+
+    await expectReachable(jump);
+    await jump.press("Enter");
+
+    await expect.poll(distanceFromEnd).toBeLessThan(2);
+    await expect(jump).toHaveCount(0);
+
+    await writeFile(`${gate}.following`, "");
+
+    await expect(reply).toContainText("Latest following boundary.");
+    await expect.poll(distanceFromEnd).toBeLessThan(2);
+
+    await desktop.resize(960, 600);
+
+    await expect.poll(distanceFromEnd).toBeLessThan(2);
+
+    // A pointer reader gets the same detached behavior when new deltas and viewport changes arrive.
+    const atLatest = await transcript.evaluate((element) => element.scrollTop);
+    await transcript.hover();
+    const wheelSettled = transcript.evaluate(
+      (element) =>
+        new Promise<void>((resolve) =>
+          element.addEventListener("scrollend", () => resolve(), { once: true }),
+        ),
+    );
+
+    await window.mouse.wheel(0, -700);
+    await wheelSettled;
+
+    await expect
+      .poll(() => transcript.evaluate((element) => element.scrollTop))
+      .toBeLessThan(atLatest - 500);
+
+    await expect(jump).toBeVisible();
+
+    const readingPosition = await transcript.evaluate((element) => element.scrollTop);
+    await writeFile(`${gate}.scroll`, "");
+
+    await expect(reply).toContainText("Latest scroll boundary.");
+    await expect
+      .poll(() => transcript.evaluate((element) => element.scrollTop))
+      .toBeCloseTo(readingPosition, 0);
+
+    await desktop.resize(960, 500);
+
+    await expect
+      .poll(() => transcript.evaluate((element) => element.scrollTop))
+      .toBeCloseTo(readingPosition, 0);
+
+    await expect(jump).toBeVisible();
+
+    // The same mounted Chat must retain the reader's position while hidden output grows.
+    await draft.fill("Keep this draft while Chat is hidden.");
+    await closeChat.focus();
+    await closeChat.press("Enter");
+
+    await expect(transcript).toBeHidden();
+    await expect(draft).toBeHidden();
+
+    await writeFile(`${gate}.hidden-reader`, "");
+
+    await expect(hiddenReply).toContainText("Latest hidden-reader boundary.");
+
+    await reopenChat();
+
+    await expect
+      .poll(() => transcript.evaluate((element) => element.scrollTop))
+      .toBeCloseTo(readingPosition, 0);
+
+    await expect(jump).toBeVisible();
+
+    await expectReachable(jump);
+    await jump.click();
+
+    await expect.poll(distanceFromEnd).toBeLessThan(2);
+
+    await writeFile(`${gate}.resize`, "");
+
+    await expect(reply).toContainText("Latest resize boundary.");
+    await expect.poll(distanceFromEnd).toBeLessThan(2);
+
+    await desktop.resize(1280, 900, 2);
+
+    await expect.poll(distanceFromEnd).toBeLessThan(2);
+    await expect(jump).toHaveCount(0);
+
+    // Returning a following Chat to a visible viewport must catch up, not freeze at its old end.
+    await closeChat.focus();
+    await closeChat.press("Enter");
+
+    await expect(transcript).toBeHidden();
+
+    await writeFile(`${gate}.hidden-follow`, "");
+
+    await expect(hiddenReply).toContainText("Latest hidden-follow boundary.");
+
+    await reopenChat();
+
+    await expect.poll(distanceFromEnd).toBeLessThan(2);
+    await expect(jump).toHaveCount(0);
+
+    await writeFile(`${gate}.done`, "");
+
+    await expect(reply).toContainText("Live edge complete.");
+    await expect.poll(distanceFromEnd).toBeLessThan(2);
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
+
+    const threadRoute = await window.evaluate(() => location.hash);
+    const rail = window.getByRole("navigation", { name: "Message navigation", exact: true });
+    const firstMessage = rail.getByRole("button", {
+      name: "Go to user message 1 of 2",
+      exact: true,
+    });
+
+    const latestMessage = rail.getByRole("button", {
+      name: "Go to assistant message 2 of 2",
+      exact: true,
+    });
+
+    const userMessage = transcript.getByRole("article", { name: "You message", exact: true });
+
+    for (const theme of ["Light", "Dark"]) {
+      await desktop.resize(1280, 900);
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Appearance", exact: true }).click();
+      await window
+        .getByRole("group", { name: "Color theme" })
+        .getByRole("button", { name: theme, exact: true })
+        .click();
+
+      await window.evaluate((route) => {
+        location.hash = route;
+      }, threadRoute);
+
+      await expect(reply).toContainText("Live edge complete.");
+
+      for (const viewport of [
+        { width: 720, height: 600, zoom: 1, name: "narrow" },
+        { width: 1280, height: 900, zoom: 2, name: "200-percent" },
+      ]) {
+        await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+        await expectReachable(firstMessage);
+        await expectReachable(latestMessage);
+
+        // Do not poll these positions: a smooth scroll that eventually arrives is not instant.
+        await firstMessage.click();
+
+        expect(await transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
+        await expect(userMessage).toBeInViewport();
+        await expect(jump).toBeVisible();
+
+        await desktop.screenshot(
+          test
+            .info()
+            .outputPath(`conversation-rail-reader-${theme.toLowerCase()}-${viewport.name}.png`),
+        );
+
+        await latestMessage.click();
+
+        expect(await distanceFromEnd()).toBeLessThan(2);
+        await expect(jump).toHaveCount(0);
+
+        await firstMessage.focus();
+        await firstMessage.press("Space");
+
+        expect(await transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
+        await expect(userMessage).toBeInViewport();
+
+        await firstMessage.press("Tab");
+
+        await expect(latestMessage).toBeFocused();
+
+        await latestMessage.press("Enter");
+
+        expect(await distanceFromEnd()).toBeLessThan(2);
+        await expect(jump).toHaveCount(0);
+        await expect(reply.getByText("Live edge complete.", { exact: true })).toBeInViewport();
+        await expect
+          .poll(() =>
+            transcript.evaluate((element) => ({
+              page: document.documentElement.scrollWidth <= innerWidth,
+              transcript: element.scrollWidth <= element.clientWidth,
+            })),
+          )
+          .toEqual({ page: true, transcript: true });
+
+        await desktop.screenshot(
+          test
+            .info()
+            .outputPath(`conversation-rail-latest-${theme.toLowerCase()}-${viewport.name}.png`),
+        );
+      }
+    }
+  });
+});
+
+test("real Chef delegated activity exposes working, completed and stopped output, usable approvals, and durable keyboard replay", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(180_000);
+  await withDesktop(async (desktop) => {
+    const task = "Inspect the release fixture:child-gated";
+    const { window, gate } = await openControlledConversation(
+      desktop,
+      `fixture:no-repositories fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`,
+    );
+
+    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
+
+    await expect(approval).toBeVisible();
+    await expect(approval.getByText(task, { exact: true })).toBeVisible();
+    await expect(approval.getByText("Tools: Read", { exact: true })).toBeVisible();
+
+    await desktop.resize(720, 600);
+    await expectReachable(approval.getByRole("button", { name: "Deny request", exact: true }));
+    await approval.getByText("Review request details", { exact: true }).click();
+
+    await expect(approval.locator("pre")).toContainText(task);
+
+    await expectReachable(
+      approval.getByRole("button", { name: "Allow this request", exact: true }),
+    );
+
+    await desktop.screenshot(
+      test.info().outputPath("conversation-delegation-pending-approval.png"),
+    );
+
+    await desktop.resize(1280, 900, 2);
+    await expectReachable(approval.getByRole("button", { name: "Deny request", exact: true }));
+    await expectReachable(
+      approval.getByRole("button", { name: "Allow this request", exact: true }),
+    );
+
+    await desktop.screenshot(
+      test.info().outputPath("conversation-delegation-approval-200-percent.png"),
+    );
+
+    await approval.getByRole("button", { name: "Allow this request", exact: true }).click();
+
+    const activity = window.getByRole("region", { name: "Delegated task", exact: true });
+    const disclosure = activity.getByRole("button", {
+      name: "Delegated task · Completed",
+      exact: true,
+    });
+
+    await expect(
+      activity.getByRole("status").filter({ hasText: /^Delegated task · Running$/ }),
+    ).toBeVisible();
+
+    await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
+    await expect(activity.getByText(task, { exact: true })).toBeVisible();
+    await expect(activity.getByText("Tools: Read", { exact: true })).toBeVisible();
+
+    const threadRoute = await window.evaluate(() => location.hash);
+
+    for (const theme of ["Light", "Dark"]) {
+      await desktop.resize(1280, 900);
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Appearance", exact: true }).click();
+      await window
+        .getByRole("group", { name: "Color theme" })
+        .getByRole("button", { name: theme, exact: true })
+        .click();
+
+      await window.evaluate((route) => {
+        location.hash = route;
+      }, threadRoute);
+
+      await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
+
+      await desktop.screenshot(
+        test.info().outputPath(`conversation-delegated-activity-${theme.toLowerCase()}.png`),
+      );
+
+      for (const viewport of [
+        { width: 720, height: 600, zoom: 1, name: "narrow" },
+        { width: 1280, height: 900, zoom: 2, name: "200-percent" },
+      ]) {
+        await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+        await expectReachable(window.getByRole("button", { name: "Stop agent", exact: true }));
+
+        await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
+        await expect
+          .poll(() =>
+            window
+              .getByRole("region", { name: "Conversation transcript", exact: true })
+              .evaluate((element) => element.scrollWidth <= element.clientWidth),
+          )
+          .toBe(true);
+
+        await desktop.screenshot(
+          test
+            .info()
+            .outputPath(
+              `conversation-delegated-activity-${theme.toLowerCase()}-${viewport.name}.png`,
+            ),
+        );
+      }
+    }
+
+    await writeFile(`${gate}.closed`, "");
+    await writeFile(`${gate}.reopened`, "");
+
+    await expect(disclosure).toBeVisible();
+
+    await expectReachable(disclosure);
+    await disclosure.focus();
+    await disclosure.press("Enter");
+
+    await expect(
+      activity.getByText("before-close while-closed after-reopen gated-done", { exact: true }),
+    ).toBeVisible();
+
+    await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+
+    await disclosure.press("Space");
+
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      activity.getByRole("region", { name: "Delegated task · Completed", exact: true }),
+    ).toHaveCount(0);
+
+    await expect
+      .poll(() =>
+        activity
+          .getByRole("region", {
+            name: "Delegated task · Completed",
+            exact: true,
+            includeHidden: true,
+          })
+          .evaluate((element) => element.getBoundingClientRect().height),
+      )
+      .toBe(0);
+
+    await disclosure.press("Enter");
+
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
+
+    await window.reload();
+
+    await expect(disclosure).toBeVisible();
+
+    await expectReachable(disclosure);
+    await disclosure.focus();
+    await disclosure.press("Enter");
+
+    await expect(
+      activity.getByText("before-close while-closed after-reopen gated-done", { exact: true }),
+    ).toBeVisible();
+
+    const stoppedTask = "Cancel this delegated review fixture:child-error-gated";
+    await window
+      .getByLabel("Message", { exact: true })
+      .fill(`fixture:delegate=${JSON.stringify([{ task: stoppedTask, tools: ["Read"] }])}`);
+
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(approval.getByText(stoppedTask, { exact: true })).toBeVisible();
+
+    await expectReachable(
+      approval.getByRole("button", { name: "Allow this request", exact: true }),
+    );
+
+    await approval.getByRole("button", { name: "Allow this request", exact: true }).click();
+
+    const stoppedActivity = window
+      .getByRole("region", { name: "Delegated task", exact: true })
+      .last();
+
+    const stoppedDisclosure = stoppedActivity.getByRole("button", {
+      name: "Delegated task · Stopped",
+      exact: true,
+    });
+
+    await expect(
+      stoppedActivity.getByRole("status").filter({ hasText: /^Delegated task · Running$/ }),
+    ).toBeVisible();
+
+    await expect(
+      stoppedActivity.getByText("Child partial answer before failure.", { exact: true }),
+    ).toBeVisible();
+
+    await desktop.resize(1280, 900, 2);
+    const stop = window.getByRole("button", { name: "Stop agent", exact: true });
+    await expectReachable(stop);
+    await desktop.screenshot(test.info().outputPath("conversation-stoppable-200-percent.png"));
+    await stop.click();
+
+    await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
+    await expect(stoppedDisclosure).toBeVisible();
+    await expect(
+      stoppedActivity.getByRole("button", { name: "Delegated task · Completed", exact: true }),
+    ).toHaveCount(0);
+
+    await expect(
+      stoppedActivity.getByRole("button", { name: "Delegated task · Failed", exact: true }),
+    ).toHaveCount(0);
+
+    await expectReachable(stoppedDisclosure);
+    await stoppedDisclosure.focus();
+    await stoppedDisclosure.press("Enter");
+
+    await expect(
+      stoppedActivity.getByText("Child partial answer before failure.", { exact: true }),
+    ).toBeVisible();
+
+    await desktop.screenshot(
+      test.info().outputPath("conversation-delegated-stopped-200-percent.png"),
+    );
+
+    await window.reload();
+
+    await expect(stoppedDisclosure).toBeVisible();
+
+    await expectReachable(stoppedDisclosure);
+    await stoppedDisclosure.focus();
+    await stoppedDisclosure.press("Enter");
+
+    await expect(
+      stoppedActivity.getByText("Child partial answer before failure.", { exact: true }),
+    ).toBeVisible();
+
+    await window.getByLabel("Message", { exact: true }).fill("Continue after stopping.");
+    const send = window.getByRole("button", { name: "Send message", exact: true });
+    await expectReachable(send);
+    await send.click();
+
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }).last(),
+    ).toContainText("Fixture resumed reply.");
+
+    await expect(stoppedDisclosure).toBeVisible();
+    await expect(
+      stoppedActivity.getByText("Child partial answer before failure.", { exact: true }),
+    ).toBeVisible();
+  });
+});
+
+test("a failed delegated response keeps its partial output and exact error after parent completion and replay, never claiming Completed", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const task = "Inspect failure fixture:child-error-gated";
+    const { window, gate } = await openControlledConversation(
+      desktop,
+      `fixture:no-repositories fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`,
+    );
+
+    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
+    await approval.getByRole("button", { name: "Allow this request", exact: true }).click();
+    const activity = window.getByRole("region", { name: "Delegated task", exact: true });
+
+    await expect(
+      activity.getByRole("status").filter({ hasText: /^Delegated task · Running$/ }),
+    ).toBeVisible();
+
+    await expect(
+      activity.getByText("Child partial answer before failure.", { exact: true }),
+    ).toBeVisible();
+
+    await writeFile(`${gate}.child-error`, "");
+
+    const failed = activity.getByRole("button", { name: "Delegated task · Failed", exact: true });
+
+    await expect(failed).toBeVisible();
+    await expect(activity.getByRole("alert")).toHaveText("The delegated task failed.");
+    await expect(
+      activity.getByRole("button", { name: "Delegated task · Completed", exact: true }),
+    ).toHaveCount(0);
+
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
+
+    const technical = activity.getByRole("region", {
+      name: "Delegated task error details",
+      exact: true,
+    });
+
+    await expect(technical).not.toBeVisible();
+
+    await activity.getByText("Error details", { exact: true }).click();
+
+    expect(await technical.textContent()).toBe("Controlled delegated execution failure");
+
+    await failed.focus();
+    await failed.press("Enter");
+
+    await expect(
+      activity.getByText("Child partial answer before failure.", { exact: true }),
+    ).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("conversation-delegated-failed.png"));
+
+    await window.reload();
+
+    await expect(failed).toBeVisible();
+    await expect(
+      activity.getByRole("button", { name: "Delegated task · Completed", exact: true }),
+    ).toHaveCount(0);
+
+    await failed.click();
+
+    await expect(
+      activity.getByText("Child partial answer before failure.", { exact: true }),
+    ).toBeVisible();
+
+    await activity.getByText("Error details", { exact: true }).click();
+
+    expect(await technical.textContent()).toBe("Controlled delegated execution failure");
+  });
+});
+
+test("Chef questions reject blank answers with focus, deliver selected and custom answers, and durably recover after denial", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { window } = await openControlledConversation(
+      desktop,
+      "fixture:no-repositories fixture:questions",
+    );
+
+    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
+    const option = approval.getByRole("group", { name: "Which fixture option?", exact: true });
+    const sendAnswers = approval.getByRole("button", { name: "Send answers", exact: true });
+    const reply = window.getByRole("article", { name: "claude message", exact: true });
+
+    await expect(option).toBeVisible();
+
+    await option.getByLabel("Other answer", { exact: true }).fill("   ");
+    await sendAnswers.click();
+
+    await expect(approval.getByRole("alert")).toHaveText(
+      "Answer each question before continuing, or deny this request.",
+    );
+
+    await expect(option.getByRole("radio", { name: /^Alpha/ })).toBeFocused();
+
+    await option.getByRole("radio", { name: /^Beta/ }).check();
+    await sendAnswers.click();
+
+    await expect(reply.getByText("Fixture answer: Beta", { exact: true })).toBeVisible();
+    await expect(approval).toHaveCount(0);
+
+    await window.getByLabel("Message", { exact: true }).fill("fixture:questions");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(option).toBeVisible();
+
+    await option.getByRole("radio", { name: /^Alpha/ }).check();
+    await option.getByLabel("Other answer", { exact: true }).fill("Gamma");
+    await desktop.resize(1280, 900, 2);
+    await expectReachable(option.getByLabel("Other answer", { exact: true }));
+    await expectReachable(approval.getByRole("button", { name: "Deny request", exact: true }));
+    await expectReachable(sendAnswers);
+    await desktop.screenshot(test.info().outputPath("conversation-chef-questions-200-percent.png"));
+    await sendAnswers.press("Enter");
+
+    await expect(reply.last().getByText("Fixture answer: Gamma", { exact: true })).toBeVisible();
+
+    await window.getByLabel("Message", { exact: true }).fill("fixture:questions");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(option).toBeVisible();
+
+    // Denial must remain available without filling a question.
+    await approval.getByRole("button", { name: "Deny request", exact: true }).click();
+
+    await expect(reply.last().getByText("Fixture approval denied.", { exact: true })).toBeVisible();
+    await expect(approval).toHaveCount(0);
+
+    const snapshot = await window.evaluate(() =>
+      globalThis.window.chef.request({ type: "snapshot" }),
+    );
+
+    if (snapshot.type !== "snapshot") throw new Error("Expected durable question Thread");
+    const thread = snapshot.snapshot.threads[0];
+
+    if (!thread) throw new Error("Expected question Thread");
+    const history = await window.evaluate(
+      (threadId) => globalThis.window.chef.request({ type: "conversation", threadId, after: 0 }),
+      thread.id,
+    );
+
+    if (history.type !== "conversation-state") throw new Error("Expected durable decisions");
+
+    expect(
+      history.events
+        .filter((event) => event.type === "approval-resolved")
+        .map((event) => event.decision),
+    ).toEqual(["allow", "allow", "deny"]);
+
+    await window.reload();
+
+    await expect(approval).toHaveCount(0);
+    await expect(reply.getByText("Fixture answer: Beta", { exact: true })).toBeVisible();
+    await expect(reply.getByText("Fixture answer: Gamma", { exact: true })).toBeVisible();
+    await expect(reply.getByText("Fixture approval denied.", { exact: true })).toBeVisible();
+
+    await window
+      .getByLabel("Message", { exact: true })
+      .fill("Continue after denying the question.");
+
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(reply.last().getByText("Fixture resumed reply.", { exact: true })).toBeVisible();
+  });
+});
+
+for (const scenario of [
+  { motion: "no-preference", outcome: "complete" },
+  { motion: "reduce", outcome: "complete" },
+  { motion: "no-preference", outcome: "error" },
+  { motion: "no-preference", outcome: "cancel" },
+] as const) {
+  test(`streamed Markdown preserves the reader and received tail: ${scenario.motion}, ${scenario.outcome}`, async () => {
+    test.skip(
+      process.platform === "win32",
+      "Controlled Claude CLI fixture uses a POSIX executable",
+    );
+
+    test.setTimeout(120_000);
+    await withDesktop(async (desktop) => {
+      const { window, gate } = await openControlledConversation(
+        desktop,
+        `fixture:no-repositories fixture:reveal-gated fixture:reveal-${scenario.outcome}`,
+      );
+
+      await window.emulateMedia({ reducedMotion: scenario.motion });
+
+      const reply = window.getByRole("article", { name: "claude message", exact: true });
+      const stop = window.getByRole("button", { name: "Stop agent", exact: true });
+      const guide = reply.getByRole("link", { name: "Read the guide", exact: true });
+      await writeFile(`${gate}.reveal-start`, "");
+
+      await expect(guide).toBeVisible();
+      await expect(reply).toContainText("The first paragraph stays readable");
+      await expect(stop).toBeEnabled();
+
+      await guide.focus();
+      await guide.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const selection = globalThis.window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      });
+
+      await writeFile(`${gate}.reveal-next`, "");
+
+      await expect(reply).toContainText("A second streamed paragraph arrives.");
+      await expect(reply).toContainText(
+        "Entities & escapes *literal* and café \u{1f469}\u{1f3fd}\u200d\u{1f4bb} remain intact.",
+      );
+
+      await expect(reply.locator("pre code")).toHaveText('const answer = "ready";\n');
+      await expect(stop).toBeEnabled();
+      await expect(guide).toBeFocused();
+      expect(await window.evaluate(() => globalThis.window.getSelection()?.toString())).toBe(
+        "Read the guide",
+      );
+
+      await writeFile(`${gate}.reveal-finish`, "");
+
+      if (scenario.outcome === "cancel") {
+        await expect(reply).toContainText("The final received sentence must remain readable.");
+
+        await stop.click();
+
+        await expect(
+          window.getByRole("status").filter({ hasText: /^Agent stopped$/ }),
+        ).toBeVisible();
+      } else if (scenario.outcome === "error") {
+        await expect(
+          window.getByRole("heading", { name: "Response failed", exact: true }),
+        ).toBeVisible();
+      } else {
+        await expect(
+          window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+        ).toBeVisible();
+      }
+
+      expect(await reply.textContent()).toContain(
+        "The final received sentence must remain readable.",
+      );
+
+      expect(await reply.locator("pre code").textContent()).toBe(
+        'const answer = "ready";\nreturn answer;\n',
+      );
+
+      await expect(stop).toHaveCount(0);
+
+      await window.reload();
+
+      await expect(reply).toBeVisible();
+
+      // A restored answer is immediately readable, rather than replayed from an empty cursor.
+      expect(await reply.textContent()).toContain(
+        "The final received sentence must remain readable.",
+      );
+
+      expect(await reply.locator("pre code").textContent()).toBe(
+        'const answer = "ready";\nreturn answer;\n',
+      );
+    });
+  });
+}
+
+test("primary SDK tools start after composer-only preparation, keep collapsed-message navigation reachable, and replay real results once per Run", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(180_000);
+  await withDesktop(async (desktop) => {
+    const { window, gate, launchEnvironment } = await openControlledConversation(
+      desktop,
+      "fixture:primary-tools",
+      { CHEF_FIXTURE_METADATA_GATE: "1" },
+    );
+
+    const activity = window.getByRole("region", { name: "Agent activity", exact: true });
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
+    const proof = (name: string) =>
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
+
+    const composer = window.getByRole("form", { name: "Send message", exact: true });
+    const stop = composer.getByRole("button", { name: "Stop agent", exact: true });
+
+    // The metadata plan is held open: preparation is announced once, outside the transcript.
+    await expect(stop).toBeEnabled();
+    await expect(composer.getByRole("status")).toHaveCount(1);
+    await expect(composer.getByRole("status")).toBeVisible();
+    await expect(transcript.getByRole("status")).toHaveCount(0);
+    await expect(activity).toHaveCount(0);
+
+    const preparationStatus = await composer.getByRole("status").innerText();
+    await writeFile(`${gate}.metadata`, "");
+
+    // Reaching the CLI's primary gate must still not manufacture tool activity.
+    await expect(composer.getByRole("status")).not.toHaveText(preparationStatus);
+    await expect(composer.getByRole("status")).toHaveCount(1);
+    await expect(transcript.getByRole("status")).toHaveCount(0);
+    await expect(transcript.getByRole("log")).toHaveAttribute("aria-busy", "true");
+    await expect(activity).toHaveCount(0);
+    await expect(
+      window.getByText("The primary response arrived after the tool results.", { exact: true }),
+    ).toHaveCount(0);
+
+    await writeFile(`${gate}.primary-start`, "");
+
+    await expect(activity).toBeVisible();
+
+    await expect(activity.getByRole("listitem")).toHaveCount(1);
+    await expect(activity.getByRole("listitem")).toContainText("Read");
+    await expect(activity.getByRole("listitem")).toContainText("Receiving input");
+
+    await writeFile(`${gate}.primary-input`, "");
+
+    await expect(activity.getByRole("listitem")).toContainText("/workspace/src/main.ts");
+    await expect(activity.getByRole("listitem")).toContainText("Running");
+    await expect(activity.getByText("Completed", { exact: true })).toHaveCount(0);
+
+    await window.reload();
+
+    await expect(activity.getByRole("listitem")).toHaveCount(1);
+    await expect(activity.getByRole("listitem")).toContainText("Running");
+
+    await desktop.screenshot(proof("primary-tool-running-before-answer.png"));
+
+    await writeFile(`${gate}.primary-result`, "");
+
+    await expect(activity.getByRole("listitem")).toHaveCount(5);
+    await expect(activity.getByText("projectConversation", { exact: false })).toBeVisible();
+    await expect(activity.getByText("bun run typecheck", { exact: false })).toBeVisible();
+    await expect(activity.getByText("custom_workspace_probe", { exact: true })).toBeVisible();
+    await expect(activity).not.toContainText("/private/child-only.ts");
+    await expect(activity).not.toContainText("private-argument-not-for-activity");
+    await expect(activity).not.toContainText("private-source-not-for-activity");
+    await expect(activity).not.toContainText("Private tool result");
+
+    await desktop.screenshot(proof("primary-tools-live.png"));
+
+    const threadRoute = await window.evaluate(() => location.hash);
+    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await window.getByRole("link", { name: "Appearance", exact: true }).click();
+    await window
+      .getByRole("group", { name: "Color theme" })
+      .getByRole("button", { name: "Dark", exact: true })
+      .click();
+
+    await window.evaluate((route) => {
+      location.hash = route;
+    }, threadRoute);
+
+    for (const viewport of [
+      { width: 720, height: 600, zoom: 1, name: "narrow" },
+      { width: 1280, height: 900, zoom: 2, name: "200-percent" },
+    ]) {
+      await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+
+      await expect(activity.getByText("custom_workspace_probe", { exact: true })).toBeVisible();
+      await expect
+        .poll(() =>
+          activity.evaluate((element) => ({
+            page: document.documentElement.scrollWidth <= innerWidth,
+            activity: element.scrollWidth <= element.clientWidth,
+          })),
+        )
+        .toEqual({ page: true, activity: true });
+
+      await desktop.screenshot(proof(`primary-tools-dark-${viewport.name}.png`));
+    }
+
+    await desktop.resize(1280, 900);
+    await writeFile(`${gate}.primary-rest`, "");
+
+    await expect(activity.getByRole("listitem").filter({ hasText: "Edit" })).toContainText(
+      "Failed",
+    );
+
+    await expect(
+      window.getByText("The primary response arrived after the tool results.", { exact: true }),
+    ).toHaveCount(0);
+
+    await desktop.screenshot(proof("primary-tool-error-before-answer.png"));
+    await writeFile(`${gate}.primary-answer`, "");
+    const summary = activity.getByRole("button", {
+      name: "5 tools · 4 completed · 1 failed",
+      exact: true,
+    });
+
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }).last(),
+    ).toContainText("The primary response arrived after the tool results.");
+
+    const pane = window.getByRole("region", { name: "Chat pane", exact: true });
+    const rail = pane.getByRole("navigation", { name: "Message navigation", exact: true });
+    const firstMessage = rail.getByRole("button", {
+      name: "Go to user message 1 of 2",
+      exact: true,
+    });
+
+    const latestMessage = rail.getByRole("button", {
+      name: "Go to assistant message 2 of 2",
+      exact: true,
+    });
+
+    const draft = composer.getByLabel("Message", { exact: true });
+    const send = composer.getByRole("button", { name: "Send message", exact: true });
+    const jump = pane.getByRole("button", { name: "Jump to latest", exact: true });
+    const userMessage = transcript.getByRole("article", { name: "You message", exact: true });
+    const reply = transcript.getByRole("article", { name: "claude message", exact: true });
+
+    // Both turns fit when tools are collapsed; overflow is not a prerequisite for navigation.
+    await expect
+      .poll(() => transcript.evaluate((element) => element.scrollHeight - element.clientHeight))
+      .toBeLessThan(2);
+
+    await firstMessage.focus();
+    await firstMessage.press("Space");
+
+    await expect(firstMessage).toBeFocused();
+    await expect(userMessage).toBeInViewport();
+    await expect(reply).toBeInViewport();
+    await expect(jump).toHaveCount(0);
+
+    await firstMessage.press("Tab");
+
+    await expect(latestMessage).toBeFocused();
+
+    await latestMessage.press("Enter");
+
+    await expect(reply).toBeInViewport();
+    await expect(jump).toHaveCount(0);
+
+    for (const viewport of [
+      { width: 720, height: 500, zoom: 1, name: "short-narrow" },
+      { width: 1280, height: 900, zoom: 2, name: "200-percent" },
+    ]) {
+      await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+      await expectNoPaneScrollAbove(transcript, pane);
+      await expectReachableWithoutScrolling(draft);
+      await expectReachableWithoutScrolling(send);
+      await expectReachableWithoutScrolling(firstMessage);
+      await expectReachableWithoutScrolling(latestMessage);
+      await firstMessage.focus();
+      await firstMessage.press("Space");
+
+      expect(await transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
+      await expect(userMessage).toBeInViewport();
+
+      await firstMessage.press("Tab");
+
+      await expect(latestMessage).toBeFocused();
+
+      await latestMessage.press("Enter");
+
+      expect(
+        await transcript.evaluate(
+          (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
+        ),
+      ).toBeLessThan(2);
+
+      await expect(reply).toBeInViewport();
+      await expect(summary).toHaveAttribute("aria-expanded", "false");
+      await expect(jump).toHaveCount(0);
+
+      await desktop.screenshot(proof(`primary-tools-collapsed-rail-${viewport.name}.png`));
+    }
+
+    await desktop.resize(960, 700);
+    await pane.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Split below", exact: true }).click();
+    await window.getByRole("button", { name: "Add Changes tab", exact: true }).click();
+    await expectNoPaneScrollAbove(transcript, pane);
+    await expectReachableWithoutScrolling(draft);
+    await expectReachableWithoutScrolling(send);
+    await expectReachableWithoutScrolling(latestMessage);
+    await latestMessage.focus();
+    await latestMessage.press("Enter");
+
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
+
+    await desktop.screenshot(proof("primary-tools-collapsed-chat-changes-short-split.png"));
+    await window.getByRole("button", { name: "Pane actions for Changes 1", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+    await desktop.resize(1280, 900);
+
+    await summary.focus();
+    await summary.press("Enter");
+
+    await expect(activity.getByRole("listitem")).toHaveCount(5);
+    await expect(activity.getByRole("listitem").filter({ hasText: "Edit" })).toContainText(
+      "Failed",
+    );
+
+    await desktop.screenshot(proof("primary-tools-completed-with-error.png"));
+    await window.reload();
+
+    await expect(activity).toHaveCount(1);
+
+    await summary.click();
+
+    await expect(activity.getByRole("listitem")).toHaveCount(5);
+
+    await window.getByLabel("Message", { exact: true }).fill("fixture:primary-cancel");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(activity).toHaveCount(2);
+
+    const stopped = activity.last();
+
+    await expect(stopped.getByRole("listitem")).toContainText("sleep 3600");
+    await expect(stopped.getByRole("listitem")).toContainText("Running");
+
+    await window.getByRole("button", { name: "Stop agent", exact: true }).click();
+    const stoppedSummary = stopped.getByRole("button", { name: "1 tool · Stopped", exact: true });
+
+    await expect(stoppedSummary).toBeVisible();
+
+    await stoppedSummary.click();
+
+    await expect(stopped.getByRole("listitem")).toContainText("Stopped");
+    await expect(stopped.getByRole("listitem")).not.toContainText("Completed");
+
+    await desktop.screenshot(proof("primary-tool-stopped.png"));
+    await window.reload();
+
+    await expect(activity).toHaveCount(2);
+    await expect(summary).toBeVisible();
+    await expect(stoppedSummary).toBeVisible();
+
+    await stoppedSummary.click();
+
+    await expect(stopped.getByRole("listitem")).toContainText("Stopped");
+    await expect(transcript).toBeVisible();
+
+    await window.getByLabel("Message", { exact: true }).fill("fixture:primary-cancel");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(activity).toHaveCount(3);
+    await expect(activity.last().getByRole("listitem")).toContainText("Running");
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    const reopened = await desktop.launch(launchEnvironment);
+    await reopened.emulateMedia({ reducedMotion: "reduce" });
+    const restored = reopened.getByRole("region", { name: "Agent activity", exact: true });
+
+    await expect(restored).toHaveCount(3);
+    await expect(
+      restored.getByRole("button", { name: "5 tools · 4 completed · 1 failed", exact: true }),
+    ).toBeVisible();
+
+    await expect(
+      restored.getByRole("button", { name: "1 tool · Stopped", exact: true }),
+    ).toBeVisible();
+
+    await restored
+      .last()
+      .getByRole("button", { name: "1 tool · Interrupted", exact: true })
+      .click();
+
+    await expect(restored.last().getByRole("listitem")).toContainText("Interrupted");
+    await expect(restored.last().getByRole("listitem")).not.toContainText("Completed");
+
+    await desktop.screenshot(proof("primary-tool-interrupted-after-restart.png"));
+  });
+});
+
+test("primary tool approval shows its correlated wait and denial remains a failed result after parent success", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { window } = await openControlledConversation(desktop, "fixture:primary-approval");
+    const activity = window.getByRole("region", { name: "Agent activity", exact: true });
+    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
+    const proof = (name: string) =>
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
+
+    await expect(activity.getByRole("listitem")).toContainText("Waiting for your approval");
+    await expect(activity.getByRole("listitem")).toContainText("printf approval-check");
+    await expect(activity).not.toContainText("private-approval-argument");
+    await expect(
+      approval.getByRole("button", { name: "Allow this request", exact: true }),
+    ).toBeVisible();
+
+    await expect(approval.getByRole("button", { name: "Deny request", exact: true })).toBeVisible();
+
+    await desktop.resize(1280, 1050);
+    await expectReachable(activity.getByRole("status"));
+    await expectReachable(activity.getByText("printf approval-check", { exact: true }));
+    await desktop.screenshot(proof("primary-tool-awaiting-approval.png"));
+    await desktop.resize(720, 800);
+    await expectReachable(activity.getByRole("status"));
+    await expectReachable(activity.getByText("printf approval-check", { exact: true }));
+    await desktop.screenshot(proof("primary-tool-awaiting-approval-narrow.png"));
+    await desktop.resize(1280, 1050);
+    await window.reload();
+
+    await expect(activity.getByRole("listitem")).toHaveCount(1);
+    await expect(activity.getByRole("listitem")).toContainText("Waiting for your approval");
+
+    await approval.getByRole("button", { name: "Deny request", exact: true }).click();
+    const summary = activity.getByRole("button", { name: "1 tool · 1 failed", exact: true });
+
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
+
+    await summary.click();
+
+    await expect(activity.getByRole("listitem")).toContainText("Failed");
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }).last(),
+    ).toContainText("The requested tool was denied.");
+
+    await desktop.screenshot(proof("primary-tool-denied.png"));
+    await window.reload();
+    await summary.click();
+
+    await expect(activity.getByRole("listitem")).toContainText("Failed");
+    await expect(activity.getByRole("listitem")).not.toContainText("Completed");
   });
 });

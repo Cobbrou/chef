@@ -1,0 +1,33 @@
+AgentUI components — https://www.agentui.pro/
+
+StreamingResponse, AgentActivity, MessageScroller and their imported source files
+were retrieved from the official AgentUI registry on 2026-10-06.
+
+The official component documentation explicitly declares license: "MIT":
+https://www.agentui.pro/components/agents/streaming-response.md
+https://www.agentui.pro/components/agents/agent-activity.md
+https://www.agentui.pro/components/agents/message-scroller.md
+
+Published registries (including every transitive source file):
+https://www.agentui.pro/r/streaming-response.json
+https://www.agentui.pro/r/agent-activity.json
+https://www.agentui.pro/r/message-scroller.json
+
+Primary raw sources:
+https://www.agentui.pro/r/streaming-response/raw
+https://www.agentui.pro/r/agent-activity/raw
+https://www.agentui.pro/r/message-scroller/raw
+
+The retrieved registry source contains no copyright notice or full license text.
+The upstream /LICENSE, /LICENSE.txt and /license endpoints returned HTTP 404.
+No copyright holder, copyright year or replacement license notice has been
+invented. Preserve any notice subsequently supplied by the upstream publisher.
+
+agentui-registry.json records registry and individual original-source SHA-256
+hashes and maps each source into this package. README.md documents local
+integration, safety and accessibility patches. The original components' APIs,
+layout, icons, easing constants and optional functionality remain recognizable;
+these are vendored published sources, not independent approximations.
+
+The separately installed Motion and Lucide dependencies retain their own
+published license notices; those licenses are not replaced by this statement.

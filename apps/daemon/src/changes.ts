@@ -140,15 +140,212 @@ async function changedFiles(
   return files;
 }
 
+type LineChanges = WorkspaceChanges["files"][number]["lineChanges"];
+
+type NumstatEntry = { originalPath: string | null; lineChanges: LineChanges };
+
+/** With -z, a rename has an empty pathname followed by separate old/new NUL records. */
+function parseNumstat(output: Buffer): Map<string, NumstatEntry> {
+  const records = new TextDecoder("utf-8", { fatal: true }).decode(output).split("\0");
+  const entries = new Map<string, NumstatEntry>();
+
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index];
+
+    if (!record) continue;
+    const firstTab = record.indexOf("\t");
+    const secondTab = record.indexOf("\t", firstTab + 1);
+
+    if (firstTab < 0 || secondTab < 0) throw new Error("Invalid Git numstat record");
+    const added = record.slice(0, firstTab);
+    const removed = record.slice(firstTab + 1, secondTab);
+    let path = record.slice(secondTab + 1);
+    let originalPath: string | null = null;
+
+    if (!path) {
+      originalPath = records[++index] ?? null;
+      path = records[++index] ?? "";
+
+      if (!originalPath || !path) throw new Error("Invalid Git numstat rename");
+    }
+
+    let lineChanges: LineChanges = null;
+
+    if (added !== "-" || removed !== "-") {
+      const additions = Number(added);
+      const deletions = Number(removed);
+
+      if (
+        !/^\d+$/.test(added) ||
+        !/^\d+$/.test(removed) ||
+        !Number.isSafeInteger(additions) ||
+        !Number.isSafeInteger(deletions)
+      )
+        throw new Error("Invalid Git line counts");
+
+      lineChanges = { additions, deletions };
+    }
+
+    entries.set(path, { originalPath, lineChanges });
+  }
+
+  return entries;
+}
+
+function workingFilename(workspacePath: string, path: string): string {
+  const filename = resolve(workspacePath, path);
+  const location = relative(workspacePath, filename);
+
+  if (!location || location === ".." || location.startsWith(`..${sep}`) || isAbsolute(location))
+    throw new Error("File path is outside the workspace");
+
+  return filename;
+}
+
+/** Also reject redirected parents inside the workspace, and inspect missing paths' ancestors. */
+async function assertWorkingParent(workspacePath: string, filename: string): Promise<void> {
+  let directory = dirname(filename);
+
+  while (true) {
+    const canonical = await runPromise(attempt(() => realpath(directory)).pipe(Effect.either));
+
+    if (Either.isRight(canonical)) {
+      if (canonical.right !== directory)
+        throw new RepositoryError(
+          "This file's directory was redirected. Restore it, then refresh.",
+        );
+
+      return;
+    }
+
+    if (!hasErrorCode(canonical.left, "ENOENT") || directory === workspacePath)
+      throw canonical.left;
+
+    // A broken symlink is not a missing directory that Git may safely traverse.
+    const inspected = await runPromise(attempt(() => lstat(directory)).pipe(Effect.either));
+
+    if (Either.isRight(inspected) || !hasErrorCode(inspected.left, "ENOENT"))
+      throw new RepositoryError("This file's directory is unavailable. Restore it, then refresh.");
+
+    directory = dirname(directory);
+  }
+}
+
+async function workspaceLineChanges(
+  workspace: ThreadWorkspace,
+  files: ChangedFile[],
+  signal: AbortSignal,
+): Promise<WorkspaceChanges["files"]> {
+  const safePaths = new Set<string>();
+  const parents = new Map<string, Promise<boolean>>();
+
+  for (const file of files) {
+    if (file.staged || file.status === "conflicted" || file.status === "untracked") continue;
+    const paths = [file.path, ...(file.originalPath ? [file.originalPath] : [])];
+
+    for (const path of paths) {
+      const filename = workingFilename(workspace.workspacePath, path);
+      const parent = dirname(filename);
+      let safe = parents.get(parent);
+
+      if (!safe) {
+        safe = runPromise(
+          attempt(() => assertWorkingParent(workspace.workspacePath, filename)).pipe(
+            Effect.match({ onFailure: () => false, onSuccess: () => true }),
+          ),
+        );
+
+        parents.set(parent, safe);
+      }
+
+      if (await safe) safePaths.add(path);
+    }
+  }
+
+  const numstat = async (staged: boolean): Promise<Map<string, NumstatEntry>> => {
+    if (
+      !files.some((file) => file.staged === staged && file.status !== "untracked") ||
+      (!staged && safePaths.size === 0)
+    )
+      return new Map();
+
+    return runPromise(
+      attempt(async () =>
+        parseNumstat(
+          await git(
+            workspace.workspacePath,
+            [
+              "diff",
+              ...(staged ? ["--cached"] : []),
+              "--numstat",
+              "-z",
+              "--no-ext-diff",
+              "--no-textconv",
+              "--find-renames",
+              "--ignore-submodules=all",
+              "--",
+              ...(!staged ? safePaths : []),
+            ],
+            signal,
+            maxStatusBytes,
+          ),
+        ),
+      ).pipe(Effect.catchAll(() => Effect.succeed(new Map<string, NumstatEntry>()))),
+    );
+  };
+
+  const [staged, unstaged] = await Promise.all([numstat(true), numstat(false)]);
+  const enriched: WorkspaceChanges["files"][number][] = [];
+
+  for (const file of files) {
+    let lineChanges: LineChanges = null;
+
+    if (file.status === "untracked") {
+      const counted = await runPromise(
+        attempt(async () => {
+          const content = await workingContent(workspace.workspacePath, file);
+
+          if (textContent(content) === null) return null;
+          let additions = 0;
+
+          for (const byte of content) if (byte === 10) additions += 1;
+          if (content.length && content[content.length - 1] !== 10) additions += 1;
+
+          return { additions, deletions: 0 };
+        }).pipe(Effect.either),
+      );
+
+      // An unreadable or oversized untracked file has unavailable counts, not an empty diff.
+      lineChanges = Either.isRight(counted) ? counted.right : null;
+    } else if (
+      file.status !== "conflicted" &&
+      (file.staged ||
+        (safePaths.has(file.path) && (!file.originalPath || safePaths.has(file.originalPath))))
+    ) {
+      const entry = (file.staged ? staged : unstaged).get(file.path);
+
+      if (entry?.originalPath === file.originalPath) lineChanges = entry.lineChanges;
+    }
+
+    enriched.push({ ...file, lineChanges });
+  }
+
+  return enriched;
+}
+
 export function readWorkspaceChanges(
   workspace: ThreadWorkspace,
   signal: AbortSignal,
 ): Promise<WorkspaceChanges> {
   return runPromise(
-    attempt(async () => ({
-      repositoryId: workspace.repositoryId,
-      files: await changedFiles(workspace, signal),
-    })).pipe(
+    attempt(async () => {
+      const files = await changedFiles(workspace, signal);
+
+      return {
+        repositoryId: workspace.repositoryId,
+        files: await workspaceLineChanges(workspace, files, signal),
+      };
+    }).pipe(
       Effect.mapError((cause) =>
         cause instanceof RepositoryError
           ? cause
@@ -163,29 +360,9 @@ export function readWorkspaceChanges(
 /** Read a worktree file without following symlink contents outside the Repository. */
 async function workingContent(workspacePath: string, file: ChangedFile): Promise<Buffer> {
   if (file.status === "deleted") return Buffer.alloc(0);
-  const filename = resolve(workspacePath, file.path);
-  const location = relative(workspacePath, filename);
+  const filename = workingFilename(workspacePath, file.path);
 
-  if (!location || location === ".." || location.startsWith(`..${sep}`) || isAbsolute(location))
-    throw new Error("File path is outside the workspace");
-
-  const directory = await runPromise(
-    attempt(() => realpath(dirname(filename))).pipe(Effect.either),
-  );
-
-  if (Either.isLeft(directory)) {
-    if (file.status === "conflicted" && hasErrorCode(directory.left, "ENOENT"))
-      return Buffer.alloc(0);
-
-    throw directory.left;
-  }
-
-  const parent = relative(workspacePath, directory.right);
-
-  if (parent === ".." || parent.startsWith(`..${sep}`) || isAbsolute(parent))
-    throw new RepositoryError(
-      "This file's directory was redirected outside the workspace. Restore it, then refresh.",
-    );
+  await assertWorkingParent(workspacePath, filename);
 
   const inspected = await runPromise(attempt(() => lstat(filename)).pipe(Effect.either));
 
@@ -199,7 +376,17 @@ async function workingContent(workspacePath: string, file: ChangedFile): Promise
   const info = inspected.right;
 
   // Git stores a symlink's target string as its blob, never the target file's contents.
-  if (info.isSymbolicLink()) return Buffer.from(await readlink(filename), "utf8");
+  if (info.isSymbolicLink()) {
+    const content = await readlink(filename, { encoding: "buffer" });
+
+    if (content.length > maxFileBytes)
+      throw new RepositoryError(
+        "This file is too large to display (maximum 2 MiB). Review it in your local editor.",
+      );
+
+    return content;
+  }
+
   if (!info.isFile())
     throw new RepositoryError(
       "This Git change is not a text file. Review submodule changes in Git.",
@@ -217,7 +404,24 @@ async function workingContent(workspacePath: string, file: ChangedFile): Promise
               "This file is too large to display (maximum 2 MiB). Review it in your local editor.",
             );
 
-          return handle.readFile();
+          if (!current.isFile())
+            throw new RepositoryError("This Git change is not a text file. Review it in Git.");
+
+          // Bound allocation and reads even if the file grows after stat.
+          const content = Buffer.alloc(current.size + 1);
+          let length = 0;
+
+          while (length < content.length) {
+            const { bytesRead } = await handle.read(content, length, content.length - length, null);
+
+            if (bytesRead === 0) break;
+            length += bytesRead;
+          }
+
+          if (length > current.size)
+            throw new RepositoryError("This file changed while reading it. Refresh and try again.");
+
+          return content.subarray(0, length);
         }),
       (handle) => attempt(() => handle.close()).pipe(Effect.orDie),
     ),

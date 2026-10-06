@@ -295,9 +295,10 @@ function createWindow(): void {
   if (hidden) app.dock?.hide();
   else window.once("ready-to-show", () => window.show());
 
-  // Links such as a pull request open in the user's browser; Chef itself never navigates away.
+  // Only explicit browser/email schemes leave Chef; renderer navigation always stays denied.
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (URL.canParse(url) && new URL(url).protocol === "https:") void shell.openExternal(url);
+    if (URL.canParse(url) && ["https:", "http:", "mailto:"].includes(new URL(url).protocol))
+      void shell.openExternal(url);
 
     return { action: "deny" };
   });

@@ -1,3 +1,4 @@
+import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
 import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
 import type { Repository } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
@@ -119,13 +120,13 @@ export function ConversationPrompt({
             inputRef?.(element);
           }}
           autoComplete="off"
-          rows={3}
+          rows={label === "Prompt" ? 3 : 2}
           value={value}
           disabled={disabled}
           placeholder={
             label === "Prompt"
               ? "What would you like to work on? @ to mention a repository"
-              : "Ask a follow-up… @ to mention a repository"
+              : "Ask a follow-up…"
           }
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : `${id}-help`}
@@ -156,7 +157,13 @@ export function ConversationPrompt({
           }}
           onBlur={() => setMention(undefined)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+            if (
+              event.nativeEvent.isComposing ||
+              event.nativeEvent.keyCode === 229 ||
+              event.defaultPrevented
+            )
+              return;
+
             if (
               mention &&
               matches.length > 0 &&
@@ -189,7 +196,13 @@ export function ConversationPrompt({
               return;
             }
 
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey
+            ) {
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }
@@ -223,15 +236,30 @@ export function ConversationPrompt({
             ))}
           </div>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-3">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           {children}
-          <Button type="submit" disabled={busy || disabled} className="ms-auto">
-            {busy && <IconLoader aria-hidden="true" className="motion-safe:animate-spin" />}
-            {submitLabel}
+          <Button
+            type="submit"
+            size={label === "Prompt" ? "default" : "icon"}
+            aria-label={submitLabel}
+            disabled={busy || disabled}
+            className="ms-auto"
+          >
+            {label === "Prompt" ? (
+              <>
+                {busy && <IconLoader aria-hidden="true" className="motion-safe:animate-spin" />}
+                {submitLabel}
+              </>
+            ) : (
+              <IconArrowUp aria-hidden="true" />
+            )}
           </Button>
         </div>
       </div>
-      <p id={`${id}-help`} className="mt-2 text-xs text-muted-foreground">
+      <p
+        id={`${id}-help`}
+        className={label === "Prompt" ? "mt-2 text-xs text-muted-foreground" : "sr-only"}
+      >
         {repositories.length > 0
           ? "Type @ to choose repository context. Enter to send, Shift+Enter for a new line."
           : "Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}

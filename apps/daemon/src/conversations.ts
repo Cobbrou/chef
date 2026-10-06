@@ -418,6 +418,10 @@ export class ConversationManager {
               type: "approval-requested",
               approvalId,
               toolName,
+              callId:
+                options.toolUseID && options.toolUseID.length <= 256
+                  ? options.toolUseID
+                  : undefined,
               input: JSON.stringify(input),
               questions,
             },
@@ -464,6 +468,8 @@ export class ConversationManager {
           resume: null,
           signal: run.controller.signal,
           schema: metadataSchema,
+          onUsage: (report, sessionId) =>
+            this.emit(run, [{ type: "run-usage", phase: "metadata", sessionId, report }]),
           canUseTool: this.permission(run),
           prompt: `Generate a short descriptive conversation name and a repository plan for the user's request. Select only genuinely implicated Repository IDs from the Project registry. Explicit selectedRepositoryIds must all be included and no others. With no mentions, inspect the Project context in this JSON and select only repositories the request needs; a general conversation can need none. For worktree mode, propose a meaningful new valid Git branch per newly implicated repository (never HEAD or an existing branch). Existing workspaces keep their branch. Return only the structured result; do not execute tools or modify files.\nCHEF_METADATA_REQUEST\n${JSON.stringify({ project: { id: project.id, name: project.name, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, repositoryPath: repository.repositoryPath })) }, selectedRepositoryIds: repositoryIds, mode: run.thread.mode, existingWorkspaces: run.thread.workspaces, prompt })}`,
         });
@@ -588,6 +594,9 @@ export class ConversationManager {
           resume: session?.sessionId ?? null,
           signal: run.controller.signal,
           protectedDirectories,
+          onUsage: (report, sessionId) =>
+            this.emit(run, [{ type: "run-usage", phase: "response", sessionId, report }]),
+          onToolActivity: (activity) => this.emit(run, [{ type: "tool-activity", ...activity }]),
           canUseTool: this.permission(run),
           mcpServers: {
             chef: this.delegation(run, {
@@ -753,6 +762,9 @@ export class ConversationManager {
           protectedDirectories: launch.protectedDirectories,
           resume: null,
           signal: child.controller.signal,
+          onUsage: (report, sessionId) =>
+            this.emit(child, [{ type: "run-usage", phase: "delegation", sessionId, report }]),
+          onToolActivity: (activity) => this.emit(child, [{ type: "tool-activity", ...activity }]),
           canUseTool: this.permission(child),
           tools,
           prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this task and reply with your result.\n\nDelegated task:\n${task}`,

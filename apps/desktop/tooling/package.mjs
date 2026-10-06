@@ -10,6 +10,8 @@ const desktopDir = fileURLToPath(new URL("../", import.meta.url));
 const daemonDir = path.resolve(desktopDir, "../daemon");
 const desktopRequire = createRequire(path.join(desktopDir, "package.json"));
 const daemonRequire = createRequire(path.join(daemonDir, "package.json"));
+const uiDir = path.resolve(desktopDir, "../../packages/ui");
+const uiRequire = createRequire(path.join(uiDir, "package.json"));
 const desktopManifest = JSON.parse(await readFile(path.join(desktopDir, "package.json"), "utf8"));
 const electronVersion = desktopRequire("electron/package.json").version;
 const stagingDir = await mkdtemp(path.join(tmpdir(), "chef-package-"));
@@ -25,6 +27,53 @@ try {
     recursive: true,
     dereference: true,
   });
+
+  const licensesDir = path.join(appDir, "licenses");
+  await mkdir(licensesDir);
+  await cp(
+    fileURLToPath(new URL("../LICENSE.md", import.meta.resolve("@pierre/diffs"))),
+    path.join(licensesDir, "pierre-diffs.txt"),
+  );
+
+  const themeDir = fileURLToPath(new URL("../", import.meta.resolve("@pierre/theme")));
+  await cp(path.join(themeDir, "LICENSE"), path.join(licensesDir, "pierre-theme.txt"));
+  await cp(path.join(themeDir, "NOTICE.md"), path.join(licensesDir, "pierre-theme-notice.txt"));
+  await cp(
+    fileURLToPath(new URL("../LICENSE.md", import.meta.resolve("@pierre/theming"))),
+    path.join(licensesDir, "pierre-theming.txt"),
+  );
+
+  await cp(path.join(uiDir, "AGENTUI-NOTICE"), path.join(licensesDir, "agentui.txt"));
+  const motionRequire = createRequire(uiRequire.resolve("motion/package.json"));
+  const framerRequire = createRequire(motionRequire.resolve("framer-motion/package.json"));
+
+  for (const [name, source] of [
+    ["motion", path.join(path.dirname(uiRequire.resolve("motion/package.json")), "LICENSE.md")],
+    [
+      "framer-motion",
+      path.join(path.dirname(motionRequire.resolve("framer-motion/package.json")), "LICENSE.md"),
+    ],
+    // These packages expose only their dist/cjs entrypoint, not package.json.
+    [
+      "motion-dom",
+      path.resolve(path.dirname(framerRequire.resolve("motion-dom")), "../../LICENSE.md"),
+    ],
+    [
+      "motion-utils",
+      path.resolve(path.dirname(framerRequire.resolve("motion-utils")), "../../LICENSE.md"),
+    ],
+    [
+      "lucide-react",
+      path.join(path.dirname(uiRequire.resolve("lucide-react/package.json")), "LICENSE"),
+    ],
+    ["tslib", path.join(path.dirname(motionRequire.resolve("tslib/package.json")), "LICENSE.txt")],
+    [
+      "tslib-copyright",
+      path.join(path.dirname(motionRequire.resolve("tslib/package.json")), "CopyrightNotice.txt"),
+    ],
+  ]) {
+    await cp(source, path.join(licensesDir, `${name}.txt`));
+  }
 
   await writeFile(
     path.join(appDir, "package.json"),

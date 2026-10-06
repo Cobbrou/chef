@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { expect } from "@playwright/test";
-import { _electron as electron, type ElectronApplication, type Page } from "playwright";
+import {
+  _electron as electron,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from "playwright";
 
 interface DesktopFixture {
   directory: string;
@@ -12,13 +17,67 @@ interface DesktopFixture {
   projectsDirectory: string;
   launch(environment?: Record<string, string>): Promise<Page>;
   resize(width: number, height: number, zoomFactor?: number): Promise<void>;
-  screenshot(destination: string): Promise<void>;
+  screenshot(destination: string, clip?: Locator): Promise<void>;
+  captureExternalLinks(run: (opened: () => Promise<string[]>) => Promise<void>): Promise<string[]>;
   close(): Promise<void>;
   stopDaemon(): Promise<void>;
 }
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error && Object.hasOwn(cause, "code");
+}
+
+/** Pane chrome must not become a second vertical scroll owner around its content. */
+export async function expectNoPaneScrollAbove(region: Locator, pane: Locator) {
+  const boundary = await pane.elementHandle();
+
+  if (!boundary) throw new Error("Expected a mounted pane");
+
+  await expect
+    .poll(() =>
+      region.evaluate((element, paneElement) => {
+        let scrollOwners = 0;
+
+        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+          if (
+            parent.scrollHeight > parent.clientHeight + 1 &&
+            /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)
+          ) {
+            scrollOwners++;
+          }
+
+          if (parent === paneElement) return scrollOwners;
+        }
+
+        throw new Error("Expected the scrolling region inside its pane");
+      }, boundary),
+    )
+    .toBe(0);
+}
+
+/** Unlike scrollIntoView, this cannot conceal a composer clipped by an outer pane. */
+export async function expectReachableWithoutScrolling(control: Locator) {
+  await expect(control).toBeInViewport();
+  await expect
+    .poll(() =>
+      control.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+        );
+
+        return (
+          rect.left >= 0 &&
+          rect.right <= innerWidth &&
+          rect.top >= 0 &&
+          rect.bottom <= innerHeight &&
+          !!hit &&
+          element.contains(hit)
+        );
+      }),
+    )
+    .toBe(true);
 }
 
 export async function withDesktop(
@@ -190,7 +249,7 @@ export async function withDesktop(
           await nativeWindow.dispose();
         }
       },
-      screenshot: async (destination) => {
+      screenshot: async (destination, clip) => {
         if (!app) throw new Error("Desktop is not running");
         const page = await app.firstWindow();
         const nativeWindow = await app.browserWindow(page);
@@ -204,14 +263,64 @@ export async function withDesktop(
           );
 
           // CDP clips offscreen Electron screenshots at browser zoom; capture the actual native bitmap.
-          const png = await nativeWindow.evaluate(async (browserWindow) =>
-            (await browserWindow.webContents.capturePage()).toPNG().toString("base64"),
+          const bounds = clip ? await clip.boundingBox() : null;
+
+          if (clip && !bounds) throw new Error("Expected a visible screenshot crop");
+          const viewportWidth = await page.evaluate(() => innerWidth);
+          const png = await nativeWindow.evaluate(
+            async (browserWindow, crop) => {
+              const image = await browserWindow.webContents.capturePage();
+
+              if (!crop.bounds) return image.toPNG().toString("base64");
+              const scale = image.getSize().width / crop.viewportWidth;
+
+              return image
+                .crop({
+                  x: Math.floor(crop.bounds.x * scale),
+                  y: Math.floor(crop.bounds.y * scale),
+                  width: Math.ceil(crop.bounds.width * scale),
+                  height: Math.ceil(crop.bounds.height * scale),
+                })
+                .toPNG()
+                .toString("base64");
+            },
+            { bounds, viewportWidth },
           );
 
           await mkdir(path.dirname(destination), { recursive: true });
           await writeFile(destination, Buffer.from(png, "base64"));
         } finally {
           await nativeWindow.dispose();
+        }
+      },
+      captureExternalLinks: async (run) => {
+        if (!app) throw new Error("Desktop is not running");
+        // Intercept only the OS browser/mail boundary; real anchors still traverse Electron's handler.
+        const capture = await app.evaluateHandle(({ shell }) => {
+          const urls: string[] = [];
+          const original = shell.openExternal;
+          shell.openExternal = async (url) => {
+            urls.push(url);
+          };
+
+          return {
+            urls,
+            restore: () => {
+              shell.openExternal = original;
+            },
+          };
+        });
+
+        try {
+          await run(() => capture.evaluate((recording) => recording.urls));
+
+          return await capture.evaluate((recording) => recording.urls);
+        } finally {
+          try {
+            await capture.evaluate((recording) => recording.restore());
+          } finally {
+            await capture.dispose();
+          }
         }
       },
       close: async () => {

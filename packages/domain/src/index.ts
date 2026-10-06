@@ -93,24 +93,106 @@ export const ThreadWorkspace = Schema.Struct({
 
 export type ThreadWorkspace = typeof ThreadWorkspace.Type;
 
-/**
- * How a Thread arranges its Sessions: the active panel tab, the panel's share of the Thread view in
- * percent and the workspace its panels show. The daemon keeps it per Thread, so reopening restores
- * it. `repositoryId` is null until a workspace is chosen; a single workspace needs no choice.
- */
-export const ThreadLayout = Schema.Struct({
-  panel: Schema.Literal("terminal", "changes"),
-  size: Schema.Number.pipe(Schema.between(15, 85)),
+/** Stable views are separate from the split tree: closing a pane never ends its Session. */
+export const ThreadPane = Schema.Struct({
+  id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
+  kind: Schema.Literal("chat", "terminal", "changes"),
   repositoryId: Schema.NullOr(Schema.UUID),
+  sessionId: Schema.NullOr(Schema.UUID),
 });
+
+export type ThreadPane = typeof ThreadPane.Type;
+
+/** A pane groups independently restorable tabs; null selection displays the content chooser. */
+export const ThreadPaneGroup = Schema.Struct({
+  id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
+  tabIds: Schema.Array(Schema.NonEmptyString.pipe(Schema.maxLength(64))).pipe(Schema.maxItems(32)),
+  activeTabId: Schema.NullOr(Schema.NonEmptyString.pipe(Schema.maxLength(64))),
+});
+
+export type ThreadPaneGroup = typeof ThreadPaneGroup.Type;
+
+export const ThreadSplit = Schema.Struct({
+  id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
+  orientation: Schema.Literal("horizontal", "vertical"),
+  first: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
+  second: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
+  ratio: Schema.Number.pipe(Schema.between(10, 90)),
+});
+
+export type ThreadSplit = typeof ThreadSplit.Type;
+
+/** A bounded binary tree, represented by references to avoid recursive protocol decoding. */
+export const ThreadLayout = Schema.Struct({
+  rootId: Schema.NullOr(Schema.NonEmptyString.pipe(Schema.maxLength(64))),
+  panes: Schema.Array(ThreadPane).pipe(Schema.minItems(1), Schema.maxItems(32)),
+  groups: Schema.Array(ThreadPaneGroup).pipe(Schema.maxItems(32)),
+  splits: Schema.Array(ThreadSplit).pipe(Schema.maxItems(31)),
+}).pipe(
+  Schema.filter(
+    (layout) => {
+      const nodes = new Set([...layout.groups, ...layout.splits].map((node) => node.id));
+      const tabs = new Set(layout.panes.map((pane) => pane.id));
+      const grouped = layout.groups.flatMap((group) => group.tabIds);
+
+      if (nodes.size !== layout.groups.length + layout.splits.length) return false;
+      if (tabs.size !== layout.panes.length || new Set(grouped).size !== grouped.length)
+        return false;
+
+      if (grouped.some((id) => !tabs.has(id))) return false;
+      if (
+        layout.groups.some(
+          (group) => group.activeTabId !== null && !group.tabIds.includes(group.activeTabId),
+        )
+      )
+        return false;
+
+      if (layout.panes.filter((pane) => pane.kind === "chat").length !== 1) return false;
+      const sessions = layout.panes.flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []));
+
+      if (new Set(sessions).size !== sessions.length) return false;
+      const changes = layout.panes.flatMap((pane) =>
+        pane.kind === "changes" && pane.repositoryId ? [pane.repositoryId] : [],
+      );
+
+      if (new Set(changes).size !== changes.length) return false;
+      if (
+        layout.panes.some(
+          (pane) =>
+            (pane.kind === "chat" && (pane.repositoryId !== null || pane.sessionId !== null)) ||
+            (pane.kind !== "terminal" && pane.sessionId !== null) ||
+            (pane.sessionId !== null && pane.repositoryId === null),
+        )
+      )
+        return false;
+
+      const visited = new Set<string>();
+      const splits = new Map(layout.splits.map((split) => [split.id, split]));
+      const visit = (id: string): boolean => {
+        const split = splits.get(id);
+
+        if (!nodes.has(id) || visited.has(id)) return false;
+        visited.add(id);
+
+        return !split || (visit(split.first) && visit(split.second));
+      };
+
+      return (
+        (layout.rootId === null || visit(layout.rootId)) &&
+        layout.splits.every((split) => visited.has(split.id))
+      );
+    },
+    { message: () => "Expected a valid Thread pane tree with unique Session identities" },
+  ),
+);
 
 export type ThreadLayout = typeof ThreadLayout.Type;
 
-/** A new Thread shows its terminal below the conversation; the database column defaults match. */
 export const defaultThreadLayout: ThreadLayout = {
-  panel: "terminal",
-  size: 40,
-  repositoryId: null,
+  rootId: "chat",
+  panes: [{ id: "chat", kind: "chat", repositoryId: null, sessionId: null }],
+  groups: [{ id: "chat", tabIds: ["chat"], activeTabId: "chat" }],
+  splits: [],
 };
 
 export const Thread = Schema.Struct({
@@ -196,7 +278,17 @@ export type ChangedFile = typeof ChangedFile.Type;
 
 export const WorkspaceChanges = Schema.Struct({
   repositoryId: Schema.UUID,
-  files: Schema.Array(ChangedFile),
+  files: Schema.Array(
+    Schema.Struct({
+      ...ChangedFile.fields,
+      lineChanges: Schema.NullOr(
+        Schema.Struct({
+          additions: Schema.NonNegativeInt,
+          deletions: Schema.NonNegativeInt,
+        }),
+      ),
+    }),
+  ),
 });
 
 export type WorkspaceChanges = typeof WorkspaceChanges.Type;
@@ -238,7 +330,60 @@ export const ApprovalQuestion = Schema.Struct({
 
 export type ApprovalQuestion = typeof ApprovalQuestion.Type;
 
+const UsageAmount = Schema.NullOr(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()));
+
+/** SDK-reported API-equivalent estimates, never subscription billing data. */
+export const RunUsage = Schema.Struct({
+  complete: Schema.Boolean,
+  costUsd: UsageAmount,
+  durationMs: UsageAmount,
+  apiDurationMs: UsageAmount,
+  models: Schema.Array(
+    Schema.Struct({
+      model: Schema.String,
+      costUsd: UsageAmount,
+      inputTokens: UsageAmount,
+      outputTokens: UsageAmount,
+      cacheReadTokens: UsageAmount,
+      cacheWriteTokens: UsageAmount,
+    }),
+  ),
+});
+
+export type RunUsage = typeof RunUsage.Type;
+
+/** Descriptive tool input only: never tool output, file content, or partial JSON tokens. */
+export const ToolOperation = Schema.Struct({
+  command: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
+  path: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
+  pattern: Schema.optional(Schema.String.pipe(Schema.maxLength(512))),
+});
+
+export type ToolOperation = typeof ToolOperation.Type;
+
+export const ToolActivity = Schema.Struct({
+  callId: Schema.NonEmptyString.pipe(Schema.maxLength(256)),
+  toolName: Schema.NonEmptyString.pipe(Schema.maxLength(256)),
+  status: Schema.Literal("pending", "running", "completed", "failed"),
+  operation: ToolOperation,
+});
+
+export type ToolActivity = typeof ToolActivity.Type;
+
 export const ConversationEvent = Schema.Union(
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("tool-activity"),
+    ...ToolActivity.fields,
+  }),
+  /** A null report marks query start; session totals replace earlier reports on resume. */
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("run-usage"),
+    phase: Schema.Literal("metadata", "response", "delegation"),
+    sessionId: Schema.NullOr(Schema.String),
+    report: Schema.NullOr(RunUsage),
+  }),
   Schema.Struct({
     ...ConversationIdentity,
     type: Schema.Literal("message-start"),
@@ -267,6 +412,7 @@ export const ConversationEvent = Schema.Union(
     type: Schema.Literal("approval-requested"),
     approvalId: Schema.String,
     toolName: Schema.String,
+    callId: Schema.optional(Schema.NonEmptyString.pipe(Schema.maxLength(256))),
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
   }),

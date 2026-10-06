@@ -1,12 +1,14 @@
-import type { Project, Thread } from "@chef/domain";
+import type { Project, Session, Thread } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { useConversation } from "../model/use-conversation";
 import { ThreadConversation } from "./ThreadConversation";
 import { ThreadPullRequests } from "./ThreadPullRequests";
+import { ThreadUsage } from "./ThreadUsage";
 import { ThreadWorkbench } from "./ThreadWorkbench";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
@@ -41,13 +43,40 @@ export function ThreadPage({ threadId }: { threadId: string }) {
 
   const sessions = view.snapshot.sessions.filter((session) => session.threadId === thread.id);
 
-  return (
+  return thread.harnessId ? (
+    <ConversationWorkspace key={thread.id} thread={thread} project={project} sessions={sessions} />
+  ) : (
     <ThreadWorkbench key={thread.id} thread={thread} project={project} sessions={sessions}>
-      {thread.harnessId ? (
-        <ThreadConversation thread={thread} project={project} />
-      ) : (
-        <WorkspaceThread thread={thread} project={project} />
-      )}
+      <WorkspaceThread thread={thread} project={project} />
+    </ThreadWorkbench>
+  );
+}
+
+function ConversationWorkspace({
+  thread,
+  project,
+  sessions,
+}: {
+  thread: Thread;
+  project: Project;
+  sessions: ReadonlyArray<Session>;
+}) {
+  const conversation = useConversation(thread.id);
+
+  return (
+    <ThreadWorkbench
+      thread={thread}
+      project={project}
+      sessions={sessions}
+      costDetails={
+        <ThreadUsage
+          usage={conversation.usage}
+          loading={conversation.loading}
+          error={conversation.error}
+        />
+      }
+    >
+      <ThreadConversation thread={thread} project={project} conversation={conversation} />
     </ThreadWorkbench>
   );
 }
@@ -78,7 +107,6 @@ function WorkspaceThread({ thread, project }: { thread: Thread; project: Project
   return (
     <section className="mx-auto w-full max-w-6xl space-y-8 px-6 py-6">
       <header className="space-y-2">
-        <h1 className="text-xl font-semibold break-words">{thread.name}</h1>
         <p className="text-sm text-muted-foreground">
           {thread.mode === "checkout"
             ? "The repository’s existing checkout. Changes here affect that checkout directly."
