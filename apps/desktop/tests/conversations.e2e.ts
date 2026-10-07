@@ -296,7 +296,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
       missing,
     ]);
 
-    await conversation.getByRole("button", { name: "Retry history", exact: true }).click();
+    await conversation.getByRole("button", { name: "Retry conversation", exact: true }).click();
 
     await expect(
       issue.getByRole("heading", { name: "Response failed", exact: true }),
@@ -519,7 +519,7 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await window.getByRole("option", { name: "Other Project", exact: true }).click();
 
     await expect(prompt).toHaveValue("Review @frontend \n");
-    await expect(window.getByRole("alert")).toContainText(
+    await expect(form.getByRole("alert")).toContainText(
       "Repository mentions came from another Project",
     );
 
@@ -560,12 +560,6 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     );
 
     await expect(prompt).toBeVisible();
-    await expect(
-      window.getByText(
-        "This Project has no repositories. The conversation can start without repository context.",
-        { exact: true },
-      ),
-    ).toBeVisible();
 
     await window.evaluate(() => {
       location.hash = "/settings/appearance";
@@ -635,9 +629,25 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
 
     await desktop.screenshot(test.info().outputPath("new-conversation-200-percent.png"));
 
-    await expect(
-      window.getByRole("button", { name: "Refresh accounts", exact: true }),
-    ).toBeInViewport();
+    const recoveredDraft = "Keep this draft while recovering native CLI availability";
+    await prompt.fill(recoveredDraft);
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(path.join(fixture.binDirectory, "claude"), path.join(bin, "claude"));
+    await symlink(process.execPath, path.join(bin, "node"));
+    const refreshAccounts = window.getByRole("button", { name: "Refresh accounts", exact: true });
+    await start.focus();
+    for (let step = 0; step < 12; step += 1) {
+      if (await refreshAccounts.evaluate((element) => document.activeElement === element)) break;
+      await window.keyboard.press("Tab");
+    }
+    await expect(refreshAccounts).toBeFocused();
+    await expectReachableWithoutScrolling(refreshAccounts);
+    await refreshAccounts.press("Enter");
+    await expect(form.getByRole("combobox", { name: "Agent account", exact: true })).toBeEnabled();
+    await expect(form.getByRole("combobox", { name: "Agent account", exact: true })).toContainText(
+      "Claude",
+    );
+    await expect(prompt).toHaveValue(recoveredDraft);
 
     await desktop.screenshot(test.info().outputPath("new-conversation-200-percent-recovery.png"));
   });
@@ -679,6 +689,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await window.getByLabel("Prompt", { exact: true }).fill(initial);
     const executable = path.join(fixture.binDirectory, "claude");
     await rename(executable, `${executable}-paused`);
+    await window.getByText("Account availability", { exact: true }).click();
     await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
 
     await expect(harness).toBeDisabled();
@@ -1712,7 +1723,8 @@ test("real Chef delegated activity exposes working, completed and stopped output
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
     await expectReachable(stop);
     await desktop.screenshot(test.info().outputPath("conversation-stoppable-200-percent.png"));
-    await stop.click();
+    await stop.focus();
+    await stop.press("Enter");
 
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
     await expect(stoppedDisclosure).toBeVisible();
@@ -2019,7 +2031,8 @@ for (const scenario of [
         'const answer = "ready";\nreturn answer;\n',
       );
 
-      await expect(stop).toHaveCount(0);
+      await expect(stop).toHaveCount(1);
+      await expect(stop).toBeDisabled();
       await desktop.screenshot(
         test
           .info()
@@ -2042,7 +2055,7 @@ for (const scenario of [
   });
 }
 
-test("primary SDK tools start after composer-only preparation, keep collapsed-message navigation reachable, and replay real results once per Run", async () => {
+test("primary SDK tools start after preparation, keep collapsed-message navigation reachable, and replay real results once per Run", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(180_000);
   await withDesktop(async (desktop) => {
@@ -2058,21 +2071,23 @@ test("primary SDK tools start after composer-only preparation, keep collapsed-me
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
     const composer = window.getByRole("form", { name: "Send message", exact: true });
-    const stop = composer.getByRole("button", { name: "Stop agent", exact: true });
+    const runStatus = window.locator("header").getByRole("status");
+    const stop = window.getByRole("button", { name: "Stop agent", exact: true });
+    await expect(stop).toHaveCount(1);
 
     // The metadata plan is held open: preparation is announced once, outside the transcript.
     await expect(stop).toBeEnabled();
-    await expect(composer.getByRole("status")).toHaveCount(1);
-    await expect(composer.getByRole("status")).toBeVisible();
+    await expect(runStatus).toHaveCount(1);
+    await expect(runStatus).toBeVisible();
     await expect(transcript.getByRole("status")).toHaveCount(0);
     await expect(activity).toHaveCount(0);
 
-    const preparationStatus = await composer.getByRole("status").innerText();
+    const preparationStatus = await runStatus.innerText();
     await writeFile(`${gate}.metadata`, "");
 
     // Reaching the CLI's primary gate must still not manufacture tool activity.
-    await expect(composer.getByRole("status")).not.toHaveText(preparationStatus);
-    await expect(composer.getByRole("status")).toHaveCount(1);
+    await expect(runStatus).not.toHaveText(preparationStatus);
+    await expect(runStatus).toHaveCount(1);
     await expect(transcript.getByRole("status")).toHaveCount(0);
     await expect(transcript.getByRole("log")).toHaveAttribute("aria-busy", "true");
     await expect(activity).toHaveCount(0);

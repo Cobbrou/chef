@@ -6,6 +6,7 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   rmdir,
   symlink,
   unlink,
@@ -303,37 +304,59 @@ test("Thread header identifies only its actual workspaces, never its Project as 
         has: window.getByRole("heading", { name: thread.name, exact: true }),
       });
 
-      const metadata = header.locator("h1 + div");
+      const workspaces = header.getByRole("region", {
+        name: "Thread workspaces",
+        exact: true,
+      });
+      const terminal = header.getByRole("button", {
+        name: "Terminal",
+        exact: true,
+      });
+      const stop = header.getByRole("button", {
+        name: "Stop agent",
+        exact: true,
+      });
 
       await expect(header).toBeVisible();
-      await expect(metadata).not.toContainText(selected.name);
-
+      await expect(header.getByRole("link", { name: selected.name, exact: true })).toBeVisible();
+      await expect(stop).toHaveCount(1);
+      await expect(stop).toBeDisabled();
       if (count === 0) {
-        await expect(metadata).toContainText(/no workspace/i);
-        await expect(metadata.locator("svg")).toHaveCount(0);
+        await expect(terminal).toBeDisabled();
+        await expect(header.getByText(/no prepared repository workspace/i)).toBeVisible();
       } else {
-        const labels = thread.workspaces.map((workspace) => {
+        await expect(terminal).toBeEnabled();
+        for (const workspace of thread.workspaces) {
           const branch = git(workspace.workspacePath, "branch", "--show-current");
           const repository = selected.repositories.find(
             (item) => item.id === workspace.repositoryId,
           )!;
-
           expect(workspace.branch).toBe(branch);
-
-          return count > 1 ? `${repository.name}: ${branch}` : branch;
-        });
-
-        await expect(metadata).toHaveText(labels.join(" · "));
-        await expect(metadata.locator("svg")).toHaveCount(1);
-        await expect(
-          metadata.getByTitle(
-            thread.workspaces.map((workspace) => workspace.workspacePath).join("\n"),
-            { exact: true },
-          ),
-        ).toBeVisible();
+          await expect(workspaces.getByText(repository.name, { exact: true })).toBeVisible();
+          await expect(workspaces.getByText(branch, { exact: true })).toBeVisible();
+        }
       }
 
       await desktop.screenshot(test.info().outputPath(`thread-header-${count}-workspaces.png`));
+      await header.getByRole("link", { name: selected.name, exact: true }).focus();
+      await window.keyboard.press("Enter");
+      await expect(window).toHaveURL(new RegExp(`/settings/projects/${selected.id}$`));
+      await expect(
+        window.getByRole("heading", {
+          name: selected.name,
+          exact: true,
+          level: 1,
+        }),
+      ).toBeVisible();
+      const projectRepositories = window.getByRole("list", {
+        name: "Project repositories",
+        exact: true,
+      });
+      for (const repository of selected.repositories) {
+        await expect(projectRepositories.getByText(repository.name, { exact: true })).toBeVisible();
+      }
+      await window.goBack();
+      await expect(header).toBeVisible();
     }
   });
 });
@@ -668,7 +691,6 @@ test("Thread changes read external edits from the selected workspace and never r
           ),
         )
         .toBeLessThan(2);
-
       await expectReachableWithoutScrolling(draft);
       await expectReachableWithoutScrolling(send);
       await desktop.screenshot(
@@ -3336,7 +3358,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       2,
     );
 
-    await expect(window.getByText("Agent stopped", { exact: true })).toBeVisible();
+    await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
 
     for (const region of await delegated.all()) {
       await region.getByRole("button", { name: "Delegated task · Stopped", exact: true }).click();
@@ -3514,7 +3536,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
     ).toHaveCount(0);
 
     await expect(window.getByRole("region", { name: "Agent approval" })).toHaveCount(0);
-    await expect(window.getByText("Agent stopped", { exact: true })).toBeVisible();
+    await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
 
     // Nothing is left active: the same Thread runs a new delegation to completion.
     await request(window, {
@@ -3743,7 +3765,9 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
 
     // The child's rendered output is exactly its durable text: no replayed part shows twice.
     await expect(delegated().getByText(expected, { exact: true })).toBeVisible();
-    await expect(window.getByText("Response complete", { exact: true })).toBeVisible();
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
 
     const transcript = await events(window, threadId);
 
@@ -3863,7 +3887,9 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
           delegated.getByRole("status").filter({ hasText: /^Delegated task · Running$/ }),
         ).toHaveCount(0);
 
-        await expect(window.getByText("Agent interrupted", { exact: true })).toBeVisible();
+        await expect(
+          window.getByRole("status").filter({ hasText: /^Agent interrupted$/ }),
+        ).toBeVisible();
 
         const issue = window
           .getByRole("region", { name: "Thread conversation", exact: true })
@@ -4116,5 +4142,968 @@ test("released historical Thread migration preserves Project, route, Session ide
     );
 
     expect(git(repository, "branch", "--show-current")).toBe("main");
+  });
+});
+
+test("Thread header controls preparation, hidden approvals, real Git refresh and the existing terminal without losing drafts", async () => {
+  test.skip(
+    process.platform === "win32",
+    "Uses the isolated POSIX controlled native CLI and shell",
+  );
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], {
+      encoding: "utf8",
+    }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const repository = path.join(desktop.directory, "header-repository");
+    await commitFixture(repository);
+    const secondRepository = path.join(desktop.directory, "header-secondary");
+    await commitFixture(secondRepository);
+    await writeFile(path.join(repository, "README.txt"), "Uncommitted work stays here\n");
+    await writeFile(path.join(repository, "untracked.txt"), "Untracked work stays here\n");
+    const dirty = git(repository, "status", "--porcelain");
+    const gate = path.join(desktop.directory, "header-conversation");
+    const versionGate = path.join(desktop.directory, "header-version");
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_GATE: gate,
+      CHEF_FIXTURE_METADATA_GATE: "1",
+      CHEF_FIXTURE_CLAUDE_VERSION_GATE: versionGate,
+    });
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const selected = await project(window, [repository, secondRepository]);
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    const projectChoice = window.getByRole("combobox", {
+      name: "Project",
+      exact: true,
+    });
+    const prompt = window.getByRole("combobox", {
+      name: "Prompt",
+      exact: true,
+    });
+    const workspaceChoice = window.getByRole("combobox", {
+      name: "Workspace",
+      exact: true,
+    });
+    const accountChoice = window.getByRole("combobox", {
+      name: "Agent account",
+      exact: true,
+    });
+    const startButton = window.getByRole("button", {
+      name: "Start conversation",
+      exact: true,
+    });
+    await expect(accountChoice).toContainText("Claude");
+    await projectChoice.focus();
+    await window.keyboard.press("Tab");
+    await expect(prompt).toBeFocused();
+    await prompt.fill(
+      "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval-gated",
+    );
+    await window.keyboard.press("Tab");
+    await expect(workspaceChoice).toBeFocused();
+    await workspaceChoice.press("Enter");
+    await window.getByRole("option", { name: "Existing checkout", exact: true }).click();
+    await workspaceChoice.focus();
+    await window.keyboard.press("Tab");
+    await expect(accountChoice).toBeFocused();
+    await window.keyboard.press("Tab");
+    await expect(startButton).toBeFocused();
+
+    try {
+      await writeFile(`${versionGate}.armed`, "");
+      await startButton.press("Enter");
+      await expect
+        .poll(async () => readFile(`${versionGate}.waiting`, "utf8").catch(() => null))
+        .toMatch(/^\d+$/);
+      await expect(startButton).toBeDisabled();
+      await expect(startButton).toHaveAttribute("aria-busy", "true");
+      await expect(startButton).toContainText("Starting conversation");
+      await expect(prompt).toHaveValue(
+        "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval-gated",
+      );
+      expect((await snapshot(window)).threads).toHaveLength(0);
+      await desktop.screenshot(test.info().outputPath("thread-ui-native-start-pending.png"));
+      await writeFile(`${versionGate}.released`, "");
+
+      const stop = window.getByRole("button", {
+        name: "Stop agent",
+        exact: true,
+      });
+      const terminalButton = window.getByRole("button", {
+        name: "Terminal",
+        exact: true,
+      });
+      await expect(stop).toHaveCount(1);
+      await expect(stop).toBeEnabled();
+      await expect(terminalButton).toBeDisabled();
+      await expect(
+        window.getByText("Workspaces are still being prepared.", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      const liveStatus = window.locator("header").getByRole("status");
+      await expect(liveStatus).toHaveCount(1);
+      const liveOwner = await liveStatus.elementHandle();
+      if (!liveOwner) throw new Error("Expected the native header live status before approval");
+      const draft = window.getByRole("combobox", {
+        name: "Message",
+        exact: true,
+      });
+      await desktop.screenshot(test.info().outputPath("thread-ui-preparing-workspace.png"));
+      await expect(
+        window.getByRole("button", { name: "Send message", exact: true }),
+      ).toBeDisabled();
+      await writeFile(`${gate}.metadata`, "");
+      await expect(liveStatus).toHaveText("Agent responding…");
+      await draft.fill("Preserve my hidden Chat draft");
+      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+      await expect(
+        window.getByRole("region", { name: "Thread conversation", exact: true }),
+      ).toHaveCount(0);
+      const parkedChat = window.getByRole("region", {
+        name: "Thread conversation",
+        exact: true,
+        includeHidden: true,
+      });
+      await expect(parkedChat).toHaveCount(1);
+      expect(await parkedChat.evaluate((node) => Boolean(node.closest("[hidden][inert]")))).toBe(
+        true,
+      );
+      await writeFile(`${gate}.approval`, "");
+      await expect(liveStatus).toHaveText("Waiting for your approval");
+      expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
+      const approval = window.getByRole("region", {
+        name: "Agent approval",
+        exact: true,
+      });
+      await expect(approval).toHaveCount(0);
+      await expect(terminalButton).toBeEnabled();
+      const thread = (await snapshot(window)).threads[0]!;
+      const workspace = window.getByRole("region", {
+        name: "Thread workspaces",
+        exact: true,
+      });
+      await expect(
+        workspace.getByRole("note").getByText("Existing checkout", { exact: true }),
+      ).toBeVisible();
+      expect(git(repository, "status", "--porcelain")).toBe(dirty);
+
+      await terminalButton.click();
+      expect(
+        (await snapshot(window)).sessions.filter((session) => session.kind === "terminal"),
+      ).toHaveLength(0);
+      const terminalWorkspace = window.getByRole("combobox", {
+        name: "Workspace for Terminal 1",
+        exact: true,
+      });
+      await expect(terminalWorkspace).toBeEnabled();
+      await terminalWorkspace.click();
+      await window.getByRole("option", { name: "header-repository", exact: true }).click();
+      const terminal = window.getByRole("region", {
+        name: "Terminal",
+        exact: true,
+      });
+      await terminal.getByRole("button", { name: "Open terminal", exact: true }).focus();
+      await window.keyboard.press("Enter");
+      await terminalInput(terminal, 'printf \'\\nHEADER_SHELL_%s\\nHEADER_CWD_%s\\n\' "$$" "$PWD"');
+      await expect(terminal).toContainText(/HEADER_SHELL_\d+/);
+      await expect(terminal).toContainText(`HEADER_CWD_${await realpath(repository)}`);
+      const shellPid = (await terminal.innerText()).match(/HEADER_SHELL_(\d+)/)?.[1];
+      if (!shellPid) throw new Error("Expected the actual owned shell PID in terminal output");
+      const shell = (await snapshot(window)).sessions.find(
+        (session) => session.kind === "terminal",
+      )!;
+      await terminalButton.click();
+      expect(
+        (await snapshot(window)).sessions.filter((session) => session.kind === "terminal"),
+      ).toHaveLength(1);
+
+      const review = window.getByRole("button", {
+        name: "Review pending approval",
+        exact: true,
+      });
+      await expectReachableWithoutScrolling(review);
+      await review.focus();
+      await review.press("Enter");
+      await expect(approval).toBeFocused();
+      await expect(draft).toHaveValue("Preserve my hidden Chat draft");
+      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+      for (const theme of ["Light", "Dark"]) {
+        await desktop.resize(1280, 900);
+        await window.getByRole("link", { name: "Settings", exact: true }).click();
+        await window.getByRole("link", { name: "Appearance", exact: true }).click();
+        await window
+          .getByRole("group", { name: "Color theme" })
+          .getByRole("button", { name: theme, exact: true })
+          .click();
+        await window.evaluate((id) => {
+          location.hash = `/threads/${id}`;
+        }, thread.id);
+        for (const zoom of [1, 2]) {
+          await desktop.resize(720, 600, zoom);
+          await expectReachableWithoutScrolling(
+            window.getByRole("heading", { name: thread.name, exact: true }),
+          );
+          await expectReachableWithoutScrolling(
+            window.getByRole("link", { name: selected.name, exact: true }),
+          );
+          await desktop.screenshot(
+            test
+              .info()
+              .outputPath(
+                `thread-ui-header-${theme.toLowerCase()}-${zoom === 2 ? "200-percent" : "narrow"}.png`,
+              ),
+          );
+          for (const control of [
+            review,
+            stop,
+            terminalButton,
+            window.getByRole("button", { name: "Refresh", exact: true }),
+          ]) {
+            await expectReachableWithoutScrolling(control);
+          }
+          if (zoom === 2) {
+            const context = window.getByRole("region", { name: "Workspace context", exact: true });
+            const settleContext = () =>
+              context.evaluate(async (element) => {
+                let previous = element.scrollTop;
+                let stable = 0;
+                let scrolling = false;
+                let ended = false;
+                const onScroll = () => {
+                  scrolling = true;
+                  ended = false;
+                };
+                const onEnd = () => {
+                  ended = true;
+                };
+                element.addEventListener("scroll", onScroll);
+                element.addEventListener("scrollend", onEnd);
+                try {
+                  do {
+                    const frame = Promise.withResolvers<void>();
+                    requestAnimationFrame(() => frame.resolve());
+                    await frame.promise;
+                    const current = element.scrollTop;
+                    stable = current === previous ? stable + 1 : 0;
+                    previous = current;
+                  } while (stable < 4 || (scrolling && !ended));
+                } finally {
+                  element.removeEventListener("scroll", onScroll);
+                  element.removeEventListener("scrollend", onEnd);
+                }
+              });
+            const revealContext = async (target: Locator) => {
+              await settleContext();
+              for (let step = 0; step < 40; step += 1) {
+                const box = await target.boundingBox();
+                const frame = await context.boundingBox();
+                if (!box || !frame) throw new Error("Expected the workspace context frame");
+                if (box.y >= frame.y && box.y + box.height <= frame.y + frame.height) {
+                  await expectReachableWithoutScrolling(target);
+                  return;
+                }
+                await context.focus();
+                await context.press(box.y < frame.y ? "ArrowUp" : "PageDown");
+                await settleContext();
+              }
+              throw new Error("Native keyboard scrolling did not reveal the workspace context");
+            };
+            await window.getByRole("button", { name: "Add pane", exact: true }).focus();
+            await window.keyboard.press("Tab");
+            await expect(context).toBeFocused();
+            await context.press("Home");
+            await settleContext();
+            const note = workspace.getByRole("note");
+            for (let page = 0; page < 10; page += 1) {
+              const noteBox = await note.boundingBox();
+              const contextBox = await context.boundingBox();
+              if (!noteBox || !contextBox) throw new Error("Expected the checkout warning frame");
+              if (noteBox.y + noteBox.height <= contextBox.y) break;
+              await desktop.screenshot(
+                test
+                  .info()
+                  .outputPath(`thread-ui-context-${theme.toLowerCase()}-warning-${page}.png`),
+              );
+              await context.press("PageDown");
+              await settleContext();
+            }
+            const values = await workspace.locator("dd").all();
+            for (const [index, value] of values.entries()) {
+              await revealContext(value);
+              await writeFile(
+                test
+                  .info()
+                  .outputPath(`thread-ui-context-${theme.toLowerCase()}-value-${index}.json`),
+                JSON.stringify(
+                  await value.evaluate((element) => {
+                    const root = element.closest('[aria-label="Workspace context"]') as HTMLElement;
+                    const target = element.getBoundingClientRect();
+                    const frame = root.getBoundingClientRect();
+                    const hit = document.elementFromPoint(
+                      target.x + target.width / 2,
+                      target.y + target.height / 2,
+                    );
+                    return {
+                      text: element.textContent,
+                      label: element.previousElementSibling?.textContent,
+                      target: target.toJSON(),
+                      root: frame.toJSON(),
+                      scrollTop: root.scrollTop,
+                      clientHeight: root.clientHeight,
+                      hit: hit?.tagName,
+                    };
+                  }),
+                  null,
+                  2,
+                ),
+              );
+              await desktop.screenshot(
+                test
+                  .info()
+                  .outputPath(`thread-ui-context-${theme.toLowerCase()}-value-${index}.png`),
+              );
+            }
+            await window.getByRole("button", { name: "Add pane", exact: true }).focus();
+            await window.keyboard.press("Tab");
+            await expect(context).toBeFocused();
+            for (const [name, directory] of [
+              ["header-repository", repository],
+              ["header-secondary", secondRepository],
+            ] as const) {
+              const summary = workspace.getByLabel(`Show workspace path for ${name}`, {
+                exact: true,
+              });
+              await context.focus();
+              await expect(context).toBeFocused();
+              await context.press("Home");
+              await settleContext();
+              for (let attempt = 0; attempt < 16; attempt += 1) {
+                if (await summary.evaluate((node) => node.matches(":focus"))) break;
+                await window.keyboard.press("Tab");
+                await settleContext();
+              }
+              await expect(summary).toBeFocused();
+              await expectReachableWithoutScrolling(summary);
+              await summary.press("Enter");
+              await settleContext();
+              const label = workspace.getByText(`Workspace path for ${name}`, { exact: true });
+              await revealContext(label);
+              await desktop.screenshot(
+                test
+                  .info()
+                  .outputPath(`thread-ui-context-${theme.toLowerCase()}-path-label-${name}.png`),
+              );
+              await summary.focus();
+              await window.keyboard.press("Tab");
+              await settleContext();
+              const input = workspace.getByRole("textbox", {
+                name: `Workspace path for ${name}`,
+                exact: true,
+              });
+              await expect(input).toBeFocused();
+              await expect(input).toHaveAttribute("readonly", "");
+              await expect(input).toHaveValue(await realpath(directory));
+              await expect
+                .poll(() =>
+                  input.evaluate((element: HTMLInputElement) =>
+                    element.value.slice(element.selectionStart ?? 0, element.selectionEnd ?? 0),
+                  ),
+                )
+                .toBe(await realpath(directory));
+              await expectReachableWithoutScrolling(input);
+              await desktop.screenshot(
+                test.info().outputPath(`thread-ui-context-${theme.toLowerCase()}-path-${name}.png`),
+              );
+              await window.keyboard.press("Shift+Tab");
+              await summary.press("Enter");
+              await window.keyboard.press("Tab");
+            }
+            for (const control of [
+              terminalButton,
+              stop,
+              window.getByRole("button", { name: "Refresh", exact: true }),
+            ]) {
+              await expectReachableWithoutScrolling(control);
+            }
+          }
+          await expect
+            .poll(() =>
+              window
+                .locator("#main-content")
+                .evaluate((element) => element.scrollWidth <= element.clientWidth),
+            )
+            .toBe(true);
+          await terminalButton.focus();
+          await terminalButton.press("Enter");
+          await expect(terminal).toBeVisible();
+          const stopTerminal = terminal.getByRole("button", {
+            name: "Stop terminal",
+            exact: true,
+          });
+          await stopTerminal.focus();
+          await expectReachableWithoutScrolling(stopTerminal);
+          const marker = `SMALL_${theme}_${zoom}_`;
+          await terminalInput(terminal, `printf '\\n${marker}%s\\n' "$$"`);
+          await expect(terminal).toContainText(`${marker}${shellPid}`);
+          await desktop.screenshot(
+            test.info().outputPath(`thread-ui-terminal-${theme.toLowerCase()}-${zoom}.png`),
+          );
+        }
+      }
+      await review.focus();
+      await expectReachableWithoutScrolling(review);
+      await review.press("Enter");
+      await expect(approval).toBeFocused();
+      await expectReachableWithoutScrolling(
+        approval.getByRole("heading", { name: "Allow this tool to run?", exact: true }),
+      );
+      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-request.png"));
+      const transcript = window.getByRole("region", {
+        name: "Conversation transcript",
+        exact: true,
+      });
+      await transcript.focus();
+      await transcript.press("PageDown");
+      await expectReachableWithoutScrolling(approval.getByText("Bash", { exact: true }));
+      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-tool.png"));
+      await transcript.press("PageDown");
+      await transcript.press("PageDown");
+      await expectReachableWithoutScrolling(approval.locator("pre").first());
+      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-command.png"));
+      await approval.focus();
+      await approval.press("Tab");
+      await window.keyboard.press("Tab");
+      const deny = approval.getByRole("button", { name: "Deny request", exact: true });
+      await expect(deny).toBeFocused();
+      await expectReachableWithoutScrolling(deny);
+      await expectReachableWithoutScrolling(
+        approval.getByRole("button", { name: "Allow this request", exact: true }),
+      );
+      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-control.png"));
+
+      git(repository, "checkout", "-b", "changed-outside-chef");
+      const refresh = window.getByRole("button", {
+        name: "Refresh",
+        exact: true,
+      });
+      await refresh.focus();
+      await expectReachableWithoutScrolling(refresh);
+      await refresh.press("Enter");
+      await expect(workspace.getByText("changed-outside-chef", { exact: true })).toBeVisible();
+      const checkoutPath = await realpath(repository);
+      await expect
+        .poll(
+          async () =>
+            (await snapshot(window)).threads
+              .find((item) => item.id === thread.id)
+              ?.workspaces.find((item) => item.workspacePath === checkoutPath)?.branch,
+        )
+        .toBe("changed-outside-chef");
+      await workspace
+        .getByLabel("Show workspace path for header-repository", {
+          exact: true,
+        })
+        .focus();
+      await window.keyboard.press("Enter");
+      const pathInput = workspace.getByRole("textbox", {
+        name: "Workspace path for header-repository",
+        exact: true,
+      });
+      await expect(pathInput).toHaveAttribute("readonly", "");
+      await pathInput.focus();
+      await expect
+        .poll(() =>
+          pathInput.evaluate((input: HTMLInputElement) =>
+            input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0),
+          ),
+        )
+        .toBe(await realpath(repository));
+
+      await stop.focus();
+      await expectReachableWithoutScrolling(stop);
+      await stop.press("Enter");
+      await finished(window, thread.id, "cancelled");
+      await expect(stop).toBeDisabled();
+      expect(
+        (await snapshot(window)).sessions.find((session) => session.id === shell.id),
+      ).toMatchObject({
+        kind: "terminal",
+        status: "running",
+      });
+      await terminalButton.focus();
+      await expectReachableWithoutScrolling(terminalButton);
+      await terminalButton.press("Enter");
+      await terminalInput(terminal, "printf '\\nALIVE_%s\\n' \"$$\"");
+      await expect(terminal).toContainText(`ALIVE_${shellPid}`);
+      expect(
+        (await snapshot(window)).sessions
+          .filter((session) => session.kind === "terminal")
+          .map((session) => session.id),
+      ).toEqual([shell.id]);
+      expect(git(repository, "status", "--porcelain")).toBe(dirty);
+      await window.getByRole("tab", { name: "Chat", exact: true }).click();
+      await unlink(`${gate}.approval`);
+      const followupLiveOwner = await liveStatus.elementHandle();
+      if (!followupLiveOwner)
+        throw new Error("Expected the returned Thread view live status before followup");
+      await draft.fill("fixture:approval-gated");
+      await draft.press("Enter");
+      await finished(window, thread.id, "running");
+      await expect(liveStatus).toHaveText("Agent responding…");
+      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+      await expect(
+        window.getByRole("region", { name: "Thread conversation", exact: true }),
+      ).toHaveCount(0);
+      await expect(parkedChat).toHaveCount(1);
+      expect(await parkedChat.evaluate((node) => Boolean(node.closest("[hidden][inert]")))).toBe(
+        true,
+      );
+      await writeFile(`${gate}.approval`, "");
+      await expect(liveStatus).toHaveText("Waiting for your approval");
+      expect(await followupLiveOwner.evaluate((node) => node.isConnected)).toBe(true);
+      await desktop.screenshot(test.info().outputPath("thread-ui-parked-approval-live.png"));
+      await expectReachableWithoutScrolling(review);
+      await review.focus();
+      await review.press("Enter");
+      await expect(approval).toBeFocused();
+      await deny.focus();
+      await expectReachableWithoutScrolling(deny);
+      await deny.press("Enter");
+      await finished(window, thread.id);
+      await expect(approval).toHaveCount(0);
+      await expect(liveStatus).toHaveText("Response complete");
+      expect(await followupLiveOwner.evaluate((node) => node.isConnected)).toBe(true);
+      await desktop.screenshot(test.info().outputPath("thread-ui-denied-approval-complete.png"));
+      const resolved = (await events(window, thread.id)).filter(
+        (event) => event.type === "approval-resolved",
+      );
+      expect(resolved.at(-1)?.decision).toBe("deny");
+      await desktop.resize(1280, 900);
+      await terminalButton.focus();
+      await expectReachableWithoutScrolling(terminalButton);
+      await terminalButton.press("Enter");
+      const stopTerminal = window.getByRole("button", { name: "Stop terminal", exact: true });
+      await stopTerminal.focus();
+      await expectReachableWithoutScrolling(stopTerminal);
+      await stopTerminal.press("Enter");
+    } finally {
+      // Release actual native processes before withDesktop attempts daemon cleanup.
+      await writeFile(`${versionGate}.released`, "");
+      await writeFile(`${gate}.metadata`, "");
+      await writeFile(`${gate}.approval`, "");
+    }
+  });
+});
+
+test("New Thread onboarding and restored empty Thread offer real recovery destinations", async () => {
+  test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    await symlink(
+      execFileSync("which", ["git"], { encoding: "utf8" }).trim(),
+      path.join(fixture.binDirectory, "git"),
+    );
+    const environment = {
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+    };
+    let window = await desktop.launch(environment);
+    await expect(
+      window.getByRole("heading", {
+        name: "Create a Project to start",
+        exact: true,
+      }),
+    ).toBeVisible();
+    const manageProjects = window.getByRole("link", {
+      name: "Manage Projects",
+      exact: true,
+    });
+    await manageProjects.focus();
+    await manageProjects.press("Enter");
+    await expect(window.getByRole("button", { name: "New project", exact: true })).toBeVisible();
+    const selected = await project(window, []);
+    const threadId = await start(window, selected, "fixture:no-repositories", []);
+    await finished(window, threadId);
+    await desktop.close();
+    await desktop.stopDaemon();
+    // Reach a real durable zero-event history without fabricating renderer state or replies.
+    execFileSync(process.execPath, [
+      "--input-type=module",
+      "-e",
+      'import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.argv[1]); db.prepare("DELETE FROM conversation_events WHERE thread_id = ?").run(process.argv[2]); db.close();',
+      path.join(desktop.dataDirectory, "chef.sqlite"),
+      threadId,
+    ]);
+    window = await desktop.launch(environment);
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+    await expect(
+      window.getByRole("heading", { name: "No messages yet", exact: true }),
+    ).toBeVisible();
+    const conversation = window.getByRole("region", {
+      name: "Thread conversation",
+      exact: true,
+    });
+    const message = conversation.getByRole("combobox", {
+      name: "Message",
+      exact: true,
+    });
+    await expect(message).toBeEnabled();
+    await message.fill("A real draft in the empty restored conversation");
+    await expect(message).toHaveValue("A real draft in the empty restored conversation");
+    await desktop.screenshot(test.info().outputPath("thread-ui-empty-restored-history.png"));
+    const followup = conversation.getByRole("button", { name: "Send message", exact: true });
+    await expect(followup).toBeEnabled();
+    await expectReachableWithoutScrolling(followup);
+    await followup.hover();
+    const tooltip = window.getByText("Send message", { exact: true });
+    await expect(tooltip).toBeVisible();
+    await desktop.screenshot(test.info().outputPath("thread-ui-followup-tooltip-hover.png"));
+    await window.mouse.move(0, 0);
+    await expect(tooltip).toBeHidden();
+    await message.focus();
+    await window.keyboard.press("Tab");
+    await expect(followup).toBeFocused();
+    await expect(tooltip).toBeVisible();
+    await desktop.screenshot(test.info().outputPath("thread-ui-followup-tooltip-focus.png"));
+    await followup.press("Enter");
+    await finished(window, threadId);
+    const received = await events(window, threadId);
+    expect(
+      received.some((event) => event.type === "message-start" && event.role === "assistant"),
+    ).toBe(true);
+    await expect(
+      conversation.getByRole("article", { name: "claude message", exact: true }),
+    ).toBeVisible();
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, randomUUID());
+    const missing = window.getByRole("region", {
+      name: "Thread not found",
+      exact: true,
+    });
+    await expect(missing).toBeVisible();
+    await desktop.screenshot(test.info().outputPath("thread-ui-not-found.png"));
+    await missing.getByRole("link", { name: "View Projects", exact: true }).focus();
+    await window.keyboard.press("Enter");
+    await expect(window.getByRole("button", { name: "New project", exact: true })).toBeVisible();
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, randomUUID());
+    await missing.getByRole("link", { name: "New thread", exact: true }).focus();
+    await window.keyboard.press("Enter");
+    await expect(window.getByRole("region", { name: "New thread", exact: true })).toBeVisible();
+    for (const theme of ["Light", "Dark"]) {
+      await desktop.resize(1280, 900);
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Appearance", exact: true }).click();
+      await window
+        .getByRole("group", { name: "Color theme" })
+        .getByRole("button", { name: theme, exact: true })
+        .click();
+      await window.evaluate(() => {
+        location.hash = "/";
+      });
+      await desktop.resize(720, 600, 2);
+      const form = window.getByRole("region", {
+        name: "New thread",
+        exact: true,
+      });
+      const prompt = form.getByRole("combobox", {
+        name: "Prompt",
+        exact: true,
+      });
+      await prompt.fill("fixture:no-repositories");
+      for (const name of ["Project", "Workspace", "Agent account"]) {
+        const choice = form.getByRole("combobox", { name, exact: true });
+        await choice.focus();
+        await expectReachableWithoutScrolling(choice);
+        await choice.press("Enter");
+        await expect(window.getByRole("listbox")).toBeVisible();
+        await window.keyboard.press("Escape");
+      }
+      await prompt.focus();
+      await expectReachableWithoutScrolling(prompt);
+      await expect
+        .poll(() =>
+          window
+            .locator("#main-content")
+            .evaluate((element) => element.scrollWidth <= element.clientWidth),
+        )
+        .toBe(true);
+      await desktop.screenshot(
+        test.info().outputPath(`new-thread-${theme.toLowerCase()}-200-percent.png`),
+      );
+      const startButton = form.getByRole("button", {
+        name: "Start conversation",
+        exact: true,
+      });
+      await startButton.focus();
+      await expectReachableWithoutScrolling(startButton);
+      await expect(startButton).toBeEnabled();
+      await startButton.press("Enter");
+      await expect(window).toHaveURL(/#\/threads\/[a-z0-9-]+$/);
+      const startedId = new URL(window.url()).hash.replace("#/threads/", "");
+      await finished(window, startedId);
+    }
+  });
+});
+
+test("Thread Refresh preserves Git inspection errors but uses only global Reconnect when an in-flight inspection disconnects", async () => {
+  test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
+  await withDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "refresh-recovery");
+    await commitFixture(repository);
+    const movedRepository = `${repository}-moved`;
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    const gitDirectory = path.join(desktop.directory, "inspection-git");
+    const gitGate = path.join(desktop.directory, "inspection-gate");
+    await mkdir(gitDirectory);
+    await writeFile(
+      path.join(gitDirectory, "git"),
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const gate = ${JSON.stringify(gitGate)};
+(async () => {
+  const args = process.argv.slice(2);
+  if (args.includes("--show-current") && fs.existsSync(gate + ".armed")) {
+    fs.writeFileSync(gate + ".waiting", String(process.pid));
+    if (!fs.existsSync(gate + ".released")) {
+      const { promise, resolve } = Promise.withResolvers();
+      const watcher = fs.watch(path.dirname(gate), () => {
+        if (fs.existsSync(gate + ".released")) { watcher.close(); resolve(); }
+      });
+      if (fs.existsSync(gate + ".released")) { watcher.close(); resolve(); }
+      await promise;
+    }
+  }
+  const child = spawn(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
+  child.on("error", () => process.exit(1));
+  child.on("exit", (code, signal) => {
+    if (signal) process.kill(process.pid, signal);
+    else process.exit(code ?? 1);
+  });
+})().catch(() => process.exit(1));
+`,
+      { mode: 0o755 },
+    );
+    const window = await desktop.launch({
+      PATH: `${gitDirectory}${path.delimiter}${fixture.binDirectory}`,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+    });
+    const selected = await project(window, [repository]);
+    const threadId = await start(
+      window,
+      selected,
+      "fixture:implicit:refresh-recovery",
+      [],
+      "checkout",
+    );
+    await finished(window, threadId);
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+    const workspace = window.getByRole("region", { name: "Thread workspaces", exact: true });
+    const refresh = window.getByRole("button", { name: "Refresh", exact: true });
+    const draft = window.getByRole("combobox", { name: "Message", exact: true });
+    const service = window.getByRole("region", { name: "Service connection", exact: true });
+    const branch = (await snapshot(window)).threads.find((item) => item.id === threadId)!
+      .workspaces[0]!.branch;
+    let moved = false;
+    try {
+      await expect(refresh).toBeEnabled();
+      await draft.fill("Keep this recovery draft");
+      await rename(repository, movedRepository);
+      moved = true;
+      await refresh.focus();
+      await refresh.press("Enter");
+      await expect(workspace.getByRole("alert")).toBeVisible();
+      await desktop.stopDaemon();
+      await expect(service).toBeVisible();
+      await expect(refresh).toBeDisabled();
+      await expect(workspace.getByRole("alert")).toBeVisible();
+      await expect(window.getByRole("button", { name: "Reconnect", exact: true })).toHaveCount(1);
+      await expect(draft).toHaveValue("Keep this recovery draft");
+      await rename(movedRepository, repository);
+      moved = false;
+      await service.getByRole("button", { name: "Reconnect", exact: true }).focus();
+      await window.keyboard.press("Enter");
+      await expect(service).toBeHidden();
+      await expect(refresh).toBeEnabled();
+      await refresh.focus();
+      await refresh.press("Enter");
+      await expect(workspace.getByRole("alert")).toHaveCount(0);
+      await expect(refresh).toBeEnabled();
+      await writeFile(`${gitGate}.armed`, "");
+      await refresh.press("Enter");
+      await expect
+        .poll(() => readFile(`${gitGate}.waiting`, "utf8").catch(() => null))
+        .toMatch(/^\d+$/);
+      await expect(refresh).toBeDisabled();
+      await desktop.stopDaemon();
+      await expect(service).toBeVisible();
+      await expect(refresh).toBeDisabled();
+      await expect(workspace.getByRole("alert")).toHaveCount(0);
+      await expect(window.getByRole("button", { name: "Reconnect", exact: true })).toHaveCount(1);
+      await expect(draft).toHaveValue("Keep this recovery draft");
+      await desktop.screenshot(
+        test.info().outputPath("thread-ui-inflight-refresh-disconnected.png"),
+      );
+      await writeFile(`${gitGate}.released`, "");
+      await service.getByRole("button", { name: "Reconnect", exact: true }).focus();
+      await window.keyboard.press("Enter");
+      await expect(service).toBeHidden();
+      await expect(refresh).toBeEnabled();
+      await expect(workspace.getByRole("alert")).toHaveCount(0);
+      await refresh.focus();
+      await refresh.press("Enter");
+      await expect(refresh).toBeEnabled();
+      expect(
+        (await snapshot(window)).threads.find((item) => item.id === threadId)?.workspaces[0]
+          ?.branch,
+      ).toBe(branch);
+      await expect(draft).toHaveValue("Keep this recovery draft");
+    } finally {
+      await writeFile(`${gitGate}.released`, "");
+      if (moved) await rename(movedRepository, repository);
+    }
+  });
+});
+
+test("parked Chat announces a delegated child approval without changing its running parent's status", async () => {
+  test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "child-approval-repository");
+    await commitFixture(repository);
+    const gate = path.join(desktop.directory, "child-approval");
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_GATE: gate,
+    });
+    const selected = await project(window, [repository]);
+    const task = "Inspect the controlled child fixture:child-approval-gated";
+    const threadId = await start(
+      window,
+      selected,
+      `fixture:delegate=${JSON.stringify([{ task, tools: ["Bash"] }])}`,
+      [selected.repositories[0]!.id],
+    );
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
+    const allow = approval.getByRole("button", { name: "Allow this request", exact: true });
+    await expect(approval.getByText(task, { exact: true })).toBeVisible();
+    await allow.focus();
+    await expectReachableWithoutScrolling(allow);
+    await allow.press("Enter");
+
+    const durableRuns = (): Array<{ id: string; parentRunId: string | null; status: string }> =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `import { DatabaseSync } from "node:sqlite";
+            const db = new DatabaseSync(process.argv[1], { readOnly: true });
+            const rows = db.prepare("SELECT id, parent_run_id AS parentRunId, status FROM conversation_runs WHERE thread_id = ?").all(process.argv[2]);
+            db.close();
+            process.stdout.write(JSON.stringify(rows));`,
+            path.join(desktop.dataDirectory, "chef.sqlite"),
+            threadId,
+          ],
+          { encoding: "utf8" },
+        ),
+      );
+    try {
+      await expect
+        .poll(() => durableRuns().filter((run) => run.parentRunId !== null))
+        .toHaveLength(1);
+      const parent = durableRuns().find((run) => run.parentRunId === null)!;
+      const child = durableRuns().find((run) => run.parentRunId === parent.id)!;
+      await expect
+        .poll(() => durableRuns().map((run) => run.status))
+        .toEqual(["running", "running"]);
+      const liveStatus = window.locator("header").getByRole("status");
+      await expect(liveStatus).toHaveCount(1);
+      await expect(liveStatus).toHaveText("Agent responding…");
+      const liveOwner = await liveStatus.elementHandle();
+      if (!liveOwner)
+        throw new Error("Expected the parent header live owner before child approval");
+      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+      await expect(
+        window.getByRole("region", { name: "Thread conversation", exact: true }),
+      ).toHaveCount(0);
+      const parked = window.getByRole("region", {
+        name: "Thread conversation",
+        exact: true,
+        includeHidden: true,
+      });
+      expect(await parked.evaluate((node) => Boolean(node.closest("[hidden][inert]")))).toBe(true);
+      await writeFile(`${gate}.child-approval`, "");
+      await expect
+        .poll(() => durableRuns().find((run) => run.id === child.id)?.status)
+        .toBe("awaiting-approval");
+      expect(durableRuns().find((run) => run.id === parent.id)?.status).toBe("running");
+      const review = window.getByRole("button", { name: "Review pending approval", exact: true });
+      await expectReachableWithoutScrolling(review);
+      await writeFile(
+        test.info().outputPath("thread-ui-child-approval-live.json"),
+        JSON.stringify({
+          runs: durableRuns(),
+          liveText: await liveStatus.textContent(),
+          liveOwnerConnected: await liveOwner.evaluate((node) => node.isConnected),
+        }),
+      );
+      await desktop.screenshot(test.info().outputPath("thread-ui-child-approval-parked.png"));
+      await expect(liveStatus).toHaveText("Waiting for your approval");
+      expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
+      await review.focus();
+      await review.press("Enter");
+      await expect(approval).toBeFocused();
+      const deny = approval.getByRole("button", { name: "Deny request", exact: true });
+      await deny.focus();
+      await expectReachableWithoutScrolling(deny);
+      await desktop.screenshot(test.info().outputPath("thread-ui-child-approval-deny.png"));
+      await deny.press("Enter");
+      await finished(window, threadId);
+      const completed = durableRuns();
+      expect(completed.find((run) => run.id === parent.id)).toMatchObject({
+        parentRunId: null,
+        status: "completed",
+      });
+      expect(completed.find((run) => run.id === child.id)).toMatchObject({
+        parentRunId: parent.id,
+        status: "completed",
+      });
+      expect(
+        (await events(window, threadId)).find(
+          (event) => event.type === "approval-resolved" && event.runId === child.id,
+        ),
+      ).toMatchObject({ decision: "deny" });
+      await expect(liveStatus).toHaveText("Response complete");
+      expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
+      await desktop.screenshot(test.info().outputPath("thread-ui-child-approval-complete.png"));
+    } finally {
+      await writeFile(`${gate}.child-approval`, "");
+    }
   });
 });
