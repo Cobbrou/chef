@@ -1,5 +1,4 @@
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";

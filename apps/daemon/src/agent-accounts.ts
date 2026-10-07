@@ -1,15 +1,23 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, realpath, rmdir, stat } from "node:fs/promises";
+import { mkdir, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 
-import type { Database } from "@chef/database";
-import { AgentAccount, type AgentAccountStatus } from "@chef/domain";
+import { AgentAccountDisabledError, type Database } from "@chef/database";
+import {
+  AgentAccount,
+  type AgentAccountModels,
+  type AgentAccountSettings,
+  type AgentAccountStatus,
+  type AgentAccountUsage,
+} from "@chef/domain";
 import { Effect, Either, Match, Option, Schema } from "effect";
+import { log } from "evlog";
 
+import { readClaudeModels, readClaudeUsage } from "./claude";
 import { attempt, hasErrorCode, runPromise } from "./errors";
-import { discoverHarnesses, installationDirectories, type DiscoveredHarness } from "./harnesses";
+import { discoverHarness, installationDirectories, type DiscoveredHarness } from "./harnesses";
 
 const execute = promisify(execFile);
 
@@ -71,14 +79,12 @@ const inheritedClaudeSources = [
 ] as const;
 
 const nativeSourceKeys = new Set<string>([...profileSelectors, ...inheritedClaudeSources]);
-const extraProfileSelectors = [...nativeSourceKeys];
 
 function nativeSources(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   if (process.platform !== "win32") return environment;
 
   const sources: NodeJS.ProcessEnv = {};
 
-  // Match node:child_process: the lexicographically first case-insensitive entry wins.
   for (const key of Object.keys(environment).sort()) {
     const name = key.toUpperCase();
 
@@ -92,6 +98,8 @@ function nativeSources(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 const missingProfileMessage =
   "This account's configuration directory is missing or was redirected. Restore it before continuing.";
 
+const duplicateNameMessage = "An account with this name already exists for Claude Code.";
+
 const subscriptionRequiredMessage =
   "This profile uses a different authentication method. Sign in with a Claude subscription to use it.";
 
@@ -99,6 +107,9 @@ const Authentication = Schema.Struct({
   loggedIn: Schema.Boolean,
   authMethod: Schema.optional(Schema.NullOr(Schema.String)),
   email: Schema.optional(Schema.NullOr(Schema.String)),
+  subscriptionType: Schema.optional(
+    Schema.NullOr(Schema.String).annotations({ decodingFallback: () => Effect.succeed(null) }),
+  ),
   apiProvider: Schema.optional(Schema.String),
 });
 
@@ -112,53 +123,16 @@ export interface ResolvedAgentAccount {
   account: AgentAccount;
   executable: string;
   environment: Readonly<Record<string, string | undefined>>;
+  launchArguments: readonly string[];
+  autoCompactWindow: number | null;
 }
 
-function loginCommand(
-  executable: string,
-  environment: Readonly<Record<string, string | undefined>>,
-  extraProfile: boolean,
-): string {
-  const selectors = extraProfile ? extraProfileSelectors : profileSelectors;
-
-  if (process.platform === "win32") {
-    const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-    const script = [
-      ...selectors.map((key) =>
-        environment[key] === undefined
-          ? `Remove-Item -LiteralPath ${quote(`Env:${key}`)} -ErrorAction SilentlyContinue`
-          : `$env:${key} = ${quote(environment[key])}`,
-      ),
-      `& ${quote(executable)} ${quote("auth")} ${quote("login")}`,
-      "exit $LASTEXITCODE",
-    ].join("; ");
-
-    return `& ${["powershell.exe", "-NoProfile", "-Command", script].map(quote).join(" ")}`;
-  }
-
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  const args = [
-    "/usr/bin/env",
-    ...selectors.flatMap((key) => (environment[key] === undefined ? ["-u", key] : [])),
-    ...selectors.flatMap((key) =>
-      environment[key] === undefined ? [] : [`${key}=${environment[key]}`],
-    ),
-    executable,
-    "auth",
-    "login",
-  ];
-
-  return args.map(quote).join(" ");
-}
-
-/** Matches the pinned native CLI's boolean parser, including casing and surrounding space. */
 function nativeBoolean(value: string | undefined): boolean {
   const normalized = value?.trim().toLowerCase();
 
   return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
 }
 
-/** Native overrides win over any unrelated OAuth identity reported by the CLI. */
 function environmentAuthKind(
   environment: Readonly<Record<string, string | undefined>>,
 ): AgentAccountStatus["authKind"] | undefined {
@@ -187,7 +161,6 @@ function environmentAuthKind(
   return undefined;
 }
 
-/** Owns account metadata and process-local native profile routing, never credentials. */
 export class AgentAccountManager {
   constructor(
     private readonly database: Database,
@@ -195,6 +168,18 @@ export class AgentAccountManager {
   ) {}
 
   async create(harnessId: AgentAccount["harnessId"], name: string): Promise<string> {
+    const account = await this.prepare(harnessId, name);
+
+    await this.register(account).catch(async (cause: unknown) => {
+      await this.discard(account);
+
+      throw cause;
+    });
+
+    return account.id;
+  }
+
+  async prepare(harnessId: AgentAccount["harnessId"], name: string): Promise<AgentAccount> {
     if (harnessId !== "claude")
       throw new AgentAccountError("Additional accounts currently support Claude Code only.");
 
@@ -203,11 +188,16 @@ export class AgentAccountManager {
     if (Option.isNone(validatedName))
       throw new AgentAccountError("Use a nonblank account name of at most 64 characters.");
 
+    if (
+      (await this.database.snapshot()).agentAccounts.some(
+        (account) => account.harnessId === harnessId && account.name === validatedName.value,
+      )
+    )
+      throw new AgentAccountError(duplicateNameMessage);
+
     const id = randomUUID();
     const acquired: string[] = [];
-
     const root = join(this.dataDirectory, "agent-accounts");
-    const database = this.database;
 
     return runPromise(
       Effect.gen(function* () {
@@ -218,23 +208,17 @@ export class AgentAccountManager {
         const anthropicDirectory = join(directory, "anthropic");
         yield* attempt(() => mkdir(anthropicDirectory, { mode: 0o700 }));
         acquired.push(anthropicDirectory);
-        const account = yield* Schema.decodeUnknown(AgentAccount)({
+
+        return yield* Schema.decodeUnknown(AgentAccount)({
           id,
           harnessId,
           name: validatedName.value,
+          enabled: true,
           configDirectory: yield* attempt(() => realpath(directory)),
         });
-
-        if (!(yield* attempt(() => database.createAgentAccount(account))))
-          return yield* Effect.fail(
-            new AgentAccountError("An account with this name already exists for Claude Code."),
-          );
-
-        return id;
       }).pipe(
         Effect.catchAll((cause) =>
           Effect.gen(function* () {
-            // These are exclusively acquired directories, not native data. Remove only empty ones.
             for (const directory of acquired.reverse())
               yield* attempt(() => rmdir(directory)).pipe(
                 Effect.catchAll((cleanupCause) =>
@@ -256,9 +240,48 @@ export class AgentAccountManager {
     );
   }
 
+  async register(account: AgentAccount): Promise<void> {
+    if (!(await this.database.createAgentAccount(account)))
+      throw new AgentAccountError(duplicateNameMessage);
+  }
+
+  async discard(account: AgentAccount): Promise<void> {
+    const directory = account.configDirectory;
+    const root = await realpath(join(this.dataDirectory, "agent-accounts"));
+
+    // SAFETY: only delete the exclusively acquired, unregistered `<root>/<id>` directory.
+    if (
+      directory !== join(root, account.id) ||
+      (await this.database.snapshot()).agentAccounts.some((item) => item.id === account.id)
+    )
+      return;
+
+    await rm(directory, { recursive: true, force: true });
+  }
+
   async rename(id: string, name: string): Promise<void> {
     if (!(await this.database.renameAgentAccount(id, name.trim())))
       throw new AgentAccountError("This account is missing or its name is already in use.");
+  }
+
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
+    if (!(await this.database.setAgentAccountEnabled(id, enabled)))
+      throw new AgentAccountError("This agent account no longer exists.");
+  }
+
+  async setRuntime(runtime: Omit<AgentAccountSettings, "models">): Promise<void> {
+    if (!(await this.database.setAgentAccountRuntime(runtime)))
+      throw new AgentAccountError("This agent account no longer exists.");
+  }
+
+  async setModels(id: string, models: AgentAccountSettings["models"]): Promise<void> {
+    if (new Set(models.map((model) => model.id)).size !== models.length)
+      throw new AgentAccountError(
+        "Each model can be listed only once. Remove the duplicate model ID.",
+      );
+
+    if (!(await this.database.setAgentAccountModels(id, models)))
+      throw new AgentAccountError("This agent account no longer exists.");
   }
 
   async remove(id: string): Promise<void> {
@@ -266,10 +289,9 @@ export class AgentAccountManager {
       throw new AgentAccountError(
         "This account is a default profile or is used by a Thread and cannot be removed.",
       );
-    // Native files and sign-in intentionally outlive the Chef registry row.
   }
 
-  private async account(id: string): Promise<AgentAccount> {
+  async account(id: string): Promise<AgentAccount> {
     const account = (await this.database.snapshot()).agentAccounts.find((item) => item.id === id);
 
     if (!account) throw new AgentAccountError("This agent account no longer exists.");
@@ -319,14 +341,32 @@ export class AgentAccountManager {
     return inherited;
   }
 
+  private async discover(
+    account: AgentAccount,
+    environment: NodeJS.ProcessEnv,
+    binaryPath?: string | null,
+  ): Promise<DiscoveredHarness> {
+    return discoverHarness(
+      account.harnessId,
+      environment,
+      binaryPath === undefined
+        ? (await this.database.agentAccountSettings(account.id)).binaryPath
+        : binaryPath,
+    );
+  }
+
   async resolve(id: string): Promise<ResolvedAgentAccount> {
     const inherited = { ...process.env };
     const account = await this.account(id);
-    const environment = await this.environment(account, inherited);
-    const harness = (await discoverHarnesses([account.harnessId], environment))[0];
 
-    if (!harness?.available || !harness.executable)
-      throw new AgentAccountError(harness?.message ?? "This agent account is unavailable.");
+    if (!account.enabled) throw new AgentAccountDisabledError();
+
+    const environment = await this.environment(account, inherited);
+    const settings = await this.database.agentAccountSettings(account.id);
+    const harness = await this.discover(account, environment, settings.binaryPath);
+
+    if (!harness.available || !harness.executable)
+      throw new AgentAccountError(harness.message ?? "This agent account is unavailable.");
 
     if (account.configDirectory !== null) {
       const status = await this.inspect(account, environment, harness);
@@ -335,14 +375,43 @@ export class AgentAccountManager {
         throw new AgentAccountError(status.message ?? subscriptionRequiredMessage);
     }
 
-    // Defaults retain selectors exactly; extra profiles use the same isolated environment for
-    // their native probe, preparation, response and delegated children.
-    return { account, executable: harness.executable, environment };
+    return {
+      account,
+      executable: harness.executable,
+      environment,
+      launchArguments: settings.launchArguments,
+      autoCompactWindow: settings.autoCompactWindow,
+    };
+  }
+
+  async loginTarget(
+    account: AgentAccount,
+  ): Promise<{ executable: string; environment: NodeJS.ProcessEnv }> {
+    if (account.harnessId !== "claude")
+      throw new AgentAccountError("Sign-in is currently available for Claude Code only.");
+
+    const environment = await this.environment(account, { ...process.env });
+    const harness = await this.discover(account, environment);
+
+    if (!harness.available || !harness.executable)
+      throw new AgentAccountError(harness.message ?? "This agent account is unavailable.");
+
+    return {
+      executable: harness.executable,
+      environment: {
+        ...environment,
+        PATH: installationDirectories(environment.PATH).join(delimiter),
+        NO_COLOR: "1",
+      },
+    };
   }
 
   async status(id: string): Promise<AgentAccountStatus> {
+    return this.statusOf(await this.account(id));
+  }
+
+  async statusOf(account: AgentAccount): Promise<AgentAccountStatus> {
     const inherited = { ...process.env };
-    const account = await this.account(id);
     const prepared = await runPromise(
       attempt(() => this.environment(account, inherited)).pipe(Effect.either),
     );
@@ -358,17 +427,109 @@ export class AgentAccountManager {
         authentication: "unknown",
         authKind: "unknown",
         identity: null,
+        subscriptionType: null,
         version: null,
         message: cause.message,
-        loginCommand: null,
       };
     }
 
     const environment = prepared.right;
 
-    const harness = (await discoverHarnesses([account.harnessId], environment))[0];
+    const harness = await this.discover(account, environment);
 
     return this.inspect(account, environment, harness);
+  }
+
+  async usage(id: string, signal: AbortSignal): Promise<AgentAccountUsage> {
+    signal.throwIfAborted();
+    const account = await this.account(id);
+    const notApplicable: AgentAccountUsage = {
+      agentAccountId: id,
+      status: "not-applicable",
+      subscriptionType: null,
+      windows: [],
+      message: "Subscription quota is not reported for this authentication method.",
+    };
+
+    if (account.harnessId !== "claude") return notApplicable;
+    const environment = await this.environment(account, { ...process.env });
+    const harness = await this.discover(account, environment);
+    const status = await this.inspect(account, environment, harness);
+    signal.throwIfAborted();
+
+    if (!harness?.executable || !status.available || status.authentication !== "ready")
+      return {
+        ...notApplicable,
+        status: "unavailable",
+        message: "Connect this profile, then refresh providers to see its quota.",
+      };
+
+    if (status.authKind !== "subscription") return notApplicable;
+    const usage = await readClaudeUsage(
+      harness.executable,
+      environment,
+      this.dataDirectory,
+      signal,
+    );
+
+    return { agentAccountId: id, ...usage };
+  }
+
+  async models(agentAccountId: string, signal: AbortSignal): Promise<AgentAccountModels> {
+    const started = Date.now();
+    const unavailable = (message: string): AgentAccountModels => ({
+      agentAccountId,
+      status: "unavailable",
+      models: [],
+      message,
+    });
+
+    const catalog = await runPromise(
+      attempt(async (): Promise<AgentAccountModels> => {
+        const account = await this.account(agentAccountId);
+
+        if (account.harnessId !== "claude") return unavailable("Codex runs are not supported yet.");
+
+        const environment = await this.environment(account, { ...process.env });
+        const harness = await this.discover(account, environment);
+
+        if (!harness.available || !harness.executable)
+          return unavailable(harness.message ?? "Claude Code is unavailable.");
+
+        const models = await readClaudeModels(
+          harness.executable,
+          environment,
+          this.dataDirectory,
+          signal,
+        );
+
+        return models
+          ? { agentAccountId, status: "available", models, message: null }
+          : unavailable(
+              "Claude Code didn't report its models. Update it or check its sign-in, then refresh.",
+            );
+      }).pipe(
+        Effect.catchAll((cause) =>
+          Effect.succeed(
+            unavailable(
+              cause instanceof AgentAccountError
+                ? cause.message
+                : "Chef couldn't read the models of this account.",
+            ),
+          ),
+        ),
+      ),
+    );
+
+    log.info({
+      action: "agent_account_models_read",
+      agentAccountId,
+      status: catalog.status,
+      models: catalog.models.length,
+      durationMs: Date.now() - started,
+    });
+
+    return catalog;
   }
 
   private async inspect(
@@ -380,13 +541,9 @@ export class AgentAccountManager {
     let authentication: AgentAccountStatus["authentication"] = "unknown";
     let authKind: AgentAccountStatus["authKind"] = "unknown";
     let identity: string | null = null;
+    let subscriptionType: string | null = null;
     let message: AgentAccountStatus["message"] =
       harness?.message ?? "This agent account is unavailable.";
-
-    const command =
-      account.harnessId === "claude" && harness?.executable
-        ? loginCommand(harness.executable, sources, account.configDirectory !== null)
-        : null;
 
     if (account.harnessId === "claude" && harness?.executable) {
       const override = environmentAuthKind(sources);
@@ -430,14 +587,16 @@ export class AgentAccountManager {
 
       authKind = otherProvider ? "other" : (override ?? authKind);
 
-      if (authKind === "subscription" && Option.isSome(result))
+      if (authentication === "ready" && authKind === "subscription" && Option.isSome(result)) {
         identity = result.value.email ?? null;
+        subscriptionType = result.value.subscriptionType ?? null;
+      }
 
       message = Match.value(authentication).pipe(
         Match.when(
           "required",
           () =>
-            "Native authentication is required. Use the login command or check native settings, then refresh accounts.",
+            "Native authentication is required. Sign in to this profile, or check its native settings, then refresh providers.",
         ),
         Match.when(
           "unknown",
@@ -466,9 +625,9 @@ export class AgentAccountManager {
       authentication,
       authKind,
       identity,
+      subscriptionType,
       version: harness?.version ?? null,
       message,
-      loginCommand: command,
     };
   }
 }

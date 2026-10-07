@@ -54,7 +54,6 @@ describe("conversation Run outcome projection", () => {
       append("historical", { type: "run-status", status: "completed", message: null });
 
       message("affected", "affected-first", "First part of the affected answer.");
-      // A CLI can finish one message before its Run ultimately fails or is interrupted.
       append("affected", { type: "message-end", messageId: "affected-first" });
       message("affected", "affected-second", "Partial second answer.");
       append("affected", { type: "run-status", status, message: "Run ended." });
@@ -75,7 +74,6 @@ describe("conversation Run outcome projection", () => {
       append("follow-up", { type: "message-end", messageId: "follow-up-response" });
       append("follow-up", { type: "run-status", status: "completed", message: null });
 
-      // Replaying the whole durable history must not repaint earlier outcomes as this latest Run.
       expect(responses(events)).toEqual([
         ...ended,
         { text: "Recovered answer.", complete: true, responseError: false },

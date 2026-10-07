@@ -7,8 +7,16 @@ import {
   type Options,
   type Query,
   type SDKResultSuccess,
+  type SDKUserMessage,
+  type Settings,
 } from "@anthropic-ai/claude-agent-sdk";
-import { ApprovalQuestion, type ToolActivity, type ToolOperation } from "@chef/domain";
+import {
+  ApprovalQuestion,
+  AgentModel,
+  type AgentAccountUsage,
+  type ToolActivity,
+  type ToolOperation,
+} from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 import { z } from "zod";
 
@@ -16,7 +24,6 @@ import type { AgentRequest, AgentResult } from "./agents";
 import { attempt, runPromise } from "./errors";
 import { processTable, terminateTree, type ProcessIdentity } from "./processes";
 
-/** Parse the SDK boundary without carrying arbitrary input fields into the activity projection. */
 const ActivityInput = Schema.Struct({
   command: Schema.optional(Schema.Unknown),
   file_path: Schema.optional(Schema.Unknown),
@@ -29,8 +36,8 @@ const decodeActivityText = Schema.decodeUnknownOption(Schema.String);
 const decodeStreamActivityInput = Schema.decodeUnknownOption(Schema.parseJson(ActivityInput));
 const isReplayedUserMessage = Schema.is(Schema.Struct({ isReplay: Schema.Literal(true) }));
 const isDetachedToolResult = Schema.is(Schema.Struct({ detachedToolCall: Schema.Literal(true) }));
+const decodeAgentModel = Schema.decodeUnknownOption(AgentModel);
 
-/** The SDK supplies Claude's real streaming/control protocol; Chef owns process lifetime. */
 export function runClaude(request: AgentRequest): Promise<AgentResult> {
   request.signal.throwIfAborted();
 
@@ -73,7 +80,6 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
   };
 
   const abort = () => {
-    // The same Promise is awaited below, so failure is retained, not swallowed.
     void stop().catch(() => undefined);
   };
 
@@ -85,7 +91,6 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
   let result: SDKResultSuccess | undefined;
   const tools = new Map<string, ToolActivity>();
   const toolBlocks = new Map<number, { callId: string; json: string; oversized: boolean }>();
-  // Bound private streamed input in memory; only complete objects project allowlisted fields.
   const toolInputLimit = 65536;
 
   const operation = (
@@ -102,7 +107,6 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
       const field = value.value;
       let end = Math.min(field.length, limit);
 
-      // Keep a non-BMP path/command character intact at the descriptive field boundary.
       if (
         end < field.length &&
         field.charCodeAt(end - 1) >= 0xd800 &&
@@ -142,9 +146,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
 
     const previous = tools.get(callId);
 
-    // A final assistant copy or late progress cannot resurrect a tool with an actual result.
     if (previous && (previous.status === "completed" || previous.status === "failed")) return;
-    // Permission control can precede its streamed start; preserve the already observed input.
     if (previous && status === "pending") return;
     const activity: ToolActivity = {
       callId,
@@ -187,39 +189,41 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
 
   return runPromise(
     attempt(async () => {
+      const settings: Settings = {
+        permissions: {
+          ask: [
+            "Bash",
+            "Edit",
+            "Write",
+            "NotebookEdit",
+            "mcp__*",
+            ...(request.protectedDirectories ?? []).map((directory) => {
+              const normalized = directory
+                .replaceAll("\\", "/")
+                .replace(/^([a-z]):/i, (_match, drive: string) => `/${drive.toLowerCase()}`);
+
+              return `Read(/${normalized}/**)`;
+            }),
+          ],
+        },
+      };
+
+      if (request.autoCompactWindow !== null)
+        settings.autoCompactWindow = request.autoCompactWindow;
+
       const options: Options = {
         pathToClaudeCodeExecutable: request.executable,
+        model: request.model ?? undefined,
         env: { ...request.environment },
         cwd: request.cwd,
         additionalDirectories: request.directories,
         resume: request.resume ?? undefined,
         abortController: controller,
         permissionMode: "default",
-        // Only the user's own settings load. A workspace's `.claude/settings*.json` could add hooks
-        // that run shell commands without Chef's approval, and headless mode has no trust prompt.
+        // SAFETY: load only user settings; workspace .claude settings can add hooks that run shell commands unapproved.
         settingSources: ["user"],
-        // Delegation goes only through Chef's bounded `delegate` tool, never Claude's own subagents.
         disallowedTools: ["Task", "Agent"],
-        // Ask rules precede existing allow rules: no broad shell/edit grants and no
-        // original-checkout read is silently preapproved in worktree mode.
-        settings: {
-          permissions: {
-            ask: [
-              "Bash",
-              "Edit",
-              "Write",
-              "NotebookEdit",
-              "mcp__*",
-              ...(request.protectedDirectories ?? []).map((directory) => {
-                const normalized = directory
-                  .replaceAll("\\", "/")
-                  .replace(/^([a-z]):/i, (_match, drive: string) => `/${drive.toLowerCase()}`);
-
-                return `Read(/${normalized}/**)`;
-              }),
-            ],
-          },
-        },
+        settings,
         canUseTool: async (toolName, input, permission) => {
           if (!permission.agentID)
             await updateTool(
@@ -255,7 +259,6 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
         includePartialMessages: true,
         systemPrompt: { type: "preset", preset: "claude_code" },
         spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
-          // Keep normal harness protections; remove only inherited Git target overrides.
           const environment = Object.fromEntries(
             Object.entries(env).filter(
               ([key]) =>
@@ -263,11 +266,9 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
             ),
           );
 
-          // A delegated child can work for long; its tool call must not time out underneath it.
-          // Cancellation still flows through the call's abort signal.
           if (request.delegate) environment.MCP_TOOL_TIMEOUT ??= String(6 * 60 * 60 * 1000);
 
-          const child = spawn(command, args, {
+          const child = spawn(command, [...args, ...request.launchArguments], {
             cwd,
             env: environment,
             stdio: ["pipe", "pipe", "pipe"],
@@ -279,7 +280,6 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
               ? Promise.resolve(undefined)
               : processTable().then((table) => table.find((entry) => entry.pid === child.pid));
 
-          // Capture errors remain attached to awaited cleanup while generation continues.
           void identity.catch(() => undefined);
           children.push({ child, identity, ownedProcesses: new Map() });
           child.stderr.on("data", (data: Buffer) => {
@@ -485,6 +485,250 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
         Effect.gen(function* () {
           request.signal.removeEventListener("abort", abort);
           yield* attempt(stop).pipe(Effect.orDie);
+        }),
+      ),
+    ),
+  );
+}
+
+const UsageWindow = Schema.Struct({
+  utilization: Schema.NullOr(Schema.Number.pipe(Schema.between(0, 100))),
+  resets_at: Schema.NullOr(Schema.String),
+});
+
+const NativeUsage = Schema.Struct({
+  subscription_type: Schema.NullOr(Schema.String),
+  rate_limits_available: Schema.Boolean,
+  rate_limits: Schema.NullOr(
+    Schema.Struct({
+      five_hour: Schema.optional(Schema.NullOr(UsageWindow)),
+      seven_day: Schema.optional(Schema.NullOr(UsageWindow)),
+      seven_day_opus: Schema.optional(Schema.NullOr(UsageWindow)),
+      seven_day_sonnet: Schema.optional(Schema.NullOr(UsageWindow)),
+      seven_day_oauth_apps: Schema.optional(Schema.NullOr(UsageWindow)),
+      model_scoped: Schema.optional(
+        Schema.Array(
+          Schema.Struct({
+            ...UsageWindow.fields,
+            display_name: Schema.String,
+          }),
+        ),
+      ),
+    }),
+  ),
+});
+
+type SubscriptionUsage = Omit<AgentAccountUsage, "agentAccountId">;
+
+export async function readClaudeUsage(
+  executable: string,
+  environment: NodeJS.ProcessEnv,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<SubscriptionUsage> {
+  signal.throwIfAborted();
+  const unavailable: SubscriptionUsage = {
+    status: "unavailable",
+    subscriptionType: null,
+    windows: [],
+    message: "Quota unavailable. Update Claude Code or refresh providers.",
+  };
+
+  return probeClaude(executable, environment, cwd, signal, unavailable, async (native) => {
+    await native.initializationResult();
+
+    const response = await native.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+      skipBehaviors: true,
+    });
+
+    const decoded = Schema.decodeUnknownOption(NativeUsage)(response);
+
+    if (Option.isNone(decoded)) return unavailable;
+    const usage = decoded.value;
+
+    if (!usage.rate_limits_available || !usage.rate_limits)
+      return { ...unavailable, subscriptionType: usage.subscription_type };
+
+    const windows: Array<AgentAccountUsage["windows"][number]> = [];
+    const labels = [
+      ["five_hour", "5-hour"],
+      ["seven_day", "Weekly"],
+      ["seven_day_opus", "Weekly Opus"],
+      ["seven_day_sonnet", "Weekly Sonnet"],
+      ["seven_day_oauth_apps", "Weekly OAuth apps"],
+    ] as const;
+
+    const addWindow = (id: string, label: string, window: typeof UsageWindow.Type) => {
+      const resetsAt = window.resets_at;
+      windows.push({
+        id,
+        label,
+        utilization: window.utilization,
+        resetsAt: resetsAt !== null && Number.isFinite(Date.parse(resetsAt)) ? resetsAt : null,
+      });
+    };
+
+    for (const [id, label] of labels) {
+      const window = usage.rate_limits[id];
+
+      if (window) addWindow(id, label, window);
+    }
+
+    usage.rate_limits.model_scoped?.forEach((window, index) =>
+      addWindow(`model_${index}`, `Weekly ${window.display_name}`, window),
+    );
+
+    if (!windows.some((window) => window.utilization !== null))
+      return { ...unavailable, subscriptionType: usage.subscription_type };
+
+    return {
+      status: "available",
+      subscriptionType: usage.subscription_type,
+      windows,
+      message: null,
+    };
+  });
+}
+
+export async function readClaudeModels(
+  executable: string,
+  environment: NodeJS.ProcessEnv,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<AgentModel[] | null> {
+  signal.throwIfAborted();
+
+  return probeClaude(executable, environment, cwd, signal, null, async (native) => {
+    const models: AgentModel[] = [];
+
+    for (const model of await native.supportedModels()) {
+      if (model.value === "default") continue;
+
+      const decoded = decodeAgentModel({
+        id: model.value,
+        name: model.displayName,
+        description: model.description,
+        fastMode: model.supportsFastMode ?? false,
+        reasoning: Boolean(model.supportsEffort || model.supportsAdaptiveThinking),
+      });
+
+      if (Option.isSome(decoded) && !models.some((item) => item.id === decoded.value.id))
+        models.push(decoded.value);
+    }
+
+    return models;
+  });
+}
+
+function probeClaude<T>(
+  executable: string,
+  environment: NodeJS.ProcessEnv,
+  cwd: string,
+  signal: AbortSignal,
+  fallback: T,
+  read: (native: Query) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  let releaseInput!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseInput = resolve;
+  });
+
+  const noPrompt: AsyncIterable<SDKUserMessage> = {
+    [Symbol.asyncIterator]: () => ({
+      next: async () => {
+        await held;
+
+        return { done: true, value: undefined };
+      },
+    }),
+  };
+
+  const children: Array<{
+    child: ChildProcessWithoutNullStreams;
+    identity: Promise<ProcessIdentity | undefined>;
+    exited: Promise<void>;
+    owned: Map<number, ProcessIdentity>;
+  }> = [];
+
+  let activeQuery: Query | undefined;
+  let rejectInterrupted!: () => void;
+  const interrupted = new Promise<never>((_, reject) => {
+    rejectInterrupted = () => reject(new Error("Claude Code probe interrupted."));
+    controller.signal.addEventListener("abort", rejectInterrupted, { once: true });
+  });
+
+  const timer = setTimeout(() => controller.abort(), 10_000);
+
+  return runPromise(
+    attempt(async (): Promise<T> => {
+      activeQuery = query({
+        prompt: noPrompt,
+        options: {
+          pathToClaudeCodeExecutable: executable,
+          env: environment,
+          cwd,
+          abortController: controller,
+          persistSession: false,
+          settingSources: [],
+          settings: { disableAllHooks: true },
+          strictMcpConfig: true,
+          mcpServers: {},
+          tools: [],
+          spawnClaudeCodeProcess: ({ command, args, cwd: childCwd, env }) => {
+            const child = spawn(command, args, {
+              cwd: childCwd,
+              env,
+              stdio: ["pipe", "pipe", "pipe"],
+              detached: process.platform !== "win32",
+            });
+
+            const identity =
+              process.platform === "win32"
+                ? Promise.resolve(undefined)
+                : processTable().then((table) => table.find((entry) => entry.pid === child.pid));
+
+            void identity.catch(() => undefined);
+            const exited = new Promise<void>((resolve) => child.once("close", () => resolve()));
+            children.push({ child, identity, exited, owned: new Map() });
+
+            return child;
+          },
+        },
+      });
+
+      return Promise.race([read(activeQuery), interrupted]);
+    }).pipe(
+      Effect.catchAll(() => Effect.succeed(fallback)),
+      Effect.ensuring(
+        Effect.gen(function* () {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", abort);
+          controller.signal.removeEventListener("abort", rejectInterrupted);
+          releaseInput();
+          yield* attempt(async () => {
+            for (const { child, identity, owned } of children) {
+              if (child.pid !== undefined)
+                await terminateTree(
+                  { pid: child.pid, kill: () => child.kill("SIGKILL") },
+                  await identity,
+                  owned,
+                );
+            }
+          }).pipe(
+            Effect.ensuring(
+              attempt(async () => {
+                controller.abort();
+                activeQuery?.close();
+
+                if (activeQuery) await activeQuery.return();
+                await Promise.all(children.map((child) => child.exited));
+              }).pipe(Effect.orDie),
+            ),
+            Effect.orDie,
+          );
         }),
       ),
     ),

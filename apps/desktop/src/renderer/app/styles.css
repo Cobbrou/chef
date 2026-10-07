@@ -1,2 +1,6 @@
 @import "@chef/ui/styles.css";
 @source "../";
+
+@theme inline {
+  --color-favorite: var(--color-amber-500);
+}

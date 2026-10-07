@@ -5,9 +5,6 @@ import { Button } from "@chef/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-// Adapted from AgentUI Prompt Input (published as MIT):
-// https://www.agentui.pro/r/prompt-input/raw
-// Chef owns the controlled draft, native form, IME-safe submission and Base UI actions.
 export function repositoryMention(repository: Repository, repositories: ReadonlyArray<Repository>) {
   const duplicate = repositories.some(
     (item) => item.id !== repository.id && item.name === repository.name,

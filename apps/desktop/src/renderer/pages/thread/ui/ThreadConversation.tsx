@@ -9,7 +9,8 @@ import { Button } from "@chef/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
-import { Option, Schema } from "effect";
+import { Link } from "@tanstack/react-router";
+import { Effect, Match, Option, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
@@ -128,11 +129,11 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
     ...(failed ? [`${failed} failed`] : []),
     ...(unresolved
       ? [
-          activity.status === "cancelled"
-            ? "Stopped"
-            : activity.status === "interrupted"
-              ? "Interrupted"
-              : `${unresolved} without a result`,
+          Match.value(activity.status).pipe(
+            Match.when("cancelled", () => "Stopped"),
+            Match.when("interrupted", () => "Interrupted"),
+            Match.orElse(() => `${unresolved} without a result`),
+          ),
         ]
       : []),
   ].join(" · ");
@@ -143,17 +144,18 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
       ? tool.status === "failed"
         ? "Failed"
         : "Completed"
-      : activity.status === "cancelled"
-        ? "Stopped"
-        : activity.status === "interrupted"
-          ? "Interrupted"
-          : activity.status === "failed" || activity.status === "completed"
-            ? "Result unavailable"
-            : tool.awaitingApproval
+      : Match.value(activity.status).pipe(
+          Match.when("cancelled", () => "Stopped"),
+          Match.when("interrupted", () => "Interrupted"),
+          Match.whenOr("failed", "completed", () => "Result unavailable"),
+          Match.orElse(() =>
+            tool.awaitingApproval
               ? "Waiting for your approval"
               : tool.status === "pending"
                 ? "Receiving input"
-                : "Running";
+                : "Running",
+          ),
+        );
 
     const detail = [
       tool.operation.command,
@@ -214,10 +216,18 @@ export function ThreadConversation({
   project: Project;
   conversation: ConversationState;
 }) {
-  const { connectionLost } = useDesktopState();
+  const { view, connectionLost } = useDesktopState();
+  const account =
+    view.status === "ready"
+      ? view.snapshot.agentAccounts.find((item) => item.id === thread.agentAccountId)
+      : undefined;
+
+  const accountDisabled = account?.enabled === false;
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
+  const [enabling, setEnabling] = useState(false);
+  const [enableError, setEnableError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
   const input = useRef<HTMLTextAreaElement | null>(null);
@@ -225,12 +235,11 @@ export function ThreadConversation({
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
   const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
-  const responseIssue =
-    conversation.status === "failed"
-      ? "Response failed"
-      : conversation.status === "interrupted"
-        ? "Response interrupted"
-        : undefined;
+  const responseIssue = Match.value(conversation.status).pipe(
+    Match.when("failed", () => "Response failed"),
+    Match.when("interrupted", () => "Response interrupted"),
+    Match.orElse(() => undefined),
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -247,8 +256,48 @@ export function ThreadConversation({
     }
   }, [sending]);
 
+  async function enableAccount() {
+    if (enabling || !account) return;
+    setEnabling(true);
+    setEnableError(undefined);
+
+    await Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          desktop.request({
+            type: "set-agent-account-enabled",
+            agentAccountId: account.id,
+            enabled: true,
+          }),
+        catch: (cause) => cause,
+      }).pipe(
+        Effect.catchAll((cause) =>
+          Effect.sync(() => {
+            if (mounted.current) setEnableError(userMessage(cause));
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (mounted.current) {
+              setEnabling(false);
+              input.current?.focus();
+            }
+          }),
+        ),
+      ),
+    );
+  }
+
   async function send() {
-    if (submitting.current || active || conversation.loading || conversation.error) return;
+    if (
+      submitting.current ||
+      active ||
+      conversation.loading ||
+      conversation.error ||
+      accountDisabled
+    )
+      return;
+
     if (!prompt.trim()) {
       setError("Write a message before sending.");
       input.current?.focus();
@@ -267,25 +316,37 @@ export function ThreadConversation({
     setSending(true);
     setError(undefined);
 
-    try {
-      await desktop.sendMessage({
-        type: "send-message",
-        threadId: thread.id,
-        prompt,
-        repositoryIds: mentionedRepositoryIds(prompt, project.repositories),
-      });
+    await Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          desktop.sendMessage({
+            type: "send-message",
+            threadId: thread.id,
+            prompt,
+            repositoryIds: mentionedRepositoryIds(prompt, project.repositories),
+          }),
+        catch: (failure) => failure,
+      }).pipe(
+        Effect.andThen(() => {
+          if (mounted.current) setPrompt("");
+        }),
+        Effect.catchAll((failure) =>
+          Effect.sync(() => {
+            if (mounted.current) setError(userMessage(failure));
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            submitting.current = false;
 
-      if (mounted.current) setPrompt("");
-    } catch (failure) {
-      if (mounted.current) setError(userMessage(failure));
-    } finally {
-      submitting.current = false;
-
-      if (mounted.current) {
-        restoreFocus.current = true;
-        setSending(false);
-      }
-    }
+            if (mounted.current) {
+              restoreFocus.current = true;
+              setSending(false);
+            }
+          }),
+        ),
+      ),
+    );
   }
 
   return (
@@ -319,52 +380,63 @@ export function ThreadConversation({
         >
           {thread.workspaces.length > 0 && <ThreadPullRequests thread={thread} project={project} />}
           {conversation.entries.map((entry) =>
-            entry.kind === "activity" ? (
-              entry.tools.length > 0 ? (
-                <PrimaryRunActivity key={entry.id} activity={entry} />
-              ) : null
-            ) : entry.kind === "delegation" ? (
-              <DelegatedRun key={entry.id} delegation={entry} />
-            ) : entry.role === "assistant" && !entry.text && active && !entry.complete ? null : (
-              <Message
-                key={entry.id}
-                from={entry.role}
-                label={entry.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
-              >
-                {entry.role === "assistant" ? (
-                  <StreamingResponse
-                    status={
-                      entry.responseError
-                        ? "error"
-                        : active && !entry.complete
-                          ? "streaming"
-                          : "complete"
-                    }
-                    announce={false}
-                    showActions={false}
-                  >
-                    <ResponseMarkdown
-                      text={entry.text}
-                      streaming={
-                        active &&
-                        !entry.complete &&
-                        !entry.responseError &&
-                        !conversation.loading &&
-                        !conversation.error
-                      }
-                    />
-                    {!entry.text && (
-                      <p className="text-muted-foreground">
-                        {active && !entry.complete
-                          ? "Waiting for the agent…"
-                          : "No response text was returned."}
-                      </p>
-                    )}
-                  </StreamingResponse>
-                ) : (
-                  <p className="text-sm leading-6 whitespace-pre-wrap break-words">{entry.text}</p>
-                )}
-              </Message>
+            Match.value(entry).pipe(
+              Match.discriminatorsExhaustive("kind")({
+                activity: (activity) =>
+                  activity.tools.length > 0 ? (
+                    <PrimaryRunActivity key={activity.id} activity={activity} />
+                  ) : null,
+                delegation: (delegation) => (
+                  <DelegatedRun key={delegation.id} delegation={delegation} />
+                ),
+                message: (message) =>
+                  message.role === "assistant" &&
+                  !message.text &&
+                  active &&
+                  !message.complete ? null : (
+                    <Message
+                      key={message.id}
+                      from={message.role}
+                      label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
+                    >
+                      {message.role === "assistant" ? (
+                        <StreamingResponse
+                          status={
+                            message.responseError
+                              ? "error"
+                              : active && !message.complete
+                                ? "streaming"
+                                : "complete"
+                          }
+                          announce={false}
+                          showActions={false}
+                        >
+                          <ResponseMarkdown
+                            text={message.text}
+                            streaming={
+                              active &&
+                              !message.complete &&
+                              !message.responseError &&
+                              !conversation.loading &&
+                              !conversation.error
+                            }
+                          />
+                          {!message.text && (
+                            <p className="text-muted-foreground">
+                              {active && !message.complete
+                                ? "Waiting for the agent…"
+                                : "No response text was returned."}
+                            </p>
+                          )}
+                        </StreamingResponse>
+                      ) : (
+                        <p className="text-sm leading-6 whitespace-pre-wrap break-words">
+                          {message.text}
+                        </p>
+                      )}
+                    </Message>
+                  ),
+              }),
             ),
           )}
           {conversation.loading && (
@@ -443,6 +515,32 @@ export function ThreadConversation({
         </MessageScroller>
       </div>
       <div className="mx-auto w-full max-w-3xl shrink-0 pt-0.5">
+        {accountDisabled && (
+          <div className="mb-2 space-y-2">
+            <p role="status" className="text-xs text-muted-foreground">
+              This account is disabled in Chef. Enable it to send another message.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={enabling || connectionLost}
+                onClick={() => void enableAccount()}
+              >
+                {enabling && <Spinner />}Enable account
+              </Button>
+              <Link to="/settings/accounts" className="text-xs underline underline-offset-4">
+                Provider settings
+              </Link>
+            </div>
+            {enableError && (
+              <p role="alert" className="text-sm text-destructive">
+                {enableError}
+              </p>
+            )}
+          </div>
+        )}
         <ConversationPrompt
           value={prompt}
           onValueChange={setPrompt}
@@ -450,6 +548,7 @@ export function ThreadConversation({
           onSubmit={() => void send()}
           busy={sending || active || conversation.loading}
           disabled={sending || !!conversation.error}
+          submitDisabled={accountDisabled}
           error={error}
           inputRef={(element) => {
             input.current = element;
@@ -507,27 +606,37 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
     setBusy(true);
     setError(undefined);
 
-    try {
-      await desktop.respondApproval({
-        type: "respond-approval",
-        threadId,
-        approvalId: approval.approvalId,
-        decision,
-        answers: approval.questions
-          ? Object.fromEntries(
-              Object.entries(answers).map(([question, values]) => [question, values.join(", ")]),
-            )
-          : undefined,
-      });
-    } catch (failure) {
-      if (mounted.current) {
-        setBusy(false);
-        setError(`${userMessage(failure)} Try the approval again.`);
-      }
-    }
+    await Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          desktop.respondApproval({
+            type: "respond-approval",
+            threadId,
+            approvalId: approval.approvalId,
+            decision,
+            answers: approval.questions
+              ? Object.fromEntries(
+                  Object.entries(answers).map(([question, values]) => [
+                    question,
+                    values.join(", "),
+                  ]),
+                )
+              : undefined,
+          }),
+        catch: (failure) => failure,
+      }).pipe(
+        Effect.catchAll((failure) =>
+          Effect.sync(() => {
+            if (mounted.current) {
+              setBusy(false);
+              setError(`${userMessage(failure)} Try the approval again.`);
+            }
+          }),
+        ),
+      ),
+    );
   }
 
-  // Delegation asks for the task and tools it would grant: both are shown before any decision.
   const delegation =
     approval.toolName === "mcp__chef__delegate"
       ? Option.getOrUndefined(Schema.decodeUnknownOption(DelegationInput)(approval.input))

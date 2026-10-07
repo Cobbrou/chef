@@ -6,7 +6,6 @@ type Json = string | number | boolean | null | readonly Json[] | { readonly [key
 
 export interface AgentApprovalRequest {
   toolName: string;
-  /** Opaque JSON prepared by the adapter for Chef's durable approval record. */
   input: string;
   callId?: string;
   questions?: readonly ApprovalQuestion[];
@@ -36,8 +35,10 @@ export interface AgentDelegate {
 export interface AgentRequest {
   harnessId: HarnessId;
   executable: string;
-  /** Full native profile environment, including deliberately absent or empty selectors. */
   environment: Readonly<Record<string, string | undefined>>;
+  model: string | null;
+  launchArguments: readonly string[];
+  autoCompactWindow: number | null;
   prompt: string;
   cwd: string;
   directories: string[];
@@ -50,13 +51,10 @@ export interface AgentRequest {
   onToolActivity?(activity: ToolActivity): Promise<void>;
   onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
-  /** A restricted tool set is only used by Chef's supervised child Runs. */
   tools?: readonly string[];
-  /** Children never receive this callback, so only their parent can delegate. */
   delegate?: AgentDelegate;
 }
 
-/** Dispatch only to an implemented adapter, never silently substitute another harness. */
 export function runAgent(request: AgentRequest): Promise<AgentResult> {
   if (request.harnessId === "claude") return runClaude(request);
 

@@ -30,9 +30,6 @@ const persistenceMessage =
 
 export class TerminalError extends Error {}
 
-// node-pty 1.1 exposes legacy EventEmitter methods at runtime, but omits them
-// from IPty. Its Unix stream error handler requires a second listener to avoid
-// throwing an asynchronous I/O error out of the daemon.
 interface PtyErrorEvents {
   on(event: "error", listener: (cause: unknown) => void): void;
   removeListener(event: "error", listener: (cause: unknown) => void): void;
@@ -238,8 +235,6 @@ export class TerminalManager {
     // SAFETY: node-pty's UnixTerminal and WindowsTerminal extend its EventEmitter-backed Terminal.
     const errorEvents = pty as IPty & PtyErrorEvents;
     const onError = (cause: unknown) => {
-      // UnixTerminal treats EAGAIN as a transient read and EIO as PTY EOF.
-      // Neither is a failed Session: onExit supplies the actual shell exit status.
       if (
         process.platform !== "win32" &&
         (hasErrorCode(cause, "EAGAIN") || hasErrorCode(cause, "EIO"))
@@ -295,12 +290,10 @@ export class TerminalManager {
   }
 
   private async awaitLaunch(terminal: LiveTerminal, shell: string): Promise<void> {
-    if (process.platform === "win32") return; // CreateProcess reports launch failures synchronously.
+    if (process.platform === "win32") return;
     const executable = await realpath(shell);
     const deadline = Date.now() + 5000;
 
-    // Unix forkpty returns before exec/chdir. Observe exec rather than recording a
-    // running Session for an executable that the child could not actually start.
     while (!terminal.exit && Date.now() < deadline) {
       const launched = await runPromise(
         attempt(async () => {
@@ -310,7 +303,6 @@ export class TerminalManager {
                 ? await linuxProcess(terminal.pty.pid)
                 : (await processTable()).find((entry) => entry.pid === terminal.pty.pid);
 
-            // Before exec, forkpty's child may still report its caller's session.
             if (terminal.rootIdentity) terminal.rootIdentity.session = "0";
           }
 
@@ -439,7 +431,6 @@ export class TerminalManager {
         this.callbacks.reportError(cause);
       });
 
-    // Natural shell exit also releases remaining session children and listeners.
     void this.stop(terminal, false).catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
@@ -541,7 +532,7 @@ export class TerminalManager {
       return;
     }
 
-    await this.attach(sessionId, 0); // A retained stopped Session is already terminated.
+    await this.attach(sessionId, 0);
   }
 
   close(): Promise<void> {

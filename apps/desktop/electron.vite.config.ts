@@ -6,8 +6,6 @@ import type { Plugin } from "vite";
 
 import renderer from "./vite.renderer.config";
 
-// electron-vite builds ELECTRON_RENDERER_URL from `config.server.port` after listening, not from
-// the port Vite fell back to. Without this, a second dev run would load the first run's renderer.
 const reportListeningPort: Plugin = {
   name: "chef:report-listening-port",
   configureServer(server) {
@@ -25,7 +23,6 @@ export default defineConfig({
     build: {
       outDir: "dist/main",
       rollupOptions: {
-        // Keep ws's optional native requires inside its own try/catch.
         external: ["bufferutil", "utf-8-validate"],
       },
     },

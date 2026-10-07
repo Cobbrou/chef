@@ -24,13 +24,11 @@ let connecting: Promise<WebSocket> | undefined;
 function dataDirectory(): string {
   if (process.env.CHEF_DATA_DIR) return process.env.CHEF_DATA_DIR;
 
-  // Each checkout builds its own daemon; a shared directory would hand its socket to another build.
   return app.isPackaged
     ? app.getPath("userData")
     : path.resolve(app.getAppPath(), "../../.chef-dev");
 }
 
-// Concurrent dev runs must not share one Chromium profile either.
 if (!app.isPackaged) app.setPath("userData", path.join(dataDirectory(), "electron"));
 
 function connectionState(): { connected: boolean } {
@@ -105,6 +103,15 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
+      if (response.type === "agent-account-login-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:agent-account-login", response.login);
+        }
+
+        return;
+      }
+
       if (
         response.type === "snapshot" ||
         response.type === "project-created" ||
@@ -124,7 +131,6 @@ function connectOnce(): Promise<WebSocket> {
       clearTimeout(request.timer);
       request.resolve(response);
     } catch {
-      // A malformed message invalidates the transport, not just one request.
       client.terminate();
     }
   });
@@ -139,7 +145,6 @@ function daemonEntry(): string {
 }
 
 async function startDaemon(): Promise<void> {
-  // A system Node process keeps the daemon independent of the Electron window.
   const child = spawn(process.env.CHEF_NODE_EXECUTABLE || "node", [daemonEntry()], {
     detached: true,
     stdio: "ignore",
@@ -163,8 +168,6 @@ function daemonListening(address: string): Promise<boolean> {
   return promise;
 }
 
-// In development a rebuilt daemon must replace the one still running the previous build;
-// otherwise the desktop speaks a protocol the old process can't decode.
 async function stopStaleDaemon(): Promise<void> {
   if (app.isPackaged) return;
   const lockPath = path.join(dataDirectory(), "daemon.lock");
@@ -174,13 +177,12 @@ async function stopStaleDaemon(): Promise<void> {
   ]);
 
   if (!lock || lock.mtimeMs >= entry.mtimeMs) return;
-  // Only a listening daemon proves the lock's PID is still a Chef daemon.
+  // SAFETY: only a listening daemon proves the lock's PID is still a Chef daemon; never kill on a stale PID.
   if (!(await daemonListening(path.join(dataDirectory(), "daemon.sock")))) return;
   const pid = Number(await readFile(lockPath, "utf8"));
 
   if (!Number.isSafeInteger(pid) || pid <= 0) return;
   process.kill(pid, "SIGTERM");
-  // Shutdown waits for in-flight clones, so allow more than the startup budget.
   const deadline = Date.now() + 15000;
 
   while (Date.now() < deadline) {
@@ -202,7 +204,6 @@ async function ensureConnected(): Promise<WebSocket> {
       try {
         return await connectOnce();
       } catch {
-        // Concurrent requests share the same startup through `connecting`.
         await startDaemon();
         const deadline = Date.now() + 8000;
         let lastError: unknown;
@@ -235,14 +236,18 @@ async function requestDaemon(command: Command): Promise<Reply> {
       ? command.sources.filter((source) => source.type === "clone").length
       : 0;
 
-  // Clone execution is bounded to 120 s; conversation preparation runs after its ack.
   let timeout = 10000;
 
   if (clones > 0) timeout = 60000 + 120000 * Math.ceil(clones / 3);
   else if (command.type === "forge-repositories") timeout = 30000;
   else if (command.type === "forge-status") timeout = 50000;
+  else if (command.type === "update-harness") timeout = 200000;
   else if (
     command.type === "agent-account-status" ||
+    command.type === "agent-account-models" ||
+    command.type === "start-agent-account-login" ||
+    command.type === "start-new-agent-account-login" ||
+    command.type === "cancel-agent-account-login" ||
     command.type === "start-conversation" ||
     command.type === "send-message" ||
     command.type === "cancel-run"
@@ -274,7 +279,6 @@ async function requestDaemon(command: Command): Promise<Reply> {
 }
 
 function createWindow(): void {
-  // Automated runs drive the page over CDP; the window never reaches the screen.
   const hidden = process.env.CHEF_HIDE_WINDOW === "1";
   const window = new BrowserWindow({
     width: 1160,
@@ -288,7 +292,6 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      // Painted to memory at full frame rate, so animation frames keep running unseen.
       offscreen: hidden,
     },
   });
@@ -296,7 +299,6 @@ function createWindow(): void {
   if (hidden) app.dock?.hide();
   else window.once("ready-to-show", () => window.show());
 
-  // Only explicit browser/email schemes leave Chef; renderer navigation always stays denied.
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (URL.canParse(url) && ["https:", "http:", "mailto:"].includes(new URL(url).protocol))
       void shell.openExternal(url);

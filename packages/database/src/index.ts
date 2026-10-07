@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   AgentAccount,
+  AgentAccountSettings,
   ConversationEvent,
   defaultThreadLayout,
   DiffSession,
@@ -23,11 +24,19 @@ import {
 } from "@chef/domain";
 import { SqlClient } from "@effect/sql";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Effect, Exit, ManagedRuntime, Runtime, Schema } from "effect";
+import { Cause, Effect, Exit, ManagedRuntime, Runtime, Schema } from "effect";
 
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
 
 export type ConversationEventInput = WithoutSequence<ConversationEvent>;
+
+export class AgentAccountDisabledError extends Error {
+  readonly field = "account";
+
+  constructor() {
+    super("This agent account is disabled. Enable it in Provider settings to start a new run.");
+  }
+}
 
 export interface Database {
   snapshot(): Promise<{
@@ -39,12 +48,17 @@ export interface Database {
     lastProjectId: string | null;
     lastThreadId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
+    agentAccountSettings: ReadonlyArray<AgentAccountSettings>;
   }>;
-  /** Registers a private Claude profile; false means its per-harness name is already taken. */
+  agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
+  setAgentAccountRuntime(runtime: Omit<AgentAccountSettings, "models">): Promise<boolean>;
+  setAgentAccountModels(
+    agentAccountId: string,
+    models: AgentAccountSettings["models"],
+  ): Promise<boolean>;
   createAgentAccount(account: AgentAccount): Promise<boolean>;
-  /** Renames any account; false means it is missing or its per-harness name is already taken. */
   renameAgentAccount(id: string, name: string): Promise<boolean>;
-  /** Removes only an unreferenced private profile row, never files; false means absent, default or in use. */
+  setAgentAccountEnabled(id: string, enabled: boolean): Promise<boolean>;
   removeAgentAccount(id: string): Promise<boolean>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
@@ -52,11 +66,8 @@ export interface Database {
     projectId: string,
     repositories: ReadonlyArray<RepositoryLocation>,
   ): Promise<void>;
-  /** Records a Project as the last destination; it is no longer a Thread. */
   selectProject(projectId: string | null): Promise<void>;
-  /** Records a Thread, with its Project, as the last destination. */
   selectThread(threadId: string): Promise<void>;
-  /** Writes only the name and workspaces; harness/account ownership is immutable and layout belongs to `setThreadLayout`. */
   updateThread(thread: Thread): Promise<void>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
   beginConversationRun(
@@ -66,10 +77,6 @@ export interface Database {
     create: boolean,
   ): Promise<ReadonlyArray<ConversationEvent>>;
   appendConversationEvent(event: ConversationEventInput): Promise<ConversationEvent>;
-  /**
-   * Records a child Run delegated by an active parent of the same Thread, with its `run-started`
-   * and `running` events. Fails without a row when the parent is no longer active.
-   */
   beginChildRun(
     threadId: string,
     parentRunId: string,
@@ -81,15 +88,10 @@ export interface Database {
     threadId: string,
     after: number,
   ): Promise<{ events: ReadonlyArray<ConversationEvent>; cursor: number; watermark: number }>;
-  /**
-   * The harness's native session and the directory it was created in, which resuming must reuse.
-   * `cwd` is null for sessions created before it was recorded, in the Chef conversation directory.
-   */
   conversationSession(threadId: string): Promise<{ sessionId: string; cwd: string | null } | null>;
   setConversationSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
   interruptConversationRuns(): Promise<void>;
   createTerminalSession(session: TerminalSession): Promise<void>;
-  /** The Thread workspace's Git changes review, created on first use and then kept. */
   openDiffSession(threadId: string, repositoryId: string): Promise<DiffSession>;
   selectDiffFile(sessionId: string, file: DiffSession["file"]): Promise<void>;
   appendTerminalEvent(event: TerminalEvent): Promise<void>;
@@ -116,8 +118,6 @@ export async function openDatabase(filename: string): Promise<Database> {
   const migration = await runtime.runPromiseExit(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      // Rebuild the Thread parent without changing the identities referenced by Sessions.
-      // Foreign keys are checked inside the transaction before enforcement is restored.
       yield* sql`PRAGMA foreign_keys = OFF`;
       yield* sql
         .withTransaction(
@@ -214,7 +214,6 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             const runColumns = yield* sql<{ name: string }>`PRAGMA table_info(conversation_runs)`;
 
-            // Child Runs link to their parent; only top-level Runs are single-flight per Thread.
             if (!runColumns.some((column) => column.name === "parent_run_id")) {
               yield* sql`ALTER TABLE conversation_runs ADD COLUMN parent_run_id TEXT REFERENCES conversation_runs(id)`;
               yield* sql`DROP INDEX IF EXISTS conversation_active_run`;
@@ -247,8 +246,15 @@ export async function openDatabase(filename: string): Promise<Database> {
             harness_id TEXT NOT NULL CHECK (harness_id IN ('claude', 'codex')),
             name TEXT NOT NULL,
             config_directory TEXT,
+            enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
             UNIQUE (harness_id, name)
           )`;
+
+            const accountColumns = yield* sql<{ name: string }>`PRAGMA table_info(agent_accounts)`;
+
+            if (!accountColumns.some((column) => column.name === "enabled"))
+              yield* sql`ALTER TABLE agent_accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1
+                CHECK (enabled IN (0, 1))`;
 
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS agent_accounts_default ON agent_accounts(harness_id)
             WHERE config_directory IS NULL`;
@@ -256,9 +262,27 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "agent_account_id"))
               yield* sql`ALTER TABLE threads ADD COLUMN agent_account_id TEXT REFERENCES agent_accounts(id)`;
 
-            // The old fixed panel columns are migrated below, after Session repository repair.
+            if (!threadColumnsNow.some((column) => column.name === "model"))
+              yield* sql`ALTER TABLE threads ADD COLUMN model TEXT`;
 
-            // One Git changes review per Thread workspace; terminal Sessions keep their own table.
+            yield* sql`CREATE TABLE IF NOT EXISTS agent_account_settings (
+            agent_account_id TEXT PRIMARY KEY REFERENCES agent_accounts(id) ON DELETE CASCADE,
+            binary_path TEXT,
+            launch_arguments TEXT NOT NULL DEFAULT '[]',
+            auto_compact_window INTEGER
+          )`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS agent_account_models (
+            agent_account_id TEXT NOT NULL REFERENCES agent_accounts(id) ON DELETE CASCADE,
+            model_id TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            name TEXT,
+            custom INTEGER NOT NULL CHECK (custom IN (0, 1)),
+            favorite INTEGER NOT NULL CHECK (favorite IN (0, 1)),
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+            PRIMARY KEY (agent_account_id, model_id)
+          )`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS diff_sessions (
             id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, project_id TEXT NOT NULL,
             repository_id TEXT NOT NULL, path TEXT, staged INTEGER NOT NULL DEFAULT 0,
@@ -326,7 +350,6 @@ export async function openDatabase(filename: string): Promise<Database> {
                   },
                 ];
 
-                // Older shells stay available in Reopen, not silently replaced by the latest shell.
                 for (const session of terminals)
                   if (
                     session.id !== selected?.id &&
@@ -372,7 +395,6 @@ export async function openDatabase(filename: string): Promise<Database> {
               }
             }
 
-            // Upgrade the former one-view-per-pane tree without replacing any Session or split.
             const ungrouped = yield* sql<{ id: string; layout: string }>`
               SELECT id, layout_json AS layout FROM threads
               WHERE json_type(layout_json, '$.groups') IS NULL`;
@@ -411,11 +433,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
             const navigationColumns = yield* sql<{ name: string }>`PRAGMA table_info(navigation)`;
 
-            // A Thread can be the last destination; its Project stays recorded alongside it.
             if (!navigationColumns.some((column) => column.name === "thread_id"))
               yield* sql`ALTER TABLE navigation ADD COLUMN thread_id TEXT REFERENCES threads(id)`;
 
-            // Hosts come from CLI sign-ins; manually added ones are retired.
             yield* sql`DROP TABLE IF EXISTS forge_hosts`;
             yield* sql`CREATE TABLE IF NOT EXISTS disabled_forge_hosts (
           provider TEXT NOT NULL,
@@ -426,7 +446,6 @@ export async function openDatabase(filename: string): Promise<Database> {
             const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
 
             if (version?.user_version === 0) {
-              // Preserve exclusions from the former shared CLI section, once.
               yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname)
               SELECT 'forgejo', hostname FROM disabled_forge_hosts WHERE provider = 'gitea'`;
 
@@ -434,9 +453,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             }
 
             if ((version?.user_version ?? 0) < 2) {
-              yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory)
-              VALUES (${randomUUID()}, 'claude', 'Claude Code default', NULL),
-                (${randomUUID()}, 'codex', 'Codex default', NULL)`;
+              yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled)
+              VALUES (${randomUUID()}, 'claude', 'Claude Code default', NULL, 1),
+                (${randomUUID()}, 'codex', 'Codex default', NULL, 1)`;
 
               yield* sql`UPDATE threads SET agent_account_id = (
               SELECT id FROM agent_accounts
@@ -445,6 +464,30 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`PRAGMA user_version = 2`;
             }
+
+            if ((version?.user_version ?? 0) < 3) yield* sql`PRAGMA user_version = 3`;
+
+            const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN ('harness_settings', 'harness_models')`).map(
+              (table) => table.name,
+            );
+
+            if (harnessTables.includes("harness_settings"))
+              yield* sql`INSERT OR IGNORE INTO agent_account_settings
+                (agent_account_id, binary_path, launch_arguments, auto_compact_window)
+                SELECT agent_accounts.id, harness_settings.binary_path, harness_settings.launch_arguments,
+                  harness_settings.auto_compact_window
+                FROM harness_settings JOIN agent_accounts ON agent_accounts.harness_id = harness_settings.harness_id`;
+
+            if (harnessTables.includes("harness_models"))
+              yield* sql`INSERT OR IGNORE INTO agent_account_models
+                (agent_account_id, model_id, position, name, custom, favorite, enabled)
+                SELECT agent_accounts.id, harness_models.model_id, harness_models.position, harness_models.name,
+                  harness_models.custom, harness_models.favorite, harness_models.enabled
+                FROM harness_models JOIN agent_accounts ON agent_accounts.harness_id = harness_models.harness_id`;
+
+            yield* sql`DROP TABLE IF EXISTS harness_settings`;
+            yield* sql`DROP TABLE IF EXISTS harness_models`;
 
             yield* sql`DROP TABLE IF EXISTS forge_preferences`;
 
@@ -512,6 +555,51 @@ export async function openDatabase(filename: string): Promise<Database> {
       return event;
     });
 
+  const readAgentAccountSettings = (agentAccountIds: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const runtimes = yield* sql<{
+        agentAccountId: string;
+        binaryPath: string | null;
+        launchArguments: string;
+        autoCompactWindow: number | null;
+      }>`SELECT agent_account_id AS agentAccountId, binary_path AS binaryPath,
+          launch_arguments AS launchArguments, auto_compact_window AS autoCompactWindow
+        FROM agent_account_settings`;
+
+      const models = yield* sql<{
+        agentAccountId: string;
+        id: string;
+        name: string | null;
+        custom: number;
+        favorite: number;
+        enabled: number;
+      }>`SELECT agent_account_id AS agentAccountId, model_id AS id, name, custom, favorite, enabled
+        FROM agent_account_models ORDER BY agent_account_id, position`;
+
+      return Schema.decodeUnknownSync(Schema.Array(AgentAccountSettings))(
+        agentAccountIds.map((agentAccountId) => {
+          const row = runtimes.find((item) => item.agentAccountId === agentAccountId);
+
+          return {
+            agentAccountId,
+            binaryPath: row?.binaryPath ?? null,
+            launchArguments: row ? JSON.parse(row.launchArguments) : [],
+            autoCompactWindow: row?.autoCompactWindow ?? null,
+            models: models
+              .filter((model) => model.agentAccountId === agentAccountId)
+              .map((model) => ({
+                id: model.id,
+                name: model.name,
+                custom: model.custom === 1,
+                favorite: model.favorite === 1,
+                enabled: model.enabled === 1,
+              })),
+          };
+        }),
+      );
+    });
+
   return {
     snapshot: () =>
       runtime.runPromise(
@@ -543,8 +631,13 @@ export async function openDatabase(filename: string): Promise<Database> {
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
 
-          const agentAccounts =
-            yield* sql`SELECT id, harness_id AS harnessId, name, config_directory AS configDirectory
+          const agentAccounts = yield* sql<{
+            id: string;
+            harnessId: string;
+            name: string;
+            configDirectory: string | null;
+            enabled: number;
+          }>`SELECT id, harness_id AS harnessId, name, config_directory AS configDirectory, enabled
             FROM agent_accounts
             ORDER BY CASE harness_id WHEN 'claude' THEN 0 ELSE 1 END,
               config_directory IS NOT NULL, name, id`;
@@ -556,10 +649,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             mode: string;
             harnessId: string | null;
             agentAccountId: string | null;
+            model: string | null;
             layout: string;
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
-              agent_account_id AS agentAccountId, layout_json AS layout
+              agent_account_id AS agentAccountId, model, layout_json AS layout
             FROM threads ORDER BY name, id`;
 
           const workspaces = yield* sql<{
@@ -594,7 +688,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
-            agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(agentAccounts),
+            agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(
+              agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
+            ),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
               threads.map(({ layout, ...thread }) => ({
                 ...thread,
@@ -625,7 +721,67 @@ export async function openDatabase(filename: string): Promise<Database> {
             disabledForgeHosts: Schema.decodeUnknownSync(Schema.Array(ForgeHost))(
               disabledForgeHosts,
             ),
+            agentAccountSettings: yield* readAgentAccountSettings(
+              agentAccounts.map((account) => account.id),
+            ),
           };
+        }),
+      ),
+    agentAccountSettings: (agentAccountId) =>
+      runtime.runPromise(
+        readAgentAccountSettings([agentAccountId]).pipe(Effect.map(([settings]) => settings!)),
+      ),
+    setAgentAccountRuntime: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const settings = Schema.decodeUnknownSync(AgentAccountSettings)({ ...input, models: [] });
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`INSERT INTO agent_account_settings (agent_account_id, binary_path, launch_arguments, auto_compact_window)
+            SELECT id, ${settings.binaryPath}, ${JSON.stringify(settings.launchArguments)}, ${settings.autoCompactWindow}
+            FROM agent_accounts WHERE id = ${settings.agentAccountId}
+            ON CONFLICT(agent_account_id) DO UPDATE SET binary_path = excluded.binary_path,
+              launch_arguments = excluded.launch_arguments,
+              auto_compact_window = excluded.auto_compact_window
+            RETURNING agent_account_id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setAgentAccountModels: (agentAccountId, input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const { models } = Schema.decodeUnknownSync(AgentAccountSettings)({
+            agentAccountId,
+            binaryPath: null,
+            launchArguments: [],
+            autoCompactWindow: null,
+            models: input,
+          });
+
+          if (new Set(models.map((model) => model.id)).size !== models.length)
+            return yield* Effect.fail(new Error("Model identifiers must be unique per account"));
+
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [account] =
+                yield* sql`SELECT id FROM agent_accounts WHERE id = ${agentAccountId}`;
+
+              if (!account) return false;
+
+              yield* sql`DELETE FROM agent_account_models WHERE agent_account_id = ${agentAccountId}`;
+
+              for (const [position, model] of models.entries())
+                yield* sql`INSERT INTO agent_account_models
+                  (agent_account_id, model_id, position, name, custom, favorite, enabled)
+                  VALUES (${agentAccountId}, ${model.id}, ${position}, ${model.custom ? model.name : null},
+                    ${model.custom ? 1 : 0}, ${model.favorite ? 1 : 0}, ${model.enabled ? 1 : 0})`;
+
+              return true;
+            }),
+          );
         }),
       ),
     createAgentAccount: (input) =>
@@ -649,8 +805,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           const sql = yield* SqlClient.SqlClient;
           const rows =
-            yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory)
-            VALUES (${account.id}, ${account.harnessId}, ${account.name}, ${account.configDirectory})
+            yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled)
+            VALUES (${account.id}, ${account.harnessId}, ${account.name}, ${account.configDirectory}, ${account.enabled ? 1 : 0})
             ON CONFLICT(harness_id, name) DO NOTHING RETURNING id`;
 
           return rows.length !== 0;
@@ -671,6 +827,16 @@ export async function openDatabase(filename: string): Promise<Database> {
               WHERE other.harness_id = agent_accounts.harness_id AND other.name = ${name}
                 AND other.id <> ${id}
             ) RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setAgentAccountEnabled: (id, enabled) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE agent_accounts SET enabled = ${enabled ? 1 : 0}
+            WHERE id = ${id} RETURNING id`;
 
           return rows.length !== 0;
         }),
@@ -748,65 +914,79 @@ export async function openDatabase(filename: string): Promise<Database> {
         }),
       ),
     beginConversationRun: (input, runId, prompt, create) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const thread = Schema.decodeUnknownSync(Thread)(input);
-          const sql = yield* SqlClient.SqlClient;
+      runtime
+        .runPromiseExit(
+          Effect.gen(function* () {
+            const thread = Schema.decodeUnknownSync(Thread)(input);
+            const sql = yield* SqlClient.SqlClient;
 
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const [account] = yield* sql`SELECT id FROM agent_accounts
+            return yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const [account] = yield* sql<{ enabled: number }>`SELECT enabled FROM agent_accounts
               WHERE id = ${thread.agentAccountId} AND harness_id = ${thread.harnessId}`;
 
-              if (!account)
-                return yield* Effect.fail(
-                  new Error("The Thread's account is missing or belongs to another harness"),
-                );
+                if (!account)
+                  return yield* Effect.fail(
+                    new Error("The Thread's account is missing or belongs to another harness"),
+                  );
 
-              if (create) {
-                yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id, agent_account_id, layout_json)
+                if (account.enabled !== 1)
+                  return yield* Effect.fail(new AgentAccountDisabledError());
+
+                if (create) {
+                  yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id, agent_account_id, model, layout_json)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
-                ${thread.agentAccountId}, ${JSON.stringify(thread.layout)})`;
+                ${thread.agentAccountId}, ${thread.model}, ${JSON.stringify(thread.layout)})`;
 
-                yield* saveWorkspaces(thread);
-              } else {
-                const [existing] = yield* sql<{
-                  projectId: string;
-                  harnessId: string | null;
-                  agentAccountId: string | null;
-                }>`SELECT project_id AS projectId, harness_id AS harnessId, agent_account_id AS agentAccountId
+                  yield* saveWorkspaces(thread);
+                } else {
+                  const [existing] = yield* sql<{
+                    projectId: string;
+                    harnessId: string | null;
+                    agentAccountId: string | null;
+                  }>`SELECT project_id AS projectId, harness_id AS harnessId, agent_account_id AS agentAccountId
                 FROM threads WHERE id = ${thread.id}`;
 
-                if (
-                  !existing ||
-                  existing.projectId !== thread.projectId ||
-                  existing.harnessId !== thread.harnessId ||
-                  existing.agentAccountId !== thread.agentAccountId
-                )
-                  return yield* Effect.fail(
-                    new Error("Thread no longer belongs to this Project, harness or account"),
+                  if (
+                    !existing ||
+                    existing.projectId !== thread.projectId ||
+                    existing.harnessId !== thread.harnessId ||
+                    existing.agentAccountId !== thread.agentAccountId
+                  )
+                    return yield* Effect.fail(
+                      new Error("Thread no longer belongs to this Project, harness or account"),
+                    );
+                }
+
+                yield* sql`INSERT INTO conversation_runs (id, thread_id, status) VALUES (${runId}, ${thread.id}, 'preparing')`;
+                const messageId = randomUUID();
+                const events: ConversationEvent[] = [];
+
+                for (const event of [
+                  { type: "message-start", messageId, role: "user" },
+                  { type: "message-delta", messageId, text: prompt },
+                  { type: "message-end", messageId },
+                  {
+                    type: "run-status",
+                    status: "preparing",
+                    message: "Preparing Project context…",
+                  },
+                ] as const)
+                  events.push(
+                    yield* insertConversationEvent({ ...event, threadId: thread.id, runId }),
                   );
-              }
 
-              yield* sql`INSERT INTO conversation_runs (id, thread_id, status) VALUES (${runId}, ${thread.id}, 'preparing')`;
-              const messageId = randomUUID();
-              const events: ConversationEvent[] = [];
-
-              for (const event of [
-                { type: "message-start", messageId, role: "user" },
-                { type: "message-delta", messageId, text: prompt },
-                { type: "message-end", messageId },
-                { type: "run-status", status: "preparing", message: "Preparing Project context…" },
-              ] as const)
-                events.push(
-                  yield* insertConversationEvent({ ...event, threadId: thread.id, runId }),
-                );
-
-              return events;
-            }),
-          );
-        }),
-      ),
+                return events;
+              }),
+            );
+          }),
+        )
+        .then(
+          Exit.match({
+            onSuccess: (events) => events,
+            onFailure: (cause) => Promise.reject(Cause.squash(cause)),
+          }),
+        ),
     appendConversationEvent: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {

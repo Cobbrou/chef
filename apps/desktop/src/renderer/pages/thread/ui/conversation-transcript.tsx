@@ -2,9 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-// Message layout and Markdown rendering belong to the desktop conversation.
-// Scrolling and response shells come from the public vendored AgentUI components.
-
 export function Message({
   from,
   label,
@@ -34,7 +31,7 @@ export function Message({
 const markdownPlugins = [remarkGfm];
 
 function safeLink(url: string) {
-  // A model cannot navigate Chef's file/hash routes or execute a URL scheme.
+  // SAFETY: only http(s)/mailto links; model output must not reach app routes or other URL schemes.
   return /^(https?:\/\/|mailto:)/i.test(url) ? url : undefined;
 }
 
@@ -88,7 +85,7 @@ const markdownComponents: Components = {
     ) : (
       <span>{children}</span>
     ),
-  // Remote images can leak transcript access. Keep their description without fetching.
+  // SAFETY: never fetch remote images; loading them can leak transcript access.
   img: ({ alt }) => (
     <span className="text-muted-foreground">{alt ? `[Image: ${alt}]` : "[Image]"}</span>
   ),
@@ -118,7 +115,6 @@ type MarkdownNode = {
   position?: { start: { offset?: number }; end: { offset?: number } };
 };
 
-// Split only literal prose: decoded entities and escapes do not share source offsets.
 function fragmentProse(node: MarkdownNode, text: string, boundaries: number[]) {
   if (!node.children || node.tagName === "code" || node.tagName === "pre") return;
 
@@ -183,7 +179,6 @@ export function ResponseMarkdown({
           : source.boundaries
         : [],
     };
-    // React's prop-adjusted state keeps concurrent/abandoned renders out of the committed baseline.
 
     setSource(current);
   }

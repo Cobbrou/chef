@@ -46,7 +46,6 @@ function fileKey(file: { path: string; staged: boolean }) {
   return `${file.staged}:${file.path}`;
 }
 
-/** Reserve the list's shape without flashing a paragraph or animating on every opening. */
 function ChangesPlaceholder() {
   return (
     <div aria-hidden="true" className="space-y-2">
@@ -61,7 +60,6 @@ function ChangesPlaceholder() {
   );
 }
 
-/** The Git changes of the workspace the Thread's panels show, through its diff Session. */
 export function ThreadChanges({
   thread,
   repositoryId,
@@ -96,7 +94,6 @@ export function ThreadChanges({
   );
 }
 
-/** Opens the workspace's diff Session once, then shows that same Session every time. */
 function WorkspaceChanges({
   threadId,
   repositoryId,
@@ -147,7 +144,6 @@ function WorkspaceChangesView({ session }: { session: DiffSession }) {
   const [refresh, setRefresh] = useState(0);
   const [reading, setReading] = useState(true);
   const [selectionError, setSelectionError] = useState<string>();
-  // Disclosures are local; the Session restores the last individually opened file.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>();
   const [initialSelection] = useState(session.file);
   const [state, setState] = useState<

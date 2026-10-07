@@ -61,7 +61,6 @@ function checksSummary(checks: ReadonlyArray<PullRequestCheck>): string {
     .join(" · ");
 }
 
-/** `checksLoaded` is false for a just-created pull request: GitHub reports its checks later. */
 function FoundPullRequest({
   pullRequest,
   checksLoaded,
@@ -138,10 +137,6 @@ function FoundPullRequest({
   );
 }
 
-/**
- * Creates the branch's pull request. Nothing is shown as created until GitHub returns the pull
- * request; a failure keeps the draft and returns focus to the title.
- */
 function CreatePullRequest({
   threadId,
   repositoryId,
@@ -175,7 +170,6 @@ function CreatePullRequest({
     };
   }, []);
 
-  // The fields are disabled while sending; focus the one at fault once it is editable again.
   useEffect(() => {
     if (error && !busy) (error.field === "body" ? bodyField : titleField).current?.focus();
   }, [error, busy]);
@@ -185,7 +179,6 @@ function CreatePullRequest({
 
     if (busy) return;
 
-    // Checked before sending: a longer request would not fit the local service's envelope.
     if (body.length > pullRequestDescriptionLimit)
       return setError({
         message: `Shorten the description to ${pullRequestDescriptionLimit.toLocaleString("en-US")} characters or fewer.`,
@@ -349,7 +342,6 @@ function WorkspaceResult({
   );
 }
 
-/** The GitHub pull request of each Thread workspace, read through the user's gh sign-in. */
 export function ThreadPullRequests({ thread, project }: { thread: Thread; project: Project }) {
   const headingId = useId();
   const [request, setRequest] = useState(0);
@@ -368,7 +360,6 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
   useEffect(() => {
     if (!workspaces) return;
     let current = true;
-    // A previous branch's pull request must never show while the current one loads.
     setState({ loading: true });
     setCreated(undefined);
     void desktop.threadPullRequests(thread.id).then(

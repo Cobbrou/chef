@@ -1,12 +1,18 @@
 import {
   ConversationEvent,
   AgentAccount,
+  AgentAccountLogin,
   AgentAccountStatus,
+  AgentAccountUsage,
   ForgeHost,
   ForgeHostname,
   ForgeProvider,
   ForgeRepository,
   ForgeStatus,
+  HarnessId,
+  AgentAccountModels,
+  AgentAccountSettings,
+  ModelId,
   LocalTool,
   Machine,
   Project,
@@ -32,13 +38,11 @@ export const Snapshot = Schema.Struct({
   agentAccounts: Schema.Array(AgentAccount),
   threads: Schema.Array(Thread),
   sessions: Schema.Array(Session),
-  /** The last destination: its Thread when one was opened last, else the Project, else none. */
   lastProjectId: Schema.NullOr(ProjectId),
   lastThreadId: Schema.NullOr(ThreadId),
-  /** Where Chef clones Repositories, abbreviated with `~` for display. */
   projectsDirectory: Schema.String,
-  /** Signed-in hosts the user turned off; every other sign-in is browsed. */
   disabledForgeHosts: Schema.Array(ForgeHost),
+  agentAccountSettings: Schema.Array(AgentAccountSettings),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -67,6 +71,11 @@ export const SnapshotCommand = Schema.Union(
     type: Schema.Literal("rename-agent-account"),
     agentAccountId: Schema.UUID,
     name: AgentAccount.fields.name,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-agent-account-enabled"),
+    agentAccountId: Schema.UUID,
+    enabled: AgentAccount.fields.enabled,
   }),
   Schema.Struct({
     type: Schema.Literal("remove-agent-account"),
@@ -104,6 +113,18 @@ export const SnapshotCommand = Schema.Union(
     host: ForgeHost,
     enabled: Schema.Boolean,
   }),
+  Schema.Struct({
+    type: Schema.Literal("set-agent-account-runtime"),
+    agentAccountId: Schema.UUID,
+    binaryPath: AgentAccountSettings.fields.binaryPath,
+    launchArguments: AgentAccountSettings.fields.launchArguments,
+    autoCompactWindow: AgentAccountSettings.fields.autoCompactWindow,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-agent-account-models"),
+    agentAccountId: Schema.UUID,
+    models: AgentAccountSettings.fields.models,
+  }),
 );
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
@@ -123,6 +144,7 @@ export const StartConversationCommand = Schema.Struct({
   type: Schema.Literal("start-conversation"),
   projectId: ProjectId,
   agentAccountId: Schema.UUID,
+  model: Schema.NullOr(ModelId),
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
   repositoryIds: RepositoryIds,
@@ -156,9 +178,35 @@ export const ConversationCommand = Schema.Union(
     answers: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
   }),
   Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: Schema.UUID }),
+  Schema.Struct({ type: Schema.Literal("agent-account-usage"), agentAccountId: Schema.UUID }),
 );
 
 export type ConversationCommand = typeof ConversationCommand.Type;
+
+export const AgentAccountLoginCode = Schema.String.pipe(
+  Schema.pattern(/^[^\r\n]*\S[^\r\n]*$/),
+  Schema.maxLength(4096),
+);
+
+export const AgentAccountLoginCommand = Schema.Union(
+  Schema.Struct({ type: Schema.Literal("start-agent-account-login"), agentAccountId: Schema.UUID }),
+  Schema.Struct({
+    type: Schema.Literal("start-new-agent-account-login"),
+    harnessId: AgentAccount.fields.harnessId,
+    name: AgentAccount.fields.name,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("submit-agent-account-login-code"),
+    agentAccountId: Schema.UUID,
+    code: AgentAccountLoginCode,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("cancel-agent-account-login"),
+    agentAccountId: Schema.UUID,
+  }),
+);
+
+export type AgentAccountLoginCommand = typeof AgentAccountLoginCommand.Type;
 
 export const ForgeQuery = Schema.Struct({
   provider: ForgeProvider,
@@ -176,10 +224,8 @@ export const ForgePage = Schema.Struct({
 
 export type ForgePage = typeof ForgePage.Type;
 
-// JSON can encode one UTF-16 code unit as six bytes; leave room for the 64 KiB envelope.
 export const terminalInputLimit = 8192;
 
-/** A pull request description, bounded like terminal input so the request fits the envelope. */
 export const pullRequestDescriptionLimit = 8000;
 
 const TerminalCursor = Schema.Int.pipe(Schema.greaterThanOrEqualTo(0));
@@ -230,6 +276,7 @@ export const Command = Schema.Union(
   SnapshotCommand,
   CreateProjectCommand,
   ConversationCommand,
+  AgentAccountLoginCommand,
   Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("thread-pull-requests"), threadId: Schema.UUID }),
   Schema.Struct({
@@ -253,6 +300,8 @@ export const Command = Schema.Union(
   }),
   TerminalCommand,
   Schema.Struct({ type: Schema.Literal("tools") }),
+  Schema.Struct({ type: Schema.Literal("update-harness"), harness: HarnessId }),
+  Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
 );
@@ -305,6 +354,17 @@ export const Response = Schema.Union(
   }),
   Schema.Struct({
     id: Schema.String,
+    type: Schema.Literal("agent-account-usage"),
+    usage: AgentAccountUsage,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("agent-account-login"),
+    login: AgentAccountLogin,
+  }),
+  Schema.Struct({ type: Schema.Literal("agent-account-login-changed"), login: AgentAccountLogin }),
+  Schema.Struct({
+    id: Schema.String,
     type: Schema.Literal("conversation-state"),
     thread: Thread,
     events: Schema.Array(ConversationEvent),
@@ -316,6 +376,11 @@ export const Response = Schema.Union(
     id: Schema.String,
     type: Schema.Literal("tools"),
     tools: Schema.Array(LocalTool),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("agent-account-models"),
+    models: AgentAccountModels,
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("forge-repositories"), page: ForgePage }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("forge-status"), status: ForgeStatus }),
@@ -346,7 +411,6 @@ export const Response = Schema.Union(
     type: Schema.Literal("error"),
     message: Schema.String,
     field: Schema.optional(RequestField),
-    /** Index of the failing entry in the command's `sources`. */
     sourceIndex: Schema.optional(Schema.Int),
   }),
   Schema.Struct({
@@ -368,7 +432,13 @@ export type Response = typeof Response.Type;
 
 export type Reply = Exclude<
   Response,
-  { type: "snapshot-changed" | "terminal-event" | "conversation-event" }
+  {
+    type:
+      | "snapshot-changed"
+      | "terminal-event"
+      | "conversation-event"
+      | "agent-account-login-changed";
+  }
 >;
 
 export const decodeRequest = Schema.decodeUnknownSync(Request);

@@ -84,7 +84,7 @@ function alive(entry: ProcessIdentity): boolean {
 }
 
 async function signalProcess(entry: ProcessIdentity, signal: NodeJS.Signals): Promise<void> {
-  // Recheck identity: cleanup must never signal an unrelated process that reused a PID.
+  // SAFETY: recheck identity so cleanup never signals an unrelated process that reused a PID.
   const current =
     process.platform === "linux"
       ? await linuxProcess(entry.pid)
@@ -105,7 +105,6 @@ export async function terminateTree(
   owned: Map<number, ProcessIdentity>,
 ): Promise<void> {
   if (process.platform === "win32") {
-    // ConPTY's kill starts asynchronous console enumeration; await taskkill's tree cleanup first.
     await runPromise(
       attempt(() =>
         execute("taskkill.exe", ["/pid", String(pty.pid), "/T", "/F"], { timeout: 10_000 }),
@@ -125,9 +124,6 @@ export async function terminateTree(
     return;
   }
 
-  // Descendants may create their own process groups; the observed session also finds
-  // reparented jobs. Freeze ownership to a fixed point before killing so children
-  // cannot fork past cleanup.
   const frozen = new Map<number, ProcessIdentity>();
   const deadline = Date.now() + 10_000;
   const session = process.platform === "linux" ? String(pty.pid) : rootIdentity?.session;
@@ -211,7 +207,6 @@ export async function terminateTree(
     }).pipe(
       Effect.ensuring(
         Effect.promise(async () => {
-          // Attempt every resume, even if a sibling disappeared or became inaccessible.
           const resumed = await Promise.allSettled(
             [...frozen.values()].map((entry) => signalProcess(entry, "SIGCONT")),
           );

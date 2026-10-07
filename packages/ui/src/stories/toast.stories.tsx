@@ -110,7 +110,6 @@ export const Feedback: Story = {
     const toast = await body.findByRole("dialog", { name: "Changes saved" });
     await expect(toast).toHaveAccessibleDescription("Your document is up to date.");
 
-    // Base UI hides the close button from assistive tech until the stack is expanded by hover or focus.
     await userEvent.hover(toast);
     await userEvent.click(await within(toast).findByRole("button", { name: "Close toast" }));
     await waitFor(

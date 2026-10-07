@@ -1,70 +1,81 @@
+import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
+import { Accordion } from "@chef/ui/components/accordion";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
+import { AccountModelsSettings } from "./AccountModelsSettings";
+import { AccountRuntimeSettings } from "./AccountRuntimeSettings";
+import { AddProviderDialog } from "./AddProviderDialog";
+import { HarnessVersion } from "./HarnessVersion";
+import { ProviderAccount } from "./ProviderAccount";
+import { ProviderSignIn } from "./ProviderSignIn";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 
 export function AgentAccountsSettings() {
   const { view } = useDesktopState();
-  const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
-  const accounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
-  const checking = accounts.some(
-    (account) => !accountStatuses[account.id] || accountStatuses[account.id]?.loading,
-  );
+  const {
+    accountStatuses,
+    loadAccounts,
+    refreshAccounts,
+    toolsLoading,
+    loadTools,
+    refreshTools,
+    accountModels,
+    refreshAccountModels,
+  } = useEnvironmentStore();
 
-  const [name, setName] = useState("");
+  const accounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
+  const checking =
+    toolsLoading ||
+    accounts.some(
+      (account) => !accountStatuses[account.id] || accountStatuses[account.id]?.loading,
+    );
+
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [rename, setRename] = useState("");
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<{ target: string; message: string } | null>(null);
+  const [toggleError, setToggleError] = useState<{ target: string; message: string } | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const createInput = useRef<HTMLInputElement>(null);
   const renameInput = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const accountSwitches = useRef(new Map<string, HTMLElement>());
   const renameButtons = useRef(new Map<string, HTMLButtonElement>());
   const removeButtons = useRef(new Map<string, HTMLButtonElement>());
   const restoreField = useRef<(() => void) | null>(null);
 
-  const saveName = async (agentAccountId?: string) => {
+  const saveName = async (agentAccountId: string) => {
     if (pending) return;
-    const target = agentAccountId ?? "create";
-    const value = (agentAccountId ? rename : name).trim();
-    const input = agentAccountId ? renameInput : createInput;
+    const value = rename.trim();
 
     if (!value || value.length > 64) {
-      setError({ target, message: "Enter an account name between 1 and 64 characters." });
-      input.current?.focus();
+      setError({
+        target: agentAccountId,
+        message: "Enter an account name between 1 and 64 characters.",
+      });
+
+      renameInput.current?.focus();
 
       return;
     }
 
     setError(null);
-    setPending(target);
+    setPending(agentAccountId);
 
     try {
-      if (agentAccountId) {
-        await desktop.request({ type: "rename-agent-account", agentAccountId, name: value });
-        setEditing(null);
-        setAnnouncement(`Renamed account to ${value}.`);
-        restoreField.current = () => renameButtons.current.get(agentAccountId)?.focus();
-      } else {
-        await desktop.createAgentAccount({
-          type: "create-agent-account",
-          harnessId: "claude",
-          name: value,
-        });
-
-        setName("");
-        setAnnouncement(`Created ${value}. Run its native login command, then refresh accounts.`);
-        restoreField.current = () => createInput.current?.focus();
-      }
+      await desktop.request({ type: "rename-agent-account", agentAccountId, name: value });
+      setEditing(null);
+      setAnnouncement(`Renamed account to ${value}.`);
+      restoreField.current = () => renameButtons.current.get(agentAccountId)?.focus();
     } catch (cause) {
-      setError({ target, message: userMessage(cause) });
-      restoreField.current = () => input.current?.focus();
+      setError({ target: agentAccountId, message: userMessage(cause) });
+      restoreField.current = () => renameInput.current?.focus();
     } finally {
       setPending(null);
     }
@@ -79,10 +90,34 @@ export function AgentAccountsSettings() {
       await desktop.request({ type: "remove-agent-account", agentAccountId });
       setConfirmRemove(null);
       setAnnouncement("Account removed from Chef. Native profile files and sign-in were kept.");
-      restoreField.current = () => createInput.current?.focus();
+      setExpanded(null);
+      restoreField.current = () => addButton.current?.focus();
     } catch (cause) {
       setError({ target: agentAccountId, message: userMessage(cause) });
     } finally {
+      setPending(null);
+    }
+  };
+
+  const setAccountEnabled = async (accountId: string, enabled: boolean) => {
+    if (pending) return;
+    setPending(accountId);
+    setToggleError(null);
+
+    try {
+      await desktop.request({
+        type: "set-agent-account-enabled",
+        agentAccountId: accountId,
+        enabled,
+      });
+
+      setAnnouncement(
+        enabled ? "Account enabled for new Runs." : "Account disabled. Active Runs continue.",
+      );
+    } catch (cause) {
+      setToggleError({ target: accountId, message: userMessage(cause) });
+    } finally {
+      restoreField.current = () => accountSwitches.current.get(accountId)?.focus();
       setPending(null);
     }
   };
@@ -98,317 +133,346 @@ export function AgentAccountsSettings() {
     loadAccounts();
   }, [accounts, loadAccounts]);
 
+  useEffect(() => {
+    loadTools();
+  }, [loadTools]);
+
   if (view.status !== "ready") return null;
 
   return (
     <SettingsPage
-      title="Agent accounts"
-      description="Manage native profiles. Default accounts use the CLI's existing settings and environment; additional Claude accounts use isolated native profiles. Chef does not store or copy credentials."
+      title="Provider"
+      description="Connect your coding tools. Chef uses their native sign-in."
       actions={
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={checking}
-          onClick={refreshAccounts}
-        >
-          Refresh accounts
-        </Button>
+        <>
+          <AddProviderDialog
+            disabled={pending !== null}
+            triggerRef={addButton}
+            onAdded={(id, name) => {
+              setExpanded(id);
+              setAnnouncement(`Added ${name}.`);
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label="Refresh providers"
+            title="Refresh providers"
+            disabled={checking}
+            onClick={() => {
+              refreshAccounts();
+              refreshTools();
+
+              for (const account of accounts)
+                if (accountModels[account.id] !== undefined) refreshAccountModels(account.id);
+            }}
+          >
+            <IconArrowRotateClockwise aria-hidden="true" />
+          </Button>
+        </>
       }
     >
-      <p role="status" className="text-sm text-muted-foreground">
-        {announcement}
-      </p>
-      <SettingsSection
-        title="Add Claude account"
-        description="Create a named, isolated Claude Code profile, then sign in with its native login command. Additional profiles require a verified subscription to run."
-      >
-        <form
-          className="space-y-3"
-          aria-busy={pending === "create"}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void saveName();
-          }}
-        >
-          <label htmlFor="new-agent-account-name" className="block text-sm font-medium">
-            Account name
-          </label>
-          <Input
-            id="new-agent-account-name"
-            ref={createInput}
-            name="accountName"
-            autoComplete="off"
-            maxLength={64}
-            value={name}
-            disabled={pending === "create"}
-            aria-invalid={error?.target === "create"}
-            aria-describedby={error?.target === "create" ? "new-agent-account-error" : undefined}
-            onChange={(event) => setName(event.target.value)}
-          />
-          {error?.target === "create" && (
-            <p id="new-agent-account-error" role="alert" className="text-sm">
-              {error.message} Edit the name and try again.
-            </p>
-          )}
-          <Button type="submit" disabled={pending !== null}>
-            {pending === "create" && <Spinner />}Create Claude account
-          </Button>
-        </form>
-      </SettingsSection>
-      {accounts.map((account) => {
-        const load = accountStatuses[account.id];
-        const status = load?.status;
-        const harness = account.harnessId === "claude" ? "Claude Code" : "Codex";
-        const isDefault = account.configDirectory === null;
-        const inUse = view.snapshot.threads.some((thread) => thread.agentAccountId === account.id);
-        const rowError = error?.target === account.id;
-        const busy = pending === account.id;
-        const removalReason = isDefault
-          ? "The native default account cannot be removed."
-          : inUse
-            ? "This account cannot be removed because a saved Thread uses it."
-            : "Removing this account from Chef keeps its native profile files and sign-in.";
+      {(["claude", "codex"] as const).map((harnessId) => {
+        const title = harnessId === "claude" ? "Claude Code" : "Codex";
 
         return (
-          <div key={account.id} className="min-w-0 wrap-anywhere">
-            <SettingsSection
-              title={`${account.name} · ${harness}`}
-              description={
-                isDefault
-                  ? "Native default profile. Existing Threads keep their account association."
-                  : "Isolated native profile. Existing Threads keep their account association."
-              }
-            >
-              <div className="mb-3 space-y-3 break-words" aria-busy={busy}>
-                {editing === account.id ? (
-                  <form
-                    className="space-y-3"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void saveName(account.id);
-                    }}
-                  >
-                    <label
-                      htmlFor={`account-name-${account.id}`}
-                      className="block text-sm font-medium"
-                    >
-                      Account name for {account.name}
-                    </label>
-                    <Input
-                      ref={renameInput}
-                      autoFocus
-                      id={`account-name-${account.id}`}
-                      name="accountName"
-                      autoComplete="off"
-                      maxLength={64}
-                      value={rename}
-                      disabled={busy}
-                      aria-invalid={rowError}
-                      aria-describedby={rowError ? `account-error-${account.id}` : undefined}
-                      onChange={(event) => setRename(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape" && !busy) {
-                          setEditing(null);
-                          setError(null);
-                          restoreField.current = () =>
-                            renameButtons.current.get(account.id)?.focus();
-                        }
-                      }}
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <Button type="submit" disabled={pending !== null}>
-                        {busy && <Spinner />}Save name
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => {
-                          setEditing(null);
-                          setError(null);
-                          restoreField.current = () =>
-                            renameButtons.current.get(account.id)?.focus();
-                        }}
-                      >
-                        Cancel rename
-                      </Button>
-                    </div>
-                  </form>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={pending !== null}
-                      ref={(node) => {
-                        if (node) renameButtons.current.set(account.id, node);
-                        else renameButtons.current.delete(account.id);
-                      }}
-                      aria-label={`Rename ${account.name}`}
-                      onClick={() => {
-                        setEditing(account.id);
-                        setRename(account.name);
-                        setConfirmRemove(null);
-                        setError(null);
-                      }}
-                    >
-                      Rename
-                    </Button>
-                    {!isDefault && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        ref={(node) => {
-                          if (node) removeButtons.current.set(account.id, node);
-                          else removeButtons.current.delete(account.id);
-                        }}
-                        disabled={inUse || pending !== null}
-                        aria-label={`Remove ${account.name}`}
-                        aria-describedby={`account-removal-${account.id}`}
-                        onClick={() => {
-                          setConfirmRemove(account.id);
-                          setEditing(null);
-                          setError(null);
-                        }}
-                      >
-                        Remove
-                      </Button>
-                    )}
-                  </div>
-                )}
-                <p id={`account-removal-${account.id}`} className="text-sm text-muted-foreground">
-                  {removalReason}
-                </p>
-                {confirmRemove === account.id && !isDefault && (
-                  <div className="space-y-3">
-                    <p className="text-sm">
-                      Remove {account.name} from Chef? Native profile files and sign-in will be
-                      kept.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        autoFocus
-                        type="button"
-                        variant="destructive"
-                        disabled={inUse || pending !== null}
-                        onClick={() => void removeAccount(account.id)}
-                      >
-                        {busy && <Spinner />}Confirm removal
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => {
-                          setConfirmRemove(null);
-                          setError(null);
-                          restoreField.current = () =>
-                            removeButtons.current.get(account.id)?.focus();
-                        }}
-                      >
-                        Cancel removal
-                      </Button>
-                    </div>
-                  </div>
-                )}
-                {rowError && (
-                  <p id={`account-error-${account.id}`} role="alert" className="text-sm">
-                    {error.message}{" "}
-                    {editing === account.id
-                      ? "Edit the name and try again."
-                      : "Refresh accounts and try again."}
-                  </p>
-                )}
+          <SettingsSection
+            key={harnessId}
+            title={title}
+            action={
+              <div className="shrink-0 self-start">
+                <HarnessVersion harness={harnessId} title={title} />
               </div>
-              <div className={settingsCard} aria-busy={load?.loading ?? true}>
-                {!load || load.loading ? (
-                  <div role="status">
-                    <SettingsRow icon={<Spinner />} title="Checking account…" />
-                  </div>
-                ) : load.error ? (
-                  <div role="alert">
-                    <SettingsRow title="Account status unavailable" description={load.error} />
-                  </div>
-                ) : status ? (
-                  <>
-                    <SettingsRow
-                      title={status.available ? "Available" : "Unavailable"}
-                      description={status.message ?? status.version ?? undefined}
-                    />
-                    {status.available && (
-                      <>
-                        <SettingsRow
-                          title="Authentication"
-                          description={
-                            status.authentication === "ready"
-                              ? "Native authentication verified."
-                              : status.authentication === "required"
-                                ? "Native authentication required."
-                                : "Native authentication unverified."
-                          }
-                        />
-                        <SettingsRow
-                          title="Billing"
-                          description={
-                            status.authKind === "subscription"
-                              ? "Native subscription."
-                              : status.authKind === "api-key"
-                                ? "API billing applies."
-                                : "Billing unverified."
-                          }
-                        />
-                        {!isDefault && (
-                          <SettingsRow
-                            title={
-                              status.authentication === "ready" &&
-                              status.authKind === "subscription"
-                                ? "Subscription ready"
-                                : "Not subscription-ready"
-                            }
-                            description={
-                              status.authentication === "ready" &&
-                              status.authKind === "subscription"
-                                ? "This isolated profile can run with its verified native subscription."
-                                : "Additional Claude profiles require verified subscription authentication. API billing, other authentication and unverified billing cannot run here. Sign in with the command below, then refresh accounts."
-                            }
-                          />
-                        )}
-                      </>
-                    )}
-                    {status.identity && (
-                      <SettingsRow title="Identity" description={status.identity} />
-                    )}
-                    {status.loginCommand && (
-                      <SettingsRow
-                        title="Native login command"
-                        description={
-                          <div className="mt-2 space-y-2">
-                            <Input
-                              aria-label={`Login command for ${account.name}`}
-                              readOnly
-                              value={status.loginCommand}
-                              onFocus={(event) => event.currentTarget.select()}
-                            />
-                            <p>
-                              Run this command in your terminal, then refresh accounts. It preserves
-                              this native profile's configuration selectors without changing Chef's
-                              environment.
+            }
+          >
+            <div className={settingsCard}>
+              <Accordion
+                value={expanded ? [expanded] : []}
+                disabled={pending !== null}
+                onValueChange={(values: string[]) => {
+                  setExpanded(values[0] ?? null);
+                  setEditing(null);
+                  setConfirmRemove(null);
+                  setError(null);
+                }}
+              >
+                {accounts
+                  .filter((account) => account.harnessId === harnessId)
+                  .map((account) => {
+                    const load = accountStatuses[account.id];
+                    const status = load?.status;
+                    const isDefault = account.configDirectory === null;
+                    const inUse = view.snapshot.threads.some(
+                      (thread) => thread.agentAccountId === account.id,
+                    );
+
+                    const rowError = error?.target === account.id;
+                    const busy = pending === account.id;
+                    const open = expanded === account.id;
+                    const settings =
+                      account.harnessId === "claude"
+                        ? view.snapshot.agentAccountSettings.find(
+                            (item) => item.agentAccountId === account.id,
+                          )
+                        : undefined;
+
+                    const subscriptionReady =
+                      status?.authentication === "ready" && status.authKind === "subscription";
+
+                    const removalReason = inUse
+                      ? "A saved Thread uses this account. It cannot be removed."
+                      : "Removing this account keeps its native files and sign-in.";
+
+                    return (
+                      <ProviderAccount
+                        key={account.id}
+                        account={account}
+                        load={load}
+                        open={open}
+                        disabled={pending !== null}
+                        toggleError={
+                          toggleError?.target === account.id ? toggleError.message : undefined
+                        }
+                        onEnabledChange={(enabled) => void setAccountEnabled(account.id, enabled)}
+                        switchRef={(node) => {
+                          if (node) accountSwitches.current.set(account.id, node);
+                          else accountSwitches.current.delete(account.id);
+                        }}
+                      >
+                        <div
+                          className="space-y-4 border-t px-4 py-4"
+                          aria-busy={busy || (load?.loading ?? true)}
+                        >
+                          {editing === account.id ? (
+                            <form
+                              className="space-y-3"
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                void saveName(account.id);
+                              }}
+                            >
+                              <label
+                                htmlFor={`account-name-${account.id}`}
+                                className="block text-sm font-medium"
+                              >
+                                Account name for {account.name}
+                              </label>
+                              <Input
+                                ref={renameInput}
+                                autoFocus
+                                id={`account-name-${account.id}`}
+                                name="accountName"
+                                autoComplete="off"
+                                maxLength={64}
+                                value={rename}
+                                disabled={busy}
+                                aria-invalid={rowError}
+                                aria-describedby={
+                                  rowError ? `account-error-${account.id}` : undefined
+                                }
+                                onChange={(event) => setRename(event.target.value)}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Escape" && !busy) {
+                                    setEditing(null);
+                                    setError(null);
+                                    restoreField.current = () =>
+                                      renameButtons.current.get(account.id)?.focus();
+                                  }
+                                }}
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="submit" disabled={pending !== null}>
+                                  {busy && <Spinner />}Save name
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setEditing(null);
+                                    setError(null);
+                                    restoreField.current = () =>
+                                      renameButtons.current.get(account.id)?.focus();
+                                  }}
+                                >
+                                  Cancel rename
+                                </Button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={pending !== null}
+                                ref={(node) => {
+                                  if (node) renameButtons.current.set(account.id, node);
+                                  else renameButtons.current.delete(account.id);
+                                }}
+                                aria-label={`Rename ${account.name}`}
+                                onClick={() => {
+                                  setEditing(account.id);
+                                  setRename(account.name);
+                                  setConfirmRemove(null);
+                                  setError(null);
+                                }}
+                              >
+                                Rename
+                              </Button>
+                              {!isDefault && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  ref={(node) => {
+                                    if (node) removeButtons.current.set(account.id, node);
+                                    else removeButtons.current.delete(account.id);
+                                  }}
+                                  disabled={inUse || pending !== null}
+                                  aria-label={`Remove ${account.name}`}
+                                  aria-describedby={`account-removal-${account.id}`}
+                                  onClick={() => {
+                                    setConfirmRemove(account.id);
+                                    setEditing(null);
+                                    setError(null);
+                                  }}
+                                >
+                                  Remove
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                          {!isDefault && (
+                            <p
+                              id={`account-removal-${account.id}`}
+                              className="text-xs text-muted-foreground"
+                            >
+                              {removalReason}
                             </p>
-                          </div>
-                        }
-                      />
-                    )}
-                  </>
-                ) : null}
-              </div>
-            </SettingsSection>
-          </div>
+                          )}
+                          {!load || load.loading ? (
+                            <p role="status" className="flex items-center gap-2 text-sm">
+                              <Spinner />
+                              Checking connection…
+                            </p>
+                          ) : load.error ? (
+                            <p role="alert" className="text-sm">
+                              {load.error} Refresh providers to try again.
+                            </p>
+                          ) : (
+                            status && (
+                              <>
+                                {status.message &&
+                                  !(
+                                    account.harnessId === "claude" &&
+                                    status.available &&
+                                    status.authentication === "required"
+                                  ) && (
+                                    <p className="text-sm text-muted-foreground">
+                                      {status.message}
+                                    </p>
+                                  )}
+                                {!isDefault &&
+                                  status.available &&
+                                  status.authentication === "ready" &&
+                                  !subscriptionReady && (
+                                    <p className="text-sm">
+                                      This profile needs a verified Claude subscription. API billing
+                                      cannot be used for additional profiles.
+                                    </p>
+                                  )}
+                                {account.harnessId === "claude" &&
+                                  status.available &&
+                                  !(
+                                    status.authentication === "ready" &&
+                                    (isDefault || status.authKind === "subscription")
+                                  ) && (
+                                    <ProviderSignIn
+                                      target={{ kind: "account", accountId: account.id }}
+                                      accountName={account.name}
+                                    />
+                                  )}
+                                {status.version && (
+                                  <p className="text-xs text-muted-foreground">{status.version}</p>
+                                )}
+                              </>
+                            )
+                          )}
+                          {confirmRemove === account.id && (
+                            <div className="space-y-3">
+                              <p className="text-sm">
+                                Remove {account.name} from Chef? Native profile files and sign-in
+                                will be kept.
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  autoFocus
+                                  type="button"
+                                  variant="destructive"
+                                  disabled={inUse || pending !== null}
+                                  onClick={() => void removeAccount(account.id)}
+                                >
+                                  {busy && <Spinner />}Confirm removal
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setConfirmRemove(null);
+                                    setError(null);
+                                    restoreField.current = () =>
+                                      removeButtons.current.get(account.id)?.focus();
+                                  }}
+                                >
+                                  Cancel removal
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                          {rowError && (
+                            <p id={`account-error-${account.id}`} role="alert" className="text-sm">
+                              {error.message}{" "}
+                              {editing === account.id
+                                ? "Edit the name and try again."
+                                : "Refresh providers and try again."}
+                            </p>
+                          )}
+                          {settings && (
+                            <>
+                              <AccountRuntimeSettings
+                                agentAccountId={account.id}
+                                settings={settings}
+                              />
+                              <AccountModelsSettings
+                                agentAccountId={account.id}
+                                settings={settings}
+                              />
+                            </>
+                          )}
+                        </div>
+                      </ProviderAccount>
+                    );
+                  })}
+              </Accordion>
+              {!accounts.some((account) => account.harnessId === harnessId) && (
+                <SettingsRow
+                  title="No profiles"
+                  description="No native profile is registered for this provider."
+                />
+              )}
+            </div>
+          </SettingsSection>
         );
       })}
-      <Button variant="outline" render={<Link to="/settings/tools" />}>
-        Open Tools settings
-      </Button>
+      <p className="text-xs text-muted-foreground">
+        Chef never stores or copies credentials.
+        <span role="status" className="sr-only">
+          {announcement}
+        </span>
+      </p>
     </SettingsPage>
   );
 }

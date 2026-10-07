@@ -20,7 +20,6 @@ export function ToolStatusIcon({
   className,
 }: {
   status: LocalTool["status"];
-  /** Layout only; the color follows the status. */
   className?: string;
 }) {
   const Icon = icons[status];
@@ -35,4 +34,20 @@ export function ToolStatusIcon({
 
 export function ToolStatusBadge({ status }: { status: LocalTool["status"] }) {
   return <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs">{labels[status]}</span>;
+}
+
+export function releaseNumber(text: string | null): string | undefined {
+  return text?.match(/\bv?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)/)?.[1];
+}
+
+export function isNewerRelease(latest: string, installed: string): boolean {
+  const [next = [], current = []] = [latest, installed].map((release) =>
+    release.split(/[-+]/)[0]!.split(".").map(Number),
+  );
+
+  for (let index = 0; index < 3; index++) {
+    if (next[index] !== current[index]) return next[index]! > current[index]!;
+  }
+
+  return false;
 }

@@ -4,8 +4,6 @@ import { desktop } from "../../../shared/api";
 
 export type TerminalConnection = "replaying" | "connected" | "disconnected" | "error";
 
-// The durable log is the overflow buffer. Neither replay nor live traffic retains
-// more than one page here, even while xterm is slower than the shell.
 const livePageSize = 256;
 
 export function connectTerminal(
@@ -117,8 +115,6 @@ export function connectTerminal(
     }
   }
 
-  // Install both listeners before asking for the first watermark. Events that
-  // overlap a replay page are discarded only after that page reaches xterm.
   const unsubscribeEvents = desktop.onTerminalEvent((event) => {
     if (
       disposed ||

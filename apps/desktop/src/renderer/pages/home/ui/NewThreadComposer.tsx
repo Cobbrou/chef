@@ -18,6 +18,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { visibleModels } from "../../../entities/agent-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import {
@@ -45,15 +46,20 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field: string }>();
   const project = projects.find((item) => item.id === projectId);
-  const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
+  const { accountStatuses, loadAccounts, refreshAccounts, accountModels, loadAccountModels } =
+    useEnvironmentStore();
+
+  const [model, setModel] = useState<string | null>(null);
+
   const accountsLoading = agentAccounts.some(
-    (account) => !accountStatuses[account.id] || accountStatuses[account.id]?.loading,
+    (account) =>
+      account.enabled && (!accountStatuses[account.id] || accountStatuses[account.id]?.loading),
   );
 
   const available = agentAccounts.filter((account) => {
     const load = accountStatuses[account.id];
 
-    return !load?.loading && !load?.error && load?.status?.available;
+    return account.enabled && !load?.loading && !load?.error && load?.status?.available;
   });
 
   const selectedAccount = agentAccounts.find((account) => account.id === agentAccountId);
@@ -62,39 +68,71 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const selectedLoading =
     agentAccountId === null ? accountsLoading : (selectedLoad?.loading ?? false);
 
+  const disabledAccountMessage =
+    selectedAccount && !selectedAccount.enabled
+      ? "This account is disabled in Chef. Enable it in Provider settings before starting."
+      : undefined;
+
   const subscriptionRequirement =
     selectedAccount &&
     selectedAccount.configDirectory !== null &&
     selectedStatus?.available &&
     (selectedStatus.authentication !== "ready" || selectedStatus.authKind !== "subscription")
-      ? "Additional agent accounts require a confirmed subscription. Use the native login command in Agent accounts settings, then refresh accounts."
+      ? "Additional Claude profiles require a confirmed subscription. Sign in with Claude in Provider settings, then refresh providers."
       : undefined;
 
   const prerequisite =
-    error?.field === "account"
+    disabledAccountMessage ??
+    (error?.field === "account"
       ? error.message
       : (selectedLoad?.error ??
         (selectedStatus && !selectedStatus.available
           ? (selectedStatus.message ??
-            "This account is unavailable. Install its native CLI, then refresh accounts.")
+            "This provider is unavailable. Install its native CLI, then refresh providers.")
           : (subscriptionRequirement ??
             (selectedStatus?.authentication === "required"
               ? (selectedStatus.message ??
-                "Use this account's native login command, then refresh accounts.")
+                "Sign in to this profile in Provider settings, then refresh providers.")
               : selectedStatus?.authentication === "unknown"
                 ? (selectedStatus.message ??
                   "Native authentication is unverified. Check this account's connection before starting.")
                 : !selectedAccount && !accountsLoading
-                  ? "Choose an available agent account. Install or connect its native CLI, then refresh accounts."
-                  : undefined))));
+                  ? "Choose an available provider. Install or connect its native CLI, then refresh providers."
+                  : undefined)))));
 
   const accountItems = agentAccounts.map((account) => ({
     value: account.id,
     label: `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`,
+    enabled: account.enabled,
   }));
 
   if (agentAccountId && !selectedAccount)
-    accountItems.push({ value: agentAccountId, label: "Account unavailable" });
+    accountItems.push({ value: agentAccountId, label: "Account unavailable", enabled: false });
+
+  const accountSettings =
+    view.status === "ready" && selectedAccount
+      ? view.snapshot.agentAccountSettings.find(
+          (item) => item.agentAccountId === selectedAccount.id,
+        )
+      : undefined;
+
+  const ordered = selectedAccount
+    ? visibleModels(
+        accountModels[selectedAccount.id]?.models,
+        accountSettings?.models ?? [],
+      ).filter((item) => item.enabled)
+    : [];
+
+  const models = [
+    ...ordered.filter((item) => item.favorite),
+    ...ordered.filter((item) => !item.favorite),
+  ];
+
+  const defaultModel = "Default model";
+  const modelItems = [
+    { value: defaultModel, label: "Default" },
+    ...models.map((item) => ({ value: item.id, label: item.name })),
+  ];
 
   const mentionWarning =
     "Repository mentions came from another Project. Remove them and reselect the repositories before starting.";
@@ -137,6 +175,16 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     }
   }, [busy, error]);
 
+  const selectedAccountId = selectedAccount?.id;
+
+  useEffect(() => {
+    if (selectedAccountId) loadAccountModels(selectedAccountId);
+  }, [selectedAccountId, loadAccountModels]);
+
+  useEffect(() => {
+    if (model !== null && !models.some((item) => item.id === model)) setModel(null);
+  }, [model, models]);
+
   function changeProject(value: string | null) {
     if (value === projectId) return;
     const repositories = project?.repositories ?? [];
@@ -178,11 +226,12 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     if (submitting.current) return;
     if (!project) return fail("Choose a Project before starting a conversation.", "project");
     if (staleMentions.length > 0) return fail(mentionWarning);
+    if (disabledAccountMessage) return fail(disabledAccountMessage, "account");
     if (!selectedAccount || !selectedStatus?.available || selectedLoad?.error || selectedLoading)
       return fail(
         selectedLoad?.error ??
           selectedStatus?.message ??
-          "Choose an available agent account. Refresh accounts or open Agent accounts settings.",
+          "Choose an available provider. Refresh providers or open Provider settings.",
         "account",
       );
 
@@ -190,7 +239,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
 
     if (selectedStatus.authentication === "required")
       return fail(
-        selectedStatus.message ?? "Use this account's native login command, then refresh accounts.",
+        selectedStatus.message ??
+          "Sign in to this profile in Provider settings, then refresh providers.",
         "account",
       );
 
@@ -208,6 +258,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         mode,
         prompt,
         repositoryIds: mentionedRepositoryIds(prompt, project.repositories),
+        model,
       });
 
       if (current.current)
@@ -279,7 +330,9 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
             onSubmit={() => void submit()}
             busy={busy || selectedLoading}
             disabled={busy || view.status !== "ready"}
-            submitDisabled={subscriptionRequirement !== undefined}
+            submitDisabled={
+              subscriptionRequirement !== undefined || disabledAccountMessage !== undefined
+            }
             label="Prompt"
             submitLabel="Start conversation"
             submitProgress={busy ? "Starting conversation…" : undefined}
@@ -315,7 +368,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                 <SelectItem value="checkout">Existing checkout</SelectItem>
               </SelectContent>
             </Select>
-            <label htmlFor={`${id}-account`}>Agent account</label>
+            <label htmlFor={`${id}-account`}>Provider</label>
             <Select
               items={accountItems}
               value={agentAccountId}
@@ -323,7 +376,11 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
               onValueChange={(value) => {
                 const selected = available.find((account) => account.id === value);
 
-                if (selected) setAgentAccountId(selected.id);
+                if (selected && selected.id !== agentAccountId) {
+                  setAgentAccountId(selected.id);
+                  setModel(null);
+                }
+
                 setError(undefined);
               }}
             >
@@ -336,7 +393,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                 aria-describedby={prerequisite ? `${id}-account-error` : undefined}
               >
                 <SelectValue
-                  placeholder={accountsLoading ? "Checking accounts…" : "No available account"}
+                  placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
                 />
               </SelectTrigger>
               <SelectContent>
@@ -348,27 +405,51 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                     <SelectItem
                       key={item.value}
                       value={item.value}
-                      disabled={load?.loading || Boolean(load?.error) || !status?.available}
+                      disabled={
+                        !item.enabled || load?.loading || Boolean(load?.error) || !status?.available
+                      }
                     >
                       {item.label}
-                      {load?.loading
-                        ? " · Checking"
-                        : load?.error
-                          ? " · Status unavailable"
-                          : !status?.available
-                            ? " · Unavailable"
-                            : status.authentication === "required"
-                              ? " · Sign-in required"
-                              : status.authKind === "api-key"
-                                ? " · API billing"
-                                : status.authKind === "subscription"
-                                  ? ""
-                                  : " · Billing unverified"}
+                      {!item.enabled
+                        ? " · Disabled in Chef"
+                        : load?.loading
+                          ? " · Checking"
+                          : load?.error
+                            ? " · Status unavailable"
+                            : !status?.available
+                              ? " · Unavailable"
+                              : status.authentication === "required"
+                                ? " · Sign-in required"
+                                : status.authKind === "api-key"
+                                  ? " · API billing"
+                                  : status.authKind === "subscription"
+                                    ? ""
+                                    : " · Billing unverified"}
                     </SelectItem>
                   );
                 })}
               </SelectContent>
             </Select>
+            <span className="flex items-center gap-2">
+              <label htmlFor={`${id}-model`}>Model</label>
+              <Select
+                items={modelItems}
+                value={model ?? defaultModel}
+                disabled={busy || !selectedAccount}
+                onValueChange={(value) => setModel(value === defaultModel ? null : value)}
+              >
+                <SelectTrigger id={`${id}-model`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {modelItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </span>
           </ConversationPrompt>
         </>
       )}
@@ -398,7 +479,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           </p>
           {prerequisite && (
             <Alert id={`${id}-account-error`}>
-              <AlertTitle>Agent account needs attention</AlertTitle>
+              <AlertTitle>Provider needs attention</AlertTitle>
               <AlertDescription>
                 <p>{prerequisite}</p>
                 <div className="flex flex-wrap gap-2">
@@ -412,10 +493,10 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                       refreshAccounts();
                     }}
                   >
-                    Refresh accounts
+                    Refresh providers
                   </Button>
                   <Button variant="outline" size="sm" render={<Link to="/settings/accounts" />}>
-                    Open Agent accounts settings
+                    Open Provider settings
                   </Button>
                 </div>
               </AlertDescription>
@@ -429,20 +510,22 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           )}
           <details>
             <summary className="cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-ring">
-              Account availability
+              Provider availability
             </summary>
             <div className="mt-2 space-y-3">
               <ul className="space-y-1 text-sm text-muted-foreground">
                 {agentAccounts.map((account) => (
                   <li key={account.id}>
                     {account.name}:{" "}
-                    {accountStatuses[account.id]?.error ??
-                      accountStatuses[account.id]?.status?.message ??
-                      (accountStatuses[account.id]?.loading
-                        ? "Checking…"
-                        : accountStatuses[account.id]?.status?.available
-                          ? "Available."
-                          : "Unavailable.")}
+                    {!account.enabled
+                      ? "Disabled in Chef."
+                      : (accountStatuses[account.id]?.error ??
+                        accountStatuses[account.id]?.status?.message ??
+                        (accountStatuses[account.id]?.loading
+                          ? "Checking…"
+                          : accountStatuses[account.id]?.status?.available
+                            ? "Available."
+                            : "Unavailable."))}
                   </li>
                 ))}
               </ul>
@@ -455,10 +538,10 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                     disabled={busy || selectedLoading}
                     onClick={() => refreshAccounts()}
                   >
-                    Refresh accounts
+                    Refresh providers
                   </Button>
                   <Button variant="outline" size="sm" render={<Link to="/settings/accounts" />}>
-                    Open Agent accounts settings
+                    Open Provider settings
                   </Button>
                 </div>
               )}

@@ -10,18 +10,15 @@ export const ForgeProvider = Schema.Literal("github", "gitlab", "gitea", "forgej
 
 export type ForgeProvider = typeof ForgeProvider.Type;
 
-/** Lowercase DNS name of a forge instance, without scheme, port, or path. */
 export const ForgeHostname = Schema.String.pipe(
   Schema.pattern(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/),
   Schema.maxLength(253),
 );
 
-/** A forge instance; Settings › Forges turns hosts off by this identity. */
 export const ForgeHost = Schema.Struct({ provider: ForgeProvider, hostname: ForgeHostname });
 
 export type ForgeHost = typeof ForgeHost.Type;
 
-/** A host signed in through a forge CLI; `login` is null when it couldn't be verified. */
 export const ForgeSignIn = Schema.Struct({
   hostname: ForgeHostname,
   login: Schema.NullOr(Schema.String),
@@ -29,10 +26,6 @@ export const ForgeSignIn = Schema.Struct({
 
 export type ForgeSignIn = typeof ForgeSignIn.Type;
 
-/**
- * What a forge's CLI reports: `missing` when it isn't installed, `unavailable`
- * when it ran but its sign-ins couldn't be read (too old, timed out).
- */
 export const ForgeStatus = Schema.Struct({
   provider: ForgeProvider,
   cli: Schema.Literal("installed", "missing", "unavailable"),
@@ -82,15 +75,62 @@ export const AgentAccountName = Schema.String.pipe(Schema.pattern(/\S/), Schema.
 
 export type AgentAccountName = typeof AgentAccountName.Type;
 
-/** Null configuration directory means the native default profile, with its inherited environment. */
 export const AgentAccount = Schema.Struct({
   id: Schema.UUID,
   harnessId: AgentHarnessId,
   name: AgentAccountName,
+  enabled: Schema.Boolean,
   configDirectory: Schema.NullOr(Schema.String),
 });
 
 export type AgentAccount = typeof AgentAccount.Type;
+
+export const ModelId = Schema.String.pipe(Schema.pattern(/^\S+$/), Schema.maxLength(256));
+
+export type ModelId = typeof ModelId.Type;
+
+export const AutoCompactWindow = Schema.Int.pipe(Schema.between(100_000, 1_000_000));
+
+export const ModelPreference = Schema.Struct({
+  id: ModelId,
+  name: Schema.NullOr(Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(128))),
+  custom: Schema.Boolean,
+  favorite: Schema.Boolean,
+  enabled: Schema.Boolean,
+});
+
+export type ModelPreference = typeof ModelPreference.Type;
+
+export const AgentAccountSettings = Schema.Struct({
+  agentAccountId: Schema.UUID,
+  binaryPath: Schema.NullOr(Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(4096))),
+  launchArguments: Schema.Array(Schema.NonEmptyString.pipe(Schema.maxLength(1024))).pipe(
+    Schema.maxItems(64),
+  ),
+  autoCompactWindow: Schema.NullOr(AutoCompactWindow),
+  models: Schema.Array(ModelPreference).pipe(Schema.maxItems(256)),
+});
+
+export type AgentAccountSettings = typeof AgentAccountSettings.Type;
+
+export const AgentModel = Schema.Struct({
+  id: ModelId,
+  name: Schema.String,
+  description: Schema.String,
+  fastMode: Schema.Boolean,
+  reasoning: Schema.Boolean,
+});
+
+export type AgentModel = typeof AgentModel.Type;
+
+export const AgentAccountModels = Schema.Struct({
+  agentAccountId: Schema.UUID,
+  status: Schema.Literal("available", "unavailable"),
+  models: Schema.Array(AgentModel),
+  message: Schema.NullOr(Schema.String),
+});
+
+export type AgentAccountModels = typeof AgentAccountModels.Type;
 
 export const AgentAccountStatus = Schema.Struct({
   agentAccountId: Schema.UUID,
@@ -98,12 +138,38 @@ export const AgentAccountStatus = Schema.Struct({
   authentication: Schema.Literal("ready", "required", "unknown"),
   authKind: Schema.Literal("subscription", "api-key", "other", "unknown"),
   identity: Schema.NullOr(Schema.String),
+  subscriptionType: Schema.NullOr(Schema.String),
   version: Schema.NullOr(Schema.String),
   message: Schema.NullOr(Schema.String),
-  loginCommand: Schema.NullOr(Schema.String),
 });
 
 export type AgentAccountStatus = typeof AgentAccountStatus.Type;
+
+export const AgentAccountLogin = Schema.Struct({
+  agentAccountId: Schema.UUID,
+  status: Schema.Literal("waiting", "completed", "failed", "cancelled"),
+  url: Schema.NullOr(Schema.String),
+  message: Schema.NullOr(Schema.String),
+});
+
+export type AgentAccountLogin = typeof AgentAccountLogin.Type;
+
+export const AgentAccountUsage = Schema.Struct({
+  agentAccountId: Schema.UUID,
+  status: Schema.Literal("available", "unavailable", "not-applicable"),
+  subscriptionType: Schema.NullOr(Schema.String),
+  windows: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.String,
+      utilization: Schema.NullOr(Schema.Number.pipe(Schema.between(0, 100))),
+      resetsAt: Schema.NullOr(Schema.String),
+    }),
+  ),
+  message: Schema.NullOr(Schema.String),
+});
+
+export type AgentAccountUsage = typeof AgentAccountUsage.Type;
 
 export const ThreadWorkspace = Schema.Struct({
   repositoryId: Schema.UUID,
@@ -113,7 +179,6 @@ export const ThreadWorkspace = Schema.Struct({
 
 export type ThreadWorkspace = typeof ThreadWorkspace.Type;
 
-/** Stable views are separate from the split tree: closing a pane never ends its Session. */
 export const ThreadPane = Schema.Struct({
   id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
   kind: Schema.Literal("chat", "terminal", "changes"),
@@ -123,7 +188,6 @@ export const ThreadPane = Schema.Struct({
 
 export type ThreadPane = typeof ThreadPane.Type;
 
-/** A pane groups independently restorable tabs; null selection displays the content chooser. */
 export const ThreadPaneGroup = Schema.Struct({
   id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
   tabIds: Schema.Array(Schema.NonEmptyString.pipe(Schema.maxLength(64))).pipe(Schema.maxItems(32)),
@@ -142,7 +206,6 @@ export const ThreadSplit = Schema.Struct({
 
 export type ThreadSplit = typeof ThreadSplit.Type;
 
-/** A bounded binary tree, represented by references to avoid recursive protocol decoding. */
 export const ThreadLayout = Schema.Struct({
   rootId: Schema.NullOr(Schema.NonEmptyString.pipe(Schema.maxLength(64))),
   panes: Schema.Array(ThreadPane).pipe(Schema.minItems(1), Schema.maxItems(32)),
@@ -220,6 +283,7 @@ export const Thread = Schema.Struct({
   projectId: ProjectId,
   harnessId: Schema.NullOr(HarnessId),
   agentAccountId: Schema.NullOr(Schema.UUID),
+  model: Schema.NullOr(ModelId),
   name: Schema.NonEmptyString,
   mode: Schema.Literal("worktree", "checkout"),
   workspaces: Schema.Array(ThreadWorkspace),
@@ -228,7 +292,6 @@ export const Thread = Schema.Struct({
 
 export type Thread = typeof Thread.Type;
 
-/** One CI check of a pull request, normalized from GitHub check runs and commit statuses. */
 export const PullRequestCheck = Schema.Struct({
   name: Schema.String,
   state: Schema.Literal("pending", "success", "failure", "skipped"),
@@ -247,17 +310,10 @@ export const PullRequest = Schema.Struct({
 
 export type PullRequest = typeof PullRequest.Type;
 
-/** A GitHub repository and branch, such as `octo/engine` and `trunk`. */
 export const GitHubBranch = Schema.Struct({ repository: Schema.String, branch: Schema.String });
 
 export type GitHubBranch = typeof GitHubBranch.Type;
 
-/**
- * What GitHub knows about a Thread workspace's branch. `none` names where creating a pull request
- * would publish the branch (`head`) and what it would target (`base`, absent without a default
- * branch). `unavailable` covers a missing gh, a missing sign-in or a failed lookup; its message
- * never contains CLI output.
- */
 export const WorkspacePullRequest = Schema.Struct({
   repositoryId: Schema.UUID,
   branch: Schema.NullOr(Schema.NonEmptyString),
@@ -279,7 +335,6 @@ export const WorkspacePullRequest = Schema.Struct({
 
 export type WorkspacePullRequest = typeof WorkspacePullRequest.Type;
 
-/** A path changed in the index, working tree, or untracked files of one workspace. */
 export const ChangedFile = Schema.Struct({
   path: Schema.NonEmptyString,
   originalPath: Schema.NullOr(Schema.NonEmptyString),
@@ -314,7 +369,6 @@ export const WorkspaceChanges = Schema.Struct({
 
 export type WorkspaceChanges = typeof WorkspaceChanges.Type;
 
-/** Binary content has no text projection; it is never rendered as a fictitious empty diff. */
 export const WorkspaceFileDiff = Schema.Struct({
   repositoryId: Schema.UUID,
   file: ChangedFile,
@@ -353,7 +407,6 @@ export type ApprovalQuestion = typeof ApprovalQuestion.Type;
 
 const UsageAmount = Schema.NullOr(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()));
 
-/** SDK-reported API-equivalent estimates, never subscription billing data. */
 export const RunUsage = Schema.Struct({
   complete: Schema.Boolean,
   costUsd: UsageAmount,
@@ -373,7 +426,6 @@ export const RunUsage = Schema.Struct({
 
 export type RunUsage = typeof RunUsage.Type;
 
-/** Descriptive tool input only: never tool output, file content, or partial JSON tokens. */
 export const ToolOperation = Schema.Struct({
   command: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
   path: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
@@ -397,7 +449,6 @@ export const ConversationEvent = Schema.Union(
     type: Schema.Literal("tool-activity"),
     ...ToolActivity.fields,
   }),
-  /** A null report marks query start; session totals replace earlier reports on resume. */
   Schema.Struct({
     ...ConversationIdentity,
     type: Schema.Literal("run-usage"),
@@ -443,7 +494,6 @@ export const ConversationEvent = Schema.Union(
     approvalId: Schema.String,
     decision: Schema.Literal("allow", "deny"),
   }),
-  /** A child Run delegated by `parentRunId` through Chef; its own events carry its `runId`. */
   Schema.Struct({
     ...ConversationIdentity,
     type: Schema.Literal("run-started"),
@@ -455,7 +505,6 @@ export const ConversationEvent = Schema.Union(
 
 export type ConversationEvent = typeof ConversationEvent.Type;
 
-/** A shell the daemon runs in a Thread workspace; its output is a durable, replayable history. */
 export const TerminalSession = Schema.Struct({
   id: Schema.UUID,
   threadId: ThreadId,
@@ -464,16 +513,11 @@ export const TerminalSession = Schema.Struct({
   executionId: Schema.UUID,
   status: Schema.Literal("running", "exited", "interrupted"),
   exitCode: Schema.NullOr(Schema.Int),
-  /** Runtime-only warning when a stopped shell's final history could not be saved. */
   failure: Schema.optional(Schema.String),
 });
 
 export type TerminalSession = typeof TerminalSession.Type;
 
-/**
- * The review of one Thread workspace's Git changes: one per Thread and Repository, with the file
- * last selected for its diff. It runs no process; its content is read from Git when shown.
- */
 export const DiffSession = Schema.Struct({
   id: Schema.UUID,
   threadId: ThreadId,
@@ -484,7 +528,6 @@ export const DiffSession = Schema.Struct({
 
 export type DiffSession = typeof DiffSession.Type;
 
-/** A restorable panel of a Thread. */
 export const Session = Schema.Union(TerminalSession, DiffSession);
 
 export type Session = typeof Session.Type;
@@ -524,12 +567,10 @@ function folderName(input: string, fallback: string): string {
   return name || fallback;
 }
 
-/** Folder that holds a Project's cloned Repositories inside Chef's projects directory. */
 export function projectFolderName(projectName: string): string {
   return folderName(projectName, "project");
 }
 
-/** Default checkout folder for a clone URL, local path, or scp-like Git address. */
 export function cloneFolderName(url: string): string {
   const last =
     url
@@ -545,6 +586,7 @@ export const LocalTool = Schema.Struct({
   category: Schema.Literal("git", "forge", "harness"),
   status: Schema.Literal("installed", "missing", "error"),
   version: Schema.NullOr(Schema.String),
+  latestVersion: Schema.NullOr(Schema.String),
 });
 
 export type LocalTool = typeof LocalTool.Type;

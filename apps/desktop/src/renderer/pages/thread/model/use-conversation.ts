@@ -85,7 +85,6 @@ export function useConversation(threadId: string): ConversationState {
       }
     }
 
-    // Subscribe before replay: persisted events emitted during a page read cannot be lost.
     const unsubscribe = desktop.onConversationEvent((event) => {
       if (!active || event.threadId !== threadId || event.sequence <= cursor) return;
       pending.set(event.sequence, event);

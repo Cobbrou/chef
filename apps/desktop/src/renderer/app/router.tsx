@@ -6,7 +6,7 @@ import {
   createRouter,
   redirect,
 } from "@tanstack/react-router";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 import { HomePage, NotFoundPage } from "../pages/home";
 import {
@@ -16,7 +16,6 @@ import {
   GeneralSettings,
   ProjectSettings,
   ProjectsSettings,
-  ToolsSettings,
 } from "../pages/settings";
 import { ThreadPage } from "../pages/thread";
 import { desktop } from "../shared/api";
@@ -64,7 +63,10 @@ const homeRoute = createRoute({
   validateSearch: (search: { projectId?: unknown }): { projectId?: string } => {
     const projectId = Schema.decodeUnknownOption(ProjectId)(search.projectId);
 
-    return projectId._tag === "Some" ? { projectId: projectId.value } : {};
+    return Option.match(projectId, {
+      onNone: () => ({}),
+      onSome: (value) => ({ projectId: value }),
+    });
   },
   component: () => <HomePage initialProjectId={homeRoute.useSearch().projectId} />,
 });
@@ -129,12 +131,6 @@ const accountsRoute = createRoute({
   component: AgentAccountsSettings,
 });
 
-const toolsRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "tools",
-  component: ToolsSettings,
-});
-
 const routeTree = rootRoute.addChildren([
   homeRoute,
   threadRoute,
@@ -146,7 +142,6 @@ const routeTree = rootRoute.addChildren([
     projectRoute,
     accountsRoute,
     forgesRoute,
-    toolsRoute,
   ]),
 ]);
 

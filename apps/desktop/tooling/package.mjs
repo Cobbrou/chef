@@ -53,7 +53,6 @@ try {
       "framer-motion",
       path.join(path.dirname(motionRequire.resolve("framer-motion/package.json")), "LICENSE.md"),
     ],
-    // These packages expose only their dist/cjs entrypoint, not package.json.
     [
       "motion-dom",
       path.resolve(path.dirname(framerRequire.resolve("motion-dom")), "../../LICENSE.md"),
@@ -87,8 +86,6 @@ try {
 
   await writeFile(path.join(resourcesDir, "package.json"), JSON.stringify({ type: "module" }));
 
-  // Copy the installed runtime closure, not workspace links or install-time tools.
-  // better-sqlite3 uses bindings -> file-uri-to-path; prebuild-install is install-only.
   async function copyRuntimePackage(
     requireFrom,
     name,
@@ -109,8 +106,6 @@ try {
     return { sourceDir, destinationDir, require: createRequire(manifestPath) };
   }
 
-  // The SDK speaks the installed Claude CLI's stream/control protocol. Keep its
-  // runtime outside ASAR; Chef deliberately does not select the SDK's bundled CLI.
   await copyRuntimePackage(
     daemonRequire,
     "@anthropic-ai/claude-agent-sdk",
@@ -129,8 +124,6 @@ try {
 
   await copyRuntimePackage(bindings.require, "file-uri-to-path", ["index.js", "LICENSE"]);
 
-  // Loading with system Node verifies the native ABI before packaging. Never rebuild
-  // this daemon dependency for Electron; normalize the installed binding's location.
   const nativeBinding = sqlite.require("bindings")({
     bindings: "better_sqlite3.node",
     module_root: sqlite.sourceDir,
@@ -140,9 +133,6 @@ try {
   await mkdir(nativeDir, { recursive: true });
   await cp(nativeBinding.path, path.join(nativeDir, "better_sqlite3.node"), { dereference: true });
 
-  // node-pty's platform loader also resolves the adjacent spawn helper / ConPTY
-  // resources. Preserve that directory outside ASAR and load its addon with Node,
-  // not Electron, before copying it.
   const pty = await copyRuntimePackage(daemonRequire, "node-pty", ["lib", "LICENSE"]);
   const ptyLoader = pty.require("./lib/utils.js");
   const nativeNames =
@@ -163,7 +153,6 @@ try {
       filter: (source) => !["obj.target", ".deps"].includes(path.basename(source)),
     });
 
-    // The published macOS prebuild can omit its executable bit; fork requires this helper.
     if (process.platform === "darwin") await chmod(path.join(destination, "spawn-helper"), 0o755);
   }
 

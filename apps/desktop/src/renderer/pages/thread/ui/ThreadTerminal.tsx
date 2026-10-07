@@ -10,7 +10,6 @@ import { connectTerminal, type TerminalConnection } from "../model/terminal-stre
 
 import "@xterm/xterm/css/xterm.css";
 
-/** One explicitly bound Session; pane navigation never chooses a workspace's latest shell. */
 export function ThreadTerminal({
   session,
   opening,
@@ -178,8 +177,6 @@ function TerminalView({
     resizeObserver.observe(element);
     resize();
 
-    // xterm consumes a page incrementally; its write callback provides backpressure
-    // rather than storing the shell's entire output in React or xterm's write queue.
     const writes = new Set<() => void>();
     const stream = connectTerminal(initialSession.current, {
       write(data) {
@@ -219,7 +216,6 @@ function TerminalView({
     let inputQueue = Promise.resolve();
     const input = terminal.onData((data) => {
       if (!ready || currentSession.current.status !== "running") return;
-      // Paste can exceed one protocol message. Preserve order without parallel IPC.
       inputQueue = inputQueue
         .then(async () => {
           for (let offset = 0; offset < data.length;) {

@@ -8,11 +8,12 @@ import path from "node:path";
 import type { TerminalEvent, TerminalSession, Thread } from "@chef/domain";
 import { decodeResponse, type Command, type Reply, type TerminalReplay } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Page } from "playwright";
 import WebSocket from "ws";
 
 import { withDesktop } from "./desktop-fixture";
+import { runEffect, runEffectSync } from "./effect-runner";
 
 type Desktop = Parameters<Parameters<typeof withDesktop>[0]>[0];
 
@@ -25,8 +26,6 @@ type TerminalFixture = Desktop & {
   pidFiles: Set<string>;
 };
 
-// These journeys use POSIX job control and Linux's process-session inventory.
-// They deliberately do not claim equivalent process-tree coverage on Windows/macOS.
 test.skip(process.platform !== "linux", "Requires Linux process sessions and a real /bin/sh");
 
 function quote(value: string): string {
@@ -83,7 +82,6 @@ async function input(window: Page, command: string): Promise<void> {
 }
 
 async function visibleOutput(window: Page, value: string): Promise<void> {
-  // This is xterm's public screen-reader surface, not its private buffer or a test-only mirror.
   await expect(window.locator(".xterm-accessibility-tree")).toContainText(value);
 }
 
@@ -153,7 +151,6 @@ async function cleanupShells(pidFiles: Set<string>): Promise<void> {
     if (roots.has(entry.session)) owned.add(entry.pid);
   }
 
-  // Include descendants even if they created their own process session.
   let previous = -1;
 
   while (previous !== owned.size) {
@@ -163,11 +160,15 @@ async function cleanupShells(pidFiles: Set<string>): Promise<void> {
   }
 
   for (const pid of [...owned].reverse()) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch (error) {
-      if (!Schema.is(Schema.Struct({ code: Schema.Literal("ESRCH") }))(error)) throw error;
-    }
+    runEffectSync(
+      Effect.try({ try: () => process.kill(pid, "SIGKILL"), catch: (error) => error }).pipe(
+        Effect.catchAll((error) =>
+          Schema.is(Schema.Struct({ code: Schema.Literal("ESRCH") }))(error)
+            ? Effect.void
+            : Effect.fail(error),
+        ),
+      ),
+    );
   }
 
   await expect
@@ -194,7 +195,6 @@ async function withTerminal(
 
     const gitEnvironment: NodeJS.ProcessEnv = { ...process.env, ...environment };
 
-    // Fixture creation cannot inherit a developer's alternate index or target checkout.
     for (const key of Object.keys(gitEnvironment)) {
       if (key.startsWith("GIT_") && !Object.hasOwn(environment, key)) delete gitEnvironment[key];
     }
@@ -240,7 +240,6 @@ async function withTerminal(
       ?.repositories[0];
 
     if (!attached) throw new Error("Could not attach fixture Repository");
-    // A historical terminal-only Thread is fixture data, not an obsolete creation API.
     const threadId = randomUUID();
     const workspacePath = path.join(desktop.dataDirectory, "worktrees", threadId);
     await mkdir(path.dirname(workspacePath), { recursive: true });
@@ -283,38 +282,44 @@ async function withTerminal(
       pidFiles,
     };
 
-    try {
-      await window.evaluate((id) => {
-        location.hash = `/threads/${id}`;
-      }, thread.id);
+    await runEffect(
+      Effect.tryPromise({
+        try: async () => {
+          await window.evaluate((id) => {
+            location.hash = `/threads/${id}`;
+          }, thread.id);
 
-      await expect(
-        window.getByRole("heading", { name: thread.name, exact: true, level: 1 }),
-      ).toBeVisible();
+          await expect(
+            window.getByRole("heading", { name: thread.name, exact: true, level: 1 }),
+          ).toBeVisible();
 
-      await window.getByRole("button", { name: "Add pane", exact: true }).click();
-      await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+          await window.getByRole("button", { name: "Add pane", exact: true }).click();
+          await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
 
-      await run(fixture);
-    } finally {
-      try {
-        if (!fixture.window.isClosed()) {
-          await test.info().attach("terminal-desktop", {
-            body: await fixture.window.screenshot(),
-            contentType: "image/png",
-          });
+          await run(fixture);
+        },
+        catch: (error) => error,
+      }).pipe(
+        Effect.ensuring(
+          Effect.promise(async () => {
+            if (!fixture.window.isClosed()) {
+              await test.info().attach("terminal-desktop", {
+                body: await fixture.window.screenshot(),
+                contentType: "image/png",
+              });
 
-          const state = await snapshot(fixture.window);
-          const sessions = state.sessions.filter((item) => item.threadId === thread.id);
-          await test.info().attach("terminal-sessions", {
-            body: JSON.stringify({ thread, sessions }, null, 2),
-            contentType: "application/json",
-          });
-        }
-      } finally {
-        await cleanupShells(pidFiles);
-      }
-    }
+              const state = await snapshot(fixture.window);
+              const sessions = state.sessions.filter((item) => item.threadId === thread.id);
+              await test.info().attach("terminal-sessions", {
+                body: JSON.stringify({ thread, sessions }, null, 2),
+                contentType: "application/json",
+              });
+            }
+          }),
+        ),
+        Effect.ensuring(Effect.promise(() => cleanupShells(pidFiles))),
+      ),
+    );
   });
 }
 
@@ -357,40 +362,48 @@ async function socketRequest(dataDirectory: string, command: Command): Promise<R
 
   const id = randomUUID();
 
-  try {
-    return await new Promise<Reply>((resolve, reject) => {
-      const deadline = AbortSignal.timeout(10_000);
-      const abort = () => reject(new Error("Timed out waiting for the detached daemon"));
-      deadline.addEventListener("abort", abort, { once: true });
-      ws.once("error", reject);
-      ws.once("close", () => {
-        deadline.removeEventListener("abort", abort);
-        reject(new Error("Daemon closed before its response"));
-      });
-
-      ws.on("message", (bytes) => {
-        try {
-          const reply = decodeResponse(JSON.parse(bytes.toString()));
-
-          if (
-            reply.type !== "terminal-event" &&
-            reply.type !== "snapshot-changed" &&
-            reply.type !== "conversation-event" &&
-            reply.id === id
-          ) {
+  return runEffect(
+    Effect.tryPromise({
+      try: () =>
+        new Promise<Reply>((resolve, reject) => {
+          const deadline = AbortSignal.timeout(10_000);
+          const abort = () => reject(new Error("Timed out waiting for the detached daemon"));
+          deadline.addEventListener("abort", abort, { once: true });
+          ws.once("error", reject);
+          ws.once("close", () => {
             deadline.removeEventListener("abort", abort);
-            resolve(reply);
-          }
-        } catch (error) {
-          reject(error);
-        }
-      });
+            reject(new Error("Daemon closed before its response"));
+          });
 
-      ws.once("open", () => ws.send(JSON.stringify({ id, command })));
-    });
-  } finally {
-    ws.terminate();
-  }
+          ws.on("message", (bytes) => {
+            Effect.try({
+              try: () => decodeResponse(JSON.parse(bytes.toString())),
+              catch: (error) => error,
+            }).pipe(
+              Effect.match({
+                onFailure: reject,
+                onSuccess: (reply) => {
+                  if (
+                    reply.type !== "terminal-event" &&
+                    reply.type !== "snapshot-changed" &&
+                    reply.type !== "conversation-event" &&
+                    reply.type !== "agent-account-login-changed" &&
+                    reply.id === id
+                  ) {
+                    deadline.removeEventListener("abort", abort);
+                    resolve(reply);
+                  }
+                },
+              }),
+              Effect.runSync,
+            );
+          });
+
+          ws.once("open", () => ws.send(JSON.stringify({ id, command })));
+        }),
+      catch: (error) => error,
+    }).pipe(Effect.ensuring(Effect.sync(() => ws.terminate()))),
+  );
 }
 
 test("terminal runs in its worktree, preserves shell state through navigation and desktop closure, and replays detached output", async () => {
@@ -438,7 +451,6 @@ test("terminal runs in its worktree, preserves shell state through navigation an
 
       expect(running([shellPid])).toEqual([shellPid]);
 
-      // An independent client can drive the daemon while no Electron window exists.
       const detached = await socketRequest(fixture.dataDirectory, {
         type: "terminal-input",
         sessionId: session.id,
@@ -636,8 +648,6 @@ test("a killed daemon recovers stale running Sessions as interrupted exactly onc
 
     await expect.poll(() => running([daemonPid])).toEqual([]);
 
-    // A SIGKILLed owner cannot execute its finalizers. Clean orphan jobs ourselves;
-    // SQLite still holds a running Session and startup must repair it, not resurrect it.
     await cleanupShells(fixture.pidFiles);
 
     expect(running(pids)).toEqual([]);
@@ -706,31 +716,41 @@ for (const failure of [
         const moved = path.join(fixture.directory, "temporarily-unavailable-workspace");
 
         if (!failure.unavailableShell) await rename(fixture.workspacePath, moved);
-        try {
-          await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
+        await runEffect(
+          Effect.tryPromise({
+            try: async () => {
+              await fixture.window
+                .getByRole("button", { name: "Open terminal", exact: true })
+                .click();
 
-          // Other panels may also report the moved checkout; the terminal's own error is checked.
-          await expect(
-            fixture.window
-              .getByRole("region", { name: "Terminal 1 pane", exact: true })
-              .getByRole("alert"),
-          ).toHaveText(failure.message);
+              await expect(
+                fixture.window
+                  .getByRole("region", { name: "Terminal 1 pane", exact: true })
+                  .getByRole("alert"),
+              ).toHaveText(failure.message);
 
-          expect((await snapshot(fixture.window)).sessions).toEqual([]);
-          await expect(
-            fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
-          ).toBeEnabled();
+              expect((await snapshot(fixture.window)).sessions).toEqual([]);
+              await expect(
+                fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+              ).toBeEnabled();
 
-          await fixture.window.reload();
+              await fixture.window.reload();
 
-          await expect(
-            fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
-          ).toBeEnabled();
+              await expect(
+                fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+              ).toBeEnabled();
 
-          expect((await snapshot(fixture.window)).sessions).toEqual([]);
-        } finally {
-          if (!failure.unavailableShell) await rename(moved, fixture.workspacePath);
-        }
+              expect((await snapshot(fixture.window)).sessions).toEqual([]);
+            },
+            catch: (error) => error,
+          }).pipe(
+            Effect.ensuring(
+              Effect.promise(async () => {
+                if (!failure.unavailableShell) await rename(moved, fixture.workspacePath);
+              }),
+            ),
+          ),
+        );
       },
       { unavailableShell: failure.unavailableShell },
     );
@@ -745,42 +765,52 @@ test("a stored worktree redirected to the primary checkout is rejected without a
     await rename(fixture.workspacePath, moved);
     let linked = false;
 
-    try {
-      await symlink(fixture.repository, fixture.workspacePath, "dir");
-      linked = true;
-      await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
+    await runEffect(
+      Effect.tryPromise({
+        try: async () => {
+          await symlink(fixture.repository, fixture.workspacePath, "dir");
+          linked = true;
+          await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
 
-      await expect(
-        fixture.window
-          .getByRole("region", { name: "Terminal 1 pane", exact: true })
-          .getByRole("alert"),
-      ).toHaveText("This Thread's workspace is unavailable. Restore it before opening a terminal.");
+          await expect(
+            fixture.window
+              .getByRole("region", { name: "Terminal 1 pane", exact: true })
+              .getByRole("alert"),
+          ).toHaveText(
+            "This Thread's workspace is unavailable. Restore it before opening a terminal.",
+          );
 
-      expect((await snapshot(fixture.window)).sessions).toEqual([]);
-      expect(await readFile(path.join(fixture.repository, "README.txt"))).toEqual(originalContent);
-      expect((await readdir(fixture.repository)).sort()).toEqual(originalEntries);
+          expect((await snapshot(fixture.window)).sessions).toEqual([]);
+          expect(await readFile(path.join(fixture.repository, "README.txt"))).toEqual(
+            originalContent,
+          );
 
-      await fixture.window.reload();
+          expect((await readdir(fixture.repository)).sort()).toEqual(originalEntries);
 
-      await expect(
-        fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
-      ).toBeEnabled();
+          await fixture.window.reload();
 
-      expect((await snapshot(fixture.window)).sessions).toEqual([]);
-    } finally {
-      try {
-        if (linked) await unlink(fixture.workspacePath);
-      } finally {
-        await rename(moved, fixture.workspacePath);
-      }
-    }
+          await expect(
+            fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+          ).toBeEnabled();
+
+          expect((await snapshot(fixture.window)).sessions).toEqual([]);
+        },
+        catch: (error) => error,
+      }).pipe(
+        Effect.ensuring(
+          Effect.promise(async () => {
+            if (linked) await unlink(fixture.workspacePath);
+          }),
+        ),
+        Effect.ensuring(Effect.promise(() => rename(moved, fixture.workspacePath))),
+      ),
+    );
   });
 });
 
 test("resize changes the real PTY dimensions and a natural shell exit preserves its exit code and final output", async () => {
   await withTerminal(async (fixture) => {
     const session = await openTerminal(fixture);
-    // Unmount xterm so its ResizeObserver cannot overwrite explicit protocol dimensions.
     await fixture.window.evaluate(() => {
       location.hash = "/settings/projects";
     });
@@ -883,7 +913,6 @@ test("large real shell output replays completely across bounded pages with a sta
     ).toBeVisible();
 
     const before = (await replay(fixture.window, session.id)).watermark;
-    // >256 * 16384 bytes guarantees pagination independently of how node-pty chunks reads.
     const bytes = 270 * 16384;
     const sent = await request(fixture.window, {
       type: "terminal-input",
@@ -1038,7 +1067,6 @@ test("a real SQLite write lock stops the terminal with an explicit history failu
       ],
       {
         stdio: ["ignore", "ignore", "pipe", "ipc"],
-        // A failed test must never orphan the external writer and leave SQLite locked.
         timeout: 45_000,
         killSignal: "SIGKILL",
       },
@@ -1054,58 +1082,68 @@ test("a real SQLite write lock stops the terminal with an explicit history failu
       diagnostics += chunk.toString();
     });
 
-    try {
-      const ready = await Promise.race([
-        locked.then(([message]) => message),
-        exited.then(([code, signal]) => {
-          throw new Error(
-            `SQLite lock fixture exited before acquiring its lock (${code}, ${signal}): ${diagnostics}`,
-          );
-        }),
-      ]);
+    await runEffect(
+      Effect.tryPromise({
+        try: async () => {
+          const ready = await Promise.race([
+            locked.then(([message]) => message),
+            exited.then(([code, signal]) => {
+              throw new Error(
+                `SQLite lock fixture exited before acquiring its lock (${code}, ${signal}): ${diagnostics}`,
+              );
+            }),
+          ]);
 
-      expect(ready).toBe("locked");
+          expect(ready).toBe("locked");
 
-      await request(fixture.window, {
-        type: "terminal-input",
-        sessionId: session.id,
-        data: "\r",
-      });
+          await request(fixture.window, {
+            type: "terminal-input",
+            sessionId: session.id,
+            data: "\r",
+          });
 
-      await expect
-        .poll(() => running(pids), {
-          timeout: 30_000,
-          message: "A durable-write failure must terminate the actual shell and all descendants",
-        })
-        .toEqual([]);
+          await expect
+            .poll(() => running(pids), {
+              timeout: 30_000,
+              message:
+                "A durable-write failure must terminate the actual shell and all descendants",
+            })
+            .toEqual([]);
 
-      const terminal = fixture.window.getByRole("region", { name: "Terminal", exact: true });
+          const terminal = fixture.window.getByRole("region", { name: "Terminal", exact: true });
 
-      await expect(terminal.getByRole("alert")).toHaveText(failure, { timeout: 30_000 });
-      await expect(terminal.getByRole("status")).toContainText("Interrupted");
+          await expect(terminal.getByRole("alert")).toHaveText(failure, { timeout: 30_000 });
+          await expect(terminal.getByRole("status")).toContainText("Interrupted");
 
-      const stopped = { ...session, status: "interrupted", exitCode: null, failure };
+          const stopped = { ...session, status: "interrupted", exitCode: null, failure };
 
-      expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(stopped);
+          expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(stopped);
 
-      const retained = await replay(fixture.window, session.id);
-      const events = await allEvents(fixture.window, session.id);
+          const retained = await replay(fixture.window, session.id);
+          const events = await allEvents(fixture.window, session.id);
 
-      expect(retained.session).toEqual(stopped);
-      expect(events.slice(0, committed.length)).toEqual(committed);
-      expect(output(events)).not.toContain("CHEF_UNSAVED_OUTPUT");
-      expect(events.filter((event) => event.type === "exit")).toEqual([]);
+          expect(retained.session).toEqual(stopped);
+          expect(events.slice(0, committed.length)).toEqual(committed);
+          expect(output(events)).not.toContain("CHEF_UNSAVED_OUTPUT");
+          expect(events.filter((event) => event.type === "exit")).toEqual([]);
 
-      await test.info().attach("terminal-persistence-failure", {
-        body: JSON.stringify({ session: retained.session, events }, null, 2),
-        contentType: "application/json",
-      });
-    } finally {
-      if (lock.connected) lock.send("release");
-      else if (lock.exitCode === null && lock.signalCode === null) lock.kill("SIGKILL");
+          await test.info().attach("terminal-persistence-failure", {
+            body: JSON.stringify({ session: retained.session, events }, null, 2),
+            contentType: "application/json",
+          });
+        },
+        catch: (error) => error,
+      }).pipe(
+        Effect.ensuring(
+          Effect.promise(async () => {
+            if (lock.connected) lock.send("release");
+            else if (lock.exitCode === null && lock.signalCode === null) lock.kill("SIGKILL");
 
-      await exited;
-    }
+            await exited;
+          }),
+        ),
+      ),
+    );
 
     await fixture.close();
     await fixture.stopDaemon();

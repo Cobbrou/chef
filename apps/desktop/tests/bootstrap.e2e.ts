@@ -108,7 +108,6 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
   env.CHEF_DATA_DIR = dataDir;
   env.CHEF_HIDE_WINDOW = "1";
   env.CHEF_PROJECTS_DIR = path.join(testDir, "projects");
-  // The drawer browses forges on open; keep the user's accounts out of the run.
   env.GH_CONFIG_DIR = path.join(testDir, "gh");
   env.GLAB_CONFIG_DIR = path.join(testDir, "glab");
   env.HOME = path.join(testDir, "home");
@@ -149,8 +148,6 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     });
 
   try {
-    // Relocation makes missing runtime dependencies fail instead of resolving from the workspace.
-    // Preserve relative framework symlinks in macOS bundles rather than linking back to out/.
     await cp(path.join(desktopRoot, "out", packageName), packageDir, {
       recursive: true,
       verbatimSymlinks: true,
@@ -250,9 +247,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await window.getByRole("option", { name: "sample-project", exact: true }).click();
 
     await expect(threadForm.getByLabel("Prompt", { exact: true })).toBeVisible();
-    await expect(
-      threadForm.getByRole("combobox", { name: "Agent account", exact: true }),
-    ).toBeVisible();
+    await expect(threadForm.getByRole("combobox", { name: "Provider", exact: true })).toBeVisible();
 
     await expect(
       threadForm.getByRole("button", { name: "Start conversation", exact: true }),
@@ -288,7 +283,6 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await expect(window.getByText("chef.")).toBeHidden();
 
-    // A compact Project entry reveals the navigation with its Threads instead of toggling an invisible panel.
     await sampleProject.click();
 
     await expect(window.getByText("chef.")).toBeVisible();
@@ -324,7 +318,6 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await expect(projectHeading).toBeVisible();
 
     const desktopExited = once(app.process(), "exit");
-    // Close through the user's window lifecycle, after the inspector evaluation returns.
     await app.evaluate(({ BrowserWindow }) => {
       setImmediate(() => {
         for (const browserWindow of BrowserWindow.getAllWindows()) browserWindow.close();
@@ -382,7 +375,6 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     ).toBeVisible();
   } finally {
     try {
-      // Teardown must not hide a failed assertion behind a hung renderer's close handler.
       const child = app?.process();
 
       if (child && child.exitCode === null && child.signalCode === null) {
@@ -392,7 +384,6 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
       }
     } finally {
       try {
-        // Only this fixture's daemon may outlive its Electron window.
         await stopDaemon(dataDir);
       } finally {
         await rm(testDir, { recursive: true, force: true });

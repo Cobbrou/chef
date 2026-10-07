@@ -12,7 +12,6 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-// Keep the SQLite/official SDK fixture in real Node, with compilation isolated from Bun.test.
 test("isolated Claude profiles resolve native auth sources and retain concurrent native sessions", async () => {
   const execute = promisify(execFile);
 

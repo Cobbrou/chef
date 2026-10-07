@@ -53,7 +53,6 @@ function ProjectEntry({
     <Collapsible
       open={open}
       onOpenChange={(next) => {
-        // A compact entry cannot show its Threads: reveal the navigation with this Project open.
         if (state === "collapsed" && !isMobile) {
           setSidebarOpen(true);
           onOpenChange(true);
@@ -286,7 +285,6 @@ function SettingsNavigation({ pathname }: { pathname: string }) {
 
 export function Navigation({ view }: { view: DesktopView }) {
   const pathname = useLocation({ select: (location) => location.pathname });
-  // Owned here so expanded Projects survive a round trip through Settings.
   const [openProjects, setOpenProjects] = useState<ReadonlySet<string>>(() => new Set());
   const activeProjectId =
     view.status === "ready"

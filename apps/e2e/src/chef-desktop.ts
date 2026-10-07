@@ -10,12 +10,6 @@ import { fileURLToPath } from "node:url";
 import type { BrowserLease, BrowserProvider } from "@e2e-dev/web";
 import WebSocket, { WebSocketServer } from "ws";
 
-/**
- * Leases one packaged Chef per attempt and hands its renderer to the web engine over CDP.
- * Each lease owns a relocated copy of `apps/desktop/out`, its own `CHEF_DATA_DIR`, Electron
- * profile and daemon, so attempts never share state with each other or with the user's Chef.
- */
-
 const packageName = `Chef-${process.platform}-${process.arch}`;
 
 const packageDirectory = fileURLToPath(
@@ -37,7 +31,6 @@ interface ChefLease extends BrowserLease {
   readonly directory: string;
 }
 
-/** Short on purpose: the daemon socket lives under it, and macOS caps socket paths at 104 bytes. */
 function leasePrefix(runId: string): string {
   return `chef-e2e-${runId.replace(/\W/g, "").slice(-12)}-`;
 }
@@ -89,7 +82,6 @@ async function readPid(file: string): Promise<number | undefined> {
   return contents === undefined ? undefined : Number(contents);
 }
 
-/** Stops the desktop, then the detached daemon it started, then removes every file of the lease. */
 async function releaseDirectory(directory: string): Promise<void> {
   const electron = await readPid(path.join(directory, "electron.pid"));
 
@@ -123,13 +115,11 @@ function waitForDevTools(child: ChildProcess, signal: AbortSignal): Promise<stri
   return promise.finally(() => {
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
-    // Keep draining stderr so Chromium never blocks on a full pipe.
     lines.removeAllListeners("line");
     child.stderr!.resume();
   });
 }
 
-/** Waits until Chef's window exists and returns the browser context Electron created it in. */
 async function windowContext(endpoint: string, signal: AbortSignal): Promise<string> {
   const socket = new WebSocket(endpoint, { perMessageDeflate: false });
 
@@ -162,11 +152,6 @@ async function windowContext(endpoint: string, signal: AbortSignal): Promise<str
   }
 }
 
-/**
- * Relays CDP to Electron and fills the `defaultBrowserContextId` Electron leaves out of
- * `Target.getBrowserContexts`. The web engine needs it to prove it drives the browser's only
- * context; Electron cannot create others, so it is the context of Chef's window.
- */
 async function relayDevTools(upstream: string, contextId: string) {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0, perMessageDeflate: false });
   await once(server, "listening");
@@ -174,7 +159,6 @@ async function relayDevTools(upstream: string, contextId: string) {
   server.on("connection", (client) => {
     const browser = new WebSocket(upstream, { perMessageDeflate: false });
     const queued: string[] = [];
-    // Keyed by session and id: Playwright asks from a browser session, not the root connection.
     const contextRequests = new Set<string>();
 
     client.on("message", (data) => {
@@ -214,7 +198,6 @@ async function relayDevTools(upstream: string, contextId: string) {
       client.send(text);
     });
 
-    // Either side going away ends the pair; close events follow errors.
     client.on("error", () => browser.terminate());
     browser.on("error", () => client.terminate());
     client.on("close", () => browser.terminate());
@@ -238,7 +221,6 @@ export function chefDesktop(): BrowserProvider {
         const dataDirectory = path.join(directory, "data");
         const relocatedPackage = path.join(directory, packageName);
         await mkdir(dataDirectory);
-        // Relocation makes missing runtime dependencies fail instead of resolving from the workspace.
         await cp(packageDirectory, relocatedPackage, { recursive: true, verbatimSymlinks: true });
 
         const env: Record<string, string> = {};
@@ -249,7 +231,6 @@ export function chefDesktop(): BrowserProvider {
 
         env.CHEF_DATA_DIR = dataDirectory;
         env.CHEF_PROJECTS_DIR = path.join(directory, "projects");
-        // The Add project drawer browses forges on open; keep the user's accounts out of the run.
         env.GH_CONFIG_DIR = path.join(directory, "gh");
         env.GLAB_CONFIG_DIR = path.join(directory, "glab");
         delete env.GH_TOKEN;

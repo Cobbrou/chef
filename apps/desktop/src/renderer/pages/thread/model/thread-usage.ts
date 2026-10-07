@@ -21,7 +21,6 @@ export type ThreadUsageSummary = {
   queryCount: number;
 };
 
-/** Session counters are cumulative on resume. Separate Chef child queries are independent sessions. */
 export function projectThreadUsage(events: ReadonlyArray<ConversationEvent>): ThreadUsageSummary {
   const runs = new Map<string, ConversationStatus>();
   const queries = new Map<string, UsageEvent>();
@@ -55,7 +54,6 @@ export function projectThreadUsage(events: ReadonlyArray<ConversationEvent>): Th
   let modelCostsPartial = false;
   let tokensPartial = false;
 
-  // Map insertion order follows the durable sequence, including resumed Runs.
   for (const [queryId, event] of queries) {
     const report = event.report;
 
@@ -81,7 +79,6 @@ export function projectThreadUsage(events: ReadonlyArray<ConversationEvent>): Th
     }
 
     if (report.costUsd !== null) {
-      // A reset or zeroed error result cannot erase previously observed spend. Its extent is unknown.
       if (session.costUsd !== null && report.costUsd < session.costUsd) partial = true;
       session.costUsd = Math.max(session.costUsd ?? 0, report.costUsd);
     }

@@ -18,7 +18,6 @@ export function visiblePaneIds(layout: ThreadLayout): ReadonlySet<string> {
   return visible;
 }
 
-/** Collapse the vacated branch but retain the pane and its Session for reopening. */
 export function closePane(layout: ThreadLayout, paneId: string): ThreadLayout {
   if (layout.rootId === paneId) return { ...layout, rootId: null };
   const parent = layout.splits.find((split) => split.first === paneId || split.second === paneId);

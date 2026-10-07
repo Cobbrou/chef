@@ -27,7 +27,6 @@ function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error && Object.hasOwn(cause, "code");
 }
 
-/** Pane chrome must not become a second vertical scroll owner around its content. */
 export async function expectNoPaneScrollAbove(region: Locator, pane: Locator) {
   const boundary = await pane.elementHandle();
 
@@ -55,7 +54,6 @@ export async function expectNoPaneScrollAbove(region: Locator, pane: Locator) {
     .toBe(0);
 }
 
-/** Unlike scrollIntoView, this cannot conceal a composer clipped by an outer pane. */
 export async function expectReachableWithoutScrolling(control: Locator) {
   await expect(control).toBeInViewport();
   await expect
@@ -84,7 +82,6 @@ export async function withDesktop(
   run: (fixture: DesktopFixture) => Promise<void>,
   options: { symlinkDataDirectory?: boolean } = {},
 ): Promise<void> {
-  // Chef reports canonical paths; macOS tmpdir is a symlink into /private.
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-projects-e2e-")));
   const physicalDataDirectory = path.join(directory, "data");
   const dataDirectory = options.symlinkDataDirectory
@@ -155,7 +152,6 @@ export async function withDesktop(
       launch: async (environment = {}) => {
         const env: Record<string, string> = {};
 
-        // Native statuses must never inspect the test runner's credentials or profile routing.
         for (const [key, value] of Object.entries(process.env)) {
           if (
             value !== undefined &&
@@ -169,7 +165,6 @@ export async function withDesktop(
         env.CHEF_DATA_DIR = dataDirectory;
         env.CHEF_HIDE_WINDOW = "1";
         env.CHEF_PROJECTS_DIR = projectsDirectory;
-        // The drawer browses forges on open; keep the user's accounts out of the run.
         env.GH_CONFIG_DIR = path.join(directory, "gh");
         env.GLAB_CONFIG_DIR = path.join(directory, "glab");
         env.HOME = path.join(directory, "home");
@@ -183,7 +178,6 @@ export async function withDesktop(
         env.CLAUDE_SECURESTORAGE_CONFIG_DIR = path.join(directory, "claude-secure-storage");
         env.CODEX_HOME = path.join(directory, "codex");
 
-        // Explicit synthetic overrides can exercise absent and empty native selectors too.
         for (const [key, value] of Object.entries(environment)) {
           if (value === undefined) delete env[key];
           else env[key] = value;
@@ -279,7 +273,6 @@ export async function withDesktop(
               ),
           );
 
-          // CDP clips offscreen Electron screenshots at browser zoom; capture the actual native bitmap.
           const bounds = clip ? await clip.boundingBox() : null;
 
           if (clip && !bounds) throw new Error("Expected a visible screenshot crop");
@@ -312,7 +305,6 @@ export async function withDesktop(
       },
       captureExternalLinks: async (run) => {
         if (!app) throw new Error("Desktop is not running");
-        // Intercept only the OS browser/mail boundary; real anchors still traverse Electron's handler.
         const capture = await app.evaluateHandle(({ shell }) => {
           const urls: string[] = [];
           const original = shell.openExternal;

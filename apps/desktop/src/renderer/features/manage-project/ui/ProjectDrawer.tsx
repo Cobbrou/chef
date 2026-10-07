@@ -34,7 +34,6 @@ export function ProjectDrawer({ project, trigger }: { project?: Project; trigger
         if (details.event.type.startsWith("key")) setInstant(true);
         else if (details.reason === "outside-press") setInstant(false);
 
-        // A fresh session per opening: late replies from a previous draft are ignored.
         current.current = { open: next, session: next ? session + 1 : session };
 
         if (next) setSession(session + 1);
@@ -121,7 +120,6 @@ function ProjectForm({
         : [...items, draft],
     );
 
-    // Name the Project after its first repository until the user types one.
     if (!project && !name.trim() && !selected.has(draft.key))
       setName(draft.label.split("/").at(-1) ?? draft.label);
   }
@@ -148,7 +146,6 @@ function ProjectForm({
         createdProjectId = (await desktop.createProject({ type: "create-project", name, sources }))
           .projectId;
       else {
-        // Rename first so new clones land in the folder named after the new name.
         if (renamed) await desktop.request({ type: "rename-project", projectId: project.id, name });
         if (sources.length > 0)
           await desktop.request({
@@ -235,7 +232,6 @@ function ProjectForm({
           />
           <p id="project-folder" className="flex min-w-0 gap-1 text-xs text-muted-foreground">
             <span className="shrink-0">Clones go to</span>
-            {/* RTL ellipsis keeps the meaningful tail of long paths visible. */}
             <span dir="rtl" title={folder} className="truncate text-left font-mono">
               <bdi>{folder}</bdi>
             </span>

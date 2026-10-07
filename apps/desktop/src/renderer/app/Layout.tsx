@@ -74,12 +74,17 @@ export function Layout() {
       }
     });
 
+    const unsubscribeLogin = desktop.onAgentAccountLogin((login) =>
+      useEnvironmentStore.getState().receiveLogin(login),
+    );
+
     void refresh();
 
     return () => {
       generation.current++;
       unsubscribeSnapshot();
       unsubscribeConnection();
+      unsubscribeLogin();
     };
   }, [refresh]);
 
@@ -102,7 +107,7 @@ export function Layout() {
             id="main-content"
             tabIndex={-1}
             aria-busy={view.status === "loading"}
-            className={`mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border outline-none md:ml-0 ${isNewThread ? "bg-background" : "bg-muted/50"}`}
+            className={`relative mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border outline-none md:ml-0 ${isNewThread ? "bg-background" : "bg-muted/50"}`}
           >
             {view.status === "ready" && connectionLost && (
               <section aria-label="Service connection">

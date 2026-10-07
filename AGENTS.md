@@ -10,6 +10,8 @@
 
 Read the guide matching the change before editing; follow its links only when the change crosses another concern.
 
+**`docs/agents/*.md` are frozen.** NEVER edit, extend, or reformat them — not for features, fixes, refactors, test scenarios, or verification notes. They hold stable technical conventions only, not app behavior; feature behavior belongs in GitHub issues. Only the repository owner changes these guides, on explicit request.
+
 | When working on                                                                    | Read                                        |
 | ---------------------------------------------------------------------------------- | ------------------------------------------- |
 | Module ownership, imports, packages, protocol boundaries, or frontend slices       | [Architecture](docs/agents/architecture.md) |
@@ -26,7 +28,3 @@ Issues and specs live in GitHub Issues for `Romariin/chef-new`. Before reading o
 ### Triage labels
 
 Use the five default triage labels. Before triaging issues, read `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: root `CONTEXT.md` and `docs/adr/`. Before exploring the codebase, read `docs/agents/domain.md`.

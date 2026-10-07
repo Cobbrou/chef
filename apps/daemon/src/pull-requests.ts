@@ -15,11 +15,6 @@ import { execute } from "./tools";
 
 type Result = WorkspacePullRequest["result"];
 
-/**
- * Where the branch is published: a GitHub repository named by a checkout remote and the ref the
- * branch is pushed to there. Pull requests are found from this head, so a pull request into the
- * fork's parent counts and a fork's unrelated branch of the same name never does.
- */
 type Head = { hostname: string; owner: string; name: string; remote: string; ref: string };
 
 const CheckRun = Schema.Struct({
@@ -42,7 +37,6 @@ const Contexts = Schema.Struct({
   nodes: Schema.Array(Schema.Union(CheckRun, StatusContext)),
 });
 
-/** The head commit's checks; GitHub reports a pull request's checks on its last commit. */
 const LastCommit = Schema.Struct({
   nodes: Schema.Array(
     Schema.Struct({
@@ -103,7 +97,6 @@ const GraphQLErrors = Schema.parseJson(
   }),
 );
 
-/** What a failed `execFile` carries besides its exit code. */
 const CommandOutput = Schema.Struct({
   stdout: Schema.optional(Schema.String),
   stderr: Schema.optional(Schema.String),
@@ -121,10 +114,6 @@ const pullRequestFragment = `fragment pullRequest on PullRequest {
   commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { ${contextFields} } } } } }
 }`;
 
-/**
- * Pull requests whose head is this ref, in any repository (a fork's parent included): an open one
- * first, else the newest whatever its state.
- */
 const headQuery = `query($owner: String!, $name: String!, $ref: String!) {
   repository(owner: $owner, name: $name) {
     nameWithOwner
@@ -146,7 +135,6 @@ const checksQuery = `query($id: ID!, $after: String!) {
   }
 }`;
 
-/** Bounds the pages read for one pull request; beyond it the lookup fails rather than truncate. */
 const maxCheckPages = 20;
 
 const failedConclusions: Record<string, true> = {
@@ -158,7 +146,6 @@ const failedConclusions: Record<string, true> = {
   STALE: true,
 };
 
-/** Only https links leave Chef; anything else stays as plain text. */
 const httpsUrl = (url: string | null): string | null =>
   url && URL.canParse(url) && new URL(url).protocol === "https:" ? url : null;
 
@@ -198,7 +185,6 @@ const unavailable = (
   message,
 });
 
-/** Reads `owner/name` from an https, ssh or scp-like remote; credentials in the URL are ignored. */
 function parseGitHubRemote(
   remote: string,
 ): Option.Option<{ hostname: string; owner: string; name: string }> {
@@ -223,7 +209,6 @@ function parseGitHubRemote(
     : Option.none();
 }
 
-/** One Git setting of the checkout; unset, `.` (the local repository) and failures read as none. */
 const gitSetting = (workspacePath: string, key: string) =>
   attempt(() =>
     execute("git", ["-C", workspacePath, "config", "--get", key], {
@@ -236,15 +221,6 @@ const gitSetting = (workspacePath: string, key: string) =>
     Effect.map(Option.filter((value) => value !== "" && value !== ".")),
   );
 
-/**
- * Resolves where `git push` sends the branch, as Git does. The remote is Git's own push remote
- * (`branch.<b>.pushRemote`, `remote.pushDefault`, the upstream remote, else `origin`), and the ref is
- * an explicit `remote.<r>.push` refspec when one maps the branch. Otherwise only
- * `push.default=upstream` pushes to the upstream merge ref, and only to the upstream remote; every
- * other mode publishes the branch under its own name, so a branch tracking `main` never resolves to
- * `main`. A host other than github.com counts only when the Repository was cloned from GitHub (an
- * Enterprise host).
- */
 function branchHead(
   workspacePath: string,
   branch: string,
@@ -296,7 +272,6 @@ function branchHead(
   });
 }
 
-/** Runs one GraphQL query through the installed, already authenticated gh. */
 const graphql = (hostname: string, fields: ReadonlyArray<string>) =>
   attempt(() =>
     execute("gh", ["api", "graphql", "--hostname", hostname, ...fields.flatMap((f) => ["-f", f])], {
@@ -307,7 +282,6 @@ const graphql = (hostname: string, fields: ReadonlyArray<string>) =>
     }),
   ).pipe(Effect.map(({ stdout }) => stdout));
 
-/** Reads every page of the head commit's checks, so a failure past the first page still shows. */
 function allChecks(
   hostname: string,
   node: typeof PullRequestNode.Type,
@@ -330,7 +304,6 @@ function allChecks(
       checks.push(...(contexts?.nodes ?? []));
     }
 
-    // A partial list could hide a failure and read as all passing: say so instead.
     if (contexts?.pageInfo.hasNextPage)
       return yield* Effect.fail(
         new RepositoryError(
@@ -342,7 +315,6 @@ function allChecks(
   });
 }
 
-/** Maps a pull request's own fields; only an https link is accepted. */
 function pullRequestMetadata(
   node: Omit<typeof PullRequestNode.Type, "commits">,
   checks: ReadonlyArray<PullRequestCheck>,
@@ -367,7 +339,6 @@ function pullRequestMetadata(
   });
 }
 
-/** Classifies a gh failure from its exit code and GitHub's typed errors, never its raw text. */
 function failureKind(
   cause: unknown,
 ): "missing-cli" | "sign-in" | "not-found" | "exists" | "failed" {
@@ -390,10 +361,6 @@ function failureKind(
     : "failed";
 }
 
-/**
- * Asks gh for the pull request of the published head. Chef never reads or stores gh credentials,
- * and gh's raw output never reaches the interface.
- */
 function lookup(head: Head): Effect.Effect<Result> {
   const repository = `${head.owner}/${head.name}`;
 
@@ -413,8 +380,6 @@ function lookup(head: Head): Effect.Effect<Result> {
           Effect.map((pullRequest): Result => ({ status: "found", pullRequest })),
         );
 
-      // A pull request would go to the fork's parent, else to this repository: the same rule
-      // `createPullRequest` applies.
       const base = data.repository.parent ?? data.repository;
 
       return Effect.succeed<Result>({
@@ -460,16 +425,10 @@ function lookup(head: Head): Effect.Effect<Result> {
   );
 }
 
-/** A workspace's live branch and where it is published, or the state that stops a lookup. */
 type ResolvedWorkspace =
   | { kind: "published"; branch: string; head: Head }
   | { kind: "stopped"; branch: string | null; result: Result };
 
-/**
- * Reads the workspace's current branch and its published head. A redirected workspace (moved, or a
- * symlink to another checkout) is never read as this Thread's branch, as `refresh-thread` and
- * terminals already refuse.
- */
 function resolveWorkspace(
   { workspacePath, branch: storedBranch }: Thread["workspaces"][number],
   repository: Repository | undefined,
@@ -514,7 +473,6 @@ function resolveWorkspace(
   });
 }
 
-/** Reads each workspace's current branch, then its pull request; one failure never hides the others. */
 export function threadPullRequests(
   thread: Thread,
   repositories: ReadonlyArray<Repository>,
@@ -584,25 +542,14 @@ const repositoryQuery = `query($owner: String!, $name: String!) {
   }
 }`;
 
-/**
- * Returns the created pull request's own fields only: its checks load with the next lookup, so a
- * failing checks request can never hide a pull request GitHub has already created.
- */
 const createMutation = `mutation($repositoryId: ID!, $baseRefName: String!, $headRefName: String!, $headRepositoryId: ID, $title: String!, $body: String!) {
   createPullRequest(input: { repositoryId: $repositoryId, baseRefName: $baseRefName, headRefName: $headRefName, headRepositoryId: $headRepositoryId, title: $title, body: $body }) {
     pullRequest { id number title url state isDraft }
   }
 }`;
 
-/** Workspaces with a creation in flight; a second request never creates a duplicate. */
 const creating = new Set<string>();
 
-/**
- * Creates the pull request of a Thread workspace's branch. The base is the head repository's parent
- * when it is a fork, else the head repository itself, on its default branch. gh is asked first, so
- * a missing sign-in fails before anything is pushed; the branch is then pushed to its published
- * head with the user's own Git credentials, without force and without changing Git settings.
- */
 export function createPullRequest(
   thread: Thread,
   repositories: ReadonlyArray<Repository>,
@@ -631,7 +578,6 @@ export function createPullRequest(
     throw new RepositoryError("This pull request is already being created.", "repository");
 
   creating.add(key);
-  // Named in the sign-in recovery once the published head is known.
   let hostname = "github.com";
 
   return runPromise(
@@ -676,7 +622,6 @@ export function createPullRequest(
           new RepositoryError("The base repository has no default branch to target.", "repository"),
         );
 
-      // Publishing the default branch onto itself would update it, then fail as a pull request.
       if (!repository.parent && head.ref === `refs/heads/${baseRefName}`)
         return yield* Effect.fail(
           new RepositoryError(

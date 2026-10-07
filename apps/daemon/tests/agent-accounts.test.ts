@@ -22,6 +22,15 @@ import { attempt, runPromise } from "../src/errors";
 
 const StoredSnapshot = Snapshot.pipe(Schema.omit("projectsDirectory"));
 
+const defaultSettings = (accounts: ReadonlyArray<AgentAccount>) =>
+  accounts.map((account) => ({
+    agentAccountId: account.id,
+    binaryPath: null,
+    launchArguments: [],
+    autoCompactWindow: null,
+    models: [],
+  }));
+
 const Replay = Schema.Struct({
   events: Schema.Array(ConversationEvent),
   cursor: Schema.Int,
@@ -186,7 +195,7 @@ describe("persisted native default agent accounts", () => {
     const { seeded, initial } = proof;
     const claude = initial.agentAccounts.find((account) => account.harnessId === "claude")!;
 
-    expect(proof.userVersion).toBe(2);
+    expect(proof.userVersion).toBe(3);
     expect(
       initial.agentAccounts.map((account) => [account.harnessId, account.configDirectory]),
     ).toEqual([
@@ -287,7 +296,11 @@ describe("additional isolated Claude account persistence", () => {
     expect(creations).toEqual([true, true, true]);
     expect(created.agentAccounts.toSorted(byId)).toEqual(expectedAccounts.toSorted(byId));
 
-    expect(created).toEqual({ ...initial, agentAccounts: created.agentAccounts });
+    expect(created).toEqual({
+      ...initial,
+      agentAccounts: created.agentAccounts,
+      agentAccountSettings: defaultSettings(created.agentAccounts),
+    });
   });
 
   test("default and extra account names can be trimmed and renamed without changing identity or configuration", () => {
@@ -305,7 +318,11 @@ describe("additional isolated Claude account persistence", () => {
         name: account.harnessId === "claude" ? "Personal Claude" : "Personal Codex",
       });
 
-    expect(renamed).toEqual({ ...created, agentAccounts: renamed.agentAccounts });
+    expect(renamed).toEqual({
+      ...created,
+      agentAccounts: renamed.agentAccounts,
+      agentAccountSettings: defaultSettings(renamed.agentAccounts),
+    });
   });
 
   test("duplicate and unknown mutations return false, invalid shapes reject, and storage failures are not hidden", () => {
@@ -339,6 +356,9 @@ describe("additional isolated Claude account persistence", () => {
     expect(afterRemoval).toEqual({
       ...beforeGuards,
       agentAccounts: beforeGuards.agentAccounts.filter((account) => account.id !== unused.id),
+      agentAccountSettings: beforeGuards.agentAccountSettings.filter(
+        (settings) => settings.agentAccountId !== unused.id,
+      ),
     });
 
     expect(proof.crud.removedFileContents).toBe(proof.crud.profileContents);
@@ -393,7 +413,7 @@ describe("additional isolated Claude account persistence", () => {
   test("reopening preserves CRUD rows and immutable associations without changing schema version or native history", () => {
     const crud = proof.crud;
 
-    expect(crud.userVersion).toBe(2);
+    expect(crud.userVersion).toBe(3);
     expect(crud.reopened).toEqual(crud.final);
     expect(crud.reopenedNativeSession).toEqual(crud.nativeSession);
     expect(crud.reopenedHistory).toEqual(crud.history);

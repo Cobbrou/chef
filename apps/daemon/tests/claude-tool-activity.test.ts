@@ -242,7 +242,6 @@ describe("Claude tool activity through the official SDK and controlled CLI", () 
             ),
             progress("native", "Write", "native-parent"),
             toolResult("native", false, "native-parent"),
-            // Even a matching id inside a child carrier may not finish the primary call.
             toolResult("primary", true, "native-parent"),
             { ...toolResult("primary", true), isReplay: true },
             { ...toolResult("primary"), tool_use_result: { detachedToolCall: true } },
@@ -575,7 +574,6 @@ describe("Claude tool activity through the official SDK and controlled CLI", () 
             decision,
             steps: [
               startMessage("msg-approval"),
-              // Permission callbacks can arrive before the SDK iterator yields a streamed tool start.
               {
                 type: "control_request",
                 request_id: "control-request-not-call-id",

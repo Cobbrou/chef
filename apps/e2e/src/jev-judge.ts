@@ -1,13 +1,6 @@
 import { noul, TypeSafeClient } from "@typesafe-ai/sdk";
 import type { StepExecutor } from "e2e";
 
-/**
- * Judges `agent.assert` with TypeSafe's Jev: the redacted screen text is the state and the
- * assertion one Noul question. Jev cannot drive the app, so `act` is refused; route those
- * steps to the default agent. Reads `TYPESAFE_API_KEY` on the first judgment.
- */
-
-// Between these bounds Jev is not sure enough either way, which e2e reports as inconclusive.
 const holds = 0.8;
 const fails = 0.2;
 
@@ -17,7 +10,6 @@ export function jevJudge(): StepExecutor {
   return {
     name: "jev",
     version: "1",
-    // Assertions are never cached; `off` keeps a stray act from replaying another agent's trace.
     cache: "off",
     async runStep(ctx) {
       if (ctx.step.kind !== "assert") {

@@ -10,16 +10,19 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
+import { createConnection } from "node:net";
 import path from "node:path";
 
-import { ConversationEvent, ThreadLayout } from "@chef/domain";
-import type { Command, Reply } from "@chef/protocol";
+import { ConversationEvent, ThreadLayout, type AgentAccount } from "@chef/domain";
+import { decodeResponse, type Command, type Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
-import { Schema } from "effect";
-import type { Page } from "playwright";
+import { Effect, Schema } from "effect";
+import type { Locator, Page } from "playwright";
+import WebSocket from "ws";
 
 import { installClaudeFixture } from "./claude-fixture";
 import { expectReachableWithoutScrolling, withDesktop } from "./desktop-fixture";
+import { runEffect } from "./effect-runner";
 
 const LegacySeed = Schema.Struct({
   claudeThreadId: Schema.UUID,
@@ -39,6 +42,19 @@ const NativeSessions = Schema.Array(
 
 const MissingFile = Schema.Struct({ code: Schema.Literal("ENOENT") });
 
+async function withCleanup<A>(body: () => Promise<A>, cleanup: () => Promise<void>) {
+  return runEffect(Effect.promise(body).pipe(Effect.ensuring(Effect.promise(cleanup))));
+}
+
+async function waitingPid(file: string) {
+  return runEffect(
+    Effect.tryPromise({ try: () => readFile(file, "utf8"), catch: (cause) => cause }).pipe(
+      Effect.map(Number),
+      Effect.catchIf(Schema.is(MissingFile), () => Effect.succeed(0)),
+    ),
+  );
+}
+
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
@@ -50,11 +66,101 @@ async function snapshot(window: Page) {
   return reply.snapshot;
 }
 
+async function otherClientRequest(dataDirectory: string, command: Command): Promise<Reply> {
+  const client = new WebSocket("ws://localhost/", {
+    createConnection: () => createConnection(path.join(dataDirectory, "daemon.sock")),
+  });
+
+  const id = randomUUID();
+
+  return withCleanup(
+    () =>
+      new Promise<Reply>((resolve, reject) => {
+        const deadline = AbortSignal.timeout(10_000);
+        const abort = () => reject(new Error("Timed out waiting for the owned daemon"));
+        deadline.addEventListener("abort", abort, { once: true });
+        client.once("error", reject);
+        client.once("close", () => {
+          deadline.removeEventListener("abort", abort);
+          reject(new Error("Daemon closed before its response"));
+        });
+
+        client.on("message", (bytes) =>
+          Effect.try({
+            try: () => decodeResponse(JSON.parse(bytes.toString())),
+            catch: (cause) => cause,
+          }).pipe(
+            Effect.match({
+              onFailure: reject,
+              onSuccess: (reply) => {
+                if (
+                  reply.type !== "terminal-event" &&
+                  reply.type !== "snapshot-changed" &&
+                  reply.type !== "conversation-event" &&
+                  reply.type !== "agent-account-login-changed" &&
+                  reply.id === id
+                ) {
+                  deadline.removeEventListener("abort", abort);
+                  resolve(reply);
+                }
+              },
+            }),
+            Effect.runSync,
+          ),
+        );
+
+        client.once("open", () => client.send(JSON.stringify({ id, command })));
+      }),
+    async () => client.terminate(),
+  );
+}
+
 async function accountStatus(window: Page, id: string) {
   const reply = await request(window, { type: "agent-account-status", agentAccountId: id });
 
   if (reply.type !== "agent-account-status") throw new Error("Expected native account status");
   return reply.status;
+}
+
+async function accountUsage(window: Page, id: string) {
+  const reply = await request(window, { type: "agent-account-usage", agentAccountId: id });
+
+  if (reply.type !== "agent-account-usage") throw new Error("Expected native subscription usage");
+  return reply.usage;
+}
+
+const fixtureSignInPage = "https://claude.example.invalid/oauth/authorize?code=true&fixture=1";
+
+async function signInWithCode(scope: Page | Locator) {
+  await scope.getByRole("button", { name: "Sign in with Claude", exact: true }).click();
+
+  await expect(
+    scope.getByRole("status").filter({ hasText: "Waiting for the browser sign-in…" }),
+  ).toBeVisible();
+
+  await expect(scope.getByRole("button", { name: "Cancel sign-in", exact: true })).toBeFocused();
+
+  await scope.getByRole("button", { name: "Browser didn’t open?", exact: true }).click();
+
+  await expect(
+    scope.getByRole("link", { name: "Open the Claude sign-in page", exact: true }),
+  ).toHaveAttribute("href", fixtureSignInPage);
+
+  await scope.getByLabel("Authentication code", { exact: true }).fill("fixture-code");
+  await scope.getByRole("button", { name: "Submit code", exact: true }).click();
+}
+
+async function signInNatively(window: Page, id: string) {
+  const started = await request(window, { type: "start-agent-account-login", agentAccountId: id });
+
+  if (started.type !== "agent-account-login") throw new Error("Expected a native sign-in");
+  await request(window, {
+    type: "submit-agent-account-login-code",
+    agentAccountId: id,
+    code: "fixture-code",
+  });
+
+  await expect.poll(async () => (await accountStatus(window, id)).authKind).toBe("subscription");
 }
 
 async function settledHistory(
@@ -127,7 +233,7 @@ async function closeChat(window: Page) {
   await expect(window.getByRole("region", { name: "Chat pane", exact: true })).toHaveCount(0);
 }
 
-test("copied native login connects only its default profile, then account selection starts a Thread with a durable header link", async () => {
+test("browser sign-in connects only its default profile, then account selection starts a Thread with a durable header link", async () => {
   test.skip(
     process.platform === "win32",
     "Controlled native Claude transport uses POSIX executable",
@@ -159,13 +265,9 @@ test("copied native login connects only its default profile, then account select
     const window = await desktop.launch({ ...environment, ...profile });
     const initial = await snapshot(window);
 
-    expect(initial.agentAccounts).toHaveLength(2);
-
     const claude = initial.agentAccounts.find((account) => account.harnessId === "claude")!;
     const codex = initial.agentAccounts.find((account) => account.harnessId === "codex")!;
 
-    expect(claude.configDirectory).toBeNull();
-    expect(codex.configDirectory).toBeNull();
     expect(await accountStatus(window, claude.id)).toMatchObject({
       available: true,
       authentication: "required",
@@ -179,7 +281,7 @@ test("copied native login connects only its default profile, then account select
 
     if (created.type !== "project-created") throw new Error("Expected real Project");
     await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const selector = window.getByRole("combobox", { name: "Agent account", exact: true });
+    const selector = window.getByRole("combobox", { name: "Provider", exact: true });
 
     await expect(selector).toBeEnabled();
     await expect(selector).toContainText(`${claude.name} · Claude Code`);
@@ -192,22 +294,21 @@ test("copied native login connects only its default profile, then account select
 
     await expect(selector).toContainText(claude.name);
 
-    // A historical harness-only payload must not reserve a Thread.
-    const rejected = await window.evaluate(async (projectId) => {
-      try {
-        return await globalThis.window.chef.request({
-          type: "start-conversation",
-          projectId,
-          // @ts-expect-error Deliberately invalid historical payload exercises native request rejection.
-          harnessId: "claude",
-          mode: "worktree",
-          prompt: "Historical payload",
-          repositoryIds: [],
-        });
-      } catch {
-        return null;
-      }
-    }, created.projectId);
+    const rejected = await window.evaluate(
+      async (projectId) =>
+        globalThis.window.chef
+          .request({
+            type: "start-conversation",
+            projectId,
+            // @ts-expect-error Deliberately invalid historical payload exercises native request rejection.
+            harnessId: "claude",
+            mode: "worktree",
+            prompt: "Historical payload",
+            repositoryIds: [],
+          })
+          .catch(() => null),
+      created.projectId,
+    );
 
     expect(rejected === null || rejected.type === "error").toBe(true);
 
@@ -225,30 +326,20 @@ test("copied native login connects only its default profile, then account select
       location.hash = "/settings/accounts";
     });
 
-    const login = window.getByRole("textbox", {
-      name: `Login command for ${claude.name}`,
-      exact: true,
-    });
+    await window
+      .getByRole("button", { name: `Account details for ${claude.name}`, exact: true })
+      .click();
 
-    await expect(login).toHaveAttribute("readonly", "");
+    await signInWithCode(window);
 
-    await login.focus();
+    await expect(
+      window.getByRole("button", { name: `Account details for ${claude.name}`, exact: true }),
+    ).toContainText("Connected as fixture-native@example.invalid");
 
-    await expect(login).toBeFocused();
-
-    const selectedCommand = await login.evaluate((element: HTMLInputElement) =>
-      element.value.slice(element.selectionStart ?? 0, element.selectionEnd ?? 0),
-    );
-
-    expect(selectedCommand).toBe(await login.inputValue());
-
-    // Only the owned controlled CLI is invoked: its login changes persistent synthetic
-    // connection state, with no OAuth. A differently configured caller must connect A,
-    // not B; absent, empty and quoted selectors matter to that actual state namespace.
-    execFileSync("/bin/sh", ["-c", selectedCommand], {
-      env: { ...nativeEnvironment, ...otherProfile },
-      encoding: "utf8",
-      timeout: 10_000,
+    expect(await accountStatus(window, claude.id)).toMatchObject({
+      available: true,
+      authentication: "ready",
+      authKind: "subscription",
     });
 
     expect(
@@ -259,14 +350,6 @@ test("copied native login connects only its default profile, then account select
         }),
       ),
     ).toMatchObject({ loggedIn: false });
-
-    await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
-
-    expect(await accountStatus(window, claude.id)).toMatchObject({
-      available: true,
-      authentication: "ready",
-      authKind: "subscription",
-    });
 
     await window.getByRole("link", { name: "Exit settings", exact: true }).focus();
     await window.keyboard.press("Enter");
@@ -287,7 +370,7 @@ test("copied native login connects only its default profile, then account select
     expect(thread.harnessId).toBe("claude");
 
     const accountLink = window.getByRole("link", {
-      name: `Agent account: ${claude.name} · Claude Code`,
+      name: `Provider: ${claude.name} · Claude Code`,
       exact: true,
     });
 
@@ -298,9 +381,7 @@ test("copied native login connects only its default profile, then account select
     const threadRoute = await window.evaluate(() => location.hash);
     await accountLink.click();
 
-    await expect(
-      window.getByRole("heading", { name: "Agent accounts", exact: true }),
-    ).toBeVisible();
+    await expect(window.getByRole("heading", { name: "Provider", exact: true })).toBeVisible();
 
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
 
@@ -313,18 +394,24 @@ test("copied native login connects only its default profile, then account select
         .getByRole("button", { name: theme, exact: true })
         .click();
 
-      await window.getByRole("link", { name: "Agent accounts", exact: true }).click();
+      await window.getByRole("link", { name: "Provider", exact: true }).click();
       await desktop.resize(1280, 900, 2);
-      const refresh = window.getByRole("button", { name: "Refresh accounts", exact: true });
+      const refresh = window.getByRole("button", { name: "Refresh providers", exact: true });
       await refresh.focus();
       await expectReachableWithoutScrolling(refresh);
       await desktop.screenshot(
         test.info().outputPath(`agent-accounts-status-${theme.toLowerCase()}-200-percent.png`),
       );
 
-      await login.scrollIntoViewIfNeeded();
+      await window
+        .getByRole("button", { name: `Account details for ${claude.name}`, exact: true })
+        .click();
 
-      await expect(login).toBeInViewport();
+      const rename = window.getByRole("button", { name: `Rename ${claude.name}`, exact: true });
+
+      await rename.scrollIntoViewIfNeeded();
+
+      await expect(rename).toBeInViewport();
 
       await desktop.screenshot(
         test.info().outputPath(`agent-accounts-settings-${theme.toLowerCase()}-200-percent.png`),
@@ -349,9 +436,7 @@ test("copied native login connects only its default profile, then account select
 
     await window.keyboard.press("Enter");
 
-    await expect(
-      window.getByRole("heading", { name: "Agent accounts", exact: true }),
-    ).toBeVisible();
+    await expect(window.getByRole("heading", { name: "Provider", exact: true })).toBeVisible();
 
     expect(await accountStatus(window, codex.id)).toMatchObject({ available: false });
   });
@@ -413,7 +498,6 @@ test("migrated Claude Thread recalls old native memory only in its original prof
       ),
     );
 
-    // Old memory is seeded into a native session, not copied into the continuation prompt.
     execFileSync(
       executable,
       ["--fixture-seed-session", seeded.nativeSessionId, seeded.cwd, seeded.marker],
@@ -462,7 +546,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
 
     await expect(
       window.getByRole("link", {
-        name: `Agent account: ${claude.name} · Claude Code`,
+        name: `Provider: ${claude.name} · Claude Code`,
         exact: true,
       }),
     ).toBeVisible();
@@ -520,7 +604,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
 
     await openThread(window, seeded.terminalThreadId);
 
-    await expect(window.getByRole("link", { name: /^Agent account:/ })).toHaveCount(0);
+    await expect(window.getByRole("link", { name: /^Provider:/ })).toHaveCount(0);
 
     await desktop.close();
     await desktop.stopDaemon();
@@ -545,7 +629,6 @@ test("migrated Claude Thread recalls old native memory only in its original prof
     await openThread(window, legacy.id);
     await recall(window);
 
-    // B is connected, but cannot silently replace A's native conversation.
     await desktop.close();
     await desktop.stopDaemon();
     window = await desktop.launch({ ...environment, ...otherProfile });
@@ -604,12 +687,14 @@ test("native probe failure stays unverified and installed sign-in recovery prese
       location.hash = "/settings/accounts";
     });
 
-    const login = window.getByRole("textbox", {
-      name: `Login command for ${claude.name}`,
-      exact: true,
-    });
+    await window
+      .getByRole("button", { name: `Account details for ${claude.name}`, exact: true })
+      .click();
 
-    await expect(login).toBeVisible();
+    await expect(
+      window.getByRole("button", { name: "Sign in with Claude", exact: true }),
+    ).toBeVisible();
+
     expect(await accountStatus(window, claude.id)).toMatchObject({
       available: true,
       authentication: "unknown",
@@ -617,11 +702,8 @@ test("native probe failure stays unverified and installed sign-in recovery prese
       identity: null,
     });
 
-    await expect(window.getByText(/Native authentication unverified/)).toBeVisible();
-
-    // A failed native command must not become ready just because an environment key exists.
     await unlink(authFile);
-    await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
     expect(await accountStatus(window, claude.id)).toMatchObject({
       authentication: "unknown",
@@ -629,12 +711,14 @@ test("native probe failure stays unverified and installed sign-in recovery prese
       identity: null,
     });
 
-    await expect(window.getByText(/Native authentication unverified/)).toBeVisible();
-
     await writeFile(authFile, JSON.stringify({ loggedIn: false }));
-    await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
-    await expect(window.getByText(/Native authentication required/)).toBeVisible();
+    expect(await accountStatus(window, claude.id)).toMatchObject({
+      authentication: "required",
+      authKind: "api-key",
+      identity: null,
+    });
 
     const created = await request(window, {
       type: "create-project",
@@ -645,7 +729,7 @@ test("native probe failure stays unverified and installed sign-in recovery prese
     if (created.type !== "project-created") throw new Error("Expected recovery Project");
     await window.getByRole("link", { name: "Exit settings", exact: true }).focus();
     await window.keyboard.press("Enter");
-    const selector = window.getByRole("combobox", { name: "Agent account", exact: true });
+    const selector = window.getByRole("combobox", { name: "Provider", exact: true });
 
     await expect(selector).toBeEnabled();
     await expect(selector).toContainText(claude.name);
@@ -668,7 +752,7 @@ test("native probe failure stays unverified and installed sign-in recovery prese
       }),
     );
 
-    await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
     expect(await accountStatus(window, claude.id)).toMatchObject({
       authentication: "ready",
@@ -677,7 +761,7 @@ test("native probe failure stays unverified and installed sign-in recovery prese
     });
 
     await expect(selector).toContainText(claude.name);
-    await expect(window.getByText(/API billing applies/).first()).toBeVisible();
+    await expect(window.getByText(/API billing/).first()).toBeVisible();
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveValue(
       "Keep this draft while signing in",
     );
@@ -708,54 +792,47 @@ test("a ready default Claude account starts while another native account probe i
     const gate = path.join(desktop.directory, "other-account-probe");
     window = await desktop.launch({ ...environment, CHEF_FIXTURE_CODEX_GATE: gate });
 
-    try {
-      let probePid = 0;
+    await withCleanup(
+      async () => {
+        let probePid = 0;
 
-      await expect
-        .poll(async () => {
-          try {
-            probePid = Number(await readFile(`${gate}.waiting`, "utf8"));
+        await expect
+          .poll(async () => {
+            probePid = await waitingPid(`${gate}.waiting`);
 
             return probePid;
-          } catch (cause) {
-            if (!Schema.is(MissingFile)(cause)) throw cause;
+          })
+          .toBeGreaterThan(0);
 
-            return 0;
-          }
-        })
-        .toBeGreaterThan(0);
+        const claude = (await snapshot(window)).agentAccounts.find(
+          (account) => account.harnessId === "claude",
+        )!;
 
-      const claude = (await snapshot(window)).agentAccounts.find(
-        (account) => account.harnessId === "claude",
-      )!;
+        const selector = window.getByRole("combobox", { name: "Provider", exact: true });
 
-      const selector = window.getByRole("combobox", { name: "Agent account", exact: true });
+        await expect(selector).toBeEnabled();
+        await expect(selector).toContainText(claude.name);
 
-      await expect(selector).toBeEnabled();
-      await expect(selector).toContainText(claude.name);
+        process.kill(probePid, 0);
+        await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
+        await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
-      process.kill(probePid, 0);
-      await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
-      await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+        await expect
+          .poll(async () => (await snapshot(window)).threads[0]?.agentAccountId)
+          .toBe(claude.id);
 
-      await expect
-        .poll(async () => (await snapshot(window)).threads[0]?.agentAccountId)
-        .toBe(claude.id);
+        const started = (await snapshot(window)).threads[0]!;
 
-      const started = (await snapshot(window)).threads[0]!;
+        await expect(
+          window.getByRole("article", { name: "claude message", exact: true }),
+        ).toContainText("Fixture streamed reply.");
 
-      await expect(
-        window.getByRole("article", { name: "claude message", exact: true }),
-      ).toContainText("Fixture streamed reply.");
-
-      await settledHistory(window, started.id);
-      // Preparation and the actual response complete while the unrelated CLI remains gated.
-      process.kill(probePid, 0);
-      await writeFile(gate, "");
-    } finally {
-      // Release owned CLI watchers before withDesktop stops the daemon, even on failure.
-      await writeFile(gate, "");
-    }
+        await settledHistory(window, started.id);
+        process.kill(probePid, 0);
+        await writeFile(gate, "");
+      },
+      () => writeFile(gate, ""),
+    );
   });
 });
 
@@ -799,37 +876,173 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       location.hash = "/settings/accounts";
     });
 
-    const createName = window.getByRole("textbox", { name: "Account name", exact: true });
-    const create = async (name: string) => {
+    const addAccount = window.getByRole("button", { name: "Add Provider", exact: true });
+    const addDialog = window.getByRole("dialog", { name: "Add Provider", exact: true });
+    const createName = addDialog.getByRole("textbox", { name: "Account name", exact: true });
+    const compactAccounts = (await snapshot(window)).agentAccounts;
+
+    await expect(createName).toBeHidden();
+
+    for (const account of compactAccounts) {
+      await expect(
+        window.getByRole("button", { name: `Account details for ${account.name}`, exact: true }),
+      ).toHaveAttribute("aria-expanded", "false");
+
+      await expect(
+        window.getByRole("button", { name: "Sign in with Claude", exact: true }),
+      ).toBeHidden();
+
+      await expect(
+        window.getByRole("button", { name: `Rename ${account.name}`, exact: true }),
+      ).toBeHidden();
+    }
+
+    const managedAccount = compactAccounts.find((account) => account.harnessId === "claude")!;
+    const manageDefault = window.getByRole("button", {
+      name: `Account details for ${managedAccount.name}`,
+      exact: true,
+    });
+
+    const renameDefault = window.getByRole("button", {
+      name: `Rename ${managedAccount.name}`,
+      exact: true,
+    });
+
+    await manageDefault.focus();
+    await manageDefault.press("Space");
+
+    await expect(manageDefault).toHaveAttribute("aria-expanded", "true");
+    await expect(manageDefault).toBeFocused();
+    await expect(renameDefault).toBeVisible();
+    await expect(
+      window.getByRole("button", { name: "Sign in with Claude", exact: true }),
+    ).toBeHidden();
+
+    await window.keyboard.press("Tab");
+
+    await expect(
+      window.getByRole("switch", { name: `Use ${managedAccount.name}`, exact: true }),
+    ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
+    await expect(renameDefault).toBeFocused();
+
+    await manageDefault.focus();
+
+    await manageDefault.press("Enter");
+
+    await expect(manageDefault).toHaveAttribute("aria-expanded", "false");
+    await expect(manageDefault).toBeFocused();
+    await expect(renameDefault).toBeHidden();
+
+    for (const close of ["Escape", "Close", "Cancel"] as const) {
+      await test.step(`Add Provider closes with ${close} without creating a profile`, async () => {
+        await addAccount.focus();
+        await addAccount.press("Enter");
+
+        await expect(addDialog).toBeVisible();
+
+        const providers = addDialog.getByRole("radiogroup", { name: "Provider", exact: true });
+
+        await expect(providers.getByRole("radio", { name: /Codex/ })).toBeDisabled();
+
+        await providers.getByRole("radio", { name: /Claude Code/ }).press("Space");
+
+        for (let tab = 0; tab < 8; tab++) {
+          await window.keyboard.press("Tab");
+
+          await expect
+            .poll(() => addDialog.evaluate((element) => element.contains(document.activeElement)))
+            .toBe(true);
+        }
+
+        if (close === "Cancel") {
+          await addDialog.getByRole("button", { name: "Continue", exact: true }).press("Enter");
+
+          await expect(createName).toBeFocused();
+
+          await createName.fill("Cancelled profile");
+          await addDialog.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+        } else if (close === "Close") {
+          await addDialog.getByRole("button", { name: "Close", exact: true }).press("Enter");
+        } else {
+          await window.keyboard.press("Escape");
+        }
+
+        await expect(addDialog).toBeHidden();
+        await expect(addAccount).toBeFocused();
+        await expect(manageDefault).toHaveAttribute("aria-expanded", "false");
+        expect((await snapshot(window)).agentAccounts).toEqual(compactAccounts);
+      });
+    }
+
+    const acquiredProfiles = async () =>
+      (await readdir(path.join(desktop.dataDirectory, "agent-accounts")).catch(() => [])).sort();
+
+    const create = async (name: string, completion: "Escape" | "Sign in") => {
+      if (!(await addDialog.isVisible())) {
+        await addAccount.focus();
+        await addAccount.press("Enter");
+        await addDialog.getByRole("radio", { name: /Claude Code/ }).press("Space");
+        await addDialog.getByRole("button", { name: "Continue", exact: true }).press("Enter");
+      }
+
+      await expect(createName).toBeFocused();
+
+      const registered = (await snapshot(window)).agentAccounts;
+      const acquired = await acquiredProfiles();
       await createName.fill(name);
       await createName.press("Enter");
+      const signIn = addDialog.getByRole("button", { name: "Sign in with Claude", exact: true });
 
-      await expect
-        .poll(
-          async () =>
-            (await snapshot(window)).agentAccounts.find((account) => account.name === name)?.id,
-        )
-        .toBeTruthy();
+      await expect(signIn).toBeFocused();
+      expect((await snapshot(window)).agentAccounts).toEqual(registered);
 
-      await expect(createName).toBeEnabled();
-      await expect(createName).toHaveValue("");
-      await expect(createName).toBeFocused();
+      if (completion === "Escape") {
+        await signIn.press("Enter");
+
+        await expect(
+          addDialog.getByRole("button", { name: "Cancel sign-in", exact: true }),
+        ).toBeFocused();
+
+        await window.keyboard.press("Escape");
+
+        await expect(addDialog).toBeHidden();
+        await expect(addAccount).toBeFocused();
+        await expect.poll(acquiredProfiles).toEqual(acquired);
+        expect((await snapshot(window)).agentAccounts).toEqual(registered);
+
+        return undefined;
+      }
+
+      await signInWithCode(addDialog);
+
+      await expect(addDialog).toBeHidden();
+      await expect(addAccount).toBeFocused();
+
+      const details = window.getByRole("button", {
+        name: `Account details for ${name}`,
+        exact: true,
+      });
+
+      await expect(details).toHaveAttribute("aria-expanded", "true");
+      await expect(details).toContainText("Connected as fixture-native@example.invalid");
 
       return (await snapshot(window)).agentAccounts.find((account) => account.name === name)!;
     };
 
-    const a = await create("Claude A");
-    const b = await create("Claude B");
+    await create("Abandoned profile", "Escape");
+    const a = (await create("Claude A", "Sign in"))!;
+    const b = (await create("Claude B", "Sign in"))!;
 
-    expect(await accountStatus(window, a.id)).toMatchObject({
-      available: true,
-      authentication: "required",
-    });
-
-    expect(await accountStatus(window, b.id)).toMatchObject({
-      available: true,
-      authentication: "required",
-    });
+    for (const account of [a, b])
+      expect(await accountStatus(window, account.id)).toMatchObject({
+        available: true,
+        authentication: "ready",
+        authKind: "subscription",
+        identity: "fixture-native@example.invalid",
+      });
 
     const nativeDefault = (await snapshot(window)).agentAccounts.find(
       (account) => account.harnessId === "claude" && account.configDirectory === null,
@@ -840,14 +1053,19 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       authKind: "api-key",
     });
 
+    await addAccount.focus();
+    await addAccount.press("Enter");
+    await addDialog.getByRole("radio", { name: /Claude Code/ }).press("Space");
+    await addDialog.getByRole("button", { name: "Continue", exact: true }).press("Enter");
+
     await createName.fill(a.name);
     await createName.press("Enter");
 
-    await expect(window.getByRole("alert")).toBeVisible();
+    await expect(addDialog.getByRole("alert")).toBeVisible();
     await expect(createName).toHaveValue(a.name);
     await expect(createName).toBeFocused();
 
-    const unused = await create("Unused profile");
+    const unused = (await create("Unused profile", "Sign in"))!;
 
     await expect(
       window.getByRole("button", { name: `Rename ${unused.name}`, exact: true }),
@@ -877,6 +1095,30 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
 
     await expect(renameName).toBeFocused();
 
+    await renameName.fill("Collapsed rename");
+    const manageUnused = window.getByRole("button", {
+      name: `Account details for ${unused.name}`,
+      exact: true,
+    });
+
+    await manageUnused.focus();
+    await manageUnused.press("Enter");
+
+    await expect(manageUnused).toHaveAttribute("aria-expanded", "false");
+    await expect(renameName).toBeHidden();
+    await expect(manageUnused).toBeFocused();
+
+    await manageUnused.press("Space");
+
+    await expect(manageUnused).toHaveAttribute("aria-expanded", "true");
+    await expect(renameName).toBeHidden();
+
+    await window.getByRole("button", { name: `Rename ${unused.name}`, exact: true }).focus();
+    await window.keyboard.press("Enter");
+
+    await expect(renameName).toBeFocused();
+    await expect(renameName).toHaveValue(unused.name);
+
     await renameName.fill("Unused renamed");
     await renameName.press("Enter");
 
@@ -887,6 +1129,10 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       )
       .toBe("Unused renamed");
 
+    await expect(
+      window.getByRole("button", { name: "Rename Unused renamed", exact: true }),
+    ).toBeFocused();
+
     expect(
       (await snapshot(window)).agentAccounts.find((account) => account.id === unused.id)
         ?.configDirectory,
@@ -895,10 +1141,31 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     const preservedNativeFile = path.join(unused.configDirectory!, "owned-native-state.txt");
     const preservedNativeContents = `NATIVE_${randomUUID()}`;
     await writeFile(preservedNativeFile, preservedNativeContents);
-    await window.getByRole("button", { name: "Remove Unused renamed", exact: true }).focus();
+    const removeUnused = window.getByRole("button", {
+      name: "Remove Unused renamed",
+      exact: true,
+    });
+
+    const confirmRemoval = window.getByRole("button", { name: "Confirm removal", exact: true });
+    await removeUnused.focus();
+    await removeUnused.press("Enter");
+
+    await expect(confirmRemoval).toBeFocused();
+
+    await window.getByRole("button", { name: "Cancel removal", exact: true }).focus();
     await window.keyboard.press("Enter");
-    await window.getByRole("button", { name: "Confirm removal", exact: true }).focus();
-    await window.keyboard.press("Enter");
+
+    await expect(confirmRemoval).toBeHidden();
+    await expect(removeUnused).toBeFocused();
+    expect((await snapshot(window)).agentAccounts.some((account) => account.id === unused.id)).toBe(
+      true,
+    );
+
+    await removeUnused.press("Enter");
+
+    await expect(confirmRemoval).toBeFocused();
+
+    await confirmRemoval.press("Enter");
 
     await expect
       .poll(async () =>
@@ -907,7 +1174,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       .toBe(false);
 
     expect(await readFile(preservedNativeFile, "utf8")).toBe(preservedNativeContents);
-    await expect(createName).toBeFocused();
+    await expect(addAccount).toBeFocused();
 
     const refusedDefault = await request(window, {
       type: "remove-agent-account",
@@ -919,28 +1186,30 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       (await snapshot(window)).agentAccounts.some((account) => account.id === nativeDefault.id),
     ).toBe(true);
 
-    const parentB = {
-      ...process.env,
-      ...launchEnvironment,
-      CLAUDE_CONFIG_DIR: b.configDirectory!,
-      ANTHROPIC_CONFIG_DIR: path.join(b.configDirectory!, "anthropic"),
-    };
+    for (const account of [a, b])
+      execFileSync(path.join(fixture.binDirectory, "claude"), ["--fixture-disconnect"], {
+        env: {
+          ...launchEnvironment,
+          CLAUDE_CONFIG_DIR: account.configDirectory!,
+          ANTHROPIC_CONFIG_DIR: path.join(account.configDirectory!, "anthropic"),
+          CLAUDE_SECURESTORAGE_CONFIG_DIR: undefined,
+        },
+        timeout: 10_000,
+      });
 
-    const loginA = window.getByRole("textbox", {
-      name: `Login command for ${a.name}`,
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
+    const manageA = window.getByRole("button", {
+      name: `Account details for ${a.name}`,
       exact: true,
     });
 
-    await loginA.focus();
-    const commandA = await loginA.inputValue();
+    await expect(manageA).toContainText("Sign-in required");
 
-    expect(
-      await loginA.evaluate((element: HTMLInputElement) =>
-        element.value.slice(element.selectionStart ?? 0, element.selectionEnd ?? 0),
-      ),
-    ).toBe(commandA);
+    if ((await manageA.getAttribute("aria-expanded")) !== "true") await manageA.click();
 
-    execFileSync("/bin/sh", ["-c", commandA], { env: parentB });
+    await signInWithCode(window);
+
+    await expect(manageA).toContainText("Connected as fixture-native@example.invalid");
 
     expect(await accountStatus(window, a.id)).toMatchObject({
       authentication: "ready",
@@ -950,11 +1219,16 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
 
     expect(await accountStatus(window, b.id)).toMatchObject({ authentication: "required" });
 
-    const commandB = await window
-      .getByRole("textbox", { name: `Login command for ${b.name}`, exact: true })
-      .inputValue();
+    const manageB = window.getByRole("button", {
+      name: `Account details for ${b.name}`,
+      exact: true,
+    });
 
-    execFileSync("/bin/sh", ["-c", commandB], { env: parentB });
+    if ((await manageB.getAttribute("aria-expanded")) !== "true") await manageB.click();
+
+    await signInWithCode(window);
+
+    await expect(manageB).toContainText("Connected as fixture-native@example.invalid");
 
     expect(await accountStatus(window, b.id)).toMatchObject({
       authentication: "ready",
@@ -963,7 +1237,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
 
     expect(await accountStatus(window, nativeDefault.id)).toMatchObject({ authKind: "api-key" });
 
-    await window.getByRole("button", { name: "Refresh accounts", exact: true }).focus();
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).focus();
     await window.keyboard.press("Enter");
 
     const createdProject = await request(window, {
@@ -975,7 +1249,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     if (createdProject.type !== "project-created") throw new Error("Expected real account Project");
     await window.getByRole("link", { name: "Exit settings", exact: true }).focus();
     await window.keyboard.press("Enter");
-    const selector = window.getByRole("combobox", { name: "Agent account", exact: true });
+    const selector = window.getByRole("combobox", { name: "Provider", exact: true });
 
     await expect(selector).toBeEnabled();
 
@@ -1020,7 +1294,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await expect(selector).toContainText(a.name);
     await expect(selector).toBeFocused();
 
-    await window.getByRole("button", { name: "Refresh accounts", exact: true }).focus();
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).focus();
     await window.keyboard.press("Enter");
     const draft = window.getByLabel("Prompt", { exact: true });
     const startButton = window.getByRole("button", { name: "Start conversation", exact: true });
@@ -1048,8 +1322,8 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     expect((await snapshot(window)).threads).toEqual([]);
     await expect(selector).toContainText(a.name);
 
-    execFileSync("/bin/sh", ["-c", commandA], { env: parentB });
-    await window.getByRole("button", { name: "Refresh accounts", exact: true }).focus();
+    await signInNatively(window, a.id);
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).focus();
     await window.keyboard.press("Enter");
 
     expect(await accountStatus(window, a.id)).toMatchObject({
@@ -1071,6 +1345,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         mode: "checkout",
         prompt: `Remember marker: ${marker}`,
         repositoryIds: [],
+        model: null,
       });
 
       if (reply.type !== "conversation-started")
@@ -1079,53 +1354,51 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       return reply.threadId;
     };
 
-    let threadA: string;
-    let threadB: string;
+    const [threadA, threadB] = await withCleanup(
+      async () => {
+        await draft.fill(`Remember marker: ${markerA}`);
+        await startButton.focus();
+        await window.keyboard.press("Enter");
 
-    try {
-      await draft.fill(`Remember marker: ${markerA}`);
-      await startButton.focus();
-      await window.keyboard.press("Enter");
+        await expect
+          .poll(
+            async () =>
+              (await snapshot(window)).threads.filter((thread) => thread.agentAccountId === a.id)
+                .length,
+          )
+          .toBe(1);
 
-      await expect
-        .poll(
-          async () =>
-            (await snapshot(window)).threads.filter((thread) => thread.agentAccountId === a.id)
-              .length,
-        )
-        .toBe(1);
-
-      const startedA = (await snapshot(window)).threads.find(
-        (thread) => thread.agentAccountId === a.id,
-      );
-
-      if (!startedA) throw new Error("Expected the selected account's native UI-started Thread");
-      threadA = startedA.id;
-      threadB = await start(b.id, markerB);
-
-      await expect
-        .poll(
-          async () =>
-            (await readdir(desktop.directory)).filter(
-              (file) => file.startsWith("parallel-markers.") && file.endsWith(".waiting"),
-            ).length,
-        )
-        .toBe(2);
-
-      for (const id of [threadA, threadB]) {
-        const history = await request(window, { type: "conversation", threadId: id, after: 0 });
-
-        if (history.type !== "conversation-state")
-          throw new Error("Expected concurrently running durable Thread");
-
-        expect(history.events.filter((event) => event.type === "run-status").at(-1)?.status).toBe(
-          "running",
+        const startedA = (await snapshot(window)).threads.find(
+          (thread) => thread.agentAccountId === a.id,
         );
-      }
-    } finally {
-      // Native fixture watchers are released before owned daemon cleanup, including failures.
-      await writeFile(`${markerGate}.released`, "");
-    }
+
+        if (!startedA) throw new Error("Expected the selected account's native UI-started Thread");
+        const startedB = await start(b.id, markerB);
+
+        await expect
+          .poll(
+            async () =>
+              (await readdir(desktop.directory)).filter(
+                (file) => file.startsWith("parallel-markers.") && file.endsWith(".waiting"),
+              ).length,
+          )
+          .toBe(2);
+
+        for (const id of [startedA.id, startedB]) {
+          const history = await request(window, { type: "conversation", threadId: id, after: 0 });
+
+          if (history.type !== "conversation-state")
+            throw new Error("Expected concurrently running durable Thread");
+
+          expect(history.events.filter((event) => event.type === "run-status").at(-1)?.status).toBe(
+            "running",
+          );
+        }
+
+        return [startedA.id, startedB] as const;
+      },
+      () => writeFile(`${markerGate}.released`, ""),
+    );
 
     await Promise.all([settledHistory(window, threadA), settledHistory(window, threadB)]);
     const owns = (await snapshot(window)).threads;
@@ -1148,11 +1421,17 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await closeChat(window);
 
     await expect(
-      window.getByRole("link", { name: `Agent account: ${b.name} · Claude Code`, exact: true }),
+      window.getByRole("link", { name: `Provider: ${b.name} · Claude Code`, exact: true }),
     ).toBeVisible();
 
     await window
-      .getByRole("link", { name: `Agent account: ${b.name} · Claude Code`, exact: true })
+      .getByRole("link", { name: `Provider: ${b.name} · Claude Code`, exact: true })
+      .focus();
+
+    await window.keyboard.press("Enter");
+
+    await window
+      .getByRole("button", { name: `Account details for ${b.name}`, exact: true })
       .focus();
 
     await window.keyboard.press("Enter");
@@ -1329,24 +1608,34 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         .getByRole("button", { name: theme, exact: true })
         .click();
 
-      await window.getByRole("link", { name: "Agent accounts", exact: true }).click();
+      await window.getByRole("link", { name: "Provider", exact: true }).click();
       await desktop.resize(720, 600, 2);
-      await window.getByRole("button", { name: "Refresh accounts", exact: true }).focus();
+      await window.getByRole("button", { name: "Refresh providers", exact: true }).focus();
       await desktop.screenshot(
         test.info().outputPath(`private-accounts-${theme.toLowerCase()}-720-200-percent.png`),
       );
 
-      const createName = window.getByRole("textbox", { name: "Account name", exact: true });
-      const createButton = window.getByRole("button", {
-        name: "Create Claude account",
-        exact: true,
-      });
+      await window.getByRole("button", { name: "Add Provider", exact: true }).focus();
+      await window.keyboard.press("Enter");
+      const dialog = window.getByRole("dialog", { name: "Add Provider", exact: true });
+      await dialog.getByRole("radio", { name: /Claude Code/ }).press("Space");
+      await dialog.getByRole("button", { name: "Continue", exact: true }).press("Enter");
+      const createName = dialog.getByRole("textbox", { name: "Account name", exact: true });
+      const createButton = dialog.getByRole("button", { name: "Continue", exact: true });
 
       await expect(createName).toBeEnabled();
 
       await createName.focus();
       await expectReachableWithoutScrolling(createName);
-      await createName.press("Tab");
+
+      for (let tab = 0; tab < 8; tab++) {
+        if (await createButton.evaluate((element) => element === document.activeElement)) break;
+        await window.keyboard.press("Tab");
+
+        await expect
+          .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
+          .toBe(true);
+      }
 
       await expect(createButton).toBeFocused();
 
@@ -1354,6 +1643,14 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       await desktop.screenshot(
         test.info().outputPath(`private-account-create-${theme.toLowerCase()}-720-200-percent.png`),
       );
+
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).focus();
+      await window.keyboard.press("Enter");
+      await window
+        .getByRole("button", { name: `Account details for ${a.name}`, exact: true })
+        .focus();
+
+      await window.keyboard.press("Enter");
 
       const renameButton = window.getByRole("button", { name: `Rename ${a.name}`, exact: true });
       await renameButton.focus();
@@ -1403,22 +1700,946 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           .outputPath(`private-account-actions-${theme.toLowerCase()}-720-200-percent.png`),
       );
 
-      await window
-        .getByRole("textbox", { name: `Login command for ${a.name}`, exact: true })
-        .focus();
-
-      await desktop.screenshot(
-        test
-          .info()
-          .outputPath(`private-account-command-${theme.toLowerCase()}-720-200-percent.png`),
-      );
-
       await desktop.resize(1280, 900);
       await window.getByRole("link", { name: "Exit settings", exact: true }).click();
     }
 
     expect(await readFile(path.join(inheritedAnthropic, "fixture-federation.json"), "utf8")).toBe(
       JSON.stringify(federationProfile),
+    );
+  });
+});
+
+test("native subscription quotas stay profile-scoped, refresh honestly and never start a conversation", async () => {
+  test.skip(process.platform === "win32", "Controlled native Claude transport uses POSIX");
+  test.setTimeout(120_000);
+
+  await withDesktop(async (desktop) => {
+    const { fixture, environment } = await controlledEnvironment(desktop.directory);
+    const executable = path.join(fixture.binDirectory, "claude");
+    const launchEnvironment = {
+      ...environment,
+      HOME: path.join(desktop.directory, "home"),
+      CLAUDE_CONFIG_DIR: path.join(desktop.directory, "claude"),
+      ANTHROPIC_CONFIG_DIR: path.join(desktop.directory, "anthropic"),
+      CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(desktop.directory, "claude-secure-storage"),
+    };
+
+    await mkdir(launchEnvironment.HOME, { recursive: true });
+
+    const native = (
+      args: string[],
+      profile: Record<string, string | undefined> = launchEnvironment,
+    ) => execFileSync(executable, args, { env: profile });
+
+    const quota = (fiveHour: number | null, weekly: number | null) => ({
+      subscription_type: "team",
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: fiveHour, resets_at: "2030-01-01T05:00:00Z" },
+        seven_day: { utilization: weekly, resets_at: "2030-01-07T00:00:00Z" },
+      },
+    });
+
+    const logEntry = Schema.Struct({
+      kind: Schema.String,
+      pid: Schema.optional(Schema.Number),
+      profile: Schema.optional(Schema.String),
+      subtype: Schema.optional(Schema.String),
+      skipBehaviors: Schema.optional(Schema.Boolean),
+      selectors: Schema.optional(
+        Schema.Struct({ CLAUDE_CONFIG_DIR: Schema.NullOr(Schema.String) }),
+      ),
+    });
+
+    const logs = async () =>
+      (await readFile(fixture.logFile, "utf8"))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => Schema.decodeUnknownSync(Schema.parseJson(logEntry))(line));
+
+    const alive = (pid: number) =>
+      runEffect(
+        Effect.try({ try: () => process.kill(pid, 0), catch: (cause) => cause }).pipe(
+          Effect.catchIf(Schema.is(Schema.Struct({ code: Schema.Literal("ESRCH") })), () =>
+            Effect.succeed(false),
+          ),
+        ),
+      );
+
+    const sessions = async () => {
+      const root = environment.CHEF_FIXTURE_NATIVE_STATE_DIR;
+
+      return (
+        await Promise.all(
+          (await readdir(root)).map(async (profile) =>
+            (await readdir(path.join(root, profile, "sessions"))).map((file) =>
+              path.join(profile, file),
+            ),
+          ),
+        )
+      )
+        .flat()
+        .sort();
+    };
+
+    const expectClosedProbes = async () => {
+      const records = await logs();
+      const usage = records.filter((entry) => entry.kind === "usage");
+
+      expect(usage.length).toBeGreaterThan(0);
+
+      for (const entry of usage) {
+        if (entry.pid === undefined) throw new Error("Native quota record has no child PID");
+        const pid = entry.pid;
+
+        await expect
+          .poll(() => alive(pid), { message: `Quota child ${pid} must exit` })
+          .toBe(false);
+
+        expect(records.filter((record) => record.kind === "prompt" && record.pid === pid)).toEqual(
+          [],
+        );
+
+        expect(entry.skipBehaviors).toBe(true);
+      }
+    };
+
+    native(["--fixture-connect-api"]);
+    native(["--fixture-usage", JSON.stringify({ response: quota(44, 66) })]);
+    const window = await desktop.launch(launchEnvironment);
+    const initial = await snapshot(window);
+    const api = initial.agentAccounts.find((account) => account.harnessId === "claude")!;
+    const profiles: { account: AgentAccount; env: Record<string, string | undefined> }[] = [];
+
+    for (const name of ["Quota A", "Quota B"]) {
+      const reply = await request(window, {
+        type: "create-agent-account",
+        harnessId: "claude",
+        name,
+      });
+
+      if (reply.type === "error") throw new Error(reply.message);
+      const account = (await snapshot(window)).agentAccounts.find((value) => value.name === name);
+
+      if (!account?.configDirectory) throw new Error("Expected a private native profile");
+      profiles.push({
+        account,
+        env: {
+          ...launchEnvironment,
+          CLAUDE_CONFIG_DIR: account.configDirectory,
+          ANTHROPIC_CONFIG_DIR: path.join(account.configDirectory, "anthropic"),
+          CLAUDE_SECURESTORAGE_CONFIG_DIR: undefined,
+        },
+      });
+    }
+
+    const [a, b] = profiles;
+
+    if (!a || !b) throw new Error("Expected two controlled subscription profiles");
+    native(["--fixture-connect-subscription", "quota-a@example.invalid", "team"], a.env);
+    native(["--fixture-connect-subscription", "quota-b@example.invalid", "team"], b.env);
+    native(["--fixture-usage", JSON.stringify({ response: quota(0, 100) })], a.env);
+    native(
+      [
+        "--fixture-usage",
+        JSON.stringify({
+          response: {
+            ...quota(23.5, 67),
+            rate_limits: {
+              ...quota(23.5, 67).rate_limits,
+              seven_day_opus: { utilization: 41, resets_at: null },
+            },
+          },
+        }),
+      ],
+      b.env,
+    );
+
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
+
+    const refresh = window.getByRole("button", { name: "Refresh providers", exact: true });
+
+    await refresh.click();
+
+    const expectPercent = async (name: string, label: string, percent: number) => {
+      const profile = profiles.find((value) => value.account.name === name);
+
+      if (!profile) throw new Error("Unknown controlled profile");
+      const usage = await accountUsage(window, profile.account.id);
+
+      expect(usage.status).toBe("available");
+      expect(usage.windows.find((value) => value.label === label)).toMatchObject({
+        utilization: percent,
+        resetsAt: label === "5-hour" ? "2030-01-01T05:00:00Z" : "2030-01-07T00:00:00Z",
+      });
+    };
+
+    for (const profile of [a, b]) {
+      await expect(
+        window.getByRole("button", {
+          name: `Account details for ${profile.account.name}`,
+          exact: true,
+        }),
+      ).toHaveAttribute("aria-expanded", "false");
+    }
+
+    await expect(window.getByText("quota-a@example.invalid", { exact: true })).toBeVisible();
+    await expect(window.getByText("quota-b@example.invalid", { exact: true })).toBeVisible();
+    await expect(
+      window.getByRole("button", { name: `Account details for ${a.account.name}`, exact: true }),
+    ).toContainText("Connected as quota-a@example.invalid · Claude Team Subscription");
+
+    await expect(
+      window.getByRole("button", { name: `Account details for ${b.account.name}`, exact: true }),
+    ).toContainText("Connected as quota-b@example.invalid · Claude Team Subscription");
+
+    expect((await logs()).filter((entry) => entry.kind === "usage")).toEqual([]);
+
+    const useA = window.getByRole("switch", { name: `Use ${a.account.name}`, exact: true });
+    await useA.focus();
+    await window.keyboard.press("Space");
+
+    await expect(useA).not.toBeChecked();
+    await expect(
+      window.getByRole("button", { name: `Account details for ${a.account.name}`, exact: true }),
+    ).toHaveAttribute("aria-expanded", "false");
+
+    await expect(
+      window.getByRole("button", { name: `Account details for ${a.account.name}`, exact: true }),
+    ).toContainText("Connected as quota-a@example.invalid · Claude Team Subscription");
+
+    await expectPercent(a.account.name, "5-hour", 0);
+    await useA.click();
+
+    await expect(useA).toBeChecked();
+    await expect(
+      window.getByRole("button", { name: `Account details for ${a.account.name}`, exact: true }),
+    ).toHaveAttribute("aria-expanded", "false");
+
+    await expectPercent(a.account.name, "5-hour", 0);
+    await expectPercent(a.account.name, "Weekly", 100);
+    await expectPercent(b.account.name, "5-hour", 23.5);
+    await expectPercent(b.account.name, "Weekly", 67);
+
+    expect(await accountUsage(window, api.id)).toMatchObject({
+      status: "not-applicable",
+      subscriptionType: null,
+      windows: [],
+    });
+
+    await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+    await expect(window.getByText("API billing", { exact: false })).toBeVisible();
+    await expect(window.getByText("Default profile", { exact: true })).toHaveCount(0);
+
+    await window
+      .getByRole("button", { name: `Account details for ${b.account.name}`, exact: true })
+      .click();
+
+    await expect(window.getByText("quota-b@example.invalid", { exact: true })).toHaveCount(1);
+
+    expect((await accountUsage(window, b.account.id)).windows).toContainEqual({
+      id: "seven_day_opus",
+      label: "Weekly Opus",
+      utilization: 41,
+      resetsAt: null,
+    });
+
+    await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+
+    await window
+      .getByRole("button", { name: `Account details for ${b.account.name}`, exact: true })
+      .click();
+
+    await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+
+    native(["--fixture-connect-subscription", "quota-b-refreshed@example.invalid", "pro"], b.env);
+    native(["--fixture-usage", JSON.stringify({ response: quota(5, 95) })], a.env);
+    native(
+      [
+        "--fixture-usage",
+        JSON.stringify({
+          response: { ...quota(81, 12), subscription_type: "pro" },
+        }),
+      ],
+      b.env,
+    );
+
+    await refresh.click();
+    await expectPercent(a.account.name, "5-hour", 5);
+    await expectPercent(a.account.name, "Weekly", 95);
+    await expectPercent(b.account.name, "5-hour", 81);
+    await expectPercent(b.account.name, "Weekly", 12);
+
+    await expect(
+      window.getByText("quota-b-refreshed@example.invalid", { exact: true }),
+    ).toBeVisible();
+
+    await expect(window.getByText("quota-b@example.invalid", { exact: true })).toHaveCount(0);
+    await expect(
+      window.getByRole("button", { name: `Account details for ${b.account.name}`, exact: true }),
+    ).toContainText("Connected as quota-b-refreshed@example.invalid · Claude Pro Subscription");
+
+    for (const variant of [
+      {
+        name: "native reports no rate limits",
+        source: {
+          response: {
+            subscription_type: "max",
+            rate_limits_available: false,
+            rate_limits: null,
+          },
+        },
+      },
+      { name: "unknown native utilization", source: { response: quota(null, null) } },
+      { name: "unsupported native response", source: { response: { unsupported: true } } },
+      { name: "negative percentage", source: { response: quota(-1, 20) } },
+      { name: "percentage above 100", source: { response: quota(101, 20) } },
+      {
+        name: "non-numeric percentage",
+        source: {
+          response: {
+            ...quota(10, 20),
+            rate_limits: { five_hour: { utilization: "NaN", resets_at: null } },
+          },
+        },
+      },
+      { name: "native source failure", source: { error: "Controlled quota source unavailable" } },
+    ]) {
+      await test.step(variant.name, async () => {
+        native(["--fixture-usage", JSON.stringify({ response: quota(5, 95) })], a.env);
+        await refresh.click();
+        await expectPercent(a.account.name, "5-hour", 5);
+        await expectPercent(a.account.name, "Weekly", 95);
+        native(["--fixture-usage", JSON.stringify(variant.source)], a.env);
+        await refresh.click();
+
+        expect(await accountUsage(window, a.account.id)).toMatchObject({
+          status: "unavailable",
+          windows: [],
+        });
+
+        await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+
+        await expectPercent(b.account.name, "5-hour", 81);
+        await expectPercent(b.account.name, "Weekly", 12);
+
+        expect(await accountStatus(window, a.account.id)).toMatchObject({
+          authentication: "ready",
+          authKind: "subscription",
+          identity: "quota-a@example.invalid",
+          subscriptionType: "team",
+        });
+      });
+    }
+
+    await expect(
+      window.getByRole("button", { name: `Account details for ${a.account.name}`, exact: true }),
+    ).toContainText("Connected as quota-a@example.invalid");
+
+    native(["--fixture-usage", JSON.stringify({ response: quota(9, 91) })], a.env);
+    await refresh.click();
+    await expectPercent(a.account.name, "5-hour", 9);
+    await expectClosedProbes();
+    const usageBeforeDisconnect = (await logs()).filter(
+      (entry) =>
+        entry.kind === "usage" && entry.selectors?.CLAUDE_CONFIG_DIR === a.account.configDirectory,
+    ).length;
+
+    native(["--fixture-disconnect"], a.env);
+    native(["--fixture-usage", JSON.stringify({ response: quota(82, 11) })], b.env);
+    await refresh.click();
+
+    await expect(window.getByText("quota-a@example.invalid", { exact: true })).toHaveCount(0);
+    expect(await accountUsage(window, a.account.id)).toMatchObject({
+      status: "unavailable",
+      windows: [],
+    });
+
+    await expectPercent(b.account.name, "5-hour", 82);
+    await expectClosedProbes();
+
+    expect(
+      (await logs()).filter(
+        (entry) =>
+          entry.kind === "usage" &&
+          entry.selectors?.CLAUDE_CONFIG_DIR === a.account.configDirectory,
+      ),
+    ).toHaveLength(usageBeforeDisconnect);
+
+    expect((await snapshot(window)).threads).toEqual([]);
+    expect((await snapshot(window)).sessions).toEqual([]);
+    expect(await sessions()).toEqual([]);
+    expect((await logs()).filter((entry) => entry.kind === "prompt")).toEqual([]);
+
+    const usageProfiles = new Set(
+      (await logs())
+        .filter((entry) => entry.kind === "usage")
+        .map((entry) => entry.selectors?.CLAUDE_CONFIG_DIR),
+    );
+
+    expect(usageProfiles).toEqual(new Set([a.account.configDirectory, b.account.configDirectory]));
+
+    native(["--fixture-connect-subscription", "quota-a@example.invalid"], a.env);
+    native(
+      ["--fixture-usage", JSON.stringify({ error: "Controlled quota source unavailable" })],
+      a.env,
+    );
+
+    const gate = path.join(desktop.directory, "quota-b-pending");
+    const shutdownGate = path.join(desktop.directory, "quota-shutdown");
+    native(["--fixture-usage", JSON.stringify({ response: quota(47, 53), gate })], b.env);
+
+    await withCleanup(
+      async () => {
+        await refresh.click();
+        await window.evaluate((agentAccountId) => {
+          void globalThis.window.chef
+            .request({ type: "agent-account-usage", agentAccountId })
+            .catch(() => {});
+        }, b.account.id);
+
+        await expect.poll(() => waitingPid(`${gate}.waiting`)).toBeGreaterThan(0);
+
+        const pendingPid = Number(await readFile(`${gate}.waiting`, "utf8"));
+
+        expect(await alive(pendingPid)).toBe(true);
+        await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+
+        const project = await request(window, {
+          type: "create-project",
+          name: "Quota does not gate Runs",
+          sources: [],
+        });
+
+        if (project.type !== "project-created")
+          throw new Error("Expected empty quota test Project");
+
+        await window.getByRole("link", { name: "Exit settings", exact: true }).click();
+        await window.getByRole("link", { name: "New thread", exact: true }).click();
+        await window.getByRole("combobox", { name: "Provider", exact: true }).click();
+        await window
+          .getByRole("option", { name: `${a.account.name} · Claude Code`, exact: true })
+          .click();
+
+        await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
+        await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+        await expect.poll(async () => (await snapshot(window)).threads.length).toBe(1);
+
+        const thread = (await snapshot(window)).threads[0]!;
+
+        expect(thread.agentAccountId).toBe(a.account.id);
+
+        const history = await settledHistory(window, thread.id);
+
+        expect(
+          history.events
+            .filter((event) => event.type === "message-delta")
+            .map((event) => event.text)
+            .join(""),
+        ).toContain("Fixture streamed reply.");
+
+        native(
+          ["--fixture-usage", JSON.stringify({ response: quota(47, 53), gate: shutdownGate })],
+          b.env,
+        );
+
+        await window.evaluate((agentAccountId) => {
+          void globalThis.window.chef
+            .request({ type: "agent-account-usage", agentAccountId })
+            .catch(() => {});
+        }, b.account.id);
+
+        await expect.poll(() => waitingPid(`${shutdownGate}.waiting`)).toBeGreaterThan(0);
+
+        const nativeSessionsBeforeShutdown = await sessions();
+
+        await desktop.close();
+        await desktop.stopDaemon();
+        await expectClosedProbes();
+
+        expect(await sessions()).toEqual(nativeSessionsBeforeShutdown);
+      },
+      async () => {
+        await Promise.all(
+          [gate, shutdownGate].map((prefix) => writeFile(`${prefix}.released`, "")),
+        );
+      },
+    );
+  });
+});
+
+test("account activation persists without replacing a chosen identity or cancelling its accepted native Run", async () => {
+  test.skip(process.platform === "win32", "Controlled native transport uses POSIX");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { fixture, environment } = await controlledEnvironment(desktop.directory);
+    const markerGate = path.join(desktop.directory, "activation-marker");
+    const launchEnvironment = { ...environment, CHEF_FIXTURE_MARKER_GATE: markerGate };
+    let window = await desktop.launch(launchEnvironment);
+    const accounts = [];
+
+    for (const name of ["Activation A", "Activation B"]) {
+      const created = await request(window, {
+        type: "create-agent-account",
+        harnessId: "claude",
+        name,
+      });
+
+      if (created.type === "error") throw new Error(created.message);
+      const account = (await snapshot(window)).agentAccounts.find((value) => value.name === name)!;
+      await signInNatively(window, account.id);
+
+      accounts.push(account);
+    }
+
+    const [a, b] = accounts;
+
+    if (!a || !b) throw new Error("Expected two owned native accounts");
+    const project = await request(window, {
+      type: "create-project",
+      name: "Activation",
+      sources: [],
+    });
+
+    if (project.type !== "project-created")
+      throw new Error("Expected persisted activation Project");
+
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
+
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
+    const details = () =>
+      window.getByRole("button", { name: `Account details for ${a.name}`, exact: true });
+
+    const toggle = () => window.getByRole("switch", { name: `Use ${a.name}`, exact: true });
+    const nativeIdentity = await accountStatus(window, a.id);
+    await toggle().focus();
+    await window.keyboard.press("Space");
+
+    await expect(toggle()).not.toBeChecked();
+    await expect(details()).toHaveAttribute("aria-expanded", "false");
+    await expect(details()).toContainText("Connected as fixture-native@example.invalid");
+    await expect(details()).toContainText("Disabled in Chef");
+    await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+    expect(await accountStatus(window, a.id)).toEqual(nativeIdentity);
+
+    await details().click();
+
+    await expect(
+      window.getByRole("button", { name: `Rename ${a.name}`, exact: true }),
+    ).toBeEnabled();
+
+    await details().click();
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
+
+    await expect(toggle()).not.toBeChecked();
+
+    await window.reload();
+
+    await expect(toggle()).not.toBeChecked();
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    window = await desktop.launch(launchEnvironment);
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
+
+    await expect(toggle()).not.toBeChecked();
+    expect((await snapshot(window)).agentAccounts.find((value) => value.id === a.id)).toEqual({
+      ...a,
+      enabled: false,
+    });
+
+    await window.getByRole("link", { name: "Exit settings", exact: true }).click();
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    const selector = window.getByRole("combobox", { name: "Provider", exact: true });
+
+    await expect(selector).not.toContainText(a.name);
+
+    await selector.click();
+
+    await expect(window.getByRole("option", { name: new RegExp(a.name) })).toBeDisabled();
+
+    await window.keyboard.press("Escape");
+    await otherClientRequest(desktop.dataDirectory, {
+      type: "set-agent-account-enabled",
+      agentAccountId: a.id,
+      enabled: true,
+    });
+
+    await selector.click();
+    await window.getByRole("option", { name: `${a.name} · Claude Code`, exact: true }).click();
+    const draft = window.getByLabel("Prompt", { exact: true });
+    await draft.fill("Keep my chosen profile and draft");
+    await otherClientRequest(desktop.dataDirectory, {
+      type: "set-agent-account-enabled",
+      agentAccountId: a.id,
+      enabled: false,
+    });
+
+    await expect(selector).toContainText(a.name);
+    await expect(draft).toHaveValue("Keep my chosen profile and draft");
+    await expect(draft).toBeEnabled();
+    await expect(
+      window.getByRole("button", { name: "Start conversation", exact: true }),
+    ).toBeDisabled();
+
+    await expect(window.getByRole("link", { name: /Provider settings/i })).toBeVisible();
+
+    await draft.fill("Edited while disabled");
+    await draft.press("Enter");
+
+    await expect(draft).toHaveValue("Edited while disabled");
+
+    const rejected = await request(window, {
+      type: "start-conversation",
+      projectId: project.projectId,
+      agentAccountId: a.id,
+      mode: "checkout",
+      prompt: "Must not fall back to B",
+      repositoryIds: [],
+      model: null,
+    });
+
+    expect(rejected).toMatchObject({
+      type: "error",
+      field: "account",
+      message: expect.stringMatching(/disabled/i),
+    });
+
+    expect((await snapshot(window)).threads).toEqual([]);
+
+    const marker = `ACTIVATION_${randomUUID()}`;
+
+    await withCleanup(
+      async () => {
+        await otherClientRequest(desktop.dataDirectory, {
+          type: "set-agent-account-enabled",
+          agentAccountId: a.id,
+          enabled: true,
+        });
+
+        await expect(draft).toHaveValue("Edited while disabled");
+
+        await draft.fill(`Remember marker: ${marker}`);
+        await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+        await expect
+          .poll(
+            async () =>
+              (await readdir(desktop.directory)).filter(
+                (file) => file.startsWith("activation-marker.") && file.endsWith(".waiting"),
+              ).length,
+          )
+          .toBe(1);
+
+        const thread = (await snapshot(window)).threads[0]!;
+
+        expect(thread.agentAccountId).toBe(a.id);
+
+        const running = await request(window, {
+          type: "conversation",
+          threadId: thread.id,
+          after: 0,
+        });
+
+        if (running.type !== "conversation-state") throw new Error("Expected running conversation");
+
+        expect(running.events.filter((event) => event.type === "run-status").at(-1)?.status).toBe(
+          "running",
+        );
+
+        await otherClientRequest(desktop.dataDirectory, {
+          type: "set-agent-account-enabled",
+          agentAccountId: a.id,
+          enabled: false,
+        });
+
+        await expect(window.getByRole("button", { name: "Stop agent", exact: true })).toBeEnabled();
+
+        const stillRunning = await request(window, {
+          type: "conversation",
+          threadId: thread.id,
+          after: 0,
+        });
+
+        if (stillRunning.type !== "conversation-state") throw new Error("Expected accepted Run");
+
+        expect(stillRunning.events).toEqual(running.events);
+
+        await writeFile(`${markerGate}.released`, "");
+        const history = await settledHistory(window, thread.id);
+
+        expect(
+          history.events
+            .filter((event) => event.type === "message-delta")
+            .map((event) => event.text)
+            .join(""),
+        ).toContain(marker);
+
+        const message = window.getByLabel("Message", { exact: true });
+        await message.fill("Repeat marker");
+
+        await expect(message).toBeEnabled();
+        await expect(
+          window.getByRole("button", { name: "Send message", exact: true }),
+        ).toBeDisabled();
+
+        await message.press("Enter");
+
+        await expect(message).toHaveValue("Repeat marker");
+
+        const deniedFollowup = await request(window, {
+          type: "send-message",
+          threadId: thread.id,
+          prompt: "Must not reserve a follow-up",
+          repositoryIds: [],
+        });
+
+        expect(deniedFollowup).toMatchObject({
+          type: "error",
+          field: "account",
+          message: expect.stringMatching(/disabled/i),
+        });
+
+        expect(
+          await request(window, { type: "conversation", threadId: thread.id, after: 0 }),
+        ).toMatchObject({
+          type: "conversation-state",
+          thread: history.thread,
+          events: history.events,
+          cursor: history.cursor,
+          watermark: history.watermark,
+        });
+
+        await window.getByRole("button", { name: "Enable account", exact: true }).click();
+
+        await expect
+          .poll(
+            async () =>
+              (await snapshot(window)).agentAccounts.find((value) => value.id === a.id)?.enabled,
+          )
+          .toBe(true);
+
+        await expect(message).toHaveValue("Repeat marker");
+        await expect(
+          window.getByRole("button", { name: "Send message", exact: true }),
+        ).toBeEnabled();
+
+        await message.press("Enter");
+
+        await expect
+          .poll(async () => {
+            const reply = await request(window, {
+              type: "conversation",
+              threadId: thread.id,
+              after: 0,
+            });
+
+            return reply.type === "conversation-state"
+              ? reply.events.filter(
+                  (event) => event.type === "run-status" && event.status === "completed",
+                ).length
+              : 0;
+          })
+          .toBe(2);
+
+        const recovered = await settledHistory(window, thread.id);
+
+        expect(
+          recovered.events
+            .filter((event) => event.type === "message-delta")
+            .map((event) => event.text)
+            .join(""),
+        ).toContain(`Native stored marker: ${marker}`);
+
+        expect(
+          (await snapshot(window)).threads.find((value) => value.id === thread.id)?.agentAccountId,
+        ).toBe(a.id);
+
+        expect(await accountStatus(window, a.id)).toEqual(nativeIdentity);
+        expect((await snapshot(window)).agentAccounts.find((value) => value.id === b.id)).toEqual(
+          b,
+        );
+
+        const NativeInvocation = Schema.Struct({
+          kind: Schema.String,
+          selectors: Schema.optional(
+            Schema.Struct({ CLAUDE_CONFIG_DIR: Schema.NullOr(Schema.String) }),
+          ),
+        });
+
+        const invocations = (await readFile(fixture.logFile, "utf8"))
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => Schema.decodeUnknownSync(Schema.parseJson(NativeInvocation))(line));
+
+        expect(
+          new Set(
+            invocations
+              .filter((entry) => entry.kind === "prompt")
+              .map((entry) => entry.selectors?.CLAUDE_CONFIG_DIR),
+          ),
+        ).toEqual(new Set([a.configDirectory]));
+      },
+      () => writeFile(`${markerGate}.released`, ""),
+    );
+  });
+});
+
+test("disabling during native preflight rejects initial and follow-up reservations atomically", async () => {
+  test.skip(process.platform === "win32", "Controlled native preflight uses POSIX");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { environment } = await controlledEnvironment(desktop.directory);
+    const versionGate = path.join(desktop.directory, "activation-preflight");
+    const window = await desktop.launch({
+      ...environment,
+      CHEF_FIXTURE_CLAUDE_VERSION_GATE: versionGate,
+    });
+
+    const claude = (await snapshot(window)).agentAccounts.find(
+      (value) => value.harnessId === "claude",
+    )!;
+
+    await signInNatively(window, claude.id);
+
+    const project = await request(window, {
+      type: "create-project",
+      name: "Activation race",
+      sources: [],
+    });
+
+    if (project.type !== "project-created") throw new Error("Expected race Project");
+    const started = await request(window, {
+      type: "start-conversation",
+      projectId: project.projectId,
+      agentAccountId: claude.id,
+      mode: "checkout",
+      prompt: "fixture:no-repositories",
+      repositoryIds: [],
+      model: null,
+    });
+
+    if (started.type !== "conversation-started") throw new Error("Expected existing native Thread");
+    await settledHistory(window, started.threadId);
+
+    await withCleanup(
+      async () => {
+        for (const kind of ["initial", "follow-up"] as const) {
+          await test.step(kind, async () => {
+            await otherClientRequest(desktop.dataDirectory, {
+              type: "set-agent-account-enabled",
+              agentAccountId: claude.id,
+              enabled: true,
+            });
+
+            const before = await snapshot(window);
+            const history = await request(window, {
+              type: "conversation",
+              threadId: started.threadId,
+              after: 0,
+            });
+
+            if (history.type !== "conversation-state")
+              throw new Error("Expected durable conversation");
+
+            await writeFile(`${versionGate}.armed`, "");
+            const pending = otherClientRequest(
+              desktop.dataDirectory,
+              kind === "initial"
+                ? {
+                    type: "start-conversation",
+                    projectId: project.projectId,
+                    agentAccountId: claude.id,
+                    mode: "checkout",
+                    prompt: "Must not create a Thread after preflight",
+                    repositoryIds: [],
+                    model: null,
+                  }
+                : {
+                    type: "send-message",
+                    threadId: started.threadId,
+                    prompt: "Must not append a message after preflight",
+                    repositoryIds: [],
+                  },
+            ).catch((cause: unknown) => ({ type: "transport-error" as const, cause }));
+
+            await expect
+              .poll(async () => readFile(`${versionGate}.waiting`, "utf8").catch(() => null))
+              .toMatch(/^\d+$/);
+
+            const disabled = await otherClientRequest(desktop.dataDirectory, {
+              type: "set-agent-account-enabled",
+              agentAccountId: claude.id,
+              enabled: false,
+            });
+
+            expect(disabled.type).toBe("snapshot");
+
+            await writeFile(`${versionGate}.released`, "");
+
+            expect(await pending).toMatchObject({
+              type: "error",
+              field: "account",
+              message: expect.stringMatching(/disabled/i),
+            });
+
+            expect((await snapshot(window)).threads).toEqual(before.threads);
+            expect((await snapshot(window)).sessions).toEqual(before.sessions);
+            expect(
+              await request(window, { type: "conversation", threadId: started.threadId, after: 0 }),
+            ).toMatchObject({
+              type: "conversation-state",
+              thread: history.thread,
+              events: history.events,
+              cursor: history.cursor,
+              watermark: history.watermark,
+            });
+
+            await unlink(`${versionGate}.armed`);
+            await unlink(`${versionGate}.released`);
+            await unlink(`${versionGate}.waiting`);
+          });
+        }
+
+        await otherClientRequest(desktop.dataDirectory, {
+          type: "set-agent-account-enabled",
+          agentAccountId: claude.id,
+          enabled: true,
+        });
+
+        const recovered = await request(window, {
+          type: "send-message",
+          threadId: started.threadId,
+          prompt: "fixture:no-repositories",
+          repositoryIds: [],
+        });
+
+        expect(recovered.type).not.toBe("error");
+        await expect
+          .poll(async () => {
+            const history = await request(window, {
+              type: "conversation",
+              threadId: started.threadId,
+              after: 0,
+            });
+
+            return history.type === "conversation-state"
+              ? history.events.filter(
+                  (event) => event.type === "run-status" && event.status === "completed",
+                ).length
+              : 0;
+          })
+          .toBe(2);
+      },
+      () => writeFile(`${versionGate}.released`, ""),
     );
   });
 });

@@ -8,7 +8,6 @@ import { afterEach, beforeEach, expect, test, unique } from "e2e";
 let directory: string;
 
 beforeEach(async () => {
-  // Canonical path: the daemon stores repositories by their real location (/private/var on macOS).
   directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-e2e-repo-")));
 });
 
@@ -55,8 +54,6 @@ test(
     await mkdir(folder);
     await app.open("/");
 
-    // Refusing the folder is the outcome under test, so the goal must not count it as a failure.
-    // The drawer drops a typed path that was never added, so the goal names the Add step.
     await agent.act(
       'In Add project, add the local folder {path} to the repositories, name the project "notes" ' +
         "and create it once. The step is done once Create project is pressed, whether Chef " +
@@ -68,7 +65,6 @@ test(
       agent: "jev",
     });
 
-    // Focus depends on whatever the agent did after submitting, so check the visible refusal.
     await expect(screen.getByRole("alert")).toContainText("isn't a usable Git repository");
   },
 );

@@ -4,13 +4,14 @@ import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import { join, resolve, sep } from "node:path";
 
-import { openDatabase } from "@chef/database";
+import { AgentAccountDisabledError, openDatabase } from "@chef/database";
 import { projectFolderName, type ThreadWorkspace } from "@chef/domain";
 import { decodeRequest, Response } from "@chef/protocol";
 import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
 
+import { AgentAccountLogins } from "./agent-account-login";
 import { AgentAccountError, AgentAccountManager } from "./agent-accounts";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { ConversationError, ConversationManager } from "./conversations";
@@ -19,7 +20,7 @@ import { RepositoryError, withRepositories } from "./projects";
 import { createPullRequest, threadPullRequests } from "./pull-requests";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout } from "./threads";
-import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
+import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
 
@@ -45,7 +46,6 @@ const unlinkIfUnchanged = (path: string, expected: Stats) =>
       yield* attempt(() => unlink(path));
   });
 
-// The PID write happens under an exclusive create; a failed write removes the half-written lock.
 const createLock = (path: string) =>
   Effect.acquireUseRelease(
     attempt(() => open(path, "wx", 0o600)),
@@ -57,7 +57,6 @@ const createLock = (path: string) =>
     (handle) => Effect.promise(() => handle.close()),
   );
 
-// The lock serializes stale-socket recovery across simultaneous desktop launches.
 const acquireLock = (path: string) =>
   Effect.gen(function* () {
     for (let round = 0; round < 20; round++) {
@@ -88,7 +87,7 @@ const acquireLock = (path: string) =>
         if (Date.now() - lock.mtimeMs > 2000) {
           yield* unlinkIfUnchanged(path, lock);
         } else {
-          yield* Effect.sleep("150 millis"); // The other process may still be writing its PID.
+          yield* Effect.sleep("150 millis");
         }
 
         continue;
@@ -99,7 +98,7 @@ const acquireLock = (path: string) =>
         catch: (cause) => cause,
       }).pipe(noneOnErrorCode("ESRCH"));
 
-      if (Option.isSome(signalled)) return Option.none(); // Another daemon is alive or starting; do not touch its socket.
+      if (Option.isSome(signalled)) return Option.none();
 
       yield* unlinkIfUnchanged(path, lock);
     }
@@ -205,7 +204,6 @@ const serve = (
 
       for (const client of sockets.clients) {
         if (client.readyState !== client.OPEN) continue;
-        // A detached/slow renderer can replay from SQLite; it must not grow daemon memory.
         if (client.bufferedAmount > 8 * 1024 * 1024) client.terminate();
         else client.send(message);
       }
@@ -220,6 +218,12 @@ const serve = (
     });
 
     const accounts = new AgentAccountManager(store, dataDir);
+    const logins = new AgentAccountLogins(
+      accounts,
+      (login) => broadcast({ type: "agent-account-login-changed", login }),
+      async () => broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
+    );
+
     const conversations = new ConversationManager(store, dataDir, accounts, {
       publish: (event) => broadcast({ type: "conversation-event", event }),
       snapshotChanged: async () =>
@@ -249,7 +253,11 @@ const serve = (
       Effect.promise(() => conversations.close()),
     );
 
-    // Scope's LIFO order keeps SQLite alive through PTY event flush.
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.promise(() => logins.close()),
+    );
+
     yield* Scope.addFinalizer(
       scope,
       Effect.sync(() =>
@@ -285,13 +293,27 @@ const serve = (
 
           if (
             command.type === "tools" ||
+            command.type === "update-harness" ||
+            command.type === "agent-account-models" ||
             command.type === "forge-repositories" ||
             command.type === "forge-status"
           ) {
             const response: Response = yield* Match.value(command).pipe(
               Match.withReturnType<Effect.Effect<Response, unknown>>(),
               Match.when({ type: "tools" }, () =>
-                attempt(listTools).pipe(Effect.map((tools) => ({ id, type: "tools", tools }))),
+                attempt(() => listTools()).pipe(
+                  Effect.map((tools) => ({ id, type: "tools", tools })),
+                ),
+              ),
+              Match.when({ type: "update-harness" }, ({ harness }) =>
+                attempt(() => updateHarness(harness)).pipe(
+                  Effect.map((tools) => ({ id, type: "tools", tools })),
+                ),
+              ),
+              Match.when({ type: "agent-account-models" }, ({ agentAccountId }) =>
+                attempt(() => accounts.models(agentAccountId, shutdownController.signal)).pipe(
+                  Effect.map((models) => ({ id, type: "agent-account-models", models })),
+                ),
               ),
               Match.when({ type: "forge-status" }, ({ provider }) =>
                 attempt(() => forgeStatus(provider)).pipe(
@@ -384,6 +406,43 @@ const serve = (
           if (command.type === "agent-account-status") {
             const status = yield* attempt(() => accounts.status(command.agentAccountId));
             send({ id, type: "agent-account-status", status });
+
+            return;
+          }
+
+          if (command.type === "agent-account-usage") {
+            const usage = yield* attempt(() =>
+              accounts.usage(command.agentAccountId, shutdownController.signal),
+            );
+
+            send({ id, type: "agent-account-usage", usage });
+
+            return;
+          }
+
+          if (
+            command.type === "start-agent-account-login" ||
+            command.type === "start-new-agent-account-login" ||
+            command.type === "submit-agent-account-login-code" ||
+            command.type === "cancel-agent-account-login"
+          ) {
+            const login = yield* Match.value(command).pipe(
+              Match.when({ type: "start-agent-account-login" }, ({ agentAccountId }) =>
+                attempt(() => logins.start(agentAccountId)),
+              ),
+              Match.when({ type: "start-new-agent-account-login" }, ({ harnessId, name }) =>
+                attempt(() => logins.startNew(harnessId, name)),
+              ),
+              Match.when({ type: "submit-agent-account-login-code" }, ({ agentAccountId, code }) =>
+                attempt(async () => logins.submitCode(agentAccountId, code)),
+              ),
+              Match.when({ type: "cancel-agent-account-login" }, ({ agentAccountId }) =>
+                attempt(() => logins.cancel(agentAccountId)),
+              ),
+              Match.exhaustive,
+            );
+
+            send({ id, type: "agent-account-login", login });
 
             return;
           }
@@ -484,8 +543,11 @@ const serve = (
             );
           } else if (command.type === "rename-agent-account") {
             yield* attempt(() => accounts.rename(command.agentAccountId, command.name));
+          } else if (command.type === "set-agent-account-enabled") {
+            yield* attempt(() => accounts.setEnabled(command.agentAccountId, command.enabled));
           } else if (command.type === "remove-agent-account") {
             yield* attempt(() => accounts.remove(command.agentAccountId));
+            yield* attempt(() => logins.cancel(command.agentAccountId));
           } else if (command.type === "create-project") {
             const name = command.name;
 
@@ -588,6 +650,17 @@ const serve = (
             yield* attempt(() => store.selectDiffFile(command.sessionId, command.file));
           } else if (command.type === "set-forge-host-enabled") {
             yield* attempt(() => store.setForgeHostEnabled(command.host, command.enabled));
+          } else if (command.type === "set-agent-account-runtime") {
+            yield* attempt(() =>
+              accounts.setRuntime({
+                agentAccountId: command.agentAccountId,
+                binaryPath: command.binaryPath?.trim() || null,
+                launchArguments: command.launchArguments,
+                autoCompactWindow: command.autoCompactWindow,
+              }),
+            );
+          } else if (command.type === "set-agent-account-models") {
+            yield* attempt(() => accounts.setModels(command.agentAccountId, command.models));
           }
 
           const snapshot = yield* attempt(readSnapshot);
@@ -619,7 +692,8 @@ const serve = (
                     cause instanceof ToolError ||
                     cause instanceof TerminalError ||
                     cause instanceof ConversationError ||
-                    cause instanceof AgentAccountError
+                    cause instanceof AgentAccountError ||
+                    cause instanceof AgentAccountDisabledError
                   )
                 )
                   reportError("request_failed", cause);
@@ -632,13 +706,15 @@ const serve = (
                     cause instanceof ToolError ||
                     cause instanceof TerminalError ||
                     cause instanceof ConversationError ||
-                    cause instanceof AgentAccountError
+                    cause instanceof AgentAccountError ||
+                    cause instanceof AgentAccountDisabledError
                       ? cause.message
                       : "Couldn't process the request. Check the fields and try again.",
                   field:
                     cause instanceof RepositoryError ||
                     cause instanceof ConversationError ||
-                    cause instanceof AgentAccountError
+                    cause instanceof AgentAccountError ||
+                    cause instanceof AgentAccountDisabledError
                       ? cause.field
                       : undefined,
                   sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,

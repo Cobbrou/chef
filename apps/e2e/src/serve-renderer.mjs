@@ -1,5 +1,3 @@
-// Serves the built renderer on loopback so e2e can open it inside the packaged Chef window.
-// e2e refuses file: URLs, which is how the packaged window loads the same files.
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";

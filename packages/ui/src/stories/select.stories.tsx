@@ -84,7 +84,6 @@ export const Keyboard: Story = {
     await userEvent.keyboard("{ArrowDown}");
     await body.findByRole("listbox");
     await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
-    // Keyboard opening highlights the first option once the popup takes focus.
     await waitFor(() => expect(body.getByRole("option", { name: "Apple" })).toHaveFocus());
 
     const banana = body.getByRole("option", { name: "Banana" });

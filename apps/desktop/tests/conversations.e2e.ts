@@ -45,7 +45,7 @@ async function openControlledConversation(
 
   if (project.type !== "project-created") throw new Error("Expected a real empty Project");
   await window.getByRole("link", { name: "New thread", exact: true }).click();
-  const harness = window.getByRole("combobox", { name: "Agent account", exact: true });
+  const harness = window.getByRole("combobox", { name: "Provider", exact: true });
 
   await expect(harness).toContainText("Claude");
 
@@ -490,7 +490,7 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await form.getByRole("combobox", { name: "Workspace", exact: true }).click();
     await window.getByRole("option", { name: "Existing checkout", exact: true }).click();
 
-    await expect(form.getByRole("combobox", { name: "Agent account", exact: true })).toBeDisabled();
+    await expect(form.getByRole("combobox", { name: "Provider", exact: true })).toBeDisabled();
 
     await form.getByRole("button", { name: "Start conversation", exact: true }).click();
 
@@ -594,9 +594,7 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
 
     await expect(start).toBeInViewport();
     await expect(form.getByRole("combobox", { name: "Workspace", exact: true })).toBeInViewport();
-    await expect(
-      form.getByRole("combobox", { name: "Agent account", exact: true }),
-    ).toBeInViewport();
+    await expect(form.getByRole("combobox", { name: "Provider", exact: true })).toBeInViewport();
 
     await expect
       .poll(() =>
@@ -634,19 +632,24 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     const fixture = await installClaudeFixture(desktop.directory);
     await symlink(path.join(fixture.binDirectory, "claude"), path.join(bin, "claude"));
     await symlink(process.execPath, path.join(bin, "node"));
-    const refreshAccounts = window.getByRole("button", { name: "Refresh accounts", exact: true });
+    const refreshAccounts = window.getByRole("button", { name: "Refresh providers", exact: true });
     await start.focus();
+
     for (let step = 0; step < 12; step += 1) {
       if (await refreshAccounts.evaluate((element) => document.activeElement === element)) break;
       await window.keyboard.press("Tab");
     }
+
     await expect(refreshAccounts).toBeFocused();
+
     await expectReachableWithoutScrolling(refreshAccounts);
     await refreshAccounts.press("Enter");
-    await expect(form.getByRole("combobox", { name: "Agent account", exact: true })).toBeEnabled();
-    await expect(form.getByRole("combobox", { name: "Agent account", exact: true })).toContainText(
+
+    await expect(form.getByRole("combobox", { name: "Provider", exact: true })).toBeEnabled();
+    await expect(form.getByRole("combobox", { name: "Provider", exact: true })).toContainText(
       "Claude",
     );
+
     await expect(prompt).toHaveValue(recoveredDraft);
 
     await desktop.screenshot(test.info().outputPath("new-conversation-200-percent-recovery.png"));
@@ -679,7 +682,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     if (project.type !== "project-created") throw new Error("Expected a real empty Project");
     await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const harness = window.getByRole("combobox", { name: "Agent account", exact: true });
+    const harness = window.getByRole("combobox", { name: "Provider", exact: true });
 
     await expect(harness).toContainText("Claude");
 
@@ -689,8 +692,8 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await window.getByLabel("Prompt", { exact: true }).fill(initial);
     const executable = path.join(fixture.binDirectory, "claude");
     await rename(executable, `${executable}-paused`);
-    await window.getByText("Account availability", { exact: true }).click();
-    await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
+    await window.getByText("Provider availability", { exact: true }).click();
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
     await expect(harness).toBeDisabled();
     await expect(harness).toContainText("Claude");
@@ -710,7 +713,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     expect(failed.snapshot.threads).toEqual([]);
 
     await rename(`${executable}-paused`, executable);
-    await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
     await expect(harness).toBeEnabled();
 
@@ -964,7 +967,6 @@ test("Thread usage preserves reported model costs across resume and exposes opti
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
     ).toBeVisible();
-    // Native response counters are cumulative; preparation queries have distinct sessions.
 
     await expectUsd(total, 2.25);
     await expectUsd(modelCost("claude-haiku-4-5-20251001"), 0.5);
@@ -1089,6 +1091,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     await expect(code).toHaveCount(1);
     await expect(code).toHaveText('const release = "safe";\n');
     await expect(window.getByRole("button", { name: "Stop agent", exact: true })).toBeEnabled();
+
     await desktop.screenshot(test.info().outputPath("conversation-markdown-partial-fence.png"));
 
     await writeFile(`${gate}.markdown`, "");
@@ -1155,7 +1158,6 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       "mailto:reviewer@example.invalid",
     ]);
 
-    // Choose themes through the real settings controls; no renderer theme state is fabricated.
     await window.getByRole("link", { name: "Settings", exact: true }).click();
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
@@ -1305,7 +1307,6 @@ test("reader PageUp and wheel release the live edge; hidden Chat preserves draft
     await expect(reply).toContainText("Initial paragraph 35:");
     await expect.poll(distanceFromEnd).toBeLessThan(2);
 
-    // PageUp must release following even before the next stream phase grows the transcript.
     const keyboardLatest = await transcript.evaluate((element) => element.scrollTop);
     await transcript.focus();
     const pageUpSettled = transcript.evaluate(
@@ -1350,7 +1351,6 @@ test("reader PageUp and wheel release the live edge; hidden Chat preserves draft
 
     await expect.poll(distanceFromEnd).toBeLessThan(2);
 
-    // A pointer reader gets the same detached behavior when new deltas and viewport changes arrive.
     const atLatest = await transcript.evaluate((element) => element.scrollTop);
     await transcript.hover();
     const wheelSettled = transcript.evaluate(
@@ -1385,7 +1385,6 @@ test("reader PageUp and wheel release the live edge; hidden Chat preserves draft
 
     await expect(jump).toBeVisible();
 
-    // The same mounted Chat must retain the reader's position while hidden output grows.
     await draft.fill("Keep this draft while Chat is hidden.");
     await closeChat.focus();
     await closeChat.press("Enter");
@@ -1420,7 +1419,6 @@ test("reader PageUp and wheel release the live edge; hidden Chat preserves draft
     await expect.poll(distanceFromEnd).toBeLessThan(2);
     await expect(jump).toHaveCount(0);
 
-    // Returning a following Chat to a visible viewport must catch up, not freeze at its old end.
     await closeChat.focus();
     await closeChat.press("Enter");
 
@@ -1480,7 +1478,6 @@ test("reader PageUp and wheel release the live edge; hidden Chat preserves draft
         await expectReachable(firstMessage);
         await expectReachable(latestMessage);
 
-        // Do not poll these positions: a smooth scroll that eventually arrives is not instant.
         await firstMessage.click();
 
         expect(await transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
@@ -1903,7 +1900,6 @@ test("Chef questions reject blank answers with focus, deliver selected and custo
 
     await expect(option).toBeVisible();
 
-    // Denial must remain available without filling a question.
     await approval.getByRole("button", { name: "Deny request", exact: true }).click();
 
     await expect(reply.last().getByText("Fixture approval denied.", { exact: true })).toBeVisible();
@@ -1999,6 +1995,7 @@ for (const scenario of [
       expect(await window.evaluate(() => globalThis.window.getSelection()?.toString())).toBe(
         "Read the guide",
       );
+
       await desktop.screenshot(
         test.info().outputPath(`conversation-streamed-partial-${scenario.motion}.png`),
       );
@@ -2031,8 +2028,8 @@ for (const scenario of [
         'const answer = "ready";\nreturn answer;\n',
       );
 
-      await expect(stop).toHaveCount(1);
-      await expect(stop).toBeDisabled();
+      await expect(stop).toHaveCount(0);
+
       await desktop.screenshot(
         test
           .info()
@@ -2043,7 +2040,6 @@ for (const scenario of [
 
       await expect(reply).toBeVisible();
 
-      // A restored answer is immediately readable, rather than replayed from an empty cursor.
       expect(await reply.textContent()).toContain(
         "The final received sentence must remain readable.",
       );
@@ -2073,9 +2069,9 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const composer = window.getByRole("form", { name: "Send message", exact: true });
     const runStatus = window.locator("header").getByRole("status");
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
+
     await expect(stop).toHaveCount(1);
 
-    // The metadata plan is held open: preparation is announced once, outside the transcript.
     await expect(stop).toBeEnabled();
     await expect(runStatus).toHaveCount(1);
     await expect(runStatus).toBeVisible();
@@ -2085,7 +2081,6 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const preparationStatus = await runStatus.innerText();
     await writeFile(`${gate}.metadata`, "");
 
-    // Reaching the CLI's primary gate must still not manufacture tool activity.
     await expect(runStatus).not.toHaveText(preparationStatus);
     await expect(runStatus).toHaveCount(1);
     await expect(transcript.getByRole("status")).toHaveCount(0);
@@ -2201,7 +2196,6 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const userMessage = transcript.getByRole("article", { name: "You message", exact: true });
     const reply = transcript.getByRole("article", { name: "claude message", exact: true });
 
-    // Both turns fit when tools are collapsed; overflow is not a prerequisite for navigation.
     await expect
       .poll(() => transcript.evaluate((element) => element.scrollHeight - element.clientHeight))
       .toBeLessThan(2);

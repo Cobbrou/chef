@@ -72,7 +72,6 @@ const previewClasses: Record<PanePlacement, string> = {
   below: "inset-x-0 bottom-0 h-1/2",
 };
 
-/** The split tree moves DOM hosts, not React subtrees: even Chat's unsent draft stays mounted. */
 export function ThreadWorkbench({
   thread,
   project,
@@ -83,9 +82,8 @@ export function ThreadWorkbench({
   runStatus,
   runControl,
   runDetails,
-  workspaceActions,
-  workspaceDetails,
-  terminalReason,
+  workspaceSummary,
+  workspaceReason,
 }: {
   thread: Thread;
   project: Project;
@@ -93,12 +91,11 @@ export function ThreadWorkbench({
   children: ReactNode;
   accountDetails?: ReactNode;
   costDetails?: ReactNode;
-  runStatus?: (showChat: (targetId?: string) => void) => ReactNode;
+  runStatus?: (showChat: (targetId: string) => void) => ReactNode;
   runControl?: ReactNode;
   runDetails?: ReactNode;
-  workspaceActions?: ReactNode;
-  workspaceDetails?: ReactNode;
-  terminalReason?: string;
+  workspaceSummary?: ReactNode;
+  workspaceReason?: string;
 }) {
   const { refresh } = useDesktopState();
   const [layout, setLayout] = useState(thread.layout);
@@ -269,10 +266,10 @@ export function ThreadWorkbench({
     showTab(groupId, { id: crypto.randomUUID(), kind, repositoryId, sessionId: null });
   }
 
-  function openHeaderTab(kind: "chat" | "terminal", targetId?: string) {
+  function showChat(targetId: string) {
     const current = latest.current;
     const currentVisible = visiblePaneIds(current);
-    const tab = current.panes.findLast((item) => item.kind === kind);
+    const tab = current.panes.findLast((item) => item.kind === "chat");
     const owner = tab && current.groups.find((group) => group.tabIds.includes(tab.id));
 
     if (owner && tab) {
@@ -288,23 +285,15 @@ export function ThreadWorkbench({
 
       if (!group) return;
       if (tab) showTab(group.id, tab);
-      else addTab(group.id, kind);
+      else addTab(group.id, "chat");
     }
 
     requestAnimationFrame(() => {
-      const currentTab = tab ?? latest.current.panes.findLast((item) => item.kind === kind);
-      const node = targetId
-        ? document.getElementById(targetId)
-        : currentTab &&
-          contentHosts.current
-            .get(currentTab.id)
-            ?.querySelector<HTMLElement>(
-              '[aria-label="Terminal input"]:not(:disabled), button:not(:disabled)',
-            );
+      const node = document.getElementById(targetId);
 
       if (!node || node.closest("[hidden], [inert]")) return;
-      node.scrollIntoView({ block: targetId ? "start" : "nearest", behavior: "instant" });
-      node.focus({ preventScroll: targetId !== undefined });
+      node.scrollIntoView({ block: "start", behavior: "instant" });
+      node.focus({ preventScroll: true });
     });
   }
 
@@ -389,7 +378,6 @@ export function ThreadWorkbench({
         rows: 24,
       });
 
-      // Bind the returned identity even if navigation or Close happened while the shell was starting.
       update({
         ...latest.current,
         panes: latest.current.panes.map((item) =>
@@ -449,82 +437,51 @@ export function ThreadWorkbench({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <header className="min-w-0 shrink-0 border-b">
-        <div className="flex min-w-0 flex-col px-4 py-0.5">
+      <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2">
+        <div className="min-w-48 flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="min-w-0 flex-1 break-words text-sm font-semibold">{thread.name}</h1>
-            {runStatus?.((targetId) => openHeaderTab("chat", targetId))}
+            <h1 className="min-w-0 truncate text-sm font-semibold" title={thread.name}>
+              {thread.name}
+            </h1>
+            {runStatus?.(showChat)}
           </div>
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Link
               to="/settings/projects/$projectId"
               params={{ projectId: project.id }}
               title={project.name}
-              className="min-w-0 truncate text-sm underline underline-offset-4"
+              className="min-w-0 max-w-1/2 shrink-0 truncate underline-offset-4 hover:text-foreground hover:underline"
             >
               {project.name}
             </Link>
-            {accountDetails}
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={thread.workspaces.length === 0}
-              aria-describedby={
-                thread.workspaces.length === 0 ? `terminal-reason-${thread.id}` : undefined
-              }
-              onClick={() => openHeaderTab("terminal")}
-            >
-              <IconConsole aria-hidden="true" />
-              Terminal
-            </Button>
-            {workspaceActions}
-            {runControl ?? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled
-                aria-describedby={`stop-reason-${thread.id}`}
-              >
-                Stop agent
-              </Button>
+            <span aria-hidden="true">·</span>
+            {thread.workspaces.length === 0 ? (
+              <span className="min-w-0 truncate">
+                {workspaceReason ?? "This Thread has no repository workspace."}
+              </span>
+            ) : (
+              workspaceSummary
             )}
-            <Button
-              ref={addButton}
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Add pane"
-              title="Add pane"
-              disabled={visible.size >= 32}
-              onClick={() => addPane()}
-            >
-              <IconPlusMedium aria-hidden="true" />
-            </Button>
           </div>
         </div>
-        <div
-          role="region"
-          tabIndex={0}
-          aria-label="Workspace context"
-          className="h-10 min-h-0 overflow-y-auto overscroll-contain px-4 sm:h-20"
-        >
-          <div className="space-y-2 py-1">
-            {runDetails ?? (
-              <p id={`stop-reason-${thread.id}`} className="text-xs text-muted-foreground">
-                This historical Thread has no agent Run.
-              </p>
-            )}
-            {thread.workspaces.length === 0 && (
-              <p id={`terminal-reason-${thread.id}`} className="text-xs text-muted-foreground">
-                {terminalReason ?? "This Thread has no repository workspace."}
-              </p>
-            )}
-            {workspaceDetails}
-            {costDetails}
-          </div>
+        <div className="ml-auto flex min-w-0 items-center gap-1">
+          {accountDetails}
+          {costDetails}
+          {runControl}
+          <Button
+            ref={addButton}
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Add pane"
+            title="Add pane"
+            disabled={visible.size >= 32}
+            onClick={() => addPane()}
+          >
+            <IconPlusMedium aria-hidden="true" />
+          </Button>
         </div>
       </header>
+      {runDetails && <div className="shrink-0 border-b px-4 py-2">{runDetails}</div>}
       <div>
         {saveError && (
           <>
@@ -973,7 +930,6 @@ export function ThreadWorkbench({
   );
 }
 
-/** Each nested split owns its available width; a wide workspace can still contain narrow branches. */
 function WorkbenchSplit({
   split,
   first,

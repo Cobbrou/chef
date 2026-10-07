@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Controlled CLI protocol fixture for tests only. Never evidence of real AI success.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, watch } from "node:fs";
@@ -71,7 +70,6 @@ const sessionId = resume ?? randomUUID();
 const output = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-// Tests release each observable stream phase explicitly; elapsed time never advances it.
 async function released(phase) {
   for (;;) {
     try {
@@ -101,7 +99,6 @@ const ownsPath = (candidate) => candidate.startsWith(`${fixtureRoot}${path.sep}`
 async function ownedSourceText(filename) {
   const candidate = path.resolve(filename);
 
-  // Reject foreign selectors before opening or even resolving their target.
   if (!ownsPath(candidate) && !candidate.startsWith(`${lexicalFixtureRoot}${path.sep}`))
     return null;
 
@@ -117,8 +114,6 @@ async function ownedSourceText(filename) {
   }
 }
 
-// Controlled profiles own durable connection/session state. The selector tuple distinguishes
-// absent, empty and set values without pretending to read a real Claude credential store.
 const stateDirectory =
   process.env.CHEF_FIXTURE_NATIVE_STATE_DIR ??
   path.join(path.dirname(process.argv[1]), "native-state");
@@ -137,8 +132,6 @@ try {
   connection = JSON.parse(await readFile(connectionFile, "utf8"));
 } catch (cause) {
   if (cause.code !== "ENOENT") throw cause;
-  // Existing scenarios keep their controlled default. A newly acquired private profile owns
-  // no sign-in until its copied native login command changes this profile's durable state.
   connection =
     process.env.CLAUDE_CONFIG_DIR &&
     existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, "anthropic"))
@@ -159,6 +152,33 @@ if (args[0] === "--fixture-connect-api") {
     mode: 0o600,
   });
 
+  process.exit(0);
+}
+
+if (args[0] === "--fixture-connect-subscription") {
+  if (!args[1]) throw new Error("Controlled subscription needs an explicit email");
+  await writeFile(
+    connectionFile,
+    JSON.stringify({
+      loggedIn: true,
+      authMethod: "claude.ai",
+      email: args[1],
+      subscriptionType: args[2] ?? null,
+    }),
+    { mode: 0o600 },
+  );
+
+  process.exit(0);
+}
+
+const usageFile = path.join(profileDirectory, "usage.json");
+
+if (args[0] === "--fixture-usage") {
+  if (!ownsPath(await realpath(profileDirectory)))
+    throw new Error("Quota fixture state must belong to this test");
+
+  JSON.parse(args[1]);
+  await writeFile(usageFile, args[1], { mode: 0o600 });
   process.exit(0);
 }
 
@@ -191,6 +211,7 @@ if (args[0] === "--fixture-seed-session") {
       loggedIn: true,
       authMethod: "claude.ai",
       email: "fixture-native@example.invalid",
+      subscriptionType: "max",
     }),
     { mode: 0o600 },
   );
@@ -198,9 +219,6 @@ if (args[0] === "--fixture-seed-session") {
   process.exit(0);
 }
 
-// Resolve actual controlled auth sources, not an environment echo. Each input can select a
-// different billing/authentication mode before the profile's saved subscription connection.
-// This file is fixture-owned federation state, never a real provider credential file.
 const federationDirectory =
   process.env.ANTHROPIC_CONFIG_DIR ?? path.join(stateDirectory, "default-anthropic");
 
@@ -380,6 +398,23 @@ if (args[0] === "auth" && args[1] === "status") {
 }
 
 if (args[0] === "auth" && args[1] === "login") {
+  process.stdout.write(
+    "Opening browser to sign in…\nIf the browser didn't open, visit: https://claude.example.invalid/oauth/authorize?code=true&fixture=1\nPaste code here if prompted > ",
+  );
+
+  let code;
+
+  for await (const line of readline.createInterface({ input: process.stdin })) {
+    code = line.trim();
+
+    break;
+  }
+
+  if (code !== "fixture-code") {
+    console.log("\nLogin failed: Invalid fixture authorization code");
+    process.exit(1);
+  }
+
   await writeFile(
     connectionFile,
     JSON.stringify(
@@ -389,6 +424,7 @@ if (args[0] === "auth" && args[1] === "login") {
             loggedIn: true,
             authMethod: "claude.ai",
             email: "fixture-native@example.invalid",
+            subscriptionType: "max",
           },
     ),
   );
@@ -432,7 +468,6 @@ if (resume) {
   }
 } else {
   nativeSession = { sessionId, cwd: nativeCwd, marker: null };
-  await writeFile(sessionFile, JSON.stringify(nativeSession), { mode: 0o600 });
 }
 
 if (!connection.loggedIn) {
@@ -440,7 +475,15 @@ if (!connection.loggedIn) {
   process.exit(1);
 }
 
-await record({ kind: "spawn", arguments: args, pid: process.pid, sessionId });
+await record({
+  kind: "spawn",
+  executable: process.argv[1],
+  arguments: args,
+  pid: process.pid,
+  sessionId,
+  profile: profileDirectory,
+  selectors,
+});
 
 const pending = new Map();
 const delegation = { pending: new Map(), remaining: 0, results: [] };
@@ -579,7 +622,6 @@ async function complete(text, alreadyStreamed = false, usageReport) {
     event: { type: "message_stop" },
   });
 
-  // The complete carrier repeats streamed text, as the real CLI does.
   output({
     type: "assistant",
     uuid: randomUUID(),
@@ -601,6 +643,7 @@ async function complete(text, alreadyStreamed = false, usageReport) {
 }
 
 async function user(message) {
+  if (!resume) await writeFile(sessionFile, JSON.stringify(nativeSession), { mode: 0o600 });
   const content = message.message.content;
   const prompt = Array.isArray(content)
     ? content
@@ -609,7 +652,6 @@ async function user(message) {
         .join("\n")
     : content;
 
-  // What a Bash tool would see from the harness's working directory, read by a real shell.
   const [pwd, gitRoot] = execFileSync(
     "/bin/sh",
     ["-c", "pwd -P; git rev-parse --show-toplevel 2>/dev/null || echo none"],
@@ -627,6 +669,8 @@ async function user(message) {
     pwd,
     gitRoot,
     pid: process.pid,
+    profile: profileDirectory,
+    selectors,
   });
 
   output({
@@ -785,7 +829,6 @@ async function user(message) {
           cacheReadInputTokens: resume ? 20 : 10,
           cacheCreationInputTokens: resume ? 9 : 7,
         },
-        // A reported model can have tokens without a usable cost; Chef must not invent zero.
         "controlled-model-with-an-unreported-cost-and-a-long-native-name": {
           inputTokens: 5,
           outputTokens: 3,
@@ -860,7 +903,6 @@ async function user(message) {
       toolInput(id, name, input, index + 1);
     }
 
-    // A native subagent carrier is not a tool of this primary Run.
     output({
       type: "assistant",
       uuid: randomUUID(),
@@ -929,7 +971,6 @@ async function user(message) {
     return;
   }
 
-  // A child run delegated by Chef: a short wait keeps it active for concurrency checks.
   if (prompt.includes("Delegated task:\n")) {
     if (prompt.includes("fixture:child-error-gated")) {
       delta("Child partial answer before failure.");
@@ -939,8 +980,6 @@ async function user(message) {
       return;
     }
 
-    // A working child that never finishes on its own: it streams, then holds a descendant in its
-    // own process group that ignores SIGTERM and SIGHUP, as a stuck tool would.
     if (prompt.includes("fixture:child-hang")) {
       startMessage();
       delta("Child working until stopped.");
@@ -958,7 +997,6 @@ async function user(message) {
       return;
     }
 
-    // A child whose CLI crashes (non-zero exit, no result) as soon as the test signals the stop.
     if (prompt.includes("fixture:child-fail-on-stop=")) {
       const trigger = prompt.split("fixture:child-fail-on-stop=")[1].split(/\s/)[0];
       startMessage();
@@ -985,8 +1023,6 @@ async function user(message) {
       }
     }
 
-    // A child that streams in phases, each released by the test's sentinel file
-    // (`$CHEF_FIXTURE_GATE.<phase>`), never by elapsed time: it outlives a closed window.
     if (prompt.includes("fixture:child-gated")) {
       startMessage();
       delta("before-close ");
@@ -1027,7 +1063,6 @@ async function user(message) {
     return;
   }
 
-  // Delegations requested through Chef's MCP tool, each approved first like a real tool call.
   if (prompt.includes("fixture:delegate=")) {
     const requests = JSON.parse(prompt.split("fixture:delegate=")[1].split("\n")[0]);
     delegation.remaining = requests.length;
@@ -1228,6 +1263,64 @@ for await (const line of input) {
   const message = JSON.parse(line);
 
   if (message.type === "control_request") {
+    await record({
+      kind: "control",
+      subtype: message.request.subtype,
+      pid: process.pid,
+      profile: profileDirectory,
+      selectors,
+    });
+
+    if (message.request.subtype === "get_usage") {
+      await record({
+        kind: "usage",
+        pid: process.pid,
+        profile: profileDirectory,
+        selectors,
+        skipBehaviors: message.request.skip_behaviors,
+      });
+
+      const source = await ownedSourceText(usageFile);
+      const quota =
+        source === null ? { error: "No owned native quota response" } : JSON.parse(source);
+
+      if (quota.gate) {
+        const gate = path.resolve(quota.gate);
+
+        const gateDirectory = await realpath(path.dirname(gate));
+
+        if (gateDirectory !== fixtureRoot && !ownsPath(gateDirectory))
+          throw new Error("Quota gate must belong to this test");
+
+        const release = new Promise((resolve, reject) => {
+          const watcher = watch(path.dirname(gate), () => {
+            if (!existsSync(`${gate}.released`)) return;
+            watcher.close();
+            resolve();
+          });
+
+          watcher.on("error", reject);
+
+          if (existsSync(`${gate}.released`)) {
+            watcher.close();
+            resolve();
+          }
+        });
+
+        await writeFile(`${gate}.waiting`, String(process.pid));
+        await release;
+      }
+
+      output({
+        type: "control_response",
+        response: quota.error
+          ? { subtype: "error", request_id: message.request_id, error: quota.error }
+          : { subtype: "success", request_id: message.request_id, response: quota.response },
+      });
+
+      continue;
+    }
+
     output({
       type: "control_response",
       response: {
@@ -1237,7 +1330,20 @@ for await (const line of input) {
           commands: [],
           output_style: "default",
           available_output_styles: ["default"],
-          models: [],
+          models: [
+            {
+              value: "fixture-opus",
+              displayName: "Fixture Opus",
+              description: "Most capable fixture model",
+              supportsFastMode: true,
+              supportsEffort: true,
+            },
+            {
+              value: "fixture-haiku",
+              displayName: "Fixture Haiku",
+              description: "Fast fixture model",
+            },
+          ],
           account: {},
         },
       },

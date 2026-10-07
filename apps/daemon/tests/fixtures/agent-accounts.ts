@@ -1,10 +1,11 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
+import { openDatabase, type Database } from "@chef/database";
 import {
   defaultThreadLayout,
   type AgentAccount,
@@ -20,7 +21,6 @@ type EventBody<T = ConversationEvent> = T extends unknown
   ? Omit<T, "threadId" | "runId" | "sequence" | "createdAt">
   : never;
 
-/** The committed Claude-only user_version=1 schema, before agent_accounts existed. */
 async function seedLegacy(filename: string, workspace: string) {
   await mkdir(path.dirname(filename), { recursive: true });
   await mkdir(workspace, { recursive: true });
@@ -354,7 +354,7 @@ async function migrationProof() {
                             () =>
                               raw
                                 .prepare(
-                                  "INSERT INTO agent_accounts VALUES (?, 'claude', 'Duplicate native default', NULL)",
+                                  "INSERT INTO agent_accounts (id, harness_id, name, config_directory) VALUES (?, 'claude', 'Duplicate native default', NULL)",
                                 )
                                 .run(randomUUID()),
                             "SQLITE_CONSTRAINT_UNIQUE",
@@ -401,6 +401,7 @@ async function accountCrudProof() {
             harnessId: "claude",
             name: "  Work profile  ",
             configDirectory: path.join(directory, "profiles", randomUUID()),
+            enabled: true,
           };
 
           const unused: AgentAccount = {
@@ -408,6 +409,7 @@ async function accountCrudProof() {
             harnessId: "claude",
             name: "Unused profile",
             configDirectory: path.join(directory, "profiles", randomUUID()),
+            enabled: true,
           };
 
           const profileFile = path.join(unused.configDirectory!, "profile-state.json");
@@ -436,6 +438,7 @@ async function accountCrudProof() {
                     harnessId: "claude",
                     name: codex.name,
                     configDirectory: path.join(directory, "profiles", randomUUID()),
+                    enabled: true,
                   };
 
                   const nativeSession = await database.conversationSession(seeded.claudeThreadId);
@@ -462,6 +465,7 @@ async function accountCrudProof() {
                     mode: "checkout",
                     harnessId: "claude",
                     agentAccountId: profile.id,
+                    model: null,
                     workspaces: [],
                     layout: defaultThreadLayout,
                   };
@@ -608,6 +612,7 @@ async function accountCrudProof() {
                       harnessId: "claude",
                       name: order,
                       configDirectory: path.join(directory, "profiles", randomUUID()),
+                      enabled: true,
                     };
 
                     await database.createAgentAccount(account);
@@ -752,6 +757,181 @@ async function accountCrudProof() {
   );
 }
 
+async function activationProof() {
+  const directory = await mkdtemp(path.join(tmpdir(), "chef-account-activation-"));
+  const filename = path.join(directory, "chef.sqlite");
+  let database: Database | undefined;
+
+  await runPromise(
+    attempt(async () => {
+      const seeded = await seedLegacy(filename, path.join(directory, "workspace"));
+      database = await openDatabase(filename);
+      const profile: AgentAccount = {
+        id: randomUUID(),
+        harnessId: "claude",
+        name: "Migrated private identity",
+        configDirectory: path.join(directory, "private-profile"),
+        enabled: true,
+      };
+
+      await mkdir(profile.configDirectory!);
+      const credentials = path.join(profile.configDirectory!, "native-credentials.json");
+      const secret = `Owned native credential ${randomUUID()}`;
+      await writeFile(credentials, secret);
+      await database.createAgentAccount(profile);
+      const legacy = await database.snapshot();
+      const legacySession = await database.conversationSession(seeded.claudeThreadId);
+      const legacyHistory = await database.conversationReplay(seeded.claudeThreadId, 0);
+      const legacyTerminal = await database.terminalReplay(seeded.terminalSessionId, 0);
+      await database.close();
+      database = undefined;
+
+      Effect.runSync(
+        Effect.acquireUseRelease(
+          Effect.sync(() => new Sqlite(filename)),
+          (raw) =>
+            Effect.sync(() => {
+              raw.exec("ALTER TABLE agent_accounts DROP COLUMN enabled; PRAGMA user_version = 2");
+            }),
+          (raw) => Effect.sync(() => raw.close()),
+        ),
+      );
+
+      database = await openDatabase(filename);
+      assert.deepEqual(await database.snapshot(), legacy, "v2 migration preserves all identities");
+      const thread: Thread = {
+        id: randomUUID(),
+        projectId: seeded.projectId,
+        name: "Activation reservation",
+        mode: "checkout",
+        harnessId: "claude",
+        agentAccountId: profile.id,
+        model: null,
+        workspaces: [],
+        layout: defaultThreadLayout,
+      };
+
+      const runId = randomUUID();
+      await database.beginConversationRun(thread, runId, "Migrated account can run", true);
+      await database.appendConversationEvent({
+        threadId: thread.id,
+        runId,
+        type: "run-status",
+        status: "running",
+        message: null,
+      });
+
+      const accepted = await database.conversationReplay(thread.id, 0);
+      assert.equal(await database.setAgentAccountEnabled(profile.id, false), true);
+      assert.deepEqual(await database.conversationReplay(thread.id, 0), accepted);
+      const childId = randomUUID();
+      await database.beginChildRun(thread.id, runId, childId, "Accepted parent's child", []);
+      await database.appendConversationEvent({
+        threadId: thread.id,
+        runId: childId,
+        type: "run-status",
+        status: "completed",
+        message: null,
+      });
+
+      await database.appendConversationEvent({
+        threadId: thread.id,
+        runId,
+        type: "run-status",
+        status: "completed",
+        message: null,
+      });
+
+      const disabled = await database.snapshot();
+      const completed = await database.conversationReplay(thread.id, 0);
+
+      for (const create of [true, false]) {
+        await assert.rejects(
+          database.beginConversationRun(
+            create ? { ...thread, id: randomUUID() } : thread,
+            randomUUID(),
+            "Disabled account must not write a message",
+            create,
+          ),
+          /disabled/i,
+        );
+
+        assert.deepEqual(await database.snapshot(), disabled);
+        assert.deepEqual(await database.conversationReplay(thread.id, 0), completed);
+      }
+
+      assert.equal(await database.setAgentAccountEnabled(randomUUID(), false), false);
+      assert.deepEqual(await database.snapshot(), disabled);
+      assert.deepEqual(await database.conversationSession(seeded.claudeThreadId), legacySession);
+      assert.deepEqual(await database.conversationReplay(seeded.claudeThreadId, 0), legacyHistory);
+      assert.deepEqual(await database.terminalReplay(seeded.terminalSessionId, 0), legacyTerminal);
+      assert.equal(await readFile(credentials, "utf8"), secret);
+      await database.close();
+      database = await openDatabase(filename);
+      assert.deepEqual(
+        await database.snapshot(),
+        disabled,
+        "disabled account survives database reopen",
+      );
+
+      await assert.rejects(
+        database.beginConversationRun(thread, randomUUID(), "Still disabled", false),
+        /disabled/i,
+      );
+
+      await database.setAgentAccountEnabled(profile.id, true);
+      const followup = await database.beginConversationRun(
+        thread,
+        randomUUID(),
+        "Recovered original account",
+        false,
+      );
+
+      assert.equal(
+        followup.find((event) => event.type === "message-delta")?.text,
+        "Recovered original account",
+      );
+
+      assert.equal(
+        (await database.snapshot()).threads.find((item) => item.id === thread.id)?.agentAccountId,
+        profile.id,
+      );
+
+      assert.equal(await readFile(credentials, "utf8"), secret);
+
+      for (const account of legacy.agentAccounts.filter(
+        (value) => value.configDirectory === null,
+      )) {
+        const restored = {
+          ...thread,
+          id: randomUUID(),
+          harnessId: account.harnessId,
+          agentAccountId: account.id,
+        };
+
+        const events = await database.beginConversationRun(
+          restored,
+          randomUUID(),
+          "Migrated native identity still accepts Runs",
+          true,
+        );
+
+        assert.equal(
+          events.find((event) => event.type === "message-delta")?.text,
+          "Migrated native identity still accepts Runs",
+        );
+      }
+    }).pipe(
+      Effect.ensuring(
+        attempt(async () => {
+          if (database) await database.close();
+          await rm(directory, { recursive: true, force: true });
+        }).pipe(Effect.orDie),
+      ),
+    ),
+  );
+}
+
 if (process.argv[2] === "--seed") {
   const filename = process.argv[3];
   const workspace = process.argv[4];
@@ -760,6 +940,8 @@ if (process.argv[2] === "--seed") {
     throw new Error("--seed requires a SQLite filename and workspace path");
 
   console.log(JSON.stringify(await seedLegacy(filename, workspace)));
+} else if (process.argv[2] === "--activation") {
+  await activationProof();
 } else {
   console.log(JSON.stringify({ ...(await migrationProof()), crud: await accountCrudProof() }));
 }

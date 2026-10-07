@@ -13,11 +13,7 @@
 }
 
 [data-workbench-tab]:has(:focus-visible) [role="tab"] {
-  mask-image: linear-gradient(
-    to left,
-    transparent 8px,
-    black calc(8px + var(--tab-fade-width))
-  );
+  mask-image: linear-gradient(to left, transparent 8px, black calc(8px + var(--tab-fade-width)));
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -31,11 +27,7 @@
   }
 
   [data-workbench-tab]:hover [role="tab"] {
-    mask-image: linear-gradient(
-      to left,
-      transparent 8px,
-      black calc(8px + var(--tab-fade-width))
-    );
+    mask-image: linear-gradient(to left, transparent 8px, black calc(8px + var(--tab-fade-width)));
   }
 }
 

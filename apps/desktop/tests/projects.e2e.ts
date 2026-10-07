@@ -9,21 +9,14 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { test, expect } from "@playwright/test";
-import { Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { type Locator, type Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
+import { runEffect } from "./effect-runner";
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error && Object.hasOwn(cause, "code");
-}
-
-function killIfRunning(pid: number): void {
-  try {
-    process.kill(pid, "SIGKILL");
-  } catch (error) {
-    if (!(isErrno(error) && error.code === "ESRCH")) throw error;
-  }
 }
 
 function initializeRepository(directory: string): void {
@@ -36,11 +29,11 @@ async function executablePath(binary: string): Promise<string> {
   for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
     const candidate = path.join(directory, filename);
 
-    try {
-      await access(candidate, constants.X_OK);
+    const executable = await Effect.runPromise(
+      Effect.isSuccess(Effect.tryPromise(() => access(candidate, constants.X_OK))),
+    );
 
-      return candidate;
-    } catch {}
+    if (executable) return candidate;
   }
 
   throw new Error(`The desktop test requires a real ${binary} executable`);
@@ -52,7 +45,6 @@ test("legacy Project migrates its repository without changing name, identity or 
     const repository = path.join(desktop.directory, name);
     const projectId = "8df477b4-1ab7-4a90-9cf3-df821db8d584";
     initializeRepository(repository);
-    // This is the previously shipped on-disk format, not a query against the implementation under test.
     execFileSync(process.execPath, [
       "--input-type=module",
       "-e",
@@ -280,7 +272,6 @@ test("Git drawer clones several repositories into the Project folder without ove
     await writeFile(path.join(projectFolder, "api", "keep.txt"), "Do not replace\n");
     const window = await desktop.launch();
 
-    // One failing source rolls back its sibling clone and saves no Project.
     await window.getByRole("button", { name: "Add project", exact: true }).click();
     let drawer = window.getByRole("dialog", { name: "Add project", exact: true });
     await pickSource(drawer, "URL", pathToFileURL(web).href);
@@ -358,7 +349,6 @@ test("daemon shutdown finishes active clone cleanup before releasing its lock", 
     const lock = path.join(desktop.dataDirectory, "daemon.lock");
     commitFixture(source, "Recovered clone\n");
 
-    // A real HTTP connection holds Git at its external boundary; no CLI output is substituted.
     const server = createServer();
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -390,84 +380,107 @@ test("daemon shutdown finishes active clone cleanup before releasing its lock", 
     const remoteUrl = `http://127.0.0.1:${port}/repository.git`;
     const reservedDirectory = path.join(interrupted, "repository");
 
-    try {
-      let window = await desktop.launch();
-      daemonPid = Number(await readFile(lock, "utf8"));
-      await window.getByRole("button", { name: "Add project", exact: true }).click();
-      let drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-      await pickSource(drawer, "URL", remoteUrl);
-      await drawer.getByLabel("Project name").fill("Interrupted clone");
-      await Promise.all([
-        once(server, "request", { signal: AbortSignal.timeout(10_000) }),
-        drawer.getByRole("button", { name: "Create project", exact: true }).click(),
-      ]);
+    await runEffect(
+      Effect.tryPromise({
+        try: async () => {
+          let window = await desktop.launch();
+          daemonPid = Number(await readFile(lock, "utf8"));
+          await window.getByRole("button", { name: "Add project", exact: true }).click();
+          let drawer = window.getByRole("dialog", { name: "Add project", exact: true });
+          await pickSource(drawer, "URL", remoteUrl);
+          await drawer.getByLabel("Project name").fill("Interrupted clone");
+          await Promise.all([
+            once(server, "request", { signal: AbortSignal.timeout(10_000) }),
+            drawer.getByRole("button", { name: "Create project", exact: true }).click(),
+          ]);
 
-      const clone = processes().find(
-        (child) =>
-          child.parentId === daemonPid &&
-          /^(?:\S*\/)?git clone /.test(child.command) &&
-          child.command.includes(remoteUrl) &&
-          child.command.endsWith(reservedDirectory),
-      );
+          const clone = processes().find(
+            (child) =>
+              child.parentId === daemonPid &&
+              /^(?:\S*\/)?git clone /.test(child.command) &&
+              child.command.includes(remoteUrl) &&
+              child.command.endsWith(reservedDirectory),
+          );
 
-      if (!clone || clone.groupId !== clone.pid)
-        throw new Error("Expected the daemon's real isolated Git clone process");
+          if (!clone || clone.groupId !== clone.pid)
+            throw new Error("Expected the daemon's real isolated Git clone process");
 
-      cloneGroupId = clone.groupId;
-      process.kill(daemonPid, "SIGTERM");
+          cloneGroupId = clone.groupId;
+          process.kill(daemonPid, "SIGTERM");
 
-      await expect
-        .poll(() =>
-          access(lock).then(
-            () => false,
-            (error: NodeJS.ErrnoException) => {
-              if (error.code === "ENOENT") return true;
-              throw error;
-            },
-          ),
-        )
-        .toBe(true);
+          await expect
+            .poll(() =>
+              access(lock).then(
+                () => false,
+                (error: NodeJS.ErrnoException) => {
+                  if (error.code === "ENOENT") return true;
+                  throw error;
+                },
+              ),
+            )
+            .toBe(true);
 
-      expect(
-        processes().filter(
-          (child) => child.groupId === cloneGroupId && !child.state.startsWith("Z"),
+          expect(
+            processes().filter(
+              (child) => child.groupId === cloneGroupId && !child.state.startsWith("Z"),
+            ),
+          ).toEqual([]);
+
+          await expect(access(interrupted)).rejects.toMatchObject({ code: "ENOENT" });
+          await expect.poll(() => processes().some((child) => child.pid === daemonPid)).toBe(false);
+
+          daemonPid = undefined;
+          cloneGroupId = undefined;
+          await desktop.close();
+          window = await desktop.launch();
+
+          await window.getByRole("button", { name: "Add project", exact: true }).click();
+          drawer = window.getByRole("dialog", { name: "Add project", exact: true });
+          await pickSource(drawer, "URL", pathToFileURL(source).href);
+          await drawer.getByLabel("Project name").fill("Recovered project");
+          await drawer.getByRole("button", { name: "Create project", exact: true }).click();
+
+          await expect(
+            window.getByRole("heading", { name: "Recovered project", level: 1, exact: true }),
+          ).toBeVisible();
+
+          expect(
+            await readFile(
+              path.join(desktop.projectsDirectory, "recovered-project", "source", "README.txt"),
+              "utf8",
+            ),
+          ).toBe("Recovered clone\n");
+        },
+        catch: (error) => error,
+      }).pipe(
+        Effect.ensuring(
+          Effect.gen(function* () {
+            for (const pid of [cloneGroupId === undefined ? undefined : -cloneGroupId, daemonPid]) {
+              if (pid !== undefined)
+                yield* Effect.try({
+                  try: () => process.kill(pid, "SIGKILL"),
+                  catch: (error) => error,
+                }).pipe(
+                  Effect.asVoid,
+                  Effect.catchSome((error) =>
+                    isErrno(error) && error.code === "ESRCH"
+                      ? Option.some(Effect.void)
+                      : Option.none(),
+                  ),
+                );
+            }
+
+            server.closeAllConnections();
+            yield* Effect.promise(
+              () =>
+                new Promise<void>((resolve, reject) =>
+                  server.close((error) => (error ? reject(error) : resolve())),
+                ),
+            );
+          }).pipe(Effect.orDie),
         ),
-      ).toEqual([]);
-
-      await expect(access(interrupted)).rejects.toMatchObject({ code: "ENOENT" });
-      await expect.poll(() => processes().some((child) => child.pid === daemonPid)).toBe(false);
-
-      daemonPid = undefined;
-      cloneGroupId = undefined;
-      await desktop.close();
-      window = await desktop.launch();
-
-      await window.getByRole("button", { name: "Add project", exact: true }).click();
-      drawer = window.getByRole("dialog", { name: "Add project", exact: true });
-      await pickSource(drawer, "URL", pathToFileURL(source).href);
-      await drawer.getByLabel("Project name").fill("Recovered project");
-      await drawer.getByRole("button", { name: "Create project", exact: true }).click();
-
-      await expect(
-        window.getByRole("heading", { name: "Recovered project", level: 1, exact: true }),
-      ).toBeVisible();
-
-      expect(
-        await readFile(
-          path.join(desktop.projectsDirectory, "recovered-project", "source", "README.txt"),
-          "utf8",
-        ),
-      ).toBe("Recovered clone\n");
-    } finally {
-      for (const pid of [cloneGroupId === undefined ? undefined : -cloneGroupId, daemonPid]) {
-        if (pid !== undefined) killIfRunning(pid);
-      }
-
-      server.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      );
-    }
+      ),
+    );
   });
 });
 
@@ -479,23 +492,23 @@ test("Settings probes genuine available and missing tools without depending on u
     await symlink(git, path.join(binaries, "git"));
     const window = await desktop.launch({ PATH: binaries, CHEF_NODE_EXECUTABLE: process.execPath });
     await window.getByRole("link", { name: "Settings", exact: true }).click();
-    await window.getByRole("link", { name: "Tools", exact: true }).click();
+    await window.getByRole("link", { name: "Provider", exact: true }).click();
+
+    for (const harness of ["Claude Code", "Codex"]) {
+      await expect(
+        window
+          .getByRole("region", { name: harness, exact: true })
+          .getByText("Not installed", { exact: true }),
+      ).toBeVisible();
+    }
+
+    await window.getByRole("link", { name: "Source Control", exact: true }).click();
 
     await expect(
       window
         .getByRole("article", { name: "git", exact: true })
         .getByText("Installed", { exact: true }),
     ).toBeVisible();
-
-    for (const tool of ["codex", "claude", "opencode"]) {
-      await expect(
-        window
-          .getByRole("article", { name: tool, exact: true })
-          .getByText("Not installed", { exact: true }),
-      ).toBeVisible();
-    }
-
-    await window.getByRole("link", { name: "Forges", exact: true }).click();
 
     for (const { provider, title } of [
       { provider: "github", title: "GitHub" },
@@ -519,14 +532,14 @@ test("Settings probes genuine available and missing tools without depending on u
       await expect(region).toContainText("Not installed");
     }
 
-    await window.getByRole("link", { name: "Tools", exact: true }).click();
+    await window.getByRole("link", { name: "Provider", exact: true }).click();
+    await window.getByRole("link", { name: "Source Control", exact: true }).click();
 
-    // Within the cache lifetime the revisit shows the cached rows without probing again.
     await expect(window.getByRole("article", { name: "git", exact: true })).toBeVisible();
     await expect(window.getByText("Looking for installed tools…", { exact: true })).toHaveCount(0);
 
     await rm(path.join(binaries, "git"));
-    await window.getByRole("button", { name: "Refresh tools", exact: true }).click();
+    await window.getByRole("button", { name: "Refresh source control", exact: true }).click();
 
     await expect(
       window
@@ -535,7 +548,7 @@ test("Settings probes genuine available and missing tools without depending on u
     ).toBeVisible();
 
     await symlink(git, path.join(binaries, "git"));
-    await window.getByRole("button", { name: "Refresh tools", exact: true }).click();
+    await window.getByRole("button", { name: "Refresh source control", exact: true }).click();
 
     await expect(
       window
@@ -545,17 +558,17 @@ test("Settings probes genuine available and missing tools without depending on u
   });
 });
 
-test("Forges lists CLI sign-ins and keeps disabled hosts out of the picker after daemon restart", async () => {
+test("Source Control lists CLI sign-ins and keeps disabled hosts out of the picker after daemon restart", async () => {
   await withDesktop(async (desktop) => {
     for (const cli of ["gh", "glab"]) {
-      try {
-        execFileSync(cli, ["--version"]);
-      } catch {
-        throw new Error(`The desktop test requires a real ${cli} executable`);
-      }
+      await runEffect(
+        Effect.try({
+          try: () => execFileSync(cli, ["--version"]),
+          catch: () => new Error(`The desktop test requires a real ${cli} executable`),
+        }),
+      );
     }
 
-    // glab verifies its stored token and lists projects through this API; the gh host never resolves.
     const api = createServer((request, response) => {
       const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
       response.setHeader("content-type", "application/json");
@@ -582,87 +595,99 @@ test("Forges lists CLI sign-ins and keeps disabled hosts out of the picker after
     api.listen(0, "127.0.0.1");
     await once(api, "listening");
 
-    try {
-      const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
-        api.address(),
-      );
+    await runEffect(
+      Effect.tryPromise({
+        try: async () => {
+          const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
+            api.address(),
+          );
 
-      await mkdir(path.join(desktop.directory, "gh"));
-      await writeFile(
-        path.join(desktop.directory, "gh", "hosts.yml"),
-        "ghe.invalid:\n  users:\n    bob:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: bob\n",
-      );
+          await mkdir(path.join(desktop.directory, "gh"));
+          await writeFile(
+            path.join(desktop.directory, "gh", "hosts.yml"),
+            "ghe.invalid:\n  users:\n    bob:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: bob\n",
+          );
 
-      await mkdir(path.join(desktop.directory, "glab"));
-      await writeFile(
-        path.join(desktop.directory, "glab", "config.yml"),
-        `hosts:\n  gitlab.fixture.test:\n    token: glpat-fixture00000000000\n    api_protocol: http\n    api_host: 127.0.0.1:${port}\n`,
-        { mode: 0o600 },
-      );
+          await mkdir(path.join(desktop.directory, "glab"));
+          await writeFile(
+            path.join(desktop.directory, "glab", "config.yml"),
+            `hosts:\n  gitlab.fixture.test:\n    token: glpat-fixture00000000000\n    api_protocol: http\n    api_host: 127.0.0.1:${port}\n`,
+            { mode: 0o600 },
+          );
 
-      let window = await desktop.launch();
-      await window.getByRole("link", { name: "Settings", exact: true }).click();
-      await window.getByRole("link", { name: "Forges", exact: true }).click();
+          let window = await desktop.launch();
+          await window.getByRole("link", { name: "Settings", exact: true }).click();
+          await window.getByRole("link", { name: "Source Control", exact: true }).click();
 
-      const hosts = (forge: string) =>
-        window.getByRole("list", { name: `${forge} hosts`, exact: true }).getByRole("listitem");
+          const hosts = (forge: string) =>
+            window.getByRole("list", { name: `${forge} hosts`, exact: true }).getByRole("listitem");
 
-      await expect(hosts("GitLab")).toHaveCount(1);
-      await expect(hosts("GitLab")).toContainText("gitlab.fixture.test");
-      await expect(hosts("GitLab")).toContainText("ada");
-      // glab always reports gitlab.com; without a stored token it isn't a sign-in.
-      await expect(hosts("GitHub")).toHaveCount(1);
-      await expect(hosts("GitHub")).toContainText("ghe.invalid");
+          await expect(hosts("GitLab")).toHaveCount(1);
+          await expect(hosts("GitLab")).toContainText("gitlab.fixture.test");
+          await expect(hosts("GitLab")).toContainText("ada");
+          await expect(hosts("GitHub")).toHaveCount(1);
+          await expect(hosts("GitHub")).toContainText("ghe.invalid");
 
-      const openPicker = async () => {
-        await window.evaluate(() => {
-          location.hash = "#/";
-        });
+          const openPicker = async () => {
+            await window.evaluate(() => {
+              location.hash = "#/";
+            });
 
-        await window.getByRole("button", { name: "Add project", exact: true }).click();
+            await window.getByRole("button", { name: "Add project", exact: true }).click();
 
-        return window.getByRole("dialog", { name: "Add project", exact: true });
-      };
+            return window.getByRole("dialog", { name: "Add project", exact: true });
+          };
 
-      let drawer = await openPicker();
+          let drawer = await openPicker();
 
-      await drawer.getByRole("button", { name: "GitLab", exact: true }).click();
+          await drawer.getByRole("button", { name: "GitLab", exact: true }).click();
 
-      await expect(drawer.getByRole("button", { name: "ada/engine", exact: true })).toBeVisible();
+          await expect(
+            drawer.getByRole("button", { name: "ada/engine", exact: true }),
+          ).toBeVisible();
 
-      await drawer.getByRole("button", { name: "Close", exact: true }).click();
-      await window.getByRole("link", { name: "Settings", exact: true }).click();
-      await window.getByRole("link", { name: "Forges", exact: true }).click();
-      const browse = window.getByRole("switch", { name: "Browse gitlab.fixture.test" });
-      await browse.click();
+          await drawer.getByRole("button", { name: "Close", exact: true }).click();
+          await window.getByRole("link", { name: "Settings", exact: true }).click();
+          await window.getByRole("link", { name: "Source Control", exact: true }).click();
+          const browse = window.getByRole("switch", { name: "Browse gitlab.fixture.test" });
+          await browse.click();
 
-      await expect(browse).not.toBeChecked();
+          await expect(browse).not.toBeChecked();
 
-      await desktop.close();
-      await desktop.stopDaemon();
-      window = await desktop.launch();
-      await window.getByRole("link", { name: "Settings", exact: true }).click();
-      await window.getByRole("link", { name: "Forges", exact: true }).click();
+          await desktop.close();
+          await desktop.stopDaemon();
+          window = await desktop.launch();
+          await window.getByRole("link", { name: "Settings", exact: true }).click();
+          await window.getByRole("link", { name: "Source Control", exact: true }).click();
 
-      await expect(
-        window.getByRole("switch", { name: "Browse gitlab.fixture.test" }),
-      ).not.toBeChecked();
+          await expect(
+            window.getByRole("switch", { name: "Browse gitlab.fixture.test" }),
+          ).not.toBeChecked();
 
-      drawer = await openPicker();
+          drawer = await openPicker();
 
-      await drawer.getByRole("button", { name: "GitLab", exact: true }).click();
+          await drawer.getByRole("button", { name: "GitLab", exact: true }).click();
 
-      await expect(
-        drawer.getByRole("button", { name: "Add by URL instead", exact: true }),
-      ).toBeVisible();
+          await expect(
+            drawer.getByRole("button", { name: "Add by URL instead", exact: true }),
+          ).toBeVisible();
 
-      await expect(drawer.getByRole("button", { name: "ada/engine", exact: true })).toHaveCount(0);
-    } finally {
-      api.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        api.close((error) => (error ? reject(error) : resolve())),
-      );
-    }
+          await expect(drawer.getByRole("button", { name: "ada/engine", exact: true })).toHaveCount(
+            0,
+          );
+        },
+        catch: (error) => error,
+      }).pipe(
+        Effect.ensuring(
+          Effect.promise(async () => {
+            api.closeAllConnections();
+            await new Promise<void>((resolve, reject) =>
+              api.close((error) => (error ? reject(error) : resolve())),
+            );
+          }),
+        ),
+      ),
+    );
   });
 });
 
@@ -682,7 +707,6 @@ test("background Project creations return their own identity without replacing t
     ).toBeVisible();
 
     const currentUrl = window.url();
-    // The real bridge lets background completion race without coupling this check to clone timing.
     const created = await window.evaluate(async () =>
       Promise.all(
         ["Background A", "Background B"].map((name) =>
@@ -863,6 +887,7 @@ for (const cli of ["tea", "fj"] as const) {
           html_url: null,
           last_login: null,
         };
+
         const repositoryMetadata = {
           archived_at: null,
           avatar_url: null,
@@ -1003,338 +1028,354 @@ for (const cli of ["tea", "fj"] as const) {
         return tls ? createHttpsServer(tls, respond) : createServer(respond);
       });
 
-      try {
-        for (const api of apis) {
-          api.listen(0, "127.0.0.1");
-          await once(api, "listening");
-        }
+      await runEffect(
+        Effect.tryPromise({
+          try: async () => {
+            for (const api of apis) {
+              api.listen(0, "127.0.0.1");
+              await once(api, "listening");
+            }
 
-        const urls = apis.map((api, index) => {
-          const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
-            api.address(),
-          );
+            const urls = apis.map((api, index) => {
+              const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
+                api.address(),
+              );
 
-          return `${scheme}://${accounts[index]?.hostname}:${port}`;
-        });
+              return `${scheme}://${accounts[index]?.hostname}:${port}`;
+            });
 
-        if (cli === "tea") {
-          const configDirectory = path.join(desktop.directory, "config", "tea");
-          await mkdir(configDirectory, { recursive: true });
-          await writeFile(
-            path.join(configDirectory, "config.yml"),
-            [
-              "logins:",
-              `  - {name: bob, url: "${urls[0]}", token: fixture-bob, user: bob, default: false}`,
-              `  - {name: ada, url: "${urls[0]}", token: fixture-ada, user: ada, default: true}`,
-              `  - {name: grace, url: "${urls[1]}", token: fixture-grace, user: grace, default: false}`,
-            ].join("\n"),
-            { mode: 0o600 },
-          );
-        } else {
-          for (const [index, account] of accounts.entries()) {
-            const url = urls[index];
+            if (cli === "tea") {
+              const configDirectory = path.join(desktop.directory, "config", "tea");
+              await mkdir(configDirectory, { recursive: true });
+              await writeFile(
+                path.join(configDirectory, "config.yml"),
+                [
+                  "logins:",
+                  `  - {name: bob, url: "${urls[0]}", token: fixture-bob, user: bob, default: false}`,
+                  `  - {name: ada, url: "${urls[0]}", token: fixture-ada, user: ada, default: true}`,
+                  `  - {name: grace, url: "${urls[1]}", token: fixture-grace, user: grace, default: false}`,
+                ].join("\n"),
+                { mode: 0o600 },
+              );
+            } else {
+              for (const [index, account] of accounts.entries()) {
+                const url = urls[index];
 
-            if (url === undefined) throw new Error("Fixture host has no API URL");
-            await runCli(
-              await executablePath(cli),
-              ["--host", url, "auth", "add-token", account.token],
-              {
-                cwd: desktop.directory,
-                env: { ...process.env, ...environment },
-                timeout: 10000,
-              },
-            );
-          }
-        }
+                if (url === undefined) throw new Error("Fixture host has no API URL");
+                await runCli(
+                  await executablePath(cli),
+                  ["--host", url, "auth", "add-token", account.token],
+                  {
+                    cwd: desktop.directory,
+                    env: { ...process.env, ...environment },
+                    timeout: 10000,
+                  },
+                );
+              }
+            }
 
-        if (cli === "fj") {
-          // Previously both CLIs shared the gitea exclusion; this is the shipped v0 database.
-          execFileSync(process.execPath, [
-            "--input-type=module",
-            "-e",
-            `
+            if (cli === "fj") {
+              execFileSync(process.execPath, [
+                "--input-type=module",
+                "-e",
+                `
             import { DatabaseSync } from 'node:sqlite';
             const db = new DatabaseSync(process.argv[1]);
             db.exec("CREATE TABLE disabled_forge_hosts (provider TEXT NOT NULL, hostname TEXT NOT NULL, PRIMARY KEY (provider, hostname)); INSERT INTO disabled_forge_hosts VALUES ('gitea', 'localhost');");
             db.close();
           `,
-            path.join(desktop.dataDirectory, "chef.sqlite"),
-          ]);
-        }
+                path.join(desktop.dataDirectory, "chef.sqlite"),
+              ]);
+            }
 
-        let window = await desktop.launch(environment);
+            let window = await desktop.launch(environment);
 
-        for (const [requestedProvider, expectedCli, expectedSignIns] of [
-          [provider, "installed", accounts.map(({ hostname, login }) => ({ hostname, login }))],
-          [otherProvider, "missing", []],
-        ] as const) {
-          const status = await window.evaluate(
-            (provider) => globalThis.window.chef.request({ type: "forge-status", provider }),
-            requestedProvider,
-          );
+            for (const [requestedProvider, expectedCli, expectedSignIns] of [
+              [provider, "installed", accounts.map(({ hostname, login }) => ({ hostname, login }))],
+              [otherProvider, "missing", []],
+            ] as const) {
+              const status = await window.evaluate(
+                (provider) => globalThis.window.chef.request({ type: "forge-status", provider }),
+                requestedProvider,
+              );
 
-          expect(status).toMatchObject({
-            type: "forge-status",
-            status: { cli: expectedCli, signIns: expectedSignIns },
-          });
-        }
+              expect(status).toMatchObject({
+                type: "forge-status",
+                status: { cli: expectedCli, signIns: expectedSignIns },
+              });
+            }
 
-        const requestsBeforeOtherProvider = methods.length;
-        const rejectedRepositories = await window.evaluate(
-          (provider) =>
-            globalThis.window.chef.request({
-              type: "forge-repositories",
-              query: { provider, hostname: "127.0.0.1", page: 1 },
-            }),
-          otherProvider,
-        );
+            const requestsBeforeOtherProvider = methods.length;
+            const rejectedRepositories = await window.evaluate(
+              (provider) =>
+                globalThis.window.chef.request({
+                  type: "forge-repositories",
+                  query: { provider, hostname: "127.0.0.1", page: 1 },
+                }),
+              otherProvider,
+            );
 
-        expect(rejectedRepositories.type).toBe("error");
+            expect(rejectedRepositories.type).toBe("error");
 
-        const rejectedClone = await window.evaluate(
-          ({ provider, url }) =>
-            globalThis.window.chef.request({
-              type: "create-project",
-              name: "Wrong CLI",
-              sources: [{ type: "clone", provider, url }],
-            }),
-          { provider: otherProvider, url: `${urls[0]}/ada/engine-1` },
-        );
+            const rejectedClone = await window.evaluate(
+              ({ provider, url }) =>
+                globalThis.window.chef.request({
+                  type: "create-project",
+                  name: "Wrong CLI",
+                  sources: [{ type: "clone", provider, url }],
+                }),
+              { provider: otherProvider, url: `${urls[0]}/ada/engine-1` },
+            );
 
-        expect(rejectedClone.type).toBe("error");
-        expect(methods.length).toBe(requestsBeforeOtherProvider);
-        await expect(
-          access(path.join(desktop.projectsDirectory, "wrong-cli")),
-        ).rejects.toMatchObject({ code: "ENOENT" });
+            expect(rejectedClone.type).toBe("error");
+            expect(methods.length).toBe(requestsBeforeOtherProvider);
+            await expect(
+              access(path.join(desktop.projectsDirectory, "wrong-cli")),
+            ).rejects.toMatchObject({ code: "ENOENT" });
 
-        const snapshot = await window.evaluate(() =>
-          globalThis.window.chef.request({ type: "snapshot" }),
-        );
+            const snapshot = await window.evaluate(() =>
+              globalThis.window.chef.request({ type: "snapshot" }),
+            );
 
-        expect(snapshot).toMatchObject({ type: "snapshot", snapshot: { projects: [] } });
+            expect(snapshot).toMatchObject({ type: "snapshot", snapshot: { projects: [] } });
 
-        if (cli === "fj") {
-          expect(snapshot).toMatchObject({
-            snapshot: {
-              disabledForgeHosts: [
-                { provider: "forgejo", hostname: "localhost" },
-                { provider: "gitea", hostname: "localhost" },
-              ],
-            },
-          });
-        }
+            if (cli === "fj") {
+              expect(snapshot).toMatchObject({
+                snapshot: {
+                  disabledForgeHosts: [
+                    { provider: "forgejo", hostname: "localhost" },
+                    { provider: "gitea", hostname: "localhost" },
+                  ],
+                },
+              });
+            }
 
-        const repositories = async (hostname: string, page: number) => {
-          const response = await window.evaluate(
-            (query) => globalThis.window.chef.request({ type: "forge-repositories", query }),
-            { provider, hostname, page },
-          );
+            const repositories = async (hostname: string, page: number) => {
+              const response = await window.evaluate(
+                (query) => globalThis.window.chef.request({ type: "forge-repositories", query }),
+                { provider, hostname, page },
+              );
 
-          if (response.type !== "forge-repositories")
-            throw new Error(`Expected repositories, received ${JSON.stringify(response)}`);
+              if (response.type !== "forge-repositories")
+                throw new Error(`Expected repositories, received ${JSON.stringify(response)}`);
 
-          return response.page;
-        };
+              return response.page;
+            };
 
-        const first = await repositories("127.0.0.1", 1);
+            const first = await repositories("127.0.0.1", 1);
 
-        expect(first.account).toBe("ada");
-        expect(first.repositories.map((repository) => repository.fullName).sort()).toEqual(
-          Array.from({ length: pageSize }, (_, index) => `ada/engine-${index + 1}`).sort(),
-        );
+            expect(first.account).toBe("ada");
+            expect(first.repositories.map((repository) => repository.fullName).sort()).toEqual(
+              Array.from({ length: pageSize }, (_, index) => `ada/engine-${index + 1}`).sort(),
+            );
 
-        expect(first.nextPage).toBe(2);
+            expect(first.nextPage).toBe(2);
 
-        const second = await repositories("127.0.0.1", 2);
+            const second = await repositories("127.0.0.1", 2);
 
-        expect(second.account).toBe("ada");
-        expect(second.repositories.map((repository) => repository.fullName)).toEqual([
-          "ada/engine-tail",
-        ]);
+            expect(second.account).toBe("ada");
+            expect(second.repositories.map((repository) => repository.fullName)).toEqual([
+              "ada/engine-tail",
+            ]);
 
-        expect(second.nextPage).toBeNull();
+            expect(second.nextPage).toBeNull();
 
-        const otherHost = await repositories("localhost", 1);
+            const otherHost = await repositories("localhost", 1);
 
-        expect(otherHost.account).toBe("grace");
-        expect(otherHost.repositories.map((repository) => repository.fullName)).toEqual([
-          "grace/compiler",
-        ]);
+            expect(otherHost.account).toBe("grace");
+            expect(otherHost.repositories.map((repository) => repository.fullName)).toEqual([
+              "grace/compiler",
+            ]);
 
-        repositoryReply = "empty";
-        const empty = await repositories("127.0.0.1", 1);
+            repositoryReply = "empty";
+            const empty = await repositories("127.0.0.1", 1);
 
-        expect(empty.repositories).toEqual([]);
-        expect(empty.nextPage).toBeNull();
+            expect(empty.repositories).toEqual([]);
+            expect(empty.nextPage).toBeNull();
 
-        repositoryReply = "malformed";
-        const malformed = await window.evaluate(
-          (provider) =>
-            globalThis.window.chef.request({
-              type: "forge-repositories",
-              query: { provider, hostname: "127.0.0.1", page: 1 },
-            }),
-          provider,
-        );
+            repositoryReply = "malformed";
+            const malformed = await window.evaluate(
+              (provider) =>
+                globalThis.window.chef.request({
+                  type: "forge-repositories",
+                  query: { provider, hostname: "127.0.0.1", page: 1 },
+                }),
+              provider,
+            );
 
-        expect(malformed.type).toBe("error");
-        expect(JSON.stringify(malformed)).not.toContain("fixture-ada");
+            expect(malformed.type).toBe("error");
+            expect(JSON.stringify(malformed)).not.toContain("fixture-ada");
 
-        repositoryReply = "valid";
+            repositoryReply = "valid";
 
-        await window.getByRole("link", { name: "Settings", exact: true }).click();
-        await window.getByRole("link", { name: "Forges", exact: true }).click();
-        const hosts = window
-          .getByRole("list", { name: `${title} hosts`, exact: true })
-          .getByRole("listitem");
+            await window.getByRole("link", { name: "Settings", exact: true }).click();
+            await window.getByRole("link", { name: "Source Control", exact: true }).click();
+            const hosts = window
+              .getByRole("list", { name: `${title} hosts`, exact: true })
+              .getByRole("listitem");
 
-        await expect(hosts).toHaveCount(2);
-        await expect(hosts.filter({ hasText: "127.0.0.1" })).toContainText("ada");
-        await expect(hosts.filter({ hasText: "localhost" })).toContainText("grace");
-        await expect(window.getByRole("region", { name: otherTitle, exact: true })).toContainText(
-          /isn.t installed/,
-        );
+            await expect(hosts).toHaveCount(2);
+            await expect(hosts.filter({ hasText: "127.0.0.1" })).toContainText("ada");
+            await expect(hosts.filter({ hasText: "localhost" })).toContainText("grace");
+            await expect(
+              window.getByRole("region", { name: otherTitle, exact: true }),
+            ).toContainText(/isn.t installed/);
 
-        await hosts.getByRole("switch", { name: "Browse 127.0.0.1", exact: true }).click();
+            await hosts.getByRole("switch", { name: "Browse 127.0.0.1", exact: true }).click();
 
-        if (cli === "fj") {
-          await symlink(await executablePath("tea"), path.join(binaries, "tea"));
-          const configDirectory = path.join(desktop.directory, "config", "tea");
-          await mkdir(configDirectory, { recursive: true });
-          await writeFile(
-            path.join(configDirectory, "config.yml"),
-            [
-              "logins:",
-              `  - {name: grace, url: "${urls[1]}", token: fixture-grace, user: grace, default: true}`,
-            ].join("\n"),
-            { mode: 0o600 },
-          );
+            if (cli === "fj") {
+              await symlink(await executablePath("tea"), path.join(binaries, "tea"));
+              const configDirectory = path.join(desktop.directory, "config", "tea");
+              await mkdir(configDirectory, { recursive: true });
+              await writeFile(
+                path.join(configDirectory, "config.yml"),
+                [
+                  "logins:",
+                  `  - {name: grace, url: "${urls[1]}", token: fixture-grace, user: grace, default: true}`,
+                ].join("\n"),
+                { mode: 0o600 },
+              );
 
-          await window.getByRole("button", { name: "Refresh forges", exact: true }).click();
-          const teaHost = window.getByRole("list", {
-            name: "Gitea / Codeberg hosts",
-            exact: true,
-          });
+              await window
+                .getByRole("button", { name: "Refresh source control", exact: true })
+                .click();
 
-          const teaBrowse = teaHost.getByRole("switch", {
-            name: "Browse localhost",
-            exact: true,
-          });
+              const teaHost = window.getByRole("list", {
+                name: "Gitea / Codeberg hosts",
+                exact: true,
+              });
 
-          const fjBrowse = hosts.getByRole("switch", {
-            name: "Browse localhost",
-            exact: true,
-          });
+              const teaBrowse = teaHost.getByRole("switch", {
+                name: "Browse localhost",
+                exact: true,
+              });
 
-          await expect(teaHost).toContainText("grace");
-          await expect(teaBrowse).not.toBeChecked();
-          await expect(fjBrowse).not.toBeChecked();
+              const fjBrowse = hosts.getByRole("switch", {
+                name: "Browse localhost",
+                exact: true,
+              });
 
-          await fjBrowse.click();
+              await expect(teaHost).toContainText("grace");
+              await expect(teaBrowse).not.toBeChecked();
+              await expect(fjBrowse).not.toBeChecked();
 
-          await expect(fjBrowse).toBeChecked();
-          await expect(teaBrowse).not.toBeChecked();
-        }
+              await fjBrowse.click();
 
-        await desktop.close();
-        await desktop.stopDaemon();
-        window = await desktop.launch(environment);
+              await expect(fjBrowse).toBeChecked();
+              await expect(teaBrowse).not.toBeChecked();
+            }
 
-        if (cli === "fj") {
-          await window.getByRole("link", { name: "Settings", exact: true }).click();
-          await window.getByRole("link", { name: "Forges", exact: true }).click();
+            await desktop.close();
+            await desktop.stopDaemon();
+            window = await desktop.launch(environment);
 
-          for (const [forge, enabled] of [
-            ["Gitea / Codeberg", false],
-            ["Forgejo", true],
-          ] as const) {
-            const browse = window
-              .getByRole("list", { name: `${forge} hosts`, exact: true })
-              .getByRole("switch", { name: "Browse localhost", exact: true });
+            if (cli === "fj") {
+              await window.getByRole("link", { name: "Settings", exact: true }).click();
+              await window.getByRole("link", { name: "Source Control", exact: true }).click();
 
-            if (enabled) await expect(browse).toBeChecked();
-            else await expect(browse).not.toBeChecked();
-          }
+              for (const [forge, enabled] of [
+                ["Gitea / Codeberg", false],
+                ["Forgejo", true],
+              ] as const) {
+                const browse = window
+                  .getByRole("list", { name: `${forge} hosts`, exact: true })
+                  .getByRole("switch", { name: "Browse localhost", exact: true });
 
-          await window.evaluate(() => {
-            location.hash = "#/";
-          });
-        }
+                if (enabled) await expect(browse).toBeChecked();
+                else await expect(browse).not.toBeChecked();
+              }
 
-        await window.getByRole("button", { name: "Add project", exact: true }).click();
-        const drawer = window.getByRole("dialog", { name: "Add project", exact: true });
+              await window.evaluate(() => {
+                location.hash = "#/";
+              });
+            }
 
-        await drawer.getByRole("button", { name: otherTitle, exact: true }).click();
+            await window.getByRole("button", { name: "Add project", exact: true }).click();
+            const drawer = window.getByRole("dialog", { name: "Add project", exact: true });
 
-        await expect(
-          drawer.getByRole("button", { name: "Add by URL instead", exact: true }),
-        ).toBeVisible();
+            await drawer.getByRole("button", { name: otherTitle, exact: true }).click();
 
-        await expect(
-          drawer.getByRole("button", { name: "grace/compiler", exact: true }),
-        ).toHaveCount(0);
+            await expect(
+              drawer.getByRole("button", { name: "Add by URL instead", exact: true }),
+            ).toBeVisible();
 
-        await drawer.getByRole("button", { name: title, exact: true }).click();
+            await expect(
+              drawer.getByRole("button", { name: "grace/compiler", exact: true }),
+            ).toHaveCount(0);
 
-        await expect(
-          drawer.getByRole("button", { name: "grace/compiler", exact: true }),
-        ).toBeVisible();
+            await drawer.getByRole("button", { name: title, exact: true }).click();
 
-        await expect(drawer.getByRole("button", { name: "ada/engine-1", exact: true })).toHaveCount(
-          0,
-        );
+            await expect(
+              drawer.getByRole("button", { name: "grace/compiler", exact: true }),
+            ).toBeVisible();
 
-        await drawer.getByRole("button", { name: "grace/compiler", exact: true }).click();
-        const projectName = `${cli} routed clone`;
-        await drawer.getByLabel("Project name").fill(projectName);
-        await drawer.getByRole("button", { name: "Create project", exact: true }).click();
+            await expect(
+              drawer.getByRole("button", { name: "ada/engine-1", exact: true }),
+            ).toHaveCount(0);
 
-        await expect(
-          window.getByRole("heading", { name: projectName, level: 1, exact: true }),
-        ).toBeVisible();
+            await drawer.getByRole("button", { name: "grace/compiler", exact: true }).click();
+            const projectName = `${cli} routed clone`;
+            await drawer.getByLabel("Project name").fill(projectName);
+            await drawer.getByRole("button", { name: "Create project", exact: true }).click();
 
-        expect(
-          await readFile(
-            path.join(desktop.projectsDirectory, `${cli}-routed-clone`, "compiler", "README.txt"),
-            "utf8",
-          ),
-        ).toBe("grace clone\n");
+            await expect(
+              window.getByRole("heading", { name: projectName, level: 1, exact: true }),
+            ).toBeVisible();
 
-        const cloned = await window.evaluate(() =>
-          globalThis.window.chef.request({ type: "snapshot" }),
-        );
+            expect(
+              await readFile(
+                path.join(
+                  desktop.projectsDirectory,
+                  `${cli}-routed-clone`,
+                  "compiler",
+                  "README.txt",
+                ),
+                "utf8",
+              ),
+            ).toBe("grace clone\n");
 
-        expect(cloned).toMatchObject({
-          type: "snapshot",
-          snapshot: {
-            projects: [
-              {
-                name: projectName,
-                repositories: [
+            const cloned = await window.evaluate(() =>
+              globalThis.window.chef.request({ type: "snapshot" }),
+            );
+
+            expect(cloned).toMatchObject({
+              type: "snapshot",
+              snapshot: {
+                projects: [
                   {
-                    provider,
-                    repositoryPath: path.join(
-                      desktop.projectsDirectory,
-                      `${cli}-routed-clone`,
-                      "compiler",
-                    ),
+                    name: projectName,
+                    repositories: [
+                      {
+                        provider,
+                        repositoryPath: path.join(
+                          desktop.projectsDirectory,
+                          `${cli}-routed-clone`,
+                          "compiler",
+                        ),
+                      },
+                    ],
                   },
                 ],
               },
-            ],
-          },
-        });
+            });
 
-        expect(methods.every((method) => method === "GET")).toBe(true);
-      } finally {
-        for (const api of apis) {
-          if (!api.listening) continue;
-          api.closeAllConnections();
-          await new Promise<void>((resolve, reject) =>
-            api.close((error) => (error ? reject(error) : resolve())),
-          );
-        }
-      }
+            expect(methods.every((method) => method === "GET")).toBe(true);
+          },
+          catch: (error) => error,
+        }).pipe(
+          Effect.ensuring(
+            Effect.promise(async () => {
+              for (const api of apis) {
+                if (!api.listening) continue;
+                api.closeAllConnections();
+                await new Promise<void>((resolve, reject) =>
+                  api.close((error) => (error ? reject(error) : resolve())),
+                );
+              }
+            }),
+          ),
+        ),
+      );
     });
   });
 }

@@ -50,13 +50,10 @@ export function RepositoryPicker({
   attached,
   onToggle,
 }: {
-  /** Keys of repositories picked in this drawer. */
   selected: ReadonlySet<string>;
-  /** Keys of repositories already in the Project. */
   attached: ReadonlySet<string>;
   onToggle(draft: RepositoryDraft): void;
 }) {
-  /** Tab the user picked; until then the first installed forge CLI. */
   const [chosenTab, setTab] = useState<Tab>();
   const tools = useEnvironmentStore((state) => state.tools);
   const toolsError = useEnvironmentStore((state) => state.toolsError);
@@ -69,7 +66,6 @@ export function RepositoryPicker({
   const disabledHosts =
     view.status === "ready" ? view.snapshot.disabledForgeHosts : noDisabledHosts;
 
-  /** Hostname the list is narrowed to; unset or stale shows every host. */
   const [hostScope, setHostScope] = useState<string>();
   const [filter, setFilter] = useState("");
   const [path, setPath] = useState("");
@@ -81,7 +77,6 @@ export function RepositoryPicker({
   useEffect(() => {
     mounted.current = true;
     loadTools();
-    // gh answers in about a second; glab may take longer, so each forge loads on its own.
     loadForges();
 
     return () => {
@@ -92,8 +87,6 @@ export function RepositoryPicker({
   const installed = (forge: ForgeProvider) =>
     tools?.some((tool) => tool.id === forgeCli[forge] && tool.status === "installed") === true;
 
-  // Opens on a forge the user can actually browse, so the list loads without a click.
-  // Tools cached from an earlier read win over a later failed re-read.
   const tab: Tab | undefined =
     chosenTab ??
     (tools !== undefined
@@ -112,7 +105,6 @@ export function RepositoryPicker({
     </code>
   );
 
-  // Every signed-in host left on in Settings › Forges is listed together.
   const signIns = status?.cli === "installed" ? status.signIns : undefined;
   const hostnames = useMemo(
     () =>
@@ -241,7 +233,6 @@ export function RepositoryPicker({
     }
   }
 
-  // Enter adds the typed entry instead of submitting the whole drawer.
   const onEnter = (add: () => void) => (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
@@ -307,7 +298,7 @@ export function RepositoryPicker({
           signIns.length > 0 &&
           hostnames.length === 0 && (
             <ForgeNotice onUseUrl={() => setTab("url")}>
-              Every {forgeNames[provider]} host is turned off in Settings › Forges.
+              Every {forgeNames[provider]} host is turned off in Settings › Source Control.
             </ForgeNotice>
           )}
 
@@ -491,7 +482,6 @@ function HostRepositories({
 }: {
   provider: ForgeProvider;
   hostname: string;
-  /** Several hosts share the list: label each group with its host and account. */
   grouped: boolean;
   listing: ForgeListing | undefined;
   query: string;

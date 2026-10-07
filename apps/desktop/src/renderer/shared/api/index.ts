@@ -1,9 +1,13 @@
 import {
+  AgentAccountLogin,
   TerminalEvent,
   ConversationEvent,
+  type AgentAccountModels,
   type AgentAccountStatus,
+  type AgentAccountUsage,
   type ForgeProvider,
   type ForgeStatus,
+  type HarnessId,
   type LocalTool,
   type PullRequest,
   type TerminalSession,
@@ -15,6 +19,7 @@ import {
   decodeResponse,
   Snapshot,
   type Command,
+  type AgentAccountLoginCommand,
   type CreateProjectCommand,
   type StartConversationCommand,
   type SendMessageCommand,
@@ -50,6 +55,7 @@ declare global {
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
       onConversationEvent(listener: (event: ConversationEvent) => void): () => void;
+      onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
     };
   }
@@ -64,7 +70,8 @@ async function send(command: Command): Promise<Reply> {
   if (
     response.type === "snapshot-changed" ||
     response.type === "terminal-event" ||
-    response.type === "conversation-event"
+    response.type === "conversation-event" ||
+    response.type === "agent-account-login-changed"
   )
     throw new Error("Unexpected response from the local service");
 
@@ -142,6 +149,26 @@ export const desktop = {
 
     return response.status;
   },
+  agentAccountUsage: async (agentAccountId: string): Promise<AgentAccountUsage> => {
+    const response = await send({ type: "agent-account-usage", agentAccountId });
+
+    if (response.type !== "agent-account-usage")
+      throw new Error("Unexpected response from the local service");
+
+    return response.usage;
+  },
+  agentAccountLogin: async (command: AgentAccountLoginCommand): Promise<AgentAccountLogin> => {
+    const response = await send(command);
+
+    if (response.type !== "agent-account-login")
+      throw new Error("Unexpected response from the local service");
+
+    return response.login;
+  },
+  onAgentAccountLogin: (listener: (login: AgentAccountLogin) => void): (() => void) =>
+    window.chef.onAgentAccountLogin((login) =>
+      listener(Schema.decodeUnknownSync(AgentAccountLogin)(login)),
+    ),
   refreshThread: async (threadId: string): Promise<void> => {
     const response = await send({ type: "refresh-thread", threadId });
 
@@ -233,6 +260,20 @@ export const desktop = {
 
     if (response.type !== "tools") throw new Error("Unexpected response from the local service");
     return response.tools;
+  },
+  updateHarness: async (harness: HarnessId): Promise<ReadonlyArray<LocalTool>> => {
+    const response = await send({ type: "update-harness", harness });
+
+    if (response.type !== "tools") throw new Error("Unexpected response from the local service");
+    return response.tools;
+  },
+  agentAccountModels: async (agentAccountId: string): Promise<AgentAccountModels> => {
+    const response = await send({ type: "agent-account-models", agentAccountId });
+
+    if (response.type !== "agent-account-models")
+      throw new Error("Unexpected response from the local service");
+
+    return response.models;
   },
   forgeRepositories: async (query: ForgeQuery): Promise<ForgePage> => {
     const response = await send({ type: "forge-repositories", query });

@@ -9,7 +9,6 @@ import { Effect, Either, Option } from "effect";
 import { attempt, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError } from "./projects";
 
-/** Wait for the process group to close before rollback can touch its files. */
 function git(directory: string, args: string[], signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<string>();
@@ -39,7 +38,6 @@ function git(directory: string, args: string[], signal?: AbortSignal): Promise<s
     );
   };
 
-  // Cleanup is independent of the aborted request, but every Git process remains bounded.
   const timer = setTimeout(
     () => {
       failure = new Error("Git command timed out");
@@ -69,7 +67,6 @@ function git(directory: string, args: string[], signal?: AbortSignal): Promise<s
   return promise;
 }
 
-/** Inspect only: opening a checkout never acquires Git resources. */
 export function inspectThreadCheckout(
   directory: string,
   signal: AbortSignal,
@@ -85,7 +82,6 @@ export function inspectThreadCheckout(
       const workspacePath = yield* attempt(() => realpath(root));
       const branch = yield* attempt(() => git(workspacePath, ["branch", "--show-current"], signal));
 
-      // A symbolic branch can be unborn; an empty branch must be a real detached HEAD.
       if (!branch)
         yield* attempt(() =>
           git(workspacePath, ["rev-parse", "--verify", "HEAD^{commit}"], signal),
@@ -104,7 +100,6 @@ export function inspectThreadCheckout(
   );
 }
 
-/** Resources remain owned until the durable insert succeeds, including during shutdown. */
 export function withWorktree(
   repository: Repository,
   branch: string,
@@ -186,7 +181,6 @@ export function withWorktree(
         workspacePath,
       };
 
-      // Exclusive mkdir must succeed before any resource belongs to this request.
       yield* attempt(() => mkdir(workspacePath)).pipe(
         Effect.mapError(
           () =>
@@ -224,7 +218,7 @@ export function withWorktree(
         }
 
         if (branchOwned) {
-          // Git compares under its ref lock: a branch moved by someone else is never deleted.
+          // SAFETY: Git compares under its ref lock so a branch moved by someone else is never deleted.
           yield* attempt(() =>
             git(repository.repositoryPath, [
               "update-ref",
@@ -247,8 +241,6 @@ export function withWorktree(
 
       return yield* Effect.gen(function* () {
         yield* active;
-        // A unique reflog entry lets us establish ownership even if cancellation races
-        // the successful ref mutation and arrives before Git's exit status.
         const acquired = yield* attempt(() =>
           git(
             repository.repositoryPath,

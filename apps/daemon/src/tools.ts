@@ -8,6 +8,7 @@ import {
   type ForgeProvider,
   type ForgeSignIn,
   type ForgeStatus,
+  type HarnessId,
   type LocalTool,
 } from "@chef/domain";
 import type { ForgePage, ForgeQuery } from "@chef/protocol";
@@ -18,6 +19,53 @@ import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
 export const execute = promisify(execFile);
 
 export class ToolError extends Error {}
+
+const harnessPackages: Partial<Record<LocalTool["id"], string>> = {
+  codex: "@openai/codex",
+  claude: "@anthropic-ai/claude-code",
+  opencode: "opencode-ai",
+  amp: "@sourcegraph/amp",
+};
+
+const NpmRelease = Schema.Struct({ version: Schema.String });
+
+function latestRelease(name: string): Effect.Effect<string | null> {
+  return attempt(async () => {
+    const response = await fetch(`https://registry.npmjs.org/${name}/latest`, {
+      signal: AbortSignal.timeout(5000),
+      headers: { accept: "application/json" },
+    });
+
+    if (!response.ok) throw new ToolError(`npm answered ${response.status} for ${name}`);
+    return Schema.decodeUnknownSync(NpmRelease)(await response.json()).version;
+  }).pipe(Effect.orElseSucceed(() => null));
+}
+
+export function updateHarness(id: HarnessId): Promise<ReadonlyArray<LocalTool>> {
+  return runPromise(
+    attempt(() =>
+      execute(id, [id === "opencode" ? "upgrade" : "update"], {
+        timeout: 170_000,
+        maxBuffer: 1024 * 1024,
+        encoding: "utf8",
+        env: { ...process.env, NO_COLOR: "1", CI: "1" },
+      }),
+    ).pipe(
+      Effect.mapError((cause) => {
+        if (hasErrorCode(cause, "ENOENT")) return new ToolError(`${id} isn't installed.`);
+        if (timedOut(cause)) return new ToolError(`${id} took too long to update.`);
+        const reason = Option.match(cliOutput(cause), {
+          onNone: () => "",
+          onSome: ({ stdout, stderr }) =>
+            (stderr.trim() || stdout.trim()).replace(ansiEscape, "").split("\n").at(-1) ?? "",
+        });
+
+        return new ToolError(`Couldn't update ${id}.${reason ? ` ${reason}` : ""}`);
+      }),
+      Effect.flatMap(() => attempt(() => listTools())),
+    ),
+  );
+}
 
 export function listTools(): Promise<ReadonlyArray<LocalTool>> {
   const tools = [
@@ -52,12 +100,23 @@ export function listTools(): Promise<ReadonlyArray<LocalTool>> {
                 tool.id === "fj"
                   ? (stdout.split("\n").find((line) => line.startsWith("fj ")) ?? null)
                   : (stdout.replace(ansiEscape, "").trim().split("\n")[0] ?? null),
+              latestVersion: null,
             }),
             onFailure: (cause): LocalTool => ({
               ...tool,
               status: hasErrorCode(cause, "ENOENT") ? "missing" : "error",
               version: null,
+              latestVersion: null,
             }),
+          }),
+          Effect.flatMap((probed) => {
+            const npm = harnessPackages[probed.id];
+
+            return npm && probed.status === "installed"
+              ? latestRelease(npm).pipe(
+                  Effect.map((latestVersion) => ({ ...probed, latestVersion })),
+                )
+              : Effect.succeed(probed);
           }),
         ),
       { concurrency: "unbounded" },
@@ -230,10 +289,6 @@ type AuthStatus =
 
 const timedOut = Schema.is(Schema.Struct({ killed: Schema.Literal(true) }));
 
-/**
- * Runs an `auth status` command. glab exits non-zero when any host fails to
- * authenticate but still reports every host, so a failure's output is kept.
- */
 function authStatus(
   cli: "gh" | "glab" | "tea" | "fj",
   args: ReadonlyArray<string>,
@@ -244,7 +299,6 @@ function authStatus(
       encoding: "utf8",
       timeout,
       maxBuffer: 1024 * 1024,
-      // Without --all, older glab checks only the host of the working directory's remote.
       cwd: tmpdir(),
       env: { ...process.env, GH_PROMPT_DISABLED: "1", GLAB_CHECK_UPDATE: "false", NO_COLOR: "1" },
     }),
@@ -280,7 +334,6 @@ const GitHubAuthStatus = Schema.parseJson(
   }),
 );
 
-/** Reads `gh auth status --json hosts`, keeping the active account of each host. */
 function githubSignIns(stdout: string): Option.Option<ReadonlyArray<ForgeSignIn>> {
   return Schema.decodeUnknownOption(GitHubAuthStatus)(stdout).pipe(
     Option.map(({ hosts }) =>
@@ -298,14 +351,6 @@ function githubSignIns(stdout: string): Option.Option<ReadonlyArray<ForgeSignIn>
 
 const ansiEscape = new RegExp(String.raw`\u001b\[[0-9;]*m`, "g");
 
-/**
- * Reads the text of `glab auth status`, which has no JSON output yet
- * (https://gitlab.com/gitlab-org/cli/-/work_items/8576): each host is
- * an unindented line followed by indented details, including
- * `Logged in to <host> as <user> (<source>)` on success. glab always lists
- * gitlab.com, so hosts without a stored token are skipped. Output naming no
- * host and not saying none is configured is unreadable.
- */
 function gitlabSignIns(output: string): Option.Option<ReadonlyArray<ForgeSignIn>> {
   const text = output.replace(ansiEscape, "");
   const hosts: Array<{ hostname: string; login: string | null; token: boolean }> = [];
@@ -346,7 +391,6 @@ function forgeStatusFrom(
   });
 }
 
-/** Whether a forge's CLI is installed and which hosts it is signed in to. */
 export function forgeStatus(provider: ForgeProvider): Promise<ForgeStatus> {
   if (provider === "gitea" || provider === "forgejo") return runPromise(giteaStatus(provider));
 
@@ -359,12 +403,10 @@ export function forgeStatus(provider: ForgeProvider): Promise<ForgeStatus> {
       ),
     );
 
-  // glab checks hosts one after another, up to 30 s each.
   const glabStatus = (args: ReadonlyArray<string>) => authStatus("glab", args, 45000);
 
   return runPromise(
     glabStatus(["auth", "status", "--all"]).pipe(
-      // Older glab has no --all and checks every host by default.
       Effect.flatMap((status) =>
         status.type === "output" && status.stderr.includes("unknown flag: --all")
           ? glabStatus(["auth", "status"])
@@ -452,7 +494,6 @@ function fjLogins(stdout: string, stderr: string): Option.Option<ReadonlyArray<G
   for (const selector of rows) {
     const parsed = giteaUrl(`https://${selector}`);
 
-    // fj's API client discards configured subpaths; don't route to the wrong instance.
     if (Option.isNone(parsed) || parsed.value.pathname !== "/") return Option.none();
     const url = parsed.value;
     logins.push({
@@ -486,7 +527,6 @@ function giteaLogins(provider: GiteaProvider, timeout = 15000) {
       for (const login of parsed.value) {
         const current = selected.get(login.hostname);
 
-        // Reuse one tea account per host for discovery, listing and cloning.
         if (!current || (login.default && !current.default)) selected.set(login.hostname, login);
       }
 
@@ -645,7 +685,6 @@ function listGiteaRepositories(provider: GiteaProvider, { hostname, page }: Forg
                     avatarUrl: null,
                   };
                 }),
-                // fj's printed footer has incorrect counts. Only the actual 50-row page matters.
                 nextPage: names.length === 50 ? page + 1 : null,
               });
             }),
@@ -705,7 +744,6 @@ function repositoryFromGitea(provider: GiteaProvider, url: URL) {
   );
 }
 
-/** Resolve a CLI-owned account before cloning; passing a URL to tea overrides --login. */
 export function giteaCloneCommand(provider: GiteaProvider, url: URL, destination: string) {
   return runPromise(
     selectedGiteaLogin(provider, url.hostname).pipe(

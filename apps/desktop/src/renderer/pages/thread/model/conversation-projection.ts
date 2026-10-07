@@ -12,7 +12,6 @@ type ConversationMessage = {
   responseError: boolean;
 };
 
-/** A child Run delegated through Chef, shown where it started in the transcript. */
 export type Delegation = {
   kind: "delegation";
   id: string;
@@ -128,7 +127,6 @@ export function projectConversation(
 
         entries.push(message);
         byId.set(message.id, message);
-        // Initial status may precede the user carrier; activity belongs after that prompt.
         const activity = activities.get(event.runId);
 
         if (event.role === "user" && activity) {

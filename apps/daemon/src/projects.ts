@@ -209,7 +209,6 @@ async function cloneRepository(
       if (child.pid === undefined) return;
       const pid = process.platform === "win32" ? child.pid : -child.pid;
 
-      // The process may have just exited.
       Effect.runSync(Effect.ignore(Effect.try(() => process.kill(pid, "SIGKILL"))));
     };
 
@@ -287,7 +286,7 @@ function validateCloneUrl(source: Extract<RepositorySource, { type: "clone" }>) 
   return Effect.void;
 }
 
-// Exclusive reservation: never clone into, or remove, an existing user directory.
+// SAFETY: exclusive reservation; never clone into or remove an existing user directory.
 const reserveCheckout = (projectDirectory: string, folder: string) =>
   Effect.gen(function* () {
     for (let suffix = 1; suffix <= 100; suffix++) {
@@ -313,10 +312,6 @@ interface PreparedRepository {
   release: Effect.Effect<void, unknown>;
 }
 
-/**
- * Resolves every source, cloning into `projectDirectory`, then saves them together.
- * Any failure removes every checkout this call reserved, so no partial Project is left behind.
- */
 export function withRepositories(
   sources: ReadonlyArray<RepositorySource>,
   projectDirectory: string,
@@ -388,7 +383,6 @@ export function withRepositories(
       const results = yield* Effect.all(sources.map(prepare), { concurrency: 3, mode: "either" });
       const prepared = results.flatMap((result) => (Either.isRight(result) ? [result.right] : []));
       const releaseAll = Effect.forEach(prepared, (item) => item.release, { discard: true }).pipe(
-        // Only an empty folder created by this call is removed; rmdir refuses anything else.
         Effect.zipRight(
           createdDirectory === undefined
             ? Effect.void

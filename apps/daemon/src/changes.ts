@@ -17,7 +17,6 @@ import { execute } from "./tools";
 const maxFileBytes = 2 * 1024 * 1024;
 const maxStatusBytes = 16 * 1024 * 1024;
 
-/** Isolate Git's checkout/index; disable optional index writes and fsmonitor commands. */
 async function git(
   workspacePath: string,
   args: string[],
@@ -146,7 +145,6 @@ type LineChanges = WorkspaceChanges["files"][number]["lineChanges"];
 
 type NumstatEntry = { originalPath: string | null; lineChanges: LineChanges };
 
-/** With -z, a rename has an empty pathname followed by separate old/new NUL records. */
 function parseNumstat(output: Buffer): Map<string, NumstatEntry> {
   const records = new TextDecoder("utf-8", { fatal: true }).decode(output).split("\0");
   const entries = new Map<string, NumstatEntry>();
@@ -204,7 +202,6 @@ function workingFilename(workspacePath: string, path: string): string {
   return filename;
 }
 
-/** Also reject redirected parents inside the workspace, and inspect missing paths' ancestors. */
 async function assertWorkingParent(workspacePath: string, filename: string): Promise<void> {
   let directory = dirname(filename);
 
@@ -223,7 +220,6 @@ async function assertWorkingParent(workspacePath: string, filename: string): Pro
     if (!hasErrorCode(canonical.left, "ENOENT") || directory === workspacePath)
       throw canonical.left;
 
-    // A broken symlink is not a missing directory that Git may safely traverse.
     const inspected = await runPromise(attempt(() => lstat(directory)).pipe(Effect.either));
 
     if (Either.isRight(inspected) || !hasErrorCode(inspected.left, "ENOENT"))
@@ -317,7 +313,6 @@ async function workspaceLineChanges(
         }).pipe(Effect.either),
       );
 
-      // An unreadable or oversized untracked file has unavailable counts, not an empty diff.
       lineChanges = Either.isRight(counted) ? counted.right : null;
     } else if (
       file.status !== "conflicted" &&
@@ -359,7 +354,7 @@ export function readWorkspaceChanges(
   );
 }
 
-/** Read a worktree file without following symlink contents outside the Repository. */
+// SAFETY: never follow worktree symlinks to contents outside the Repository.
 async function workingContent(workspacePath: string, file: ChangedFile): Promise<Buffer> {
   if (file.status === "deleted") return Buffer.alloc(0);
   const filename = workingFilename(workspacePath, file.path);
@@ -377,7 +372,6 @@ async function workingContent(workspacePath: string, file: ChangedFile): Promise
 
   const info = inspected.right;
 
-  // Git stores a symlink's target string as its blob, never the target file's contents.
   if (info.isSymbolicLink()) {
     const content = await readlink(filename, { encoding: "buffer" });
 
@@ -409,7 +403,6 @@ async function workingContent(workspacePath: string, file: ChangedFile): Promise
           if (!current.isFile())
             throw new RepositoryError("This Git change is not a text file. Review it in Git.");
 
-          // Bound allocation and reads even if the file grows after stat.
           const content = Buffer.alloc(current.size + 1);
           let length = 0;
 
@@ -430,7 +423,6 @@ async function workingContent(workspacePath: string, file: ChangedFile): Promise
   );
 }
 
-/** Git's conflict index can have no 'ours' blob (for example, deleted by us). */
 async function conflictOriginal(
   workspacePath: string,
   path: string,
@@ -461,7 +453,7 @@ export function readWorkspaceFileDiff(
 ): Promise<WorkspaceFileDiff> {
   return runPromise(
     attempt(async () => {
-      // Selection must still name an actual changed file, not an arbitrary renderer-supplied path.
+      // SAFETY: path is renderer-supplied; it must match an actual changed file.
       const file = (await changedFiles(workspace, signal)).find(
         (item) => item.path === path && item.staged === staged,
       );

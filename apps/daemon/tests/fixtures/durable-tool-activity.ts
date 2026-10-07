@@ -18,7 +18,6 @@ import {
   type WireMessage,
 } from "../controlled-claude";
 
-// Execute the production SQLite client in its owning Node runtime, never bun:sqlite.
 function replay() {
   return runPromise(
     Effect.acquireUseRelease(
@@ -43,6 +42,7 @@ function replay() {
                   projectId,
                   harnessId: "claude",
                   agentAccountId: account.id,
+                  model: null,
                   name: "Replay actual tools",
                   mode: "checkout",
                   workspaces: [],

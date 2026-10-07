@@ -1,3 +1,5 @@
+import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
+import { IconStop } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStop";
 import type { Project, Session, Thread } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
@@ -10,9 +12,16 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { Input } from "@chef/ui/components/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@chef/ui/components/popover";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
@@ -72,21 +81,16 @@ export function ThreadPage({ threadId }: { threadId: string }) {
   return thread.harnessId ? (
     <ConversationWorkspace key={thread.id} thread={thread} project={project} sessions={sessions} />
   ) : (
-    <WorkspaceDetails key={thread.id} thread={thread} project={project}>
-      {(workspaceActions, workspaceDetails) => (
-        <ThreadWorkbench
-          thread={thread}
-          project={project}
-          sessions={sessions}
-          workspaceActions={workspaceActions}
-          workspaceDetails={workspaceDetails}
-        >
-          <section className="mx-auto w-full max-w-6xl px-6 py-6">
-            <ThreadPullRequests thread={thread} project={project} />
-          </section>
-        </ThreadWorkbench>
-      )}
-    </WorkspaceDetails>
+    <ThreadWorkbench
+      thread={thread}
+      project={project}
+      sessions={sessions}
+      workspaceSummary={<WorkspaceSummary thread={thread} project={project} />}
+    >
+      <section className="mx-auto w-full max-w-6xl px-6 py-6">
+        <ThreadPullRequests thread={thread} project={project} />
+      </section>
+    </ThreadWorkbench>
   );
 }
 
@@ -127,9 +131,7 @@ function ConversationWorkspace({
         ? "Restore the connection and conversation history before stopping the agent."
         : stopping
           ? "Waiting for the agent to stop."
-          : !active
-            ? "There is no active agent Run to stop."
-            : undefined;
+          : undefined;
 
   const approval = conversation.approvals[0];
 
@@ -167,113 +169,104 @@ function ConversationWorkspace({
   }
 
   return (
-    <WorkspaceDetails thread={thread} project={project}>
-      {(workspaceActions, workspaceDetails) => (
-        <ThreadWorkbench
-          thread={thread}
-          project={project}
-          sessions={sessions}
-          terminalReason={
-            conversation.status === "preparing"
-              ? "Workspaces are still being prepared."
-              : project.repositories.length === 0
-                ? "This Project has no repositories."
-                : "This Thread has no prepared repository workspace."
-          }
-          accountDetails={
-            <Link
-              to="/settings/accounts"
-              className="min-w-0 truncate text-sm underline underline-offset-4"
-              aria-label={`Agent account: ${accountLabel}`}
-              title={accountLabel}
-            >
-              {accountLabel}
-            </Link>
-          }
-          costDetails={
-            <ThreadUsage
-              usage={conversation.usage}
-              loading={conversation.loading}
-              error={conversation.error}
-            />
-          }
-          workspaceActions={workspaceActions}
-          workspaceDetails={workspaceDetails}
-          runStatus={(showChat) => (
-            <>
-              <span role="status" className="sr-only">
-                {conversation.loading
-                  ? "Restoring conversation…"
-                  : approval
-                    ? statusLabels["awaiting-approval"]
-                    : statusLabels[conversation.status]}
-              </span>
-              {approval ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  aria-label="Review pending approval"
-                  disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
-                  onClick={() => showChat(`approval-${approval.approvalId}`)}
-                >
-                  Review approval
-                </Button>
-              ) : (
-                <Badge variant="secondary">
-                  {conversation.loading
-                    ? "Restoring conversation…"
-                    : statusLabels[conversation.status]}
-                </Badge>
-              )}
-            </>
-          )}
-          runControl={
+    <ThreadWorkbench
+      thread={thread}
+      project={project}
+      sessions={sessions}
+      workspaceReason={
+        conversation.status === "preparing"
+          ? "Workspaces are still being prepared."
+          : project.repositories.length === 0
+            ? "This Project has no repositories."
+            : "This Thread has no prepared repository workspace."
+      }
+      accountDetails={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-w-0 max-w-64 shrink"
+          render={<Link to="/settings/accounts" />}
+          aria-label={`Provider: ${accountLabel}`}
+          title={accountLabel}
+        >
+          <span className="truncate">{accountLabel}</span>
+        </Button>
+      }
+      costDetails={
+        <ThreadUsage
+          usage={conversation.usage}
+          loading={conversation.loading}
+          error={conversation.error}
+        />
+      }
+      workspaceSummary={<WorkspaceSummary thread={thread} project={project} />}
+      runStatus={(showChat) => (
+        <>
+          <span role="status" className="sr-only">
+            {conversation.loading
+              ? "Restoring conversation…"
+              : approval
+                ? statusLabels["awaiting-approval"]
+                : statusLabels[conversation.status]}
+          </span>
+          {approval ? (
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
+              aria-label="Review pending approval"
+              disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
+              onClick={() => showChat(`approval-${approval.approvalId}`)}
+            >
+              Review approval
+            </Button>
+          ) : (
+            <Badge variant="secondary">
+              {conversation.loading ? "Restoring conversation…" : statusLabels[conversation.status]}
+            </Badge>
+          )}
+        </>
+      )}
+      runControl={
+        (active || stopping) && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-sm"
               aria-label="Stop agent"
+              title={stopping ? "Stopping…" : "Stop agent"}
               aria-busy={stopping}
               disabled={Boolean(stopReason)}
               aria-describedby={stopReason ? `stop-reason-${thread.id}` : undefined}
               onClick={() => void stop()}
             >
-              {stopping ? "Stopping…" : "Stop agent"}
+              <IconStop aria-hidden="true" />
             </Button>
-          }
-          runDetails={
-            <>
-              {stopReason && (
-                <p id={`stop-reason-${thread.id}`} className="text-xs text-muted-foreground">
-                  {stopReason}
-                </p>
-              )}
-              {stopError && !connectionLost && (
-                <Alert variant="destructive">
-                  <AlertTitle>Unable to stop the agent</AlertTitle>
-                  <AlertDescription>
-                    {stopError} Reconnect if needed, then try Stop agent again.
-                  </AlertDescription>
-                </Alert>
-              )}
-            </>
-          }
-        >
-          <ThreadConversation thread={thread} project={project} conversation={conversation} />
-        </ThreadWorkbench>
-      )}
-    </WorkspaceDetails>
+            {stopReason && (
+              <span id={`stop-reason-${thread.id}`} className="sr-only">
+                {stopReason}
+              </span>
+            )}
+          </>
+        )
+      }
+      runDetails={
+        stopError &&
+        !connectionLost && (
+          <Alert variant="destructive">
+            <AlertTitle>Unable to stop the agent</AlertTitle>
+            <AlertDescription>
+              {stopError} Reconnect if needed, then try Stop agent again.
+            </AlertDescription>
+          </Alert>
+        )
+      }
+    >
+      <ThreadConversation thread={thread} project={project} conversation={conversation} />
+    </ThreadWorkbench>
   );
 }
 
-function WorkspaceDetails({
-  thread,
-  project,
-  children,
-}: {
-  thread: Thread;
-  project: Project;
-  children(actions: ReactNode, summary: ReactNode): ReactNode;
-}) {
+function WorkspaceSummary({ thread, project }: { thread: Thread; project: Project }) {
   const { connectionLost } = useDesktopState();
   const [refresh, setRefresh] = useState(0);
   const [inspection, setInspection] = useState<{
@@ -309,91 +302,106 @@ function WorkspaceDetails({
     };
   }, [thread.id, refresh]);
 
-  return children(
-    <Button
-      variant="outline"
-      size="sm"
-      aria-label="Refresh"
-      aria-busy={inspection.pending}
-      disabled={inspection.pending || connectionLost}
-      onClick={() => setRefresh((value) => value + 1)}
-    >
-      {inspection.pending ? "Refreshing…" : "Refresh"}
-    </Button>,
-    <section aria-label="Thread workspaces" className="w-full min-w-0 space-y-3">
-      {thread.mode === "checkout" && thread.workspaces.length > 0 && (
-        <Alert role="note">
-          <AlertTitle>Existing checkout</AlertTitle>
-          <AlertDescription>
-            Changes affect the existing checkout directly, including uncommitted files. Opening this
-            Thread does not discard or stage existing changes.
-          </AlertDescription>
-        </Alert>
-      )}
-      {inspection.error && (inspection.source === "request" || !connectionLost) && (
-        <Alert variant="destructive">
-          <AlertTitle>Unable to refresh workspaces</AlertTitle>
-          <AlertDescription>
-            <p>{inspection.error}</p>
-            {inspection.source === "request" ? (
-              <p>
-                The last known branch is retained. Check the checkout location, then use Refresh
-                again.
-              </p>
-            ) : (
-              <p>
-                The last known branch is retained. Check the local service, then try Refresh again.
-              </p>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
-      {thread.workspaces.length > 0 && (
-        <dl aria-label="Repository workspaces" className="grid min-w-0 gap-3 text-sm">
-          {thread.workspaces.map((workspace) => {
-            const repository = project.repositories.find(
-              (item) => item.id === workspace.repositoryId,
-            );
+  const showError =
+    Boolean(inspection.error) && (inspection.source === "request" || !connectionLost);
 
-            const pathId = `workspace-path-${thread.id}-${workspace.repositoryId}`;
+  const workspaces = thread.workspaces.map((workspace) => ({
+    ...workspace,
+    repositoryName:
+      project.repositories.find((item) => item.id === workspace.repositoryId)?.name ?? "Repository",
+  }));
 
-            return (
+  const summary = workspaces
+    .map((workspace) =>
+      workspaces.length > 1
+        ? `${workspace.repositoryName}: ${workspace.branch ?? "Detached HEAD"}`
+        : (workspace.branch ?? "Detached HEAD"),
+    )
+    .join(" · ");
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={<button type="button" />}
+        aria-label={`Thread workspaces: ${summary}${showError ? ", refresh failed" : ""}`}
+        className="flex min-w-0 items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <IconBranch aria-hidden="true" className="size-3 shrink-0" />
+        <span className="truncate">{summary}</span>
+        {showError && <span className="shrink-0 text-destructive">· Refresh failed</span>}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="max-h-(--available-height) w-96 max-w-(--available-width)"
+      >
+        <section
+          aria-label="Thread workspaces"
+          className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-1"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <PopoverHeader>
+              <PopoverTitle>Workspaces</PopoverTitle>
+            </PopoverHeader>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="Refresh"
+              aria-busy={inspection.pending}
+              disabled={inspection.pending || connectionLost}
+              onClick={() => setRefresh((value) => value + 1)}
+            >
+              {inspection.pending ? "Refreshing…" : "Refresh"}
+            </Button>
+          </div>
+          {thread.mode === "checkout" && (
+            <Alert role="note">
+              <AlertTitle>Existing checkout</AlertTitle>
+              <AlertDescription>
+                Changes affect the existing checkout directly, including uncommitted files. Opening
+                this Thread does not discard or stage existing changes.
+              </AlertDescription>
+            </Alert>
+          )}
+          {showError && (
+            <Alert variant="destructive">
+              <AlertTitle>Unable to refresh workspaces</AlertTitle>
+              <AlertDescription>
+                <p>{inspection.error}</p>
+                <p>
+                  {inspection.source === "request"
+                    ? "The last known branch is retained. Check the checkout location, then use Refresh again."
+                    : "The last known branch is retained. Check the local service, then try Refresh again."}
+                </p>
+              </AlertDescription>
+            </Alert>
+          )}
+          <dl aria-label="Repository workspaces" className="grid min-w-0 gap-4 text-xs">
+            {workspaces.map((workspace) => (
               <div key={workspace.repositoryId} className="min-w-0 space-y-2">
-                <div className="grid grid-cols-2 items-center gap-x-3 gap-y-1">
-                  <dt>Repository</dt>
-                  <dd className="break-words">{repository?.name ?? "Repository unavailable"}</dd>
-                  <dt>Branch</dt>
-                  <dd className="break-all">{workspace.branch ?? "Detached HEAD"}</dd>
-                  <dt>Mode</dt>
-                  <dd>{thread.mode === "checkout" ? "Existing checkout" : "New worktree"}</dd>
-                </div>
-                <details>
-                  <summary
-                    aria-label={`Show workspace path for ${repository?.name ?? "Repository"}`}
-                    className="cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    Show workspace path
-                  </summary>
-                  <div className="mt-2 min-w-0 space-y-2">
-                    <label htmlFor={pathId}>
-                      Workspace path for {repository?.name ?? "Repository"}
-                    </label>
-                    <Input
-                      id={pathId}
-                      readOnly
-                      value={workspace.workspacePath}
-                      onFocus={(event) => event.currentTarget.select()}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Select this path, then press Command+C or Control+C to copy.
-                    </p>
+                {(
+                  [
+                    ["Repository", workspace.repositoryName],
+                    ["Branch", workspace.branch ?? "Detached HEAD"],
+                    ["Mode", thread.mode === "checkout" ? "Existing checkout" : "New worktree"],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="flex min-w-0 justify-between gap-3">
+                    <dt className="shrink-0 text-muted-foreground">{label}</dt>
+                    <dd className="min-w-0 break-all text-right">{value}</dd>
                   </div>
-                </details>
+                ))}
+                <Input
+                  readOnly
+                  aria-label={`Workspace path for ${workspace.repositoryName}`}
+                  title="Select this path, then press Command+C or Control+C to copy."
+                  value={workspace.workspacePath}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
               </div>
-            );
-          })}
-        </dl>
-      )}
-    </section>,
+            ))}
+          </dl>
+        </section>
+      </PopoverContent>
+    </Popover>
   );
 }

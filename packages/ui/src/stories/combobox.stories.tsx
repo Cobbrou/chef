@@ -132,7 +132,6 @@ export const Filtering: Story = {
     );
 
     await expect(body.queryByRole("option", { name: "Remix" })).not.toBeInTheDocument();
-    // The popup fades in; wait for the enter transition instead of reading its first frame.
     await waitFor(() => expect(body.getByRole("option", { name: "SvelteKit" })).toBeVisible());
     await expect(body.getByRole("option", { name: "SolidStart" })).toBeVisible();
 

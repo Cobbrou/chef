@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// A credential-free CLI transport fixture, not a real Claude generation or authentication smoke.
 import { randomUUID } from "node:crypto";
 import readline from "node:readline";
 
@@ -127,7 +126,6 @@ async function run(message) {
 
   for (const step of scenario.steps) {
     if (step.type === "control_request") {
-      // Install the waiter before publishing the request; SDK responses may be immediate.
       const answer = new Promise((resolve) => pending.set(step.request_id, resolve));
 
       output(step);

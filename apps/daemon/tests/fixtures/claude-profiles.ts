@@ -7,6 +7,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   realpath,
   rename,
   rm,
@@ -19,8 +20,10 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
+import type { AgentAccountLogin } from "@chef/domain";
 import { Effect, Schema } from "effect";
 
+import { AgentAccountLogins } from "../../src/agent-account-login";
 import { AgentAccountManager } from "../../src/agent-accounts";
 import { runAgent } from "../../src/agents";
 import { ConversationManager } from "../../src/conversations";
@@ -31,6 +34,22 @@ const directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-claude-
 const deniedSourceDirectory = await mkdtemp(path.join(tmpdir(), "chef-denied-source-"));
 const originalEnvironment = { ...process.env };
 let database: Database | undefined;
+
+async function signIn(
+  accounts: AgentAccountManager,
+  id: string,
+  code = "fixture-code",
+): Promise<AgentAccountLogin> {
+  const { promise, resolve } = Promise.withResolvers<AgentAccountLogin>();
+  const logins = new AgentAccountLogins(accounts, (login) => {
+    if (login.status !== "waiting") resolve(login);
+  });
+
+  assert.equal((await logins.start(id)).status, "waiting");
+  logins.submitCode(id, code);
+
+  return promise;
+}
 
 const NativeAuthentication = Schema.Struct({
   loggedIn: Schema.Boolean,
@@ -150,9 +169,77 @@ await runPromise(
 
         const parent = { ...process.env };
 
+        const rejected = await signIn(accounts, a, "wrong-code");
+        assert.equal(rejected.status, "failed");
+        assert.equal(rejected.message, "Login failed: Invalid fixture authorization code");
+        assert.equal((await accounts.status(a)).authentication, "required");
+        const published: AgentAccountLogin[] = [];
+        const linked = Promise.withResolvers<string>();
+        const abandoned = new AgentAccountLogins(accounts, (login) => {
+          published.push(login);
+
+          if (login.url) linked.resolve(login.url);
+        });
+
+        await abandoned.start(a);
+        assert.equal((await abandoned.start(a)).status, "waiting");
+        assert.equal(
+          await linked.promise,
+          "https://claude.example.invalid/oauth/authorize?code=true&fixture=1",
+        );
+
+        assert.equal((await abandoned.cancel(a)).status, "cancelled");
+        assert.deepEqual(
+          published.map((login) => login.status),
+          ["waiting", "cancelled"],
+        );
+
+        assert.throws(() => abandoned.submitCode(a, "fixture-code"));
+        assert.equal((await accounts.status(a)).authentication, "required");
+
+        const profileRoot = path.join(dataDirectory, "agent-accounts");
+        const acquiredBefore = (await readdir(profileRoot)).sort();
+        const registryBefore = (await database.snapshot()).agentAccounts;
+        const outcomes = new Map<string, PromiseWithResolvers<AgentAccountLogin>>();
+        const outcome = (id: string) => {
+          const waiter = outcomes.get(id) ?? Promise.withResolvers<AgentAccountLogin>();
+          outcomes.set(id, waiter);
+
+          return waiter.promise;
+        };
+
+        const draftLogins = new AgentAccountLogins(accounts, (login) => {
+          if (login.status === "waiting") return;
+          void outcome(login.agentAccountId);
+          outcomes.get(login.agentAccountId)?.resolve(login);
+        });
+
+        const failedDraft = await draftLogins.startNew("claude", "Claude C");
+        draftLogins.submitCode(failedDraft.agentAccountId, "wrong-code");
+        assert.equal((await outcome(failedDraft.agentAccountId)).status, "failed");
+        const cancelledDraft = await draftLogins.startNew("claude", "Claude C");
+        await draftLogins.cancel(cancelledDraft.agentAccountId);
+        assert.equal((await outcome(cancelledDraft.agentAccountId)).status, "cancelled");
+        await assert.rejects(draftLogins.startNew("claude", "Claude A"), /already exists/);
+        assert.deepEqual((await readdir(profileRoot)).sort(), acquiredBefore);
+        assert.deepEqual((await database.snapshot()).agentAccounts, registryBefore);
+
+        const signedDraft = await draftLogins.startNew("claude", "Claude C");
+        draftLogins.submitCode(signedDraft.agentAccountId, "fixture-code");
+        assert.equal((await outcome(signedDraft.agentAccountId)).status, "completed");
+        const draftStatus = await accounts.status(signedDraft.agentAccountId);
+        assert.equal(draftStatus.authKind, "subscription");
+        assert.equal(
+          (await database.snapshot()).agentAccounts.find(
+            (account) => account.id === signedDraft.agentAccountId,
+          )?.name,
+          "Claude C",
+        );
+
+        await accounts.remove(signedDraft.agentAccountId);
+
         for (const id of [a, b]) {
-          const command = (await accounts.status(id)).loginCommand!;
-          await execute("/bin/sh", ["-c", command], { env: parent });
+          assert.equal((await signIn(accounts, id)).status, "completed");
           const status = await accounts.status(id);
           assert.equal(status.authentication, "ready");
           assert.equal(status.authKind, "subscription");
@@ -201,8 +288,7 @@ await runPromise(
         process.env.ANTHROPIC_PROFILE = "fixture-profile";
         assert.equal((await accounts.status(defaultAccount.id)).authentication, "ready");
         assert.equal((await accounts.status(defaultAccount.id)).authKind, "unknown");
-        const profileCommand = (await accounts.status(a)).loginCommand!;
-        await execute("/bin/sh", ["-c", profileCommand], { env: { ...process.env } });
+        assert.equal((await signIn(accounts, a)).status, "completed");
         assert.equal((await accounts.status(a)).authKind, "subscription");
         process.env.ANTHROPIC_PROFILE = "missing-owned-profile";
         assert.equal((await accounts.status(defaultAccount.id)).authentication, "required");
@@ -229,9 +315,7 @@ await runPromise(
           execute(executable, ["--output-format", "stream-json"], { env: { ...process.env } }),
         );
 
-        await execute("/bin/sh", ["-c", (await accounts.status(a)).loginCommand!], {
-          env: { ...process.env },
-        });
+        assert.equal((await signIn(accounts, a)).status, "completed");
 
         assert.equal((await accounts.status(a)).authKind, "subscription");
         delete process.env.ANTHROPIC_FEDERATION_RULE_ID;
@@ -262,10 +346,7 @@ await runPromise(
           process.env[key] = "0";
           const isolatedStatus = await accounts.status(a);
           assert.equal(isolatedStatus.authKind, "subscription");
-          await execute("/bin/sh", ["-c", isolatedStatus.loginCommand!], {
-            env: { ...process.env },
-            timeout: 5000,
-          });
+          assert.equal((await signIn(accounts, a)).status, "completed");
 
           assert.equal((await accounts.status(a)).identity, "fixture-native@example.invalid");
           delete process.env[key];
@@ -281,10 +362,7 @@ await runPromise(
           assert.equal(nativeStatus.authKind, "unknown");
           const isolatedStatus = await accounts.status(a);
           assert.equal(isolatedStatus.authKind, "subscription");
-          await execute("/bin/sh", ["-c", isolatedStatus.loginCommand!], {
-            env: { ...process.env },
-            timeout: 5000,
-          });
+          assert.equal((await signIn(accounts, a)).status, "completed");
 
           assert.equal((await accounts.status(a)).identity, "fixture-native@example.invalid");
           delete process.env[key];
@@ -297,10 +375,7 @@ await runPromise(
         assert.equal((await accounts.status(defaultAccount.id)).authentication, "ready");
         const hostIsolatedStatus = await accounts.status(a);
         assert.equal(hostIsolatedStatus.authKind, "subscription");
-        await execute("/bin/sh", ["-c", hostIsolatedStatus.loginCommand!], {
-          env: { ...process.env },
-          timeout: 5000,
-        });
+        assert.equal((await signIn(accounts, a)).status, "completed");
 
         assert.equal((await accounts.status(a)).identity, "fixture-native@example.invalid");
         delete process.env.CLAUDE_CODE_HOST_CREDS_FILE;
@@ -369,6 +444,9 @@ await runPromise(
             harnessId: resolved.account.harnessId,
             executable: resolved.executable,
             environment: resolved.environment,
+            model: null,
+            launchArguments: resolved.launchArguments,
+            autoCompactWindow: resolved.autoCompactWindow,
             prompt,
             cwd,
             directories: [],
@@ -418,6 +496,72 @@ await runPromise(
         await assert.rejects(invoke(b, cwdA, "Repeat marker", initial[0]!.session));
         await assert.rejects(invoke(a, cwdB, "Repeat marker", initial[0]!.session));
         await assert.rejects(invoke(a, cwdA, "Repeat marker", randomUUID()));
+        const authMetadataFile = path.join(directory, "owned-auth-metadata.json");
+        process.env.CHEF_FIXTURE_AUTH_FILE = authMetadataFile;
+        await runPromise(
+          attempt(async () => {
+            for (const [subscriptionType, expected] of [
+              ["team", "team"],
+              [42, null],
+              [{ unexpected: "plan" }, null],
+            ] as const) {
+              await writeFile(
+                authMetadataFile,
+                JSON.stringify({
+                  loggedIn: true,
+                  authMethod: "claude.ai",
+                  email: "metadata@example.invalid",
+                  subscriptionType,
+                }),
+              );
+
+              const status = await accounts.status(a);
+              assert.equal(
+                status.authentication,
+                "ready",
+                "invalid optional plan must not invalidate auth",
+              );
+
+              assert.equal(status.authKind, "subscription");
+              assert.equal(status.identity, "metadata@example.invalid");
+              assert.equal(status.subscriptionType, expected);
+            }
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                delete process.env.CHEF_FIXTURE_AUTH_FILE;
+              }),
+            ),
+          ),
+        );
+
+        const beforeDisable = await accounts.status(a);
+        const nativeGate = path.join(directory, "disabled-resolve-preflight");
+        process.env.CHEF_FIXTURE_CLAUDE_VERSION_GATE = nativeGate;
+        await writeFile(`${nativeGate}.armed`, "");
+        await runPromise(
+          attempt(async () => {
+            await accounts.setEnabled(a, false);
+            await assert.rejects(accounts.resolve(a), /disabled/i);
+            await assert.rejects(stat(`${nativeGate}.waiting`), { code: "ENOENT" });
+          }).pipe(
+            Effect.ensuring(
+              attempt(async () => {
+                await writeFile(`${nativeGate}.released`, "");
+                delete process.env.CHEF_FIXTURE_CLAUDE_VERSION_GATE;
+              }).pipe(Effect.orDie),
+            ),
+          ),
+        );
+
+        assert.deepEqual(await accounts.status(a), beforeDisable);
+        assert.equal((await signIn(accounts, a)).status, "completed");
+        assert.deepEqual(await accounts.status(a), beforeDisable);
+        await accounts.setEnabled(a, true);
+        assert.match(
+          (await invoke(a, cwdA, "Repeat marker", initial[0]!.session)).text,
+          new RegExp(markerA),
+        );
 
         const projectId = await database.createProject("Subscription guard", []);
         const conversations = new ConversationManager(database, dataDirectory, accounts, {
@@ -443,6 +587,7 @@ await runPromise(
             type: "start-conversation",
             projectId,
             agentAccountId: a,
+            model: null,
             mode: "checkout",
             prompt: "Must not reserve a cloud Run",
             repositoryIds: [],
@@ -464,6 +609,7 @@ await runPromise(
             type: "start-conversation",
             projectId,
             agentAccountId: a,
+            model: null,
             mode: "checkout",
             prompt: "Must not reserve a Run",
             repositoryIds: [],
@@ -471,7 +617,7 @@ await runPromise(
         );
 
         assert.deepEqual((await database.snapshot()).threads, before.threads);
-        await execute("/bin/sh", ["-c", (await accounts.status(a)).loginCommand!], { env: parent });
+        assert.equal((await signIn(accounts, a)).status, "completed");
 
         const originalProfile = aAccount.configDirectory!;
         const parkedProfile = `${originalProfile}-parked`;
@@ -513,7 +659,7 @@ await runPromise(
         );
 
         console.log(
-          "Native profile isolation, copied login, concurrent sessions, reopen, mismatch and pre-Run guards passed.",
+          "Native profile isolation, browser sign-in, concurrent sessions, reopen, mismatch and pre-Run guards passed.",
         );
       }),
     () =>

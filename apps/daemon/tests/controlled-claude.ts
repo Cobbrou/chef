@@ -84,7 +84,6 @@ type Request = Parameters<typeof runClaude>[0];
 
 type Callbacks = Pick<Request, "onToolActivity" | "onText" | "onSession" | "onApproval" | "signal">;
 
-/** Uses the real official SDK and a fresh executable, without touching PATH, accounts or globals. */
 export function withControlledClaude<T>(
   use: (
     run: (scenario: ControlledScenario, callbacks?: Partial<Callbacks>) => Promise<AgentResult>,
@@ -116,6 +115,9 @@ export function withControlledClaude<T>(
               harnessId: "claude",
               executable,
               environment: process.env,
+              model: null,
+              launchArguments: [],
+              autoCompactWindow: null,
               prompt: JSON.stringify(scenario),
               cwd: directory,
               directories: [],
