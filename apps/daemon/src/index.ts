@@ -550,6 +550,7 @@ const serve = (
                     approval.approvalId,
                     approval.decision,
                     approval.answers,
+                    approval.scope,
                   ),
                 ),
               ),
@@ -707,6 +708,26 @@ const serve = (
             yield* attempt(() => store.selectProject(command.projectId));
           } else if (command.type === "select-thread") {
             yield* attempt(() => store.selectThread(command.threadId));
+          } else if (
+            command.type === "rename-thread" ||
+            command.type === "set-thread-archived" ||
+            command.type === "set-thread-read"
+          ) {
+            const updated = yield* Match.value(command).pipe(
+              Match.when({ type: "rename-thread" }, ({ threadId, name }) =>
+                attempt(() => store.renameThread(threadId, name)),
+              ),
+              Match.when({ type: "set-thread-archived" }, ({ threadId, archived }) =>
+                attempt(() => store.setThreadArchived(threadId, archived)),
+              ),
+              Match.when({ type: "set-thread-read" }, ({ threadId, read }) =>
+                attempt(() => store.setThreadRead(threadId, read)),
+              ),
+              Match.exhaustive,
+            );
+
+            if (!updated)
+              return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
           } else if (command.type === "set-thread-layout") {
             yield* attempt(() => store.setThreadLayout(command.threadId, command.layout));
           } else if (command.type === "open-diff") {

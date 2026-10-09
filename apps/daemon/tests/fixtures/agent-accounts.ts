@@ -474,8 +474,13 @@ async function accountCrudProof() {
                     harnessId: "claude",
                     agentAccountId: profile.id,
                     model: null,
+                    effort: null,
+                    fastMode: false,
                     workspaces: [],
                     layout: defaultThreadLayout,
+                    lastActivityAt: new Date().toISOString(),
+                    lastReadAt: null,
+                    archivedAt: null,
                   };
 
                   const associatedRunId = randomUUID();
@@ -816,8 +821,13 @@ async function activationProof() {
         harnessId: "claude",
         agentAccountId: profile.id,
         model: null,
+        effort: null,
+        fastMode: false,
         workspaces: [],
         layout: defaultThreadLayout,
+        lastActivityAt: new Date().toISOString(),
+        lastReadAt: null,
+        archivedAt: null,
       };
 
       const runId = randomUUID();

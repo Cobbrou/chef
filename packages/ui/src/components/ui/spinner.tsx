@@ -1,9 +1,23 @@
+import { useState } from "react"
 import { cn } from "cn"
-import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader"
 
-function Spinner({ className, ...props }: React.ComponentProps<typeof IconLoader>) {
+import { loaders, type DotMatrixRootProps } from "./dot-matrix-loader"
+
+function Spinner({ className, ...props }: DotMatrixRootProps) {
+  // Picked once per mount so a visible spinner never swaps shape mid-load.
+  const [{ Component: Loader }] = useState(() => loaders[Math.floor(Math.random() * loaders.length)]!)
+
   return (
-    <IconLoader data-slot="spinner" role="status" aria-label="Loading" aria-hidden={false} className={cn("size-4 animate-spin", className)} {...props} />
+    <Loader
+      data-slot="spinner"
+      role="status"
+      aria-label="Loading"
+      fit
+      dotSize={4}
+      cellPadding={2}
+      className={cn("size-4 shrink-0", className)}
+      {...props}
+    />
   )
 }
 

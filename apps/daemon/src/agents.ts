@@ -10,11 +10,16 @@ import { runClaude } from "./claude";
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 
+export type AgentApprovalAction =
+  | { kind: "command"; command: string }
+  | { kind: "file-edit"; path: string };
+
 export interface AgentApprovalRequest {
   toolName: string;
   input: string;
   callId?: string;
   questions?: readonly ApprovalQuestion[];
+  action?: AgentApprovalAction;
   signal: AbortSignal;
 }
 

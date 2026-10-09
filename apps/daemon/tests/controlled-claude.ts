@@ -71,6 +71,7 @@ export type WireMessage =
         tool_use_id: string;
         input: WireInput;
         permission_suggestions: WireInput[];
+        matched_ask_rule?: { source: string; tool_name: string; rule_content?: string };
       };
     };
 
@@ -78,6 +79,7 @@ export interface ControlledScenario {
   steps: WireMessage[];
   holdOpen?: boolean;
   decision?: "allow" | "deny";
+  concurrent?: boolean;
 }
 
 type Request = Parameters<typeof runClaude>[0];

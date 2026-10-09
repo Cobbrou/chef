@@ -298,9 +298,18 @@ export const Thread = Schema.Struct({
   mode: Schema.Literal("worktree", "checkout"),
   workspaces: Schema.Array(ThreadWorkspace),
   layout: ThreadLayout,
+  lastActivityAt: Schema.String,
+  lastReadAt: Schema.NullOr(Schema.String),
+  archivedAt: Schema.NullOr(Schema.String),
 });
 
 export type Thread = typeof Thread.Type;
+
+export const defaultThreadName = "New thread";
+
+export function isThreadUnread(thread: Pick<Thread, "lastActivityAt" | "lastReadAt">): boolean {
+  return thread.lastReadAt === null || thread.lastReadAt < thread.lastActivityAt;
+}
 
 export const PullRequestCheck = Schema.Struct({
   name: Schema.String,
@@ -421,6 +430,17 @@ export const ApprovalQuestion = Schema.Struct({
 });
 
 export type ApprovalQuestion = typeof ApprovalQuestion.Type;
+
+export const ApprovalRule = Schema.Union(
+  Schema.Struct({
+    kind: Schema.Literal("command-prefix"),
+    words: Schema.NonEmptyArray(Schema.NonEmptyString),
+  }),
+  Schema.Struct({ kind: Schema.Literal("command"), command: Schema.NonEmptyString }),
+  Schema.Struct({ kind: Schema.Literal("file-edit") }),
+);
+
+export type ApprovalRule = typeof ApprovalRule.Type;
 
 const UsageAmount = Schema.NullOr(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()));
 
@@ -562,6 +582,7 @@ export const ConversationEvent = Schema.Union(
     callId: Schema.optional(Schema.NonEmptyString.pipe(Schema.maxLength(256))),
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+    alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
   }),
   Schema.Struct({
     ...ConversationIdentity,

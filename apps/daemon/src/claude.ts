@@ -21,7 +21,7 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { z } from "zod";
 
-import type { AgentImage, AgentRequest, AgentResult } from "./agents";
+import type { AgentApprovalAction, AgentImage, AgentRequest, AgentResult } from "./agents";
 import { attempt, runPromise } from "./errors";
 import { processTable, terminateTree, type ProcessIdentity } from "./processes";
 
@@ -39,6 +39,32 @@ const isReplayedUserMessage = Schema.is(Schema.Struct({ isReplay: Schema.Literal
 const isDetachedToolResult = Schema.is(Schema.Struct({ detachedToolCall: Schema.Literal(true) }));
 const decodeAgentModel = Schema.decodeUnknownOption(AgentModel);
 const isEffortLevel = Schema.is(EffortLevel);
+
+const ApprovalTarget = Schema.Struct({
+  command: Schema.optional(Schema.String),
+  file_path: Schema.optional(Schema.String),
+  notebook_path: Schema.optional(Schema.String),
+});
+
+const decodeApprovalTarget = Schema.decodeUnknownOption(ApprovalTarget);
+const chefAskTools: ReadonlySet<string> = new Set(["Bash", "Edit", "Write", "NotebookEdit"]);
+
+function approvalAction(
+  toolName: string,
+  target: typeof ApprovalTarget.Type,
+): AgentApprovalAction | undefined {
+  if (toolName === "Bash")
+    return target.command === undefined ? undefined : { kind: "command", command: target.command };
+
+  const path =
+    toolName === "Edit" || toolName === "Write"
+      ? target.file_path
+      : toolName === "NotebookEdit"
+        ? target.notebook_path
+        : undefined;
+
+  return path === undefined ? undefined : { kind: "file-edit", path };
+}
 
 export function runClaude(request: AgentRequest): Promise<AgentResult> {
   request.signal.throwIfAborted();
@@ -194,10 +220,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
       const settings: Settings = {
         permissions: {
           ask: [
-            "Bash",
-            "Edit",
-            "Write",
-            "NotebookEdit",
+            ...chefAskTools,
             "mcp__*",
             ...(request.protectedDirectories ?? []).map((directory) => {
               const normalized = directory
@@ -238,6 +261,16 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
               operation(toolName, decodeActivityInput(input)),
             );
 
+          const askRule = permission.matchedAskRule;
+          // SAFETY: only Chef's own whole-tool ask rules may be remembered; user ask rules, prompts forbidding standing approval and blocked paths always ask.
+          const rememberable =
+            (!askRule ||
+              (askRule.source === "flagSettings" &&
+                askRule.ruleContent === undefined &&
+                chefAskTools.has(askRule.toolName))) &&
+            !permission.suppressAlwaysAllowRule &&
+            !permission.blockedPath;
+
           const decision = await request.onApproval({
             toolName,
             input: JSON.stringify(input),
@@ -247,6 +280,13 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
               toolName === "AskUserQuestion"
                 ? Schema.decodeUnknownSync(Schema.Array(ApprovalQuestion))(input.questions)
                 : undefined,
+            action: rememberable
+              ? Option.getOrUndefined(
+                  decodeApprovalTarget(input).pipe(
+                    Option.flatMapNullable((target) => approvalAction(toolName, target)),
+                  ),
+                )
+              : undefined,
           });
 
           return decision.decision === "allow"

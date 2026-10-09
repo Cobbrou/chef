@@ -4568,7 +4568,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           await expect(approval).toBeFocused();
 
           await expectReachableWithoutScrolling(
-            approval.getByRole("heading", { name: "Allow this tool to run?", exact: true }),
+            approval.getByRole("heading", { name: "Run command", exact: true }),
           );
 
           await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-request.png"));
@@ -4579,7 +4579,10 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
           await transcript.focus();
           await transcript.press("PageDown");
-          await expectReachableWithoutScrolling(approval.getByText("Bash", { exact: true }));
+          await expectReachableWithoutScrolling(
+            approval.getByText("Controlled fixture approval only", { exact: true }),
+          );
+
           await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-tool.png"));
           await transcript.press("PageDown");
           await transcript.press("PageDown");
@@ -4588,13 +4591,13 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           await approval.focus();
           await approval.press("Tab");
           await window.keyboard.press("Tab");
-          const deny = approval.getByRole("button", { name: "Deny request", exact: true });
+          const deny = approval.getByRole("button", { name: "Deny", exact: true });
 
           await expect(deny).toBeFocused();
 
           await expectReachableWithoutScrolling(deny);
           await expectReachableWithoutScrolling(
-            approval.getByRole("button", { name: "Allow this request", exact: true }),
+            approval.getByRole("button", { name: "Allow once", exact: true }),
           );
 
           await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-control.png"));
@@ -5190,7 +5193,7 @@ test("parked Chat announces a delegated child approval without changing its runn
     }, threadId);
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
-    const allow = approval.getByRole("button", { name: "Allow this request", exact: true });
+    const allow = approval.getByRole("button", { name: "Allow once", exact: true });
 
     await expect(approval.getByText(task, { exact: true })).toBeVisible();
 
@@ -5291,7 +5294,7 @@ test("parked Chat announces a delegated child approval without changing its runn
 
           await expect(approval).toBeFocused();
 
-          const deny = approval.getByRole("button", { name: "Deny request", exact: true });
+          const deny = approval.getByRole("button", { name: "Deny", exact: true });
           await deny.focus();
           await expectReachableWithoutScrolling(deny);
           await desktop.screenshot(test.info().outputPath("thread-ui-child-approval-deny.png"));
@@ -5323,5 +5326,105 @@ test("parked Chat announces a delegated child approval without changing its runn
         catch: (error) => error,
       }).pipe(Effect.ensuring(Effect.promise(() => writeFile(`${gate}.child-approval`, "")))),
     );
+  });
+});
+
+test("sidebar Threads show last activity and unread state, rename from the context menu, and archive to Settings until restored", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const empty = await project(window, []);
+    const openedId = await start(window, empty, "Plan the menu", []);
+    await request(window, { type: "rename-thread", threadId: openedId, name: "Menu planning" });
+    const otherId = await start(window, empty, "Plan the dessert", []);
+    const opened = await finished(window, openedId);
+    const other = await finished(window, otherId);
+    const thread = async (id: string) =>
+      (await snapshot(window)).threads.find((item) => item.id === id)!;
+
+    expect(opened.name).toBe("Menu planning");
+    expect(opened.lastReadAt! < opened.lastActivityAt).toBe(true);
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, openedId);
+
+    await expect.poll(async () => (await thread(openedId)).lastReadAt).toBe(opened.lastActivityAt);
+
+    const sidebar = window.getByRole("navigation").first();
+    const row = sidebar.getByRole("link", { name: other.name, exact: true });
+
+    await expect(row).toHaveAccessibleDescription(/^Unread\. Last activity /);
+    await expect(row).toContainText("now");
+
+    await row.hover();
+    await window
+      .getByRole("button", { name: `More actions for ${other.name}`, exact: true })
+      .click();
+
+    await window.getByRole("menuitem", { name: "Mark as read", exact: true }).click();
+
+    await expect.poll(async () => (await thread(otherId)).lastReadAt).toBe(other.lastActivityAt);
+    await expect(row).toHaveAccessibleDescription(/^Last activity /);
+
+    await row.click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Rename", exact: true }).click();
+    const rename = window.getByRole("dialog", { name: "Rename thread", exact: true });
+    const name = rename.getByLabel("Name", { exact: true });
+
+    await expect(name).toHaveValue(other.name);
+
+    await name.fill("   ");
+
+    await expect(rename.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+
+    await name.fill("Dessert service");
+    await name.press("Enter");
+
+    await expect(rename).toBeHidden();
+
+    const renamed = sidebar.getByRole("link", { name: "Dessert service", exact: true });
+
+    await expect(renamed).toBeVisible();
+    expect((await thread(otherId)).name).toBe("Dessert service");
+
+    await renamed.hover();
+    await window.getByRole("button", { name: "Archive Dessert service", exact: true }).click();
+    const confirm = window.getByRole("alertdialog", { name: "Archive “Dessert service”?" });
+
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await expect(confirm).toBeHidden();
+    expect((await thread(otherId)).archivedAt).toBeNull();
+
+    await renamed.hover();
+    await window.getByRole("button", { name: "Archive Dessert service", exact: true }).click();
+    await confirm.getByRole("button", { name: "Archive", exact: true }).click();
+
+    await expect(renamed).toBeHidden();
+    expect((await thread(otherId)).archivedAt).not.toBeNull();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/archived";
+    });
+
+    const archived = window.getByRole("list", { name: "Archived threads", exact: true });
+
+    await expect(archived).toContainText("Dessert service");
+
+    await archived.getByRole("button", { name: "Restore Dessert service", exact: true }).click();
+
+    await expect(window.getByText("No archived threads", { exact: true })).toBeVisible();
+    expect((await thread(otherId)).archivedAt).toBeNull();
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, openedId);
+
+    await expect(sidebar.getByRole("link", { name: "Dessert service", exact: true })).toBeVisible();
   });
 });

@@ -17,6 +17,7 @@ async function openControlledConversation(
   desktop: Desktop,
   prompt: string,
   environment: Record<string, string> = {},
+  sources: Array<{ type: "local"; path: string }> = [],
 ) {
   const fixture = await installClaudeFixture(desktop.directory);
   await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
@@ -35,15 +36,17 @@ async function openControlledConversation(
   const window = await desktop.launch(launchEnvironment);
 
   await window.emulateMedia({ reducedMotion: "reduce" });
-  const project = await window.evaluate(() =>
-    globalThis.window.chef.request({
-      type: "create-project",
-      name: "Controlled conversation",
-      sources: [],
-    }),
+  const project = await window.evaluate(
+    (projectSources) =>
+      globalThis.window.chef.request({
+        type: "create-project",
+        name: "Controlled conversation",
+        sources: projectSources,
+      }),
+    sources,
   );
 
-  if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+  if (project.type !== "project-created") throw new Error("Expected a real Project");
   await window.getByRole("link", { name: "New thread", exact: true }).click();
   const harness = window.getByRole("button", { name: /^Model: / });
 
@@ -794,10 +797,10 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
       initial,
     );
 
-    await approval.getByText("Review request details", { exact: true }).click();
+    await approval.getByText("Request details", { exact: true }).click();
     await desktop.screenshot(test.info().outputPath("conversation-approval.png"));
 
-    await approval.getByRole("button", { name: "Allow this request", exact: true }).click();
+    await approval.getByRole("button", { name: "Allow once", exact: true }).click();
 
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
@@ -1615,30 +1618,26 @@ test("real Chef delegated activity exposes working, completed and stopped output
     await expect(approval.getByText("Tools: Read", { exact: true })).toBeVisible();
 
     await desktop.resize(720, 600);
-    await expectReachable(approval.getByRole("button", { name: "Deny request", exact: true }));
-    await approval.getByText("Review request details", { exact: true }).click();
+    await expectReachable(approval.getByRole("button", { name: "Deny", exact: true }));
+    await approval.getByText("Request details", { exact: true }).click();
 
     await expect(approval.locator("pre")).toContainText(task);
 
-    await expectReachable(
-      approval.getByRole("button", { name: "Allow this request", exact: true }),
-    );
+    await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
     await desktop.screenshot(
       test.info().outputPath("conversation-delegation-pending-approval.png"),
     );
 
     await desktop.resize(1280, 900, 2);
-    await expectReachable(approval.getByRole("button", { name: "Deny request", exact: true }));
-    await expectReachable(
-      approval.getByRole("button", { name: "Allow this request", exact: true }),
-    );
+    await expectReachable(approval.getByRole("button", { name: "Deny", exact: true }));
+    await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
     await desktop.screenshot(
       test.info().outputPath("conversation-delegation-approval-200-percent.png"),
     );
 
-    await approval.getByRole("button", { name: "Allow this request", exact: true }).click();
+    await approval.getByRole("button", { name: "Allow once", exact: true }).click();
 
     const activity = window.getByRole("region", { name: "Delegated task", exact: true });
     const disclosure = activity.getByRole("button", {
@@ -1762,11 +1761,9 @@ test("real Chef delegated activity exposes working, completed and stopped output
 
     await expect(approval.getByText(stoppedTask, { exact: true })).toBeVisible();
 
-    await expectReachable(
-      approval.getByRole("button", { name: "Allow this request", exact: true }),
-    );
+    await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
-    await approval.getByRole("button", { name: "Allow this request", exact: true }).click();
+    await approval.getByRole("button", { name: "Allow once", exact: true }).click();
 
     const stoppedActivity = window
       .getByRole("region", { name: "Delegated task", exact: true })
@@ -1853,7 +1850,7 @@ test("a failed delegated response keeps its partial output and exact error after
     );
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
-    await approval.getByRole("button", { name: "Allow this request", exact: true }).click();
+    await approval.getByRole("button", { name: "Allow once", exact: true }).click();
     const activity = window.getByRole("region", { name: "Delegated task", exact: true });
 
     await expect(
@@ -1957,7 +1954,7 @@ test("Chef questions reject blank answers with focus, deliver selected and custo
     await option.getByLabel("Other answer", { exact: true }).fill("Gamma");
     await desktop.resize(1280, 900, 2);
     await expectReachable(option.getByLabel("Other answer", { exact: true }));
-    await expectReachable(approval.getByRole("button", { name: "Deny request", exact: true }));
+    await expectReachable(approval.getByRole("button", { name: "Deny", exact: true }));
     await expectReachable(sendAnswers);
     await desktop.screenshot(test.info().outputPath("conversation-chef-questions-200-percent.png"));
     await sendAnswers.press("Enter");
@@ -1969,7 +1966,7 @@ test("Chef questions reject blank answers with focus, deliver selected and custo
 
     await expect(option).toBeVisible();
 
-    await approval.getByRole("button", { name: "Deny request", exact: true }).click();
+    await approval.getByRole("button", { name: "Deny", exact: true }).click();
 
     await expect(reply.last().getByText("Fixture approval denied.", { exact: true })).toBeVisible();
     await expect(approval).toHaveCount(0);
@@ -2434,11 +2431,9 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     await expect(activity.getByRole("listitem")).toContainText("Waiting for your approval");
     await expect(activity.getByRole("listitem")).toContainText("printf approval-check");
     await expect(activity).not.toContainText("private-approval-argument");
-    await expect(
-      approval.getByRole("button", { name: "Allow this request", exact: true }),
-    ).toBeVisible();
+    await expect(approval.getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
 
-    await expect(approval.getByRole("button", { name: "Deny request", exact: true })).toBeVisible();
+    await expect(approval.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
 
     const activitySnapshot = async () => {
       const reply = await window.evaluate(() =>
@@ -2489,7 +2484,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
       });
     }, waiting.activity);
 
-    await approval.getByRole("button", { name: "Deny request", exact: true }).click();
+    await approval.getByRole("button", { name: "Deny", exact: true }).click();
     const summary = activity.getByRole("button", { name: "1 tool · 1 failed", exact: true });
 
     await expect(summary).toHaveAttribute("aria-expanded", "false");
@@ -2519,6 +2514,80 @@ test("primary tool approval shows its correlated wait and denial remains a faile
 
     await expect(activity.getByRole("listitem")).toContainText("Failed");
     await expect(activity.getByRole("listitem")).not.toContainText("Completed");
+  });
+});
+
+test("always allowing a primary tool remembers the rule and skips the next identical approval", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "projects", "pantry");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repository, ...args], {
+        env: {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+          ),
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_SYSTEM: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      });
+
+    await mkdir(repository, { recursive: true });
+    git("init", "--initial-branch=main");
+    await writeFile(path.join(repository, "README.md"), "Pantry\n");
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Chef test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-m",
+      "Fixture",
+    );
+
+    const prompt = "fixture:primary-approval fixture:implicit:pantry";
+    const { window } = await openControlledConversation(desktop, prompt, {}, [
+      { type: "local", path: repository },
+    ]);
+
+    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
+    const messages = window.getByRole("article", { name: "claude message", exact: true });
+    const proof = (name: string) =>
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
+
+    await expect(approval.getByRole("heading", { name: "Run command", exact: true })).toBeVisible();
+    await expect(approval.locator("pre")).toHaveText("printf approval-check");
+
+    const always = approval.getByRole("button", { name: "Always allow", exact: true });
+
+    await expect(always).toHaveAccessibleDescription(
+      "Always allow remembers printf approval-check commands in pantry",
+    );
+
+    await expect(approval.getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
+    await expect(approval.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+    await expect(
+      window.getByText("Claude Code needs your decision before continuing."),
+    ).toHaveCount(0);
+
+    await desktop.screenshot(proof("primary-tool-approval-always-allow.png"));
+
+    await always.click();
+
+    await expect(approval).toHaveCount(0);
+    await expect(messages.last()).toContainText("The requested tool was allowed.");
+
+    await window.getByLabel("Message", { exact: true }).fill(prompt);
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(messages).toHaveCount(2);
+    await expect(messages.last()).toContainText("The requested tool was allowed.");
+    await expect(approval).toHaveCount(0);
   });
 });
 

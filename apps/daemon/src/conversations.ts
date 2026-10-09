@@ -13,6 +13,7 @@ import {
   type ConversationEvent,
   type ConversationStatus,
   defaultThreadLayout,
+  defaultThreadName,
   type EffortLevel,
   type MessageAttachment,
   type MessageContext,
@@ -32,6 +33,11 @@ import {
   type AgentImage,
   type AgentRequest,
 } from "./agents";
+import {
+  rememberableApproval,
+  type ApprovalScope,
+  type RememberableApproval,
+} from "./approval-rules";
 import { attempt, runPromise } from "./errors";
 import { resolveSkill, type LocatedSkill } from "./prompt-context";
 import { inspectThreadCheckout, withWorktree } from "./threads";
@@ -85,6 +91,7 @@ interface ChildLaunch {
   cwd: string;
   directories: string[];
   protectedDirectories: readonly string[];
+  approvalScope: ApprovalScope;
   context: string;
 }
 
@@ -136,6 +143,7 @@ function storedAttachmentName(name: string): string {
 
 interface PendingApproval {
   questions?: readonly ApprovalQuestion[];
+  remembered?: RememberableApproval;
   resolve(result: AgentApprovalDecision): void;
 }
 
@@ -176,10 +184,11 @@ export class ConversationManager {
 
     if (!project) throw new ConversationError("This Project no longer exists.", "project");
     const agent = await this.accounts.resolve(command.agentAccountId);
+    const createdAt = new Date().toISOString();
     const thread: Thread = {
       id: randomUUID(),
       projectId: project.id,
-      name: "New thread",
+      name: defaultThreadName,
       mode: command.mode,
       harnessId: agent.account.harnessId,
       agentAccountId: agent.account.id,
@@ -188,6 +197,9 @@ export class ConversationManager {
       fastMode: command.fastMode,
       workspaces: [],
       layout: defaultThreadLayout,
+      lastActivityAt: createdAt,
+      lastReadAt: createdAt,
+      archivedAt: null,
     };
 
     await this.reserve(thread, project, agent, command.prompt, command.context, true);
@@ -281,6 +293,7 @@ export class ConversationManager {
     approvalId: string,
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
+    scope: "once" | "always" = "once",
   ): Promise<void> {
     const root = this.runs.get(threadId);
     const run =
@@ -300,10 +313,21 @@ export class ConversationManager {
     )
       throw new ConversationError("Answer each question before continuing.");
 
+    if (scope === "always" && decision !== "allow")
+      throw new ConversationError("Only an allowed request can be remembered.");
+
+    const remembered = scope === "always" ? approval.remembered : undefined;
+
+    if (scope === "always" && !remembered)
+      throw new ConversationError("Chef can't remember this request. Allow it once instead.");
+
     run.approvals.delete(approvalId);
 
     await runPromise(
       attempt(async () => {
+        if (remembered)
+          await this.database.addApprovalRule(remembered.repositoryId, remembered.rule);
+
         await this.emit(run, [
           { type: "approval-resolved", approvalId, decision },
           {
@@ -332,6 +356,18 @@ export class ConversationManager {
         ),
       ),
     );
+
+    if (!remembered || !root) return;
+
+    for (const item of [root, ...root.children.values()])
+      for (const [id, pending] of item.approvals)
+        if (
+          !item.ended &&
+          !item.controller.signal.aborted &&
+          pending.remembered?.repositoryId === remembered.repositoryId &&
+          pending.remembered.allowedBy(remembered.rule)
+        )
+          await this.respond(threadId, id, "allow");
   }
 
   async stageAttachment(input: {
@@ -729,15 +765,27 @@ export class ConversationManager {
     });
   }
 
-  private permission(run: LiveRun): AgentRequest["onApproval"] {
-    return async ({ toolName, input, signal, callId, questions }) => {
+  private permission(run: LiveRun, scope?: ApprovalScope): AgentRequest["onApproval"] {
+    return async ({ toolName, input, signal, callId, questions, action }) => {
+      const remembered = scope && action ? await rememberableApproval(scope, action) : null;
+      const allowed =
+        remembered !== null &&
+        (await this.database.approvalRules(remembered.repositoryId)).some(remembered.allowedBy);
+
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
+
+      if (allowed) return { decision: "allow" };
 
       const approvalId = `${run.id}:${randomUUID()}`;
       const pending = Promise.withResolvers<AgentApprovalDecision>();
 
-      const approval: PendingApproval = { questions, resolve: pending.resolve };
+      const approval: PendingApproval = {
+        questions,
+        remembered: remembered ?? undefined,
+        resolve: pending.resolve,
+      };
+
       run.approvals.set(approvalId, approval);
       const abort = () =>
         pending.resolve({
@@ -759,6 +807,7 @@ export class ConversationManager {
               callId: callId && callId.length <= 256 ? callId : undefined,
               input,
               questions,
+              alwaysAllow: remembered ? { label: remembered.label } : undefined,
             },
             {
               type: "run-status",
@@ -854,7 +903,7 @@ export class ConversationManager {
           if (!selected) {
             run.thread = {
               ...run.thread,
-              name: run.thread.name === "New thread" ? plan.name.trim() : run.thread.name,
+              name: run.thread.name === defaultThreadName ? plan.name.trim() : run.thread.name,
               workspaces: prepared,
             };
 
@@ -936,6 +985,25 @@ export class ConversationManager {
             ? project.repositories.map((repository) => repository.repositoryPath)
             : [];
 
+        const approvalScope: ApprovalScope = {
+          cwd: workingDirectory,
+          workspaces: run.thread.workspaces.flatMap((workspace) => {
+            const repository = project.repositories.find(
+              (item) => item.id === workspace.repositoryId,
+            );
+
+            return repository
+              ? [
+                  {
+                    repositoryId: repository.id,
+                    repositoryName: repository.name,
+                    workspacePath: workspace.workspacePath,
+                  },
+                ]
+              : [];
+          }),
+        };
+
         const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: plannedIds })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef conversation directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
 
         const model = run.thread.model ?? agent.defaultModel;
@@ -960,7 +1028,7 @@ export class ConversationManager {
           onUsage: (report, sessionId) =>
             this.emit(run, [{ type: "run-usage", phase: "response", sessionId, report }]),
           onToolActivity: (activity) => this.emit(run, [{ type: "tool-activity", ...activity }]),
-          onApproval: this.permission(run),
+          onApproval: this.permission(run, approvalScope),
           delegate: this.delegation(run, {
             executable: agent.executable,
             environment: agent.environment,
@@ -970,6 +1038,7 @@ export class ConversationManager {
             launchArguments: agent.launchArguments,
             autoCompactWindow: agent.autoCompactWindow,
             cwd: workingDirectory,
+            approvalScope,
             directories,
             protectedDirectories,
             context,
@@ -1113,7 +1182,7 @@ export class ConversationManager {
           onUsage: (report, sessionId) =>
             this.emit(child, [{ type: "run-usage", phase: "delegation", sessionId, report }]),
           onToolActivity: (activity) => this.emit(child, [{ type: "tool-activity", ...activity }]),
-          onApproval: this.permission(child),
+          onApproval: this.permission(child, launch.approvalScope),
           tools,
           prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this task and reply with your result.\n\nDelegated task:\n${task}`,
           onText: async (text) => {

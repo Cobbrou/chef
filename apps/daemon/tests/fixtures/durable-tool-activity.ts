@@ -48,10 +48,15 @@ function replay() {
                   harnessId: "claude",
                   agentAccountId: account.id,
                   model: null,
+                  effort: null,
+                  fastMode: false,
                   name: "Replay actual tools",
                   mode: "checkout",
                   workspaces: [],
                   layout: defaultThreadLayout,
+                  lastActivityAt: new Date().toISOString(),
+                  lastReadAt: null,
+                  archivedAt: null,
                 } satisfies Thread;
 
                 const oldRunId = randomUUID();

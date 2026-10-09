@@ -12,6 +12,7 @@ import { HomePage, NotFoundPage } from "../pages/home";
 import {
   AgentAccountsSettings,
   AppearanceSettings,
+  ArchivedThreadsSettings,
   ForgesSettings,
   GeneralSettings,
   ProjectSettings,
@@ -131,6 +132,12 @@ const accountsRoute = createRoute({
   component: AgentAccountsSettings,
 });
 
+const archivedRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "archived",
+  component: ArchivedThreadsSettings,
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   threadRoute,
@@ -142,6 +149,7 @@ const routeTree = rootRoute.addChildren([
     projectRoute,
     accountsRoute,
     forgesRoute,
+    archivedRoute,
   ]),
 ]);
 

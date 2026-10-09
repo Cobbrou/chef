@@ -1,5 +1,5 @@
 import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import type { Project, Session, Thread } from "@chef/domain";
+import { isThreadUnread, type Project, type Session, type Thread } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -20,7 +20,7 @@ import {
 } from "@chef/ui/components/popover";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
@@ -32,8 +32,15 @@ import { ThreadWorkbench } from "./ThreadWorkbench";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
   const { view } = useDesktopState();
-  const exists =
-    view.status === "ready" && view.snapshot.threads.some((item) => item.id === threadId);
+  const opened =
+    view.status === "ready"
+      ? view.snapshot.threads.find((item) => item.id === threadId)
+      : undefined;
+
+  const exists = opened !== undefined;
+  const lastActivityAt = opened?.lastActivityAt;
+  const unread = opened !== undefined && isThreadUnread(opened);
+  const readActivity = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (!exists) return;
@@ -41,6 +48,19 @@ export function ThreadPage({ threadId }: { threadId: string }) {
       .request({ type: "select-thread", threadId })
       .catch(() => toast.error("Couldn't save your last destination."));
   }, [threadId, exists]);
+
+  useEffect(() => {
+    if (lastActivityAt === undefined) return;
+    const activityKey = `${threadId}@${lastActivityAt}`;
+
+    if (readActivity.current === activityKey) return;
+    readActivity.current = activityKey;
+
+    if (!unread) return;
+    void desktop
+      .request({ type: "set-thread-read", threadId, read: true })
+      .catch(() => toast.error("Couldn't mark this thread as read."));
+  }, [threadId, lastActivityAt, unread]);
 
   if (view.status !== "ready")
     return (

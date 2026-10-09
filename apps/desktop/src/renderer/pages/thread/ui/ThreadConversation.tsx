@@ -1,17 +1,15 @@
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import type { ConversationEvent, Project, Thread } from "@chef/domain";
+import type { Project, Thread } from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
-import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
-import { Effect, Match, Option, Schema } from "effect";
+import { Effect, Match } from "effect";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -34,12 +32,11 @@ import {
 } from "../../../shared/ui/prompt-composer";
 import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
 import type { ConversationState } from "../model/use-conversation";
+import { ApprovalRequest } from "./ApprovalRequest";
 import { Message, ResponseMarkdown } from "./conversation-transcript";
 import { MessageAttachments } from "./MessageAttachments";
 import { ThreadPullRequests } from "./ThreadPullRequests";
 import { UserMessageText } from "./UserMessageText";
-
-type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
 export const statusLabels = {
   idle: "No active agent Run",
@@ -51,18 +48,6 @@ export const statusLabels = {
   cancelled: "Agent stopped",
   interrupted: "Agent interrupted",
 };
-
-const DelegationInput = Schema.parseJson(
-  Schema.Struct({ task: Schema.String, tools: Schema.optional(Schema.Array(Schema.String)) }),
-);
-
-const ToolInput = Schema.parseJson(
-  Schema.Struct({
-    command: Schema.optional(Schema.String),
-    description: Schema.optional(Schema.String),
-    file_path: Schema.optional(Schema.String),
-  }),
-);
 
 const delegationStatusLabels: Record<Delegation["status"], string> = {
   preparing: "Starting",
@@ -567,9 +552,12 @@ export function ThreadConversation({
                 </EmptyHeader>
               </Empty>
             )}
-          {conversation.statusMessage && !responseIssue && !conversation.error && (
-            <p className="text-sm break-words">{conversation.statusMessage}</p>
-          )}
+          {conversation.statusMessage &&
+            conversation.status !== "awaiting-approval" &&
+            !responseIssue &&
+            !conversation.error && (
+              <p className="text-sm break-words">{conversation.statusMessage}</p>
+            )}
           {!connectionLost && !conversation.loading && (responseIssue || conversation.error) && (
             <Alert variant="destructive">
               <IconExclamationTriangle aria-hidden="true" />
@@ -748,209 +736,6 @@ export function ThreadConversation({
             )
           }
         />
-      </div>
-    </section>
-  );
-}
-
-function ApprovalRequest({ threadId, approval }: { threadId: string; approval: Approval }) {
-  const [answers, setAnswers] = useState<Record<string, string[]>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const fields = useRef<Array<HTMLInputElement | null>>([]);
-  const errorId = `approval-${approval.approvalId}-error`;
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  async function respond(decision: "allow" | "deny") {
-    if (busy) return;
-    const missing =
-      approval.questions?.findIndex(
-        (question) => !answers[question.question]?.some((answer) => answer.trim()),
-      ) ?? -1;
-
-    if (decision === "allow" && missing >= 0) {
-      setError("Answer each question before continuing, or deny this request.");
-      fields.current[missing]?.focus();
-
-      return;
-    }
-
-    setBusy(true);
-    setError(undefined);
-
-    await Effect.runPromise(
-      Effect.tryPromise({
-        try: () =>
-          desktop.respondApproval({
-            type: "respond-approval",
-            threadId,
-            approvalId: approval.approvalId,
-            decision,
-            answers: approval.questions
-              ? Object.fromEntries(
-                  Object.entries(answers).map(([question, values]) => [
-                    question,
-                    values.join(", "),
-                  ]),
-                )
-              : undefined,
-          }),
-        catch: (failure) => failure,
-      }).pipe(
-        Effect.catchAll((failure) =>
-          Effect.sync(() => {
-            if (mounted.current) {
-              setBusy(false);
-              setError(`${userMessage(failure)} Try the approval again.`);
-            }
-          }),
-        ),
-      ),
-    );
-  }
-
-  const delegation =
-    approval.toolName === "mcp__chef__delegate"
-      ? Option.getOrUndefined(Schema.decodeUnknownOption(DelegationInput)(approval.input))
-      : undefined;
-
-  const toolInput = Option.getOrUndefined(Schema.decodeUnknownOption(ToolInput)(approval.input));
-
-  return (
-    <section
-      id={`approval-${approval.approvalId}`}
-      tabIndex={-1}
-      aria-label="Agent approval"
-      aria-busy={busy}
-      className="space-y-4 rounded-2xl border border-border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">
-          {approval.questions?.length
-            ? "The agent has a question"
-            : delegation
-              ? "Approve a delegated task"
-              : "Allow this tool to run?"}
-        </h2>
-        <Badge variant="secondary">{busy ? "Sending decision…" : "Approval required"}</Badge>
-      </div>
-      {delegation ? (
-        <div className="space-y-1">
-          <p className="text-sm whitespace-pre-wrap break-words">{delegation.task}</p>
-          <p className="text-xs text-muted-foreground">
-            {delegation.tools
-              ? `Tools: ${delegation.tools.join(", ") || "none"}`
-              : "Tools: Read, Grep, Glob (read-only, the default)"}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <p className="font-mono text-xs break-words text-muted-foreground">{approval.toolName}</p>
-          {toolInput?.description && (
-            <p className="text-sm leading-6 break-words">{toolInput.description}</p>
-          )}
-          {(toolInput?.command || toolInput?.file_path) && (
-            <pre className="rounded-lg bg-muted p-3 font-mono text-xs leading-6 whitespace-pre-wrap break-words">
-              {toolInput.command ?? toolInput.file_path}
-            </pre>
-          )}
-        </div>
-      )}
-      <details>
-        <summary className="cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-ring">
-          Review request details
-        </summary>
-        <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-muted p-3 text-xs leading-6 whitespace-pre-wrap break-words">
-          {approval.input}
-        </pre>
-      </details>
-      {(approval.questions ?? []).map((question, index) => (
-        <fieldset
-          key={`${index}:${question.question}`}
-          disabled={busy}
-          className="space-y-2"
-          aria-describedby={error ? errorId : undefined}
-        >
-          <legend className="text-sm font-medium">{question.question}</legend>
-          {question.options.map((option) => (
-            <label key={option.label} className="flex items-start gap-2 text-sm">
-              <input
-                type={question.multiSelect ? "checkbox" : "radio"}
-                name={`question-${approval.approvalId}-${index}`}
-                value={option.label}
-                ref={(element) => {
-                  if (option === question.options[0]) fields.current[index] = element;
-                }}
-                checked={answers[question.question]?.includes(option.label) ?? false}
-                onChange={(event) => {
-                  setAnswers((current) => ({
-                    ...current,
-                    [question.question]: question.multiSelect
-                      ? event.target.checked
-                        ? [...(current[question.question] ?? []), option.label]
-                        : (current[question.question] ?? []).filter(
-                            (value) => value !== option.label,
-                          )
-                      : [option.label],
-                  }));
-                }}
-              />
-              <span>
-                {option.label}
-                {option.description && (
-                  <span className="block text-xs text-muted-foreground">{option.description}</span>
-                )}
-              </span>
-            </label>
-          ))}
-          <label className="block text-sm">
-            Other answer
-            <Input
-              type="text"
-              value={(answers[question.question] ?? [])
-                .filter((answer) => !question.options.some((option) => option.label === answer))
-                .join(", ")}
-              ref={(element) => {
-                if (question.options.length === 0) fields.current[index] = element;
-              }}
-              onChange={(event) =>
-                setAnswers((current) => ({
-                  ...current,
-                  [question.question]: event.target.value ? [event.target.value] : [],
-                }))
-              }
-            />
-          </label>
-        </fieldset>
-      ))}
-      {error && (
-        <p id={errorId} role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void respond("deny")}
-        >
-          Deny request
-        </Button>
-        <Button type="button" disabled={busy} onClick={() => void respond("allow")}>
-          {busy
-            ? "Sending decision…"
-            : approval.questions?.length
-              ? "Send answers"
-              : "Allow this request"}
-        </Button>
       </div>
     </section>
   );

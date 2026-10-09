@@ -142,3 +142,350 @@
     @apply font-sans;
   }
 }
+
+/* Dot Matrix loaders (#components/ui/dotmatrix-core) */
+@layer components {
+  .dmx-root {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+    /* One base loop at speed=1; --dmx-speed (1 / speed prop) scales it */
+    --dmx-cycle: 1500ms;
+    /* Rest / mid / bright — override via opacityBase, opacityMid, opacityPeak on the component */
+    --dmx-opacity-base: 0.16;
+    --dmx-opacity-mid: 0.32;
+    --dmx-opacity-peak: 1;
+    --dmx-halo-level: 0;
+  }
+
+  .dmx-grid {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+  }
+
+  .dmx-dot {
+    border-radius: 999px;
+    clip-path: none;
+    display: block;
+    place-self: center;
+    background: var(--dmx-dot-fill, currentColor);
+    opacity: calc(0.5 * (var(--dmx-opacity-base) + var(--dmx-opacity-mid)));
+    --dmx-bloom-level: 0;
+    transform-origin: center;
+    transform: none;
+    will-change: opacity;
+  }
+
+  .dmx-root.dmx-dot-shape-circle .dmx-dot {
+    border-radius: 999px;
+    clip-path: none;
+    -webkit-mask: none;
+    mask: none;
+  }
+
+  .dmx-root.dmx-dot-shape-square .dmx-dot {
+    border-radius: 0;
+    clip-path: none;
+    -webkit-mask: none;
+    mask: none;
+  }
+
+  .dmx-root.dmx-dot-shape-diamond .dmx-dot {
+    border-radius: 0;
+    clip-path: none;
+    -webkit-mask: none;
+    mask: none;
+    transform: rotate(45deg) scale(0.7071067812);
+  }
+
+  .dmx-root.dmx-dot-shape-hearts .dmx-dot {
+    position: relative;
+    border-radius: 0;
+    clip-path: none;
+    transform: none;
+    background: none;
+    -webkit-mask: none;
+    mask: none;
+  }
+
+  .dmx-root.dmx-dot-shape-hearts .dmx-dot::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--dmx-dot-fill, currentColor);
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='black' d='m8.593.827c-1.008.012-1.953.464-2.593,1.227-.641-.762-1.586-1.214-2.598-1.227C1.519.839-.007,2.378,0,4.257,0,8.362,4.201,10.875,5.488,11.547h0c.16.084.336.125.511.125s.352-.042.511-.125c1.287-.672,5.489-3.184,5.489-7.289.007-1.88-1.519-3.42-3.407-3.431Z'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='black' d='m8.593.827c-1.008.012-1.953.464-2.593,1.227-.641-.762-1.586-1.214-2.598-1.227C1.519.839-.007,2.378,0,4.257,0,8.362,4.201,10.875,5.488,11.547h0c.16.084.336.125.511.125s.352-.042.511-.125c1.287-.672,5.489-3.184,5.489-7.289.007-1.88-1.519-3.42-3.407-3.431Z'/%3E%3C/svg%3E");
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+  }
+
+  .dmx-bloom .dmx-dot {
+    filter: drop-shadow(
+        0 0
+          calc(
+            var(--dmx-dot-size, 3px) * 0.75 *
+              max(var(--dmx-bloom-level, 0), var(--dmx-halo-level, 0))
+          )
+          currentColor
+      )
+      drop-shadow(
+        0 0
+          calc(
+            var(--dmx-dot-size, 3px) * 1.35 *
+              max(var(--dmx-bloom-level, 0), var(--dmx-halo-level, 0))
+          )
+          currentColor
+      );
+    will-change: opacity, filter;
+  }
+
+  /* Halo: modestly wider falloff than selective bloom (same --dmx-bloom-level on each dot). */
+  .dmx-root.dmx-bloom-halo.dmx-bloom .dmx-dot {
+    filter: drop-shadow(
+        0 0
+          calc(
+            var(--dmx-dot-size, 3px) * 0.92 *
+              max(var(--dmx-bloom-level, 0), var(--dmx-halo-level, 0))
+          )
+          currentColor
+      )
+      drop-shadow(
+        0 0
+          calc(
+            var(--dmx-dot-size, 3px) * 1.62 *
+              max(var(--dmx-bloom-level, 0), var(--dmx-halo-level, 0))
+          )
+          currentColor
+      )
+      drop-shadow(
+        0 0
+          calc(
+            var(--dmx-dot-size, 3px) * 2.55 *
+              max(var(--dmx-bloom-level, 0), var(--dmx-halo-level, 0))
+          )
+          currentColor
+      );
+    will-change: opacity, filter;
+  }
+
+  /* Bloom strength comes from inline --dmx-bloom-level (see opacityToBloomLevel). */
+
+  .dmx-muted .dmx-dot {
+    opacity: calc(0.44 * var(--dmx-opacity-mid));
+    --dmx-bloom-level: 0;
+  }
+
+  /* Inactive off-cells (Base also sets inline opacity/animation:none so keyframes cannot win). */
+  .dmx-dot.dmx-inactive {
+    opacity: 0 !important;
+    --dmx-bloom-level: 0;
+    animation: none !important;
+    visibility: hidden;
+    pointer-events: none;
+    will-change: auto;
+    filter: none;
+  }
+
+  .dmx-path-3 {
+    animation: dmx-ripple-3 calc(0.68 * var(--dmx-cycle) * var(--dmx-speed, 1))
+      cubic-bezier(0.42, 0, 0.58, 1) infinite;
+    animation-delay: calc(var(--dmx-path, 0) * 0.19 * var(--dmx-cycle) * var(--dmx-speed, 1));
+    will-change: opacity;
+  }
+
+  .dmx-spiral-snake-3 {
+    animation: dmx-spiral-snake calc(0.78 * var(--dmx-cycle) * var(--dmx-speed, 1)) linear infinite;
+    animation-delay: calc(
+      var(--dmx-spiral-order, 0) * 0.038 * var(--dmx-cycle) * var(--dmx-speed, 1)
+    );
+    will-change: opacity;
+  }
+
+  .dmx-center-ripple-3 {
+    animation: dmx-center-origin-ripple calc(0.82 * var(--dmx-cycle) * var(--dmx-speed, 1))
+      ease-in-out infinite;
+    animation-delay: calc(
+      var(--dmx-center-ripple-ring, 0) * 0.11 * var(--dmx-cycle) * var(--dmx-speed, 1)
+    );
+    will-change: opacity;
+  }
+
+  .dmx-snake-path-3 {
+    animation: dmx-ripple-3 calc(1.04 * var(--dmx-cycle) * var(--dmx-speed, 1))
+      cubic-bezier(0.42, 0, 0.58, 1) infinite;
+    animation-delay: calc(
+      var(--dmx-snake-order, 0) * 0.085 * var(--dmx-cycle) * var(--dmx-speed, 1)
+    );
+    will-change: opacity;
+  }
+
+  .dmx-frame-chase-3 {
+    animation: dmx-ripple-3 calc(0.98 * var(--dmx-cycle) * var(--dmx-speed, 1))
+      cubic-bezier(0.42, 0, 0.58, 1) infinite;
+    animation-delay: calc(
+      var(--dmx-frame-order, 0) * 0.09 * var(--dmx-cycle) * var(--dmx-speed, 1)
+    );
+    will-change: opacity;
+  }
+
+  .dmx-core-pulse-3 {
+    animation: dmx-ripple-3 calc(0.46 * var(--dmx-cycle) * var(--dmx-speed, 1))
+      cubic-bezier(0.42, 0, 0.58, 1) infinite;
+    will-change: opacity;
+  }
+
+  .dmx-distance-ripple-3 {
+    animation: dmx-ripple-3 calc(1.3 * var(--dmx-cycle) * var(--dmx-speed, 1)) ease-out infinite;
+    animation-delay: calc(var(--dmx-distance, 0) * 0.13 * var(--dmx-cycle) * var(--dmx-speed, 1));
+    will-change: opacity;
+  }
+
+  .dmx-ripple-echo-3 {
+    animation: dmx-ripple-echo calc(1.06 * var(--dmx-cycle) * var(--dmx-speed, 1)) ease-in-out
+      infinite;
+    animation-delay: calc(
+      (var(--dmx-ripple-ring, 0) * 0.1 + var(--dmx-ripple-parity, 0) * 0.02) * var(--dmx-cycle) *
+        var(--dmx-speed, 1)
+    );
+    will-change: opacity;
+  }
+}
+
+@keyframes dmx-ripple-3 {
+  0%,
+  100% {
+    opacity: var(--dmx-opacity-base);
+    --dmx-bloom-level: 0;
+  }
+
+  3% {
+    opacity: calc(0.62 * var(--dmx-opacity-mid) + 0.38 * var(--dmx-opacity-base));
+    --dmx-bloom-level: 0;
+  }
+
+  6% {
+    opacity: calc(0.35 * var(--dmx-opacity-peak) + 0.65 * var(--dmx-opacity-mid));
+    --dmx-bloom-level: 0.35;
+  }
+
+  10% {
+    opacity: var(--dmx-opacity-peak);
+    --dmx-bloom-level: 1;
+  }
+
+  14% {
+    opacity: calc(0.35 * var(--dmx-opacity-peak) + 0.65 * var(--dmx-opacity-mid));
+    --dmx-bloom-level: 0.35;
+  }
+
+  17% {
+    opacity: calc(0.62 * var(--dmx-opacity-mid) + 0.38 * var(--dmx-opacity-base));
+    --dmx-bloom-level: 0;
+  }
+
+  20% {
+    opacity: var(--dmx-opacity-base);
+    --dmx-bloom-level: 0;
+  }
+}
+
+@keyframes dmx-ripple-echo {
+  0%,
+  100% {
+    opacity: calc(0.625 * var(--dmx-opacity-base));
+    --dmx-bloom-level: 0;
+  }
+
+  28% {
+    opacity: calc(0.98 * var(--dmx-opacity-peak));
+    --dmx-bloom-level: 0.9;
+  }
+
+  56% {
+    opacity: var(--dmx-opacity-mid);
+    --dmx-bloom-level: 0;
+  }
+
+  78% {
+    opacity: calc(0.68 * var(--dmx-opacity-peak) + 0.32 * var(--dmx-opacity-mid));
+    --dmx-bloom-level: 0;
+  }
+}
+
+@keyframes dmx-center-origin-ripple {
+  0%,
+  100% {
+    opacity: calc(0.625 * var(--dmx-opacity-base));
+    --dmx-bloom-level: 0;
+  }
+
+  34% {
+    opacity: var(--dmx-opacity-peak);
+    --dmx-bloom-level: 1;
+  }
+
+  60% {
+    opacity: calc(0.5 * (var(--dmx-opacity-base) + var(--dmx-opacity-mid)));
+    --dmx-bloom-level: 0;
+  }
+}
+
+@keyframes dmx-spiral-snake {
+  0%,
+  100% {
+    opacity: calc(0.5 * var(--dmx-opacity-base));
+    --dmx-bloom-level: 0;
+  }
+
+  8% {
+    opacity: var(--dmx-opacity-peak);
+    --dmx-bloom-level: 1;
+  }
+
+  16% {
+    opacity: calc(
+      0.5 * var(--dmx-opacity-peak) + 0.4 * var(--dmx-opacity-mid) + 0.1 * var(--dmx-opacity-base)
+    );
+    --dmx-bloom-level: 0;
+  }
+
+  24% {
+    opacity: calc(
+      0.25 * var(--dmx-opacity-peak) + 0.45 * var(--dmx-opacity-mid) + 0.3 * var(--dmx-opacity-base)
+    );
+    --dmx-bloom-level: 0;
+  }
+
+  32% {
+    opacity: calc(0.5 * var(--dmx-opacity-mid) + 0.5 * var(--dmx-opacity-base));
+    --dmx-bloom-level: 0;
+  }
+
+  40% {
+    opacity: calc(0.75 * var(--dmx-opacity-base));
+    --dmx-bloom-level: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dmx-dot,
+  .dmx-path-3,
+  .dmx-spiral-snake-3,
+  .dmx-center-ripple-3,
+  .dmx-snake-path-3,
+  .dmx-frame-chase-3,
+  .dmx-core-pulse-3,
+  .dmx-distance-ripple-3,
+  .dmx-ripple-echo-3 {
+    animation: none !important;
+    transition: none !important;
+  }
+}

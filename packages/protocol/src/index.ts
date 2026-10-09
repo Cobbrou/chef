@@ -103,6 +103,21 @@ export const SnapshotCommand = Schema.Union(
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
   Schema.Struct({ type: Schema.Literal("select-thread"), threadId: ThreadId }),
   Schema.Struct({
+    type: Schema.Literal("rename-thread"),
+    threadId: ThreadId,
+    name: Thread.fields.name,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-thread-archived"),
+    threadId: ThreadId,
+    archived: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-thread-read"),
+    threadId: ThreadId,
+    read: Schema.Boolean,
+  }),
+  Schema.Struct({
     type: Schema.Literal("set-thread-layout"),
     threadId: ThreadId,
     layout: ThreadLayout,
@@ -204,6 +219,7 @@ export const ConversationCommand = Schema.Union(
     approvalId: Schema.String,
     decision: Schema.Literal("allow", "deny"),
     answers: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
+    scope: Schema.optional(Schema.Literal("once", "always")),
   }),
   Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("agent-account-usage"), agentAccountId: Schema.UUID }),

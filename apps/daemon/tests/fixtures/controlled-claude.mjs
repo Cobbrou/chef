@@ -4,6 +4,11 @@ import readline from "node:readline";
 
 import { Schema } from "effect";
 
+if (process.argv.includes("--version")) {
+  console.log("2.1.228 (Claude Code controlled CLI)");
+  process.exit(0);
+}
+
 const JsonValue = Schema.suspend(() =>
   Schema.Union(
     Schema.String,
@@ -32,6 +37,11 @@ const Scenario = Schema.Struct({
   steps: Schema.Array(WireStep),
   holdOpen: Schema.optional(Schema.Boolean),
   decision: Schema.optional(Schema.Literal("allow", "deny")),
+  concurrent: Schema.optional(Schema.Boolean),
+});
+
+const MetadataRequest = Schema.Struct({
+  project: Schema.Struct({ repositories: Schema.Array(Schema.Struct({ id: Schema.String })) }),
 });
 
 const Prompt = Schema.Struct({ prompt: Schema.String });
@@ -85,12 +95,13 @@ const output = (message) =>
     JSON.stringify({ uuid: randomUUID(), session_id: sessionId, ...message }) + "\n",
   );
 
-function complete() {
+function complete(structured_output) {
   output({
     type: "result",
     subtype: "success",
     is_error: false,
     result: "Controlled CLI turn finished.",
+    structured_output,
     duration_ms: 1,
     duration_api_ms: 0,
     num_turns: 1,
@@ -103,9 +114,7 @@ function complete() {
 }
 
 async function run(message) {
-  const scenario = Schema.decodeUnknownSync(Schema.parseJson(Scenario))(
-    message.message.content.prompt,
-  );
+  const prompt = message.message.content.prompt;
 
   output({
     type: "system",
@@ -124,18 +133,44 @@ async function run(message) {
     plugins: [],
   });
 
+  if (prompt.includes("CHEF_METADATA_REQUEST\n")) {
+    const { project } = Schema.decodeUnknownSync(Schema.parseJson(MetadataRequest))(
+      prompt.split("CHEF_METADATA_REQUEST\n")[1],
+    );
+
+    complete({
+      name: "Controlled conversation",
+      repositories: project.repositories.map((repository) => ({
+        repositoryId: repository.id,
+        branch: null,
+      })),
+    });
+
+    return;
+  }
+
+  const scenario = Schema.decodeUnknownSync(Schema.parseJson(Scenario))(
+    prompt.split("\n\nUser prompt:\n").at(-1),
+  );
+
+  const answers = [];
+  const expectDecision = (response) => {
+    if (response.subtype !== "success" || response.response?.behavior !== scenario.decision)
+      throw new Error("The official SDK returned an unexpected permission decision.");
+  };
+
   for (const step of scenario.steps) {
     if (step.type === "control_request") {
       const answer = new Promise((resolve) => pending.set(step.request_id, resolve));
 
       output(step);
+      answers.push(answer);
 
-      const response = await answer;
-
-      if (response.subtype !== "success" || response.response?.behavior !== scenario.decision)
-        throw new Error("The official SDK returned an unexpected permission decision.");
+      if (!scenario.concurrent) expectDecision(await answer);
     } else output(step);
   }
+
+  for (const response of await Promise.all(answers)) expectDecision(response);
 
   if (!scenario.holdOpen) complete();
 }

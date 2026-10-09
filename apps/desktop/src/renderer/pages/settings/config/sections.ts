@@ -1,3 +1,4 @@
+import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
 import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import { IconCircleHalfFill } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleHalfFill";
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
@@ -10,4 +11,5 @@ export const settingsSections = [
   { to: "/settings/projects", label: "Projects", icon: IconFolders },
   { to: "/settings/accounts", label: "Provider", icon: IconServer },
   { to: "/settings/forges", label: "Source Control", icon: IconBranch },
+  { to: "/settings/archived", label: "Archived threads", icon: IconArchive },
 ] as const;

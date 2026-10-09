@@ -215,7 +215,7 @@ function MainNavigation({
                     key={project.id}
                     project={project}
                     threads={view.snapshot.threads.filter(
-                      (thread) => thread.projectId === project.id,
+                      (thread) => thread.projectId === project.id && thread.archivedAt === null,
                     )}
                     activity={activity}
                     open={openProjects.has(project.id)}

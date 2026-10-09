@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import {
   AgentAccount,
   AgentAccountSettings,
+  ApprovalRule,
   ConversationEvent,
   defaultThreadLayout,
+  defaultThreadName,
   DiffSession,
   ForgeHost,
   Machine,
@@ -26,7 +28,7 @@ import {
 } from "@chef/domain";
 import { SqlClient } from "@effect/sql";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Cause, Effect, Exit, ManagedRuntime, Runtime, Schema } from "effect";
+import { Cause, Effect, Exit, ManagedRuntime, Option, Runtime, Schema } from "effect";
 
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
 
@@ -90,6 +92,9 @@ export interface Database {
   selectProject(projectId: string | null): Promise<void>;
   selectThread(threadId: string): Promise<void>;
   updateThread(thread: Thread): Promise<void>;
+  renameThread(threadId: string, name: string): Promise<boolean>;
+  setThreadArchived(threadId: string, archived: boolean): Promise<boolean>;
+  setThreadRead(threadId: string, read: boolean): Promise<boolean>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
   beginConversationRun(
     thread: Thread,
@@ -135,6 +140,8 @@ export interface Database {
   }>;
   interruptTerminalSessions(): Promise<void>;
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
+  approvalRules(repositoryId: string): Promise<ReadonlyArray<ApprovalRule>>;
+  addApprovalRule(repositoryId: string, rule: ApprovalRule): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -305,6 +312,23 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "fast_mode"))
               yield* sql`ALTER TABLE threads ADD COLUMN fast_mode INTEGER NOT NULL DEFAULT 0
                 CHECK (fast_mode IN (0, 1))`;
+
+            if (!threadColumnsNow.some((column) => column.name === "last_activity_at")) {
+              yield* sql`ALTER TABLE threads ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT ''`;
+              yield* sql`UPDATE threads SET last_activity_at = COALESCE(
+                (SELECT MAX(json_extract(event, '$.createdAt')) FROM conversation_events
+                  WHERE thread_id = threads.id),
+                ${new Date().toISOString()}
+              )`;
+            }
+
+            if (!threadColumnsNow.some((column) => column.name === "last_read_at")) {
+              yield* sql`ALTER TABLE threads ADD COLUMN last_read_at TEXT`;
+              yield* sql`UPDATE threads SET last_read_at = last_activity_at`;
+            }
+
+            if (!threadColumnsNow.some((column) => column.name === "archived_at"))
+              yield* sql`ALTER TABLE threads ADD COLUMN archived_at TEXT`;
 
             yield* sql`CREATE TABLE IF NOT EXISTS agent_account_settings (
             agent_account_id TEXT PRIMARY KEY REFERENCES agent_accounts(id) ON DELETE CASCADE,
@@ -495,6 +519,13 @@ export async function openDatabase(filename: string): Promise<Database> {
           PRIMARY KEY (provider, hostname)
         )`;
 
+            yield* sql`CREATE TABLE IF NOT EXISTS approval_rules (
+          repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+          rule TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (repository_id, rule)
+        )`;
+
             const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
 
             if (version?.user_version === 0) {
@@ -594,7 +625,10 @@ export async function openDatabase(filename: string): Promise<Database> {
   const insertConversationEvent = (input: ConversationEventInput) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const [run] = yield* sql<{ status: string }>`SELECT status FROM conversation_runs
+      const [run] = yield* sql<{
+        status: string;
+        parentRunId: string | null;
+      }>`SELECT status, parent_run_id AS parentRunId FROM conversation_runs
       WHERE id = ${input.runId} AND thread_id = ${input.threadId}`;
 
       if (!run || !["preparing", "running", "awaiting-approval"].includes(run.status))
@@ -612,8 +646,15 @@ export async function openDatabase(filename: string): Promise<Database> {
       yield* sql`INSERT INTO conversation_events (thread_id, run_id, sequence, event)
       VALUES (${event.threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
 
-      if (event.type === "run-status")
+      if (event.type === "run-status") {
         yield* sql`UPDATE conversation_runs SET status = ${event.status} WHERE id = ${event.runId}`;
+
+        if (
+          run.parentRunId === null &&
+          !["preparing", "running", "awaiting-approval"].includes(event.status)
+        )
+          yield* sql`UPDATE threads SET last_activity_at = ${event.createdAt} WHERE id = ${event.threadId}`;
+      }
 
       return event;
     });
@@ -721,10 +762,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             effort: string | null;
             fastMode: number;
             layout: string;
+            lastActivityAt: string;
+            lastReadAt: string | null;
+            archivedAt: string | null;
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, fast_mode AS fastMode,
-              layout_json AS layout
+              layout_json AS layout, last_activity_at AS lastActivityAt,
+              last_read_at AS lastReadAt, archived_at AS archivedAt
             FROM threads ORDER BY name, id`;
 
           const workspaces = yield* sql<{
@@ -1000,11 +1045,60 @@ export async function openDatabase(filename: string): Promise<Database> {
               if (!existing)
                 return yield* Effect.fail(new Error("Thread no longer belongs to this Project"));
 
-              yield* sql`UPDATE threads SET name = ${thread.name} WHERE id = ${thread.id}`;
+              yield* sql`UPDATE threads SET name = ${thread.name}
+                WHERE id = ${thread.id} AND name = ${defaultThreadName}`;
+
               yield* sql`DELETE FROM thread_workspaces WHERE thread_id = ${thread.id}`;
               yield* saveWorkspaces(thread);
             }),
           );
+        }),
+      ),
+    renameThread: (threadId, input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const name = yield* Effect.try({
+            try: () => Schema.decodeUnknownSync(Thread.fields.name)(input.trim()),
+            catch: () => new Error("Thread name must be nonblank"),
+          });
+
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`UPDATE threads SET name = ${name} WHERE id = ${threadId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setThreadArchived: (threadId, archived) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const rows = archived
+                ? yield* sql`UPDATE threads SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
+                    WHERE id = ${threadId} RETURNING id`
+                : yield* sql`UPDATE threads SET archived_at = NULL WHERE id = ${threadId} RETURNING id`;
+
+              if (archived)
+                yield* sql`UPDATE navigation SET thread_id = NULL
+                  WHERE singleton = 1 AND thread_id = ${threadId}`;
+
+              return rows.length !== 0;
+            }),
+          );
+        }),
+      ),
+    setThreadRead: (threadId, read) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = read
+            ? yield* sql`UPDATE threads SET last_read_at = last_activity_at WHERE id = ${threadId} RETURNING id`
+            : yield* sql`UPDATE threads SET last_read_at = NULL WHERE id = ${threadId} RETURNING id`;
+
+          return rows.length !== 0;
         }),
       ),
     beginConversationRun: (input, runId, prompt, create, requested) =>
@@ -1029,10 +1123,12 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (create) {
                   yield* sql`INSERT INTO threads
-                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, layout_json)
+                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, layout_json,
+                  last_activity_at, last_read_at, archived_at)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
                 ${thread.agentAccountId}, ${thread.model}, ${thread.effort}, ${thread.fastMode ? 1 : 0},
-                ${JSON.stringify(thread.layout)})`;
+                ${JSON.stringify(thread.layout)}, ${thread.lastActivityAt}, ${thread.lastReadAt},
+                ${thread.archivedAt})`;
 
                   yield* saveWorkspaces(thread);
                 } else {
@@ -1053,8 +1149,11 @@ export async function openDatabase(filename: string): Promise<Database> {
                       new Error("Thread no longer belongs to this Project, harness or account"),
                     );
 
+                  const now = new Date().toISOString();
+
                   yield* sql`UPDATE threads SET model = ${thread.model}, effort = ${thread.effort},
-                    fast_mode = ${thread.fastMode ? 1 : 0} WHERE id = ${thread.id}`;
+                    fast_mode = ${thread.fastMode ? 1 : 0}, last_activity_at = ${now}, last_read_at = ${now}
+                    WHERE id = ${thread.id}`;
                 }
 
                 yield* sql`INSERT INTO conversation_runs (id, thread_id, status) VALUES (${runId}, ${thread.id}, 'preparing')`;
@@ -1520,6 +1619,33 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`DELETE FROM disabled_forge_hosts WHERE provider = ${provider} AND hostname = ${hostname}`;
           else
             yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname) VALUES (${provider}, ${hostname})`;
+        }),
+      ),
+    approvalRules: (repositoryId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ rule: string }>`SELECT rule FROM approval_rules
+            WHERE repository_id = ${repositoryId} ORDER BY created_at, rule`;
+
+          // SAFETY: skip rows this build cannot read; an unknown rule must never grant anything.
+          return rows.flatMap((row) =>
+            Option.toArray(Schema.decodeUnknownOption(Schema.parseJson(ApprovalRule))(row.rule)),
+          );
+        }),
+      ),
+    addApprovalRule: (repositoryId, rule) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const encoded = JSON.stringify(Schema.encodeSync(ApprovalRule)(rule));
+          const rows = yield* sql`INSERT INTO approval_rules (repository_id, rule, created_at)
+            SELECT id, ${encoded}, ${new Date().toISOString()} FROM repositories WHERE id = ${repositoryId}
+            ON CONFLICT (repository_id, rule) DO UPDATE SET rule = excluded.rule
+            RETURNING repository_id`;
+
+          if (rows.length === 0)
+            return yield* Effect.fail(new Error("Repository no longer exists"));
         }),
       ),
     close: () => runtime.dispose(),

@@ -34,6 +34,7 @@
     "./components/context-menu": "./src/components/ui/context-menu.tsx",
     "./components/dialog": "./src/components/ui/dialog.tsx",
     "./components/direction": "./src/components/ui/direction.tsx",
+    "./components/dot-matrix-loader": "./src/components/ui/dot-matrix-loader.tsx",
     "./components/drawer": "./src/components/ui/drawer.tsx",
     "./components/dropdown-menu": "./src/components/ui/dropdown-menu.tsx",
     "./components/empty": "./src/components/ui/empty.tsx",
