@@ -20,7 +20,7 @@ import { RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import { createPullRequest, threadPullRequests } from "./pull-requests";
 import { TerminalError, TerminalManager } from "./terminals";
-import { inspectThreadCheckout } from "./threads";
+import { inspectThreadCheckout, repositoryBranches } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -367,6 +367,25 @@ const serve = (
             );
 
             send({ id, type: "thread-pull-requests", threadId: thread.id, pullRequests });
+
+            return;
+          }
+
+          if (command.type === "repository-branches") {
+            const repository = (yield* attempt(() => store.snapshot())).projects
+              .find((item) => item.id === command.projectId)
+              ?.repositories.find((item) => item.id === command.repositoryId);
+
+            if (!repository)
+              return yield* Effect.fail(
+                new RepositoryError("This Repository no longer belongs to the Project."),
+              );
+
+            const listed = yield* attempt(() =>
+              repositoryBranches(repository.repositoryPath, shutdownController.signal),
+            );
+
+            send({ id, type: "repository-branches", repositoryId: repository.id, ...listed });
 
             return;
           }
@@ -751,6 +770,8 @@ const serve = (
             yield* attempt(() =>
               accounts.setDefault(command.agentAccountId, command.model, command.effort),
             );
+          } else if (command.type === "set-agent-account-title-model") {
+            yield* attempt(() => accounts.setTitleModel(command.agentAccountId, command.model));
           }
 
           const snapshot = yield* attempt(readSnapshot);

@@ -11,6 +11,7 @@ import {
   AgentAccountStatus,
   AgentAccountUsage,
   EffortLevel,
+  ApprovalMode,
   ForgeHost,
   ForgeHostname,
   ForgeProvider,
@@ -155,6 +156,11 @@ export const SnapshotCommand = Schema.Union(
     model: AgentAccountSettings.fields.defaultModel,
     effort: AgentAccountSettings.fields.defaultEffort,
   }),
+  Schema.Struct({
+    type: Schema.Literal("set-agent-account-title-model"),
+    agentAccountId: Schema.UUID,
+    model: AgentAccountSettings.fields.titleModel,
+  }),
 );
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
@@ -185,9 +191,13 @@ export const StartConversationCommand = Schema.Struct({
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
+  approvalMode: ApprovalMode,
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
   context: PromptContext,
+  baseBranches: Schema.optional(
+    Schema.Array(Schema.Struct({ repositoryId: Schema.UUID, branch: Schema.NonEmptyString })),
+  ),
 });
 
 export type StartConversationCommand = typeof StartConversationCommand.Type;
@@ -199,6 +209,7 @@ export const SendMessageCommand = Schema.Struct({
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
+  approvalMode: ApprovalMode,
   context: PromptContext,
 });
 
@@ -336,6 +347,11 @@ export const Command = Schema.Union(
     repositoryId: Schema.UUID,
   }),
   Schema.Struct({
+    type: Schema.Literal("repository-branches"),
+    projectId: ProjectId,
+    repositoryId: Schema.UUID,
+  }),
+  Schema.Struct({
     type: Schema.Literal("workspace-file-diff"),
     threadId: Schema.UUID,
     repositoryId: Schema.UUID,
@@ -469,6 +485,13 @@ export const Response = Schema.Union(
     id: Schema.String,
     type: Schema.Literal("workspace-changes"),
     changes: WorkspaceChanges,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("repository-branches"),
+    repositoryId: Schema.UUID,
+    current: Schema.NullOr(Schema.String),
+    branches: Schema.Array(Schema.String),
   }),
   Schema.Struct({
     id: Schema.String,
