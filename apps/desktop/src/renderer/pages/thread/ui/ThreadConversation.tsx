@@ -10,7 +10,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/compo
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { Effect, Match } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
@@ -39,7 +39,6 @@ import { ApprovalRequest } from "./ApprovalRequest";
 import { Message, ResponseMarkdown } from "./conversation-transcript";
 import { MessageAttachments } from "./MessageAttachments";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
-import { ThreadPullRequests } from "./ThreadPullRequests";
 import { UserMessageText } from "./UserMessageText";
 
 export const statusLabels = {
@@ -134,7 +133,9 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
 }
 
 function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
-  const active = ["preparing", "running", "awaiting-approval"].includes(activity.status);
+  const active =
+    !activity.settled && ["preparing", "running", "awaiting-approval"].includes(activity.status);
+
   const completed = activity.tools.filter((tool) => tool.status === "completed").length;
   const failed = activity.tools.filter((tool) => tool.status === "failed").length;
   const unresolved = activity.tools.length - completed - failed;
@@ -227,10 +228,12 @@ export function ThreadConversation({
   thread,
   project,
   conversation,
+  pullRequests,
 }: {
   thread: Thread;
   project: Project;
   conversation: ConversationState;
+  pullRequests?: ReactNode;
 }) {
   const { view, connectionLost } = useDesktopState();
   const account =
@@ -489,7 +492,7 @@ export function ThreadConversation({
               conversation.status === "running",
           }}
         >
-          {thread.workspaces.length > 0 && <ThreadPullRequests thread={thread} project={project} />}
+          {pullRequests}
           {conversation.entries.map((entry) =>
             Match.value(entry).pipe(
               Match.discriminatorsExhaustive("kind")({
@@ -501,10 +504,14 @@ export function ThreadConversation({
                   <DelegatedRun key={delegation.id} delegation={delegation} />
                 ),
                 message: (message) =>
-                  message.role === "assistant" &&
-                  !message.text &&
-                  active &&
-                  !message.complete ? null : (
+                  message.interim ? (
+                    <div key={message.id} data-slot="narration" className="text-muted-foreground">
+                      <ResponseMarkdown text={message.text} />
+                    </div>
+                  ) : message.role === "assistant" &&
+                    !message.text &&
+                    active &&
+                    !message.complete ? null : (
                     <Message
                       key={message.id}
                       from={message.role}
