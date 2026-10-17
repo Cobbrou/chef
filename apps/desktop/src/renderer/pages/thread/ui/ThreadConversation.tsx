@@ -25,6 +25,7 @@ import {
 } from "../../../features/select-model";
 import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
   projectIndependentValue,
@@ -38,7 +39,7 @@ import type { Delegation, PrimaryActivity } from "../model/conversation-projecti
 import { useCookingPhrase } from "../model/cooking-phrases";
 import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
-import { Message, ResponseMarkdown } from "./conversation-transcript";
+import { Message } from "./conversation-transcript";
 import { MessageAttachments } from "./MessageAttachments";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
 import { UserMessageText } from "./UserMessageText";
