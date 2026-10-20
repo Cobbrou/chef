@@ -4,6 +4,7 @@
 - Périmètre : `apps/daemon/src` (orchestrateur, comptes agent, harness), `packages/domain`, `packages/protocol` et `packages/database`.
 - RFC liée : [RFC 0001, environnements distants](https://github.com/Romariin/chef/pull/126). Cette RFC-ci suppose ce qui y est décidé : un daemon headless par environnement, plusieurs environnements par client et un protocole commun à desktop et mobile.
 - PR liées : #71 (moteur Codex, WIP) et #70 (limites d'usage Claude, WIP).
+- Décisions du propriétaire (21 oct. 2026) : migration vers **Effect 4**, Pi **en mode auto uniquement**, OpenCode en **natif `opencode serve`** (ACP en repli), **OMP et Pi** tous deux supportés. Voir §9.
 
 > Méthode : la partie « État actuel » s'appuie sur la lecture de `main` au commit `62fb3e2`. Les références `fichier:ligne` pointent vers ce commit.
 > Pour la partie moteurs et solutions open-source, j'ai lu le **code source** des projets, en clone au 20–21 oct. 2026. Les liens sont épinglés sur le commit lu.
@@ -20,6 +21,8 @@ Chef ne fait tourner qu'un seul moteur, Claude Code, via `@anthropic-ai/claude-a
 **OMP = [oh-my-pi](https://github.com/can1357/oh-my-pi)** (`can1357/oh-my-pi`, Stencil Labs, licence MIT, paquet `@oh-my-pi/pi-coding-agent` v18.12.4, environ 36k étoiles). C'est un **fork de Pi** de Mario Zechner, avec en plus des outils LSP et DAP, des kernels Python et Bun persistants, des sous-agents et des « hashline edits ». Il offre quatre points d'entrée : la TUI, `omp -p`, un SDK Node, et `omp --mode rpc` / `omp acp` sur stdio.
 
 Pour Chef, la conséquence est qu'OMP et Pi partagent une base (format de session, RPC proche), mais **leurs RPC divergent** (`rpc-compat.ts` côté OMP). OMP parle **ACP nativement**, Pi non. Je n'ai trouvé aucune autre interprétation crédible de « OMP » pour un agent de code.
+
+**Décision** : on supporte **les deux**. OMP passe par le preset ACP natif (`omp acp`) et Pi par son RPC natif (`pi --mode rpc`). On n'essaie **pas** de mutualiser un client RPC Pi/OMP : leurs RPC divergent, et chaque adapter suit son propre moteur.
 
 ---
 
@@ -97,12 +100,13 @@ La PR #70 (limites Claude) ajoute un « journal de limites » et une reprise apr
 - **G4** : une **supervision des process** commune (spawn, groupe de process, stderr borné, kill d'arbre, crash → erreur typée, reaper d'inactivité) et une détection commune de l'installation et de l'auth.
 - **G5** : découper `ConversationManager` et `runClaude` en services testables, et supprimer les duplications listées en §2.3.
 - **G6** : migration **par petites PR** sans régression. La première PR ne change aucun comportement.
+- **G7** : passer le monorepo à **Effect 4** (daemon, desktop, `domain`, `protocol`, `database`). C'est la version utilisée par T3 Code (4.0.5) et par le client Effect officiel d'OpenCode (4.0.1), et l'adapter OpenCode natif en dépend (§5.10).
 
 ### Non-goals (v1)
 
 - **NG1** : pas de changement de moteur en cours de Thread, comme le _handoff_ de contexte de T3 Code. Un Thread reste lié à un moteur et à un compte. Ça pourra venir plus tard.
 - **NG2** : pas de « moteur maison » (boucle LLM propre à Chef). Chef orchestre des agents existants.
-- **NG3** : pas de parité fonctionnelle totale. Un moteur sans approbations natives (Pi) n'aura pas de mode `ask` fin (§5.5).
+- **NG3** : pas de parité fonctionnelle totale. **Pi tourne en mode `auto` uniquement** : pas de mode `ask`, et pas d'extension Chef de confirmation (§5.5).
 - **NG4** : pas de registre ACP téléchargeable en v1. On n'installe pas d'agents à la volée comme Zed : on détecte les binaires présents.
 - **NG5** : pas de migration de sessions entre environnements, comme dans la RFC 0001 (NG2).
 
@@ -112,18 +116,18 @@ La PR #70 (limites Claude) ajoute un « journal de limites » et une reprise apr
 
 ### 4.1 Tableau comparatif
 
-|                         | Claude Code                                                                                                   | Codex                                                                    | OpenCode                                                                                                                | Pi                                                                                                                                                                             | OMP (oh-my-pi)                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| **Surface native**      | SDK TS `@anthropic-ai/claude-agent-sdk` (lance le CLI en `stream-json`)                                       | `codex app-server` : JSON-RPC sur stdio, schéma généré                   | `opencode serve` : HTTP + SSE, client généré `@opencode/client` (Promise et Effect), SDK in-process `@opencode/sdk` 2.x | `pi --mode rpc` : JSONL sur stdio, SDK Node `createAgentSession`                                                                                                               | `omp --mode rpc` (JSONL), SDK `@oh-my-pi/pi-coding-agent`                  |
-| **ACP**                 | Adapter `@agentclientprotocol/claude-agent-acp` 0.94 (au-dessus du SDK, **licence « proprietary »**)          | Adapter `@agentclientprotocol/codex-acp` 2.2 (au-dessus de l'app-server) | **Natif** (`opencode acp`)                                                                                              | Adapter **communautaire** `pi-acp` 0.0.34 (svkozak)                                                                                                                            | **Natif** (`omp acp`)                                                      |
-| **Process**             | Un process par tour (`query()`), ou long si on passe en input streaming                                       | Un process par Thread (ou partagé), plusieurs threads par serveur        | **Serveur long, multi-sessions** (un par environnement)                                                                 | Un process par session                                                                                                                                                         | Un process par session                                                     |
-| **Reprise**             | `resume: sessionId`, sessions rangées par cwd                                                                 | `thread/resume` (id de thread, rollouts dans `CODEX_HOME`)               | Les sessions vivent sur le serveur (DB OpenCode), reprise par `sessionID`                                               | Fichiers de session, `switch_session {sessionPath}`, `fork`                                                                                                                    | ACP `loadSession`, `resumeSession`, `listSessions`, `unstable_forkSession` |
-| **Permissions**         | `canUseTool` (callback), règles `settings.permissions`, `permissionMode` (default, plan, acceptEdits, bypass) | `approvalPolicy` (on-request…) + sandbox, requêtes `*/requestApproval`   | Config allow/ask/deny, events `permission.asked` / `permission.replied`                                                 | **Aucune par design** : Pi « does not ask for approval before every tool call » (`docs/security.md`). Seules des extensions peuvent demander (`extension_ui_request: confirm`) | ACP `session/request_permission`, plus `ask` (questions structurées)       |
-| **Interrupt / steer**   | `interrupt()` / abort, steering possible en input streaming                                                   | `turn/interrupt`, steer **(à vérifier)**                                 | Endpoint d'abort, file d'entrée (`session.inbox.*`)                                                                     | `abort`, `steer`, `follow_up`                                                                                                                                                  | `session/cancel`, steer via RPC                                            |
-| **Modèles**             | `supportedModels()`, effort `low…max`, fast mode                                                              | Liste via l'app-server **(à vérifier)**, `reasoning effort`              | Multi-fournisseur `provider/model`                                                                                      | Multi-fournisseur, `set_model {provider, modelId}`, `set_thinking_level`                                                                                                       | Plus de 60 fournisseurs, comme Pi                                          |
-| **Auth**                | `claude auth status/login`, `CLAUDE_CONFIG_DIR`                                                               | Login ChatGPT ou clé API, `CODEX_HOME`                                   | `opencode auth` par fournisseur                                                                                         | Clés ou OAuth par fournisseur (`~/.pi/agent`) **(à vérifier)**                                                                                                                 | Comme Pi (`discoverAuthStorage`)                                           |
-| **Usage / coût**        | `total_cost_usd`, tokens, fenêtres de quota (API _experimental_)                                              | Tokens, rate limits **(à vérifier)**                                     | Tokens et coût par message **(à vérifier)**                                                                             | `get_session_stats`                                                                                                                                                            | Comme Pi, et module `stats`                                                |
-| **Intégration retenue** | **Natif SDK** (l'existant, extrait)                                                                           | **Natif app-server** (repris de la PR #71)                               | **ACP** d'abord, natif HTTP ensuite (§9)                                                                                | **RPC natif** (`pi-acp` est trop jeune)                                                                                                                                        | **ACP natif**                                                              |
+|                         | Claude Code                                                                                                   | Codex                                                                    | OpenCode                                                                                                                                                    | Pi                                                                                                                                                                             | OMP (oh-my-pi)                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| **Surface native**      | SDK TS `@anthropic-ai/claude-agent-sdk` (lance le CLI en `stream-json`)                                       | `codex app-server` : JSON-RPC sur stdio, schéma généré                   | `opencode serve` : HTTP + SSE, client généré `@opencode/client` (Promise et Effect), SDK in-process `@opencode/sdk` 2.x                                     | `pi --mode rpc` : JSONL sur stdio, SDK Node `createAgentSession`                                                                                                               | `omp --mode rpc` (JSONL), SDK `@oh-my-pi/pi-coding-agent`                  |
+| **ACP**                 | Adapter `@agentclientprotocol/claude-agent-acp` 0.94 (au-dessus du SDK, **licence « proprietary »**)          | Adapter `@agentclientprotocol/codex-acp` 2.2 (au-dessus de l'app-server) | **Natif** (`opencode acp`)                                                                                                                                  | Adapter **communautaire** `pi-acp` 0.0.34 (svkozak)                                                                                                                            | **Natif** (`omp acp`)                                                      |
+| **Process**             | Un process par tour (`query()`), ou long si on passe en input streaming                                       | Un process par Thread (ou partagé), plusieurs threads par serveur        | **Serveur long, multi-sessions** (un par environnement)                                                                                                     | Un process par session                                                                                                                                                         | Un process par session                                                     |
+| **Reprise**             | `resume: sessionId`, sessions rangées par cwd                                                                 | `thread/resume` (id de thread, rollouts dans `CODEX_HOME`)               | Les sessions vivent sur le serveur (DB OpenCode), reprise par `sessionID`                                                                                   | Fichiers de session, `switch_session {sessionPath}`, `fork`                                                                                                                    | ACP `loadSession`, `resumeSession`, `listSessions`, `unstable_forkSession` |
+| **Permissions**         | `canUseTool` (callback), règles `settings.permissions`, `permissionMode` (default, plan, acceptEdits, bypass) | `approvalPolicy` (on-request…) + sandbox, requêtes `*/requestApproval`   | Config allow/ask/deny, events `permission.asked` / `permission.replied`                                                                                     | **Aucune par design** : Pi « does not ask for approval before every tool call » (`docs/security.md`). Seules des extensions peuvent demander (`extension_ui_request: confirm`) | ACP `session/request_permission`, plus `ask` (questions structurées)       |
+| **Interrupt / steer**   | `interrupt()` / abort, steering possible en input streaming                                                   | `turn/interrupt`, steer **(à vérifier)**                                 | Endpoint d'abort, file d'entrée (`session.inbox.*`)                                                                                                         | `abort`, `steer`, `follow_up`                                                                                                                                                  | `session/cancel`, steer via RPC                                            |
+| **Modèles**             | `supportedModels()`, effort `low…max`, fast mode                                                              | Liste via l'app-server **(à vérifier)**, `reasoning effort`              | Multi-fournisseur `provider/model`                                                                                                                          | Multi-fournisseur, `set_model {provider, modelId}`, `set_thinking_level`                                                                                                       | Plus de 60 fournisseurs, comme Pi                                          |
+| **Auth**                | `claude auth status/login`, `CLAUDE_CONFIG_DIR`                                                               | Login ChatGPT ou clé API, `CODEX_HOME`                                   | `opencode auth` par fournisseur                                                                                                                             | Clés ou OAuth par fournisseur (`~/.pi/agent`) **(à vérifier)**                                                                                                                 | Comme Pi (`discoverAuthStorage`)                                           |
+| **Usage / coût**        | `total_cost_usd`, tokens, fenêtres de quota (API _experimental_)                                              | Tokens, rate limits **(à vérifier)**                                     | Tokens et coût par message **(à vérifier)**                                                                                                                 | `get_session_stats`                                                                                                                                                            | Comme Pi, et module `stats`                                                |
+| **Intégration retenue** | **Natif SDK** (l'existant, extrait)                                                                           | **Natif app-server** (repris de la PR #71)                               | **Natif `opencode serve`** (HTTP + SSE, client Effect officiel, un serveur partagé par environnement et par compte). Preset ACP `opencode acp` en **repli** | **RPC natif** (`pi --mode rpc`), **mode auto uniquement**, aucune approbation                                                                                                  | **ACP natif** (`omp acp`). Le RPC d'OMP n'est pas utilisé                  |
 
 Sources lues :
 
@@ -153,11 +157,11 @@ Sources lues :
 
 Les projets matures (T3 Code, Vibe Kanban, Happy) font tous le **même choix** : _natif pour les moteurs phares, ACP pour la longue traîne_. Zed est l'exception, en tout-ACP, parce qu'il n'a pas besoin des quotas, des coûts ou de la reprise côté hôte.
 
-**Décision proposée** :
+**Décision** (tranchée, voir §9) :
 
 1. Le schéma d'events normalisé de Chef **s'aligne sur le vocabulaire ACP** (`ToolKind`, options de permission, `plan`, `usage`). Un adapter ACP devient alors presque une identité, et les adapters natifs ont une cible claire.
-2. On écrit **un adapter ACP générique**, qui couvre OpenCode, OMP et tout agent ACP (Gemini, Copilot, Cursor, Goose…) par simple configuration `{command, args, env}`.
-3. On écrit des **adapters natifs** pour Claude (existant) et Codex (PR #71), où la fidélité compte : quotas, coût, plan mode, sous-agents, structured output. On en ajoute un pour Pi, car `pi-acp` est trop jeune.
+2. On écrit **un adapter ACP générique**, qui couvre OMP et tout agent ACP (Gemini, Copilot, Cursor, Goose…) par simple configuration `{command, args, env}`. Il sert aussi de **repli pour OpenCode** (`opencode acp`).
+3. On écrit des **adapters natifs** pour Claude (existant) et Codex (PR #71), où la fidélité compte : quotas, coût, plan mode, sous-agents, structured output. On en ajoute un pour **OpenCode** (`opencode serve`, plus riche que son mode ACP : multi-sessions, coût, inbox) et un pour **Pi**, car `pi-acp` est trop jeune.
 
 ---
 
@@ -180,7 +184,8 @@ apps/daemon
 │   ├─ EngineProcess.ts           supervision (spawn, stderr borné, kill d'arbre)
 │   ├─ claude/                    ClaudeCodeDriver (SDK)
 │   ├─ codex/                     CodexDriver (app-server JSON-RPC, repris de #71)
-│   ├─ acp/                       AcpDriver générique (+ presets opencode, omp, gemini…)
+│   ├─ opencode/                  OpenCodeDriver (`opencode serve`, client @opencode/client/effect)
+│   ├─ acp/                       AcpDriver générique (+ presets omp, opencode-acp en repli, gemini…)
 │   ├─ pi/                        PiDriver (RPC JSONL)
 │   └─ fake/                      FakeEngine scriptable (tests)
 └─ accounts/                      AgentAccountManager générique (auth et usage par driver)
@@ -188,11 +193,11 @@ apps/daemon
 
 Le daemon de **chaque environnement** (RFC 0001) possède son `EngineRegistry`. Les moteurs, leurs binaires, leurs credentials et leurs sessions natives **restent sur l'environnement**. Le client ne voit que des statuts et des capacités.
 
-### 5.2 L'interface (Effect 3, comme le reste de `apps/daemon`)
+### 5.2 L'interface (Effect 4, voir §5.10)
 
 ```ts
 // engines/Engine.ts — esquisse, noms indicatifs
-export const EngineKind = Schema.Literal("claude-code", "codex", "opencode", "pi", "omp", "acp");
+export const EngineKind = Schema.Literals(["claude-code", "codex", "opencode", "pi", "omp", "acp"]);
 
 export interface EngineDriver {
   readonly kind: EngineKind;
@@ -252,7 +257,7 @@ Choix de design :
 - **Un flux d'events plus des commandes**, et non des callbacks. Les approbations arrivent comme un event `approval.requested` avec un `requestId`, et on y répond par `respond()`. L'adapter garde en interne un `Deferred` par requête (pour `canUseTool` côté Claude, ou les requêtes JSON-RPC Codex/ACP). C'est la forme de T3 Code (`runtime_request.updated` + `respondToRuntimeRequest`), et elle convient à une approbation qui vient **d'un autre client** (mobile, RFC 0001).
 - **`ResumeToken` est opaque** : `{ engine, value, cwd? }`. Ça remplace `harness_session_id` et `harness_session_cwd`. Le cwd n'est obligatoire que pour les moteurs dont la capacité `session.resumeRequiresCwd` est vraie (Claude).
 - **`generate()` remplace les quatre copies** de `rephrase.ts`, `draft-assistant.ts`, `commit-message.ts` et `generateTitle`. Il prend un `kind` (`title | rephrase | draft | commit-message`), ce qui corrige au passage l'attribution d'usage (§2.3, point 6).
-- **Erreurs taguées** (`Schema.TaggedError`) : `EngineUnavailable`, `EngineAuthRequired`, `EngineProtocolError`, `EngineCrashed {exitCode, stderrTail}`, `EngineLimitReached {resetsAt}`, `EngineTurnFailed`. Le handler `index.ts` mappe ces erreurs vers des messages UI, sans allowlist dupliquée.
+- **Erreurs taguées** (`Schema.TaggedError`) : `EngineUnavailable`, `EngineAuthRequired`, `EngineProtocolError`, `EngineCrashed {exitCode, stderrTail}`, `EngineLimitReached {resetsAt}`, `EngineOptionUnsupported {option}`, `EngineTurnFailed`. Le handler `index.ts` mappe ces erreurs vers des messages UI, sans allowlist dupliquée.
 
 ### 5.3 Capacités
 
@@ -265,7 +270,7 @@ export const EngineCapabilities = Schema.Struct({
     resumeRequiresCwd: Schema.Boolean,
     fork: Schema.Boolean,
     list: Schema.Boolean,
-    process: Schema.Literal("per-turn", "per-session", "shared-server"),
+    process: Schema.Literals(["per-turn", "per-session", "shared-server"]),
   }),
   turns: Schema.Struct({ interrupt: Schema.Boolean, steer: Schema.Boolean, queue: Schema.Boolean }),
   streaming: Schema.Struct({
@@ -274,7 +279,7 @@ export const EngineCapabilities = Schema.Struct({
     toolInput: Schema.Boolean,
   }),
   approvals: Schema.Struct({
-    enforcement: Schema.Literal("native", "none"), // Pi = "none"
+    enforcement: Schema.Literals(["native", "none"]), // Pi = "none" (décision : mode auto uniquement)
     command: Schema.Boolean,
     fileEdit: Schema.Boolean,
     questions: Schema.Boolean,
@@ -288,7 +293,7 @@ export const EngineCapabilities = Schema.Struct({
   }),
   usage: Schema.Struct({
     tokens: Schema.Boolean,
-    cost: Schema.Literal("engine", "none"),
+    cost: Schema.Literals(["engine", "none"]),
     quotaWindows: Schema.Boolean,
   }),
   tools: Schema.Struct({
@@ -336,7 +341,7 @@ Règles :
   - Claude : `Bash` → `command`, `Edit/Write` → `file-edit`.
   - Codex : `commandExecution` → `command`, `fileChange` → `file-edit`.
   - ACP : `ToolKind execute` → `command`, `edit/delete/move` → `file-edit`.
-- **Moteurs sans approbations (Pi)** : `capabilities.approvals.enforcement = "none"`. L'UI ne propose que le mode `auto` pour ces comptes, avec un avertissement explicite. Une option v2 serait une **extension Pi fournie par Chef** qui intercepte les appels d'outils et passe par `extension_ui_request: confirm`. Sculptor injecte déjà ses propres extensions Pi (`agents/pi_agent/extensions/*.ts`) **(à vérifier pour le blocage d'outil)**.
+- **Moteurs sans approbations (Pi)** : le driver Pi déclare `approvals = { enforcement: "none", command: false, fileEdit: false, questions: false, planMode: false }`. Le daemon **refuse** `approvalMode: "ask"` et `mode: "plan"` pour ces comptes (erreur typée `EngineOptionUnsupported`). L'UI ne propose que le mode `auto`, avec un avertissement explicite (« Pi exécute les outils sans demander »). **Hors scope, décision du propriétaire** : une extension Pi fournie par Chef qui intercepterait les outils via `extension_ui_request: confirm`. Sur un environnement joignable à distance (RFC 0001), le défaut « ask » de la RFC 0001 (Q7) ne s'applique donc pas à Pi, et l'UI doit le dire.
 - Correction de sécurité (§2.3, point 15) : les chemins protégés (checkouts originaux en mode worktree) deviennent une règle **appliquée par le broker même en mode auto**, pour les moteurs qui exposent le chemin dans l'action. On ne compte plus sur le prompt.
 
 ### 5.6 Projection, coalescing et persistance
@@ -350,12 +355,12 @@ Règles :
 - `EngineRegistry` est un `Layer` qui fournit `Map<EngineKind, EngineDriver>`. Les drivers ACP sont **instanciés depuis une config** :
 
   ```ts
-  { kind: "acp", id: "opencode", displayName: "OpenCode", command: "opencode", args: ["acp"], env: {} }
+  { kind: "acp", id: "opencode-acp", displayName: "OpenCode (ACP, repli)", command: "opencode", args: ["acp"], env: {} }
   { kind: "acp", id: "omp",      displayName: "OMP",      command: "omp",      args: ["acp"], env: {} }
   { kind: "acp", id: "gemini",   displayName: "Gemini",   command: "gemini",   args: ["--acp"] }
   ```
 
-  Ce sont des presets livrés par Chef. L'utilisateur peut ajouter un agent ACP custom, comme `agent_servers` dans Zed.
+  Ce sont des presets livrés par Chef. L'utilisateur peut ajouter un agent ACP custom, comme `agent_servers` dans Zed. Le preset `opencode-acp` n'est proposé que si le driver OpenCode natif est indisponible (API non reconnue, §5.10) ou si l'utilisateur le choisit explicitement.
 
 - On garde le principe de T3 Code « **deux instances d'un même driver ne partagent aucun état mutable** » : deux comptes Claude, c'est deux instances.
 - Ce qui est propre au moteur (`autoCompactWindow`, `launchArguments`, variable de config dir) passe dans un `configSchema` **par driver**, stocké en JSON dans `agent_accounts.engine_config`. Il n'y a plus de colonnes Claude dans les tables génériques.
@@ -373,7 +378,7 @@ C'est un service unique, qui reprend `processes.ts` et la partie spawn de `claud
 - framing JSONL et JSON-RPC partagé entre Codex, ACP et Pi. Le découpage se fait sur LF uniquement, comme le note l'adapter Pi de T3 : `readline` coupe aussi sur U+2028 ;
 - finaliseur de Scope : `terminateTree` (SIGSTOP, SIGKILL, SIGCONT), avec un délai de grâce ;
 - **reaper d'inactivité** pour les process `per-session` (Pi, ACP, Codex), qu'on ferme après N minutes sans tour. Comme la session est reprenable, on la rouvre au besoin. C'est essentiel sur un VPS (RFC 0001) ;
-- pour un `shared-server` (OpenCode natif, plus tard) : un serveur par environnement et par compte, avec healthcheck et redémarrage.
+- pour un `shared-server` (OpenCode natif) : un serveur par environnement et par compte, avec healthcheck et redémarrage (§5.10).
 
 ### 5.9 Impact protocole et base
 
@@ -392,6 +397,28 @@ C'est un service unique, qui reprend `processes.ts` et la partie spawn de `claud
 - `threads.effort`, `fast_mode` et `plan_mode` restent, sans `CHECK` sur l'enum Claude.
 - `rephrase_usage` devient `generation_usage(kind, …)`, ce qui corrige le §2.3, point 6.
 - On ajoute un index sur `conversation_events(json_extract(event,'$.type'))`, ou une colonne `type` dénormalisée, pour les scans d'analytics.
+
+### 5.10 OpenCode natif (`opencode serve`)
+
+- **Transport** : le driver lance `opencode serve --hostname 127.0.0.1 --port 0` via `EngineProcess`, lit l'URL annoncée sur stdout (même approche que Vibe Kanban, `opencode.rs:95`), puis parle HTTP + SSE avec le **client Effect officiel** `@opencode/client/effect`. C'est le client généré depuis l'`HttpApi` d'OpenCode, qui demande Effect 4. Auth : HTTP Basic, avec un mot de passe aléatoire par serveur passé par l'environnement **(à vérifier)**. Le serveur n'écoute que sur le loopback.
+- **Cycle de vie (`shared-server`)** : **un serveur par environnement et par compte**, partagé par tous les Threads OpenCode de ce compte. Chaque Thread est une session OpenCode (`sessionID` = `ResumeToken`). Le serveur est démarré à la première session et arrêté par le reaper d'inactivité quand plus aucune session n'est active.
+- **Healthcheck et redémarrage** : un ping périodique (endpoint d'info serveur) et la surveillance du flux SSE. Si le flux ne délivre plus d'events, c'est l'équivalent du `OpenCode2SilentStreamError` de T3. Dans ce cas, on redémarre le serveur avec backoff exponentiel plafonné, on rouvre l'abonnement SSE et on **réconcilie** les sessions actives par lecture de leur état. Un tour en cours au moment du crash est marqué `interrupted`, avec reprise possible par follow-up, comme au redémarrage du daemon.
+- **Permissions** : les events `permission.asked` deviennent `approval.requested`, et `respond()` envoie la réponse au serveur (`permission.replied`). Les règles par défaut sont injectées en `ask` pour `bash` et `edit`, pour que le `ApprovalBroker` de Chef reste la source de décision.
+- **Risque de churn de l'API v2.** L'API HTTP d'OpenCode bouge vite : T3 Code maintient deux adapters (v1 et v2), et le dépôt a migré vers `anomalyco/opencode`. Atténuation :
+  1. **Version épinglée** : Chef déclare une plage OpenCode supportée (par exemple `>=2.1 <2.2`) et épingle `@opencode/client` sur la même version mineure.
+  2. **Détection dans `detect`** : `opencode --version` et lecture de l'info serveur au démarrage. Hors plage, on renvoie `EngineUnavailable { reason: "unsupported-api", found, supported }`, et l'UI propose le preset `opencode-acp`.
+  3. **Fixtures enregistrées** par version supportée (SSE et réponses HTTP), rejouées en CI. Une montée de version d'OpenCode passe par une PR qui régénère les fixtures.
+  4. **Le repli ACP reste testé en CI** (même suite de contrat), pour qu'il soit réellement utilisable le jour où l'API native casse.
+
+### 5.11 Pi et OMP
+
+- **Pi** (`pi --mode rpc`, JSONL) : un process par session.
+  - Mapping : `prompt` démarre un tour, `steer` / `follow_up` pour le steering, `abort` pour l'interruption, `set_model {provider, modelId}` et `set_thinking_level` pour les options, `get_session_stats` pour l'usage.
+  - Reprise : `switch_session {sessionPath}`, avec le chemin du fichier de session comme `ResumeToken`.
+  - Capacités : `approvals.enforcement = "none"` (§5.5).
+  - Les `extension_ui_request` éventuels (venant d'extensions installées par l'utilisateur) sont annulés avec `cancelled: true`, et un event `notice` les signale. Chef n'affiche pas de dialogue Pi.
+- **OMP** (`omp acp`) : un preset de l'adapter ACP générique, avec `session/request_permission` (approbations natives), `loadSession` / `resumeSession` pour la reprise et `listSessions`. Le RPC d'OMP (`omp --mode rpc`) n'est **pas** utilisé.
+- **Divergence des RPC** : OMP est un fork de Pi, mais son RPC a évolué séparément (couche `rpc-compat.ts`, frames et sous-agents propres). Réutiliser le driver Pi pour OMP casserait à chaque version de l'un ou l'autre. Les deux drivers ne partagent que le framing JSONL d'`EngineProcess`.
 
 ---
 
@@ -488,29 +515,82 @@ Conductor est en **source fermée** : pas de code à lire. D'après ses docs et 
 
 Chaque étape passe la CI (lint, typecheck, tests daemon et e2e desktop) et **ne casse pas** les threads existants.
 
-1. **Extraire l'adapter Claude derrière l'interface, sans changement de comportement.**
+1. **Extraire l'adapter Claude derrière l'interface, sans changement de comportement** (encore en Effect 3).
    - Créer `engines/Engine.ts` (types, erreurs taguées) et `engines/claude/ClaudeCodeDriver.ts`. Ce dernier **enveloppe** `runClaude` tel quel : il adapte les callbacks en `Stream<EngineEvent>` via `Queue`, et `canUseTool` en `approval.requested` + `Deferred`.
    - `runAgent` devient `EngineRegistry.get(kind).openSession(...)`. `ConversationManager` consomme un adaptateur de compatibilité qui rétablit les callbacks actuels.
    - Ni le protocole ni la base ne changent. Les tests existants (`controlled-claude`) doivent passer sans modification.
-2. **`EventProjector` et consommation du `Stream`.** `ConversationManager` consomme `EngineEvent` directement. On ajoute `generation.started` (fin de la sentinelle `onUsage(null)`) et le coalescing des deltas, puis on supprime la duplication run principal / run enfant (`conversations.ts:1327-1340` et `1479-1493`).
-3. **`EngineProcess` et nettoyage de `claude.ts`.**
-   - Supervision commune (spawn, stderr borné, kill d'arbre, strip `GIT_*` unique).
+   - **Livrable clé** : un test « golden » qui fige les `ConversationEvent` produits par les fixtures Claude. Il sert de filet pour l'étape 2.
+2. **Migration vers Effect 4** (aucun changement de comportement, voir « Étape Effect 4 » ci-dessous).
+3. **`EventProjector` et consommation du `Stream`.** `ConversationManager` consomme `EngineEvent` directement. On ajoute `generation.started` (fin de la sentinelle `onUsage(null)`) et le coalescing des deltas, puis on supprime la duplication run principal / run enfant (`conversations.ts:1327-1340` et `1479-1493`).
+4. **`EngineProcess` et nettoyage de `claude.ts`.**
+   - Supervision commune (spawn, stderr borné, kill d'arbre, strip `GIT_*` unique, framing JSONL/JSON-RPC, mode `shared-server`).
    - Découpage de `runClaude` en `ClaudeSession`, avec un mapper de messages SDK pur, testable sur fixtures, et une machine d'états des outils.
    - Fin du parsing quadratique.
-4. **`generate()` one-shot.** Les quatre copies (titre, rephrase, draft, commit) passent par `EngineDriver.generate`. Table `generation_usage(kind)`, ce qui corrige l'attribution d'usage.
-5. **Capacités, modèles et options génériques.** `EngineCapabilities` dans le snapshot, `effortLevels` par modèle, et `mode` à la place de `planMode` (avec alias). Le renderer lit les capacités par accesseurs.
-6. **Base et comptes génériques** (migration `user_version` 5).
+5. **`generate()` one-shot.** Les quatre copies (titre, rephrase, draft, commit) passent par `EngineDriver.generate`. Table `generation_usage(kind)`, ce qui corrige l'attribution d'usage.
+6. **Capacités, modèles et options génériques.** `EngineCapabilities` dans le snapshot, `effortLevels` par modèle, et `mode` à la place de `planMode` (avec alias). Le daemon valide les options contre les capacités. Le renderer lit les capacités par accesseurs.
+7. **Base et comptes génériques** (migration `user_version` 5).
    - Suppression du `CHECK`, ajout de `engine`, `engine_config` et `resume_token`.
    - `AgentAccountManager` délègue `authStatus`, `models`, `usage` et `login` au driver.
    - Cache de détection.
-7. **Découpage de `ConversationManager`** en `RunService`, `ApprovalBroker`, `PromptAssembler`, `DelegationService` et `AttachmentService`. Ce n'est que du déplacement de code, avec des tests unitaires par service. On y ajoute la règle « chemins protégés appliqués même en auto ».
-8. **Adapter Codex** : rebaser la PR #71 sur l'interface. Son transport JSON-RPC devient `engines/codex/`, et on supprime ses `if harness === "codex"`.
-9. **Adapter ACP générique** avec les presets **OpenCode** (`opencode acp`) et **OMP** (`omp acp`). Les tests utilisent un faux agent ACP scriptable.
-10. **Adapter Pi (RPC natif)**, avec `approvals.enforcement = "none"` et seulement le mode auto dans l'UI.
-11. **Optionnel** : adapter OpenCode natif HTTP/SSE (`shared-server`) si ACP s'avère limitant (usage, coût, multi-sessions sur VPS). Extension Pi « confirm » pour un mode `ask`.
-12. **Agents ACP custom** configurables par l'utilisateur (Gemini, Copilot, Cursor, Goose…).
+8. **Découpage de `ConversationManager`** en `RunService`, `ApprovalBroker`, `PromptAssembler`, `DelegationService` et `AttachmentService`. Ce n'est que du déplacement de code, avec des tests unitaires par service. On y ajoute la règle « chemins protégés appliqués même en auto ».
+9. **Adapter Codex** : rebaser la PR #71 sur l'interface. Son transport JSON-RPC devient `engines/codex/`, et on supprime ses `if harness === "codex"`.
+10. **Adapter ACP générique**, avec les presets **OMP** (`omp acp`) et **`opencode-acp`** (repli). Les tests utilisent un faux agent ACP scriptable.
+11. **Adapter OpenCode natif** (`opencode serve`, client `@opencode/client/effect`, serveur partagé par environnement et par compte, healthcheck et redémarrage, détection de version d'API, fixtures par version) (§5.10).
+12. **Adapter Pi (RPC natif)**, avec `approvals.enforcement = "none"` et seulement le mode auto dans l'UI (§5.11).
+13. **Agents ACP custom** configurables par l'utilisateur (Gemini, Copilot, Cursor, Goose…).
 
-Ordre et dépendances : les étapes 1 à 3 sont séquentielles. 4, 5 et 7 peuvent avancer en parallèle après la 3. La 6 précède la 8. Les 9 et 10 sont indépendantes une fois la 6 faite. Côté RFC 0001, l'étape « `hello` handshake » peut embarquer `capabilities.engines` dès que l'étape 5 est livrée.
+Ordre et dépendances :
+
+- Les étapes 1 à 4 sont séquentielles.
+- 5, 6 et 8 peuvent avancer en parallèle après la 4.
+- La 7 précède la 9.
+- Les 10, 11 et 12 sont indépendantes une fois la 7 faite. La 11 dépend aussi du mode `shared-server` d'`EngineProcess` (étape 4).
+- Côté RFC 0001, l'étape « `hello` handshake » peut embarquer `capabilities.engines` dès que l'étape 6 est livrée.
+
+#### Étape Effect 4 : pourquoi en 2ᵉ position
+
+**Décision : juste après l'extraction de l'adapter Claude, avant tout nouveau code Effect.**
+
+- **Pas en 1ʳᵉ position.** L'étape 1 est petite (un wrapper autour de `runClaude`), donc la porter en Effect 4 ne coûte presque rien. Surtout, elle produit le **test golden des `ConversationEvent`**, qui est le meilleur filet de non-régression pour une migration de bibliothèque. Migrer d'abord reviendrait à migrer sans ce filet, sur le code le plus emmêlé.
+- **Pas plus tard.** Les étapes 3 à 12 écrivent beaucoup de code Effect neuf : projector, `EngineProcess`, drivers Codex, ACP, OpenCode et Pi. Les écrire en Effect 3 voudrait dire les réécrire ensuite. L'adapter OpenCode natif (étape 11) exige de toute façon Effect 4 pour le client officiel.
+
+**Périmètre**
+
+- `apps/daemon` (32 fichiers importent `effect`), `apps/desktop` (18 fichiers : main, renderer et tests e2e), `packages/domain`, `packages/protocol` et `packages/database`.
+- Les dépendances `@effect/sql`, `@effect/sql-sqlite-node`, `@effect/platform` et `@effect/experimental` passent sur leurs équivalents v4. En v4, une partie de ces modules est intégrée au paquet `effect` (par exemple sous `effect/unstable/*`) **(à vérifier, paquet par paquet)**.
+- Tout le monorepo bascule **en une fois**. Les schémas de `domain` et de `protocol` traversent daemon et desktop, et deux versions majeures d'Effect ne peuvent pas partager des `Schema` ni des `Context`.
+
+**Changements attendus** (observés dans le code Effect 4 de T3 Code et d'OpenCode, liste à compléter avec le guide de migration officiel) :
+
+- `Schema.Literal("a", "b")` devient `Schema.Literals(["a", "b"])`, et `Schema.Union(a, b)` devient `Schema.Union([a, b])`. C'est massif : environ 145 lignes utilisant `Schema.Literal`, `Union`, `TaggedError`, `parseJson` ou `decodeUnknownSync` dans `protocol`, 83 dans `domain` et 43 dans `database`.
+- Imports par sous-module (`effect/Schema`, `effect/Stream`…).
+- `Context.Tag` devient `Context.Service`, `Either` devient `Result`, et certains combinateurs sont renommés (`catchAll`…) **(à vérifier)**.
+- Changements de signature de `Schema.TaggedError`, `Schema.Class` et des decoders (`decodeUnknownOption`, `parseJson`) **(à vérifier)**.
+
+**Risques**
+
+1. **Compatibilité des données persistées.** `conversation_events.event`, `layout_json` et les snapshots sont du JSON encodé et décodé par `Schema`. Un changement d'encodage, même subtil (champs optionnels, `NullOr`, dates), rendrait l'historique illisible.
+2. **`@effect/sql`** : changement de surface de la couche SQLite et des migrations.
+3. **Bundle** : `bun build` du daemon et externals, plus le renderer Electron.
+4. **Version de TypeScript** minimale requise.
+5. **PR #70 et #71** à rebaser sur Effect 4.
+
+**Garder la PR relisible**
+
+- **Aucun changement de comportement et aucun refactor mêlé.** Tout ce qui « pourrait être mieux » est noté pour une étape suivante.
+- **Commits séparés par nature** :
+  1. bump des versions (épinglées exactement, par exemple `effect@4.0.x`, alignées sur T3 Code et OpenCode) ;
+  2. codemod ou remplacements mécaniques (`Literal` → `Literals`, `Union([...])`, imports), un commit par paquet, dans l'ordre `domain` → `protocol` → `database` → `daemon` → `desktop` ;
+  3. corrections manuelles, petites et commentées ;
+  4. ajustements de tests.
+
+  Le relecteur peut ainsi survoler les commits mécaniques et lire en détail les commits manuels.
+
+- **Filets** :
+  - le test golden de l'étape 1 ;
+  - un **test aller-retour de décodage** sur une copie anonymisée d'une vraie `chef.sqlite` : tous les events décodés en v3 puis en v4 doivent donner la même valeur et le même ré-encodage ;
+  - la suite daemon, les e2e desktop et la CI lint/typecheck.
+- **Plan B** : si la PR dépasse un volume relisible (au-delà d'environ 1 500 lignes non mécaniques), on la découpe en « bump + shims de compatibilité locaux », puis en retrait des shims, paquet par paquet. Ça reste une seule montée de version à la fois dans le dépôt.
 
 ---
 
@@ -530,17 +610,19 @@ Ordre et dépendances : les étapes 1 à 3 sont séquentielles. 4, 5 et 7 peuven
 - **Faux agent ACP** : un petit serveur ACP en TS dans `tests/fixtures`, pour l'adapter générique, sur le modèle de `FakeAcpAgentServer` de Zed.
 - **Temps** : `TestClock` d'Effect pour les timeouts (reaper, login 10 min, coalescing).
 - **Smoke tests réels** opt-in (`CHEF_LIVE_ENGINES=claude,codex,…`), jamais en CI et jamais avec les credentials du propriétaire. Ils servent à vérifier les « (à vérifier) » de ce document.
-- **Non-régression étape 1** : snapshot des `ConversationEvent` produits par les fixtures Claude avant et après extraction. Ils doivent être identiques.
+- **Non-régression étape 1** : snapshot des `ConversationEvent` produits par les fixtures Claude avant et après extraction. Ils doivent être identiques. Le même snapshot protège la migration Effect 4 (étape 2), avec le test aller-retour de décodage de la base.
+- **OpenCode natif** : fixtures HTTP et SSE **par version d'API supportée**, et tests de redémarrage du serveur partagé (kill du process en plein tour, flux SSE silencieux, réconciliation des sessions). Le preset `opencode-acp` passe la même suite de contrat.
+- **Pi** : test explicite que `approvalMode: "ask"` et `mode: "plan"` sont refusés avec une erreur typée, et que les `extension_ui_request` sont annulés.
 
 ---
 
 ## 9. Questions ouvertes
 
-1. **Effect 3 ou 4 ?** Chef est en `effect ^3.22`. T3 Code et le client Effect d'OpenCode sont en Effect 4 (`effect/Schema`, `Schema.Literals`). Réutiliser leur code ou le client `@opencode/client/effect` demanderait de migrer, ou de passer par le client Promise.
+1. **Effect 3 ou 4 ?** **Tranchée : Effect 4.** Le monorepo migre à l'étape 2, juste après l'extraction de l'adapter Claude (justification au §7, « Étape Effect 4 »).
 2. **ACP v1 ou v2 ?** La v2 est en alpha (`2.0.0-alpha.9`). Proposition : cibler v1, avec un adaptateur de version isolé dans `engines/acp`.
-3. **OpenCode : ACP ou natif ?** ACP est plus simple, avec un process par session. Le serveur natif est multi-sessions et plus riche (coût, inbox, formulaires), mais son API v2 bouge : T3 maintient deux adapters. Proposition : ACP en v1, puis mesurer.
-4. **Pi sans approbations** : se contenter du mode auto, ou écrire une extension Chef qui bloque les outils ? À valider avec le propriétaire, surtout pour un VPS joignable à distance (RFC 0001, Q7).
-5. **Pi ou OMP** : faut-il les deux ? OMP parle ACP nativement et est plus riche. Pi est plus minimal et stable. Proposition : OMP via ACP d'abord (coût quasi nul), Pi natif ensuite.
+3. **OpenCode : ACP ou natif ?** **Tranchée : natif `opencode serve`** (HTTP + SSE, client Effect officiel, un serveur partagé par environnement et par compte, healthcheck et redémarrage). `opencode acp` reste disponible en **preset de repli** dans l'adapter ACP générique. Le risque de churn de l'API v2 est atténué par l'épinglage de version, la détection de version dans `detect` et des fixtures par version (§5.10).
+4. **Pi sans approbations** : **tranchée : mode auto uniquement.** Pi déclare `approvals.enforcement = "none"`, et le daemon refuse `ask` et `plan` pour Pi. L'extension Chef de confirmation (`extension_ui_request: confirm`) est **explicitement hors scope** (§5.5).
+5. **Pi ou OMP ?** **Tranchée : les deux.** OMP passe par le preset ACP natif (`omp acp`), Pi par son RPC natif. Les deux drivers ne partagent pas de client RPC, car leurs RPC divergent (§5.11).
 6. **Skills et instructions** : `~/.claude/skills` et `CLAUDE.md` contre `AGENTS.md`, les skills OpenCode et les extensions Pi. Faut-il un « provider de contexte » par driver, ou injecter les skills Chef dans le prompt ?
 7. **Délégation (`delegate`)** : l'injection MCP est possible en ACP (`session/new.mcpServers`), à vérifier pour Pi et Codex. Sinon, on désactive la capacité.
 8. **Coût** : quand un moteur ne donne pas de coût (`usage.cost = "none"`), faut-il l'estimer depuis les tokens avec une table de prix, ou afficher « n/d » ? Proposition : « n/d » en v1.
