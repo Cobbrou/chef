@@ -29,6 +29,9 @@ const defaultSettings = (accounts: ReadonlyArray<AgentAccount>) =>
     launchArguments: [],
     autoCompactWindow: null,
     models: [],
+    defaultModel: null,
+    defaultEffort: null,
+    titleModel: null,
   }));
 
 const Replay = Schema.Struct({
@@ -195,7 +198,7 @@ describe("persisted native default agent accounts", () => {
     const { seeded, initial } = proof;
     const claude = initial.agentAccounts.find((account) => account.harnessId === "claude")!;
 
-    expect(proof.userVersion).toBe(3);
+    expect(proof.userVersion).toBe(4);
     expect(
       initial.agentAccounts.map((account) => [account.harnessId, account.configDirectory]),
     ).toEqual([
@@ -255,10 +258,7 @@ describe("persisted native default agent accounts", () => {
       (thread) => thread.id === proof.seeded.claudeThreadId,
     )!;
 
-    expect(proof.afterUpdate.threads.find((thread) => thread.id === original.id)).toEqual({
-      ...original,
-      name: "Renamed native Thread",
-    });
+    expect(proof.afterUpdate.threads.find((thread) => thread.id === original.id)).toEqual(original);
 
     expect(
       proof.afterUpdate.threads.find((thread) => thread.id === proof.seeded.terminalThreadId),
@@ -377,9 +377,10 @@ describe("additional isolated Claude account persistence", () => {
     expect(crud.unchangedTerminal).toEqual(crud.terminal);
     expect(crud.unchangedAssociatedSession).toEqual(crud.associatedSession);
     expect(crud.unchangedAssociatedHistory).toEqual(crud.associatedHistory);
-    expect(crud.final.threads.find((thread) => thread.id === crud.associatedThread.id)).toEqual(
-      crud.associatedThread,
-    );
+    expect(crud.final.threads.find((thread) => thread.id === crud.associatedThread.id)).toEqual({
+      ...crud.associatedThread,
+      lastActivityAt: crud.associatedHistory.events.at(-1)?.createdAt,
+    });
   });
 
   test("concurrent run reservation and guarded removal cannot leave an orphan account association or partial history", () => {
@@ -387,7 +388,10 @@ describe("additional isolated Claude account persistence", () => {
       if (race.reservation === "fulfilled") {
         expect(race.removed).toBe(false);
         expect(race.accountPresent).toBe(true);
-        expect(race.storedThread).toEqual(race.thread);
+        expect(race.storedThread).toEqual({
+          ...race.thread,
+          lastActivityAt: race.history?.events.at(-1)?.createdAt,
+        });
         expect(race.replay).toBe("fulfilled");
         expect(race.history?.events.map(({ type }) => type)).toEqual([
           "message-start",
@@ -413,7 +417,7 @@ describe("additional isolated Claude account persistence", () => {
   test("reopening preserves CRUD rows and immutable associations without changing schema version or native history", () => {
     const crud = proof.crud;
 
-    expect(crud.userVersion).toBe(3);
+    expect(crud.userVersion).toBe(4);
     expect(crud.reopened).toEqual(crud.final);
     expect(crud.reopenedNativeSession).toEqual(crud.nativeSession);
     expect(crud.reopenedHistory).toEqual(crud.history);
