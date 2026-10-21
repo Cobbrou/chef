@@ -18,9 +18,15 @@ import { Effect, Result, Match, Option, Schema } from "effect";
 import { log } from "evlog";
 
 import { readClaudeModels, readClaudeUsage } from "./engines/claude/ClaudeProbe";
+import {
+  detectExecutable,
+  detectUnsupportedEngine,
+  harnessName,
+  installationDirectories,
+  type DetectedEngine,
+} from "./engines/EngineDetect";
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, hasErrorCode, runPromise } from "./errors";
-import { discoverHarness, installationDirectories, type DiscoveredHarness } from "./harnesses";
 import { withoutGitEnvironment } from "./processes";
 
 const execute = promisify(execFile);
@@ -368,14 +374,20 @@ export class AgentAccountManager {
     account: AgentAccount,
     environment: NodeJS.ProcessEnv,
     binaryPath?: string | null,
-  ): Promise<DiscoveredHarness> {
-    return discoverHarness(
-      account.harnessId,
-      environment,
+  ): Promise<DetectedEngine> {
+    const configured =
       binaryPath === undefined
         ? (await this.database.agentAccountSettings(account.id)).binaryPath
-        : binaryPath,
-    );
+        : binaryPath;
+
+    return account.harnessId === "claude"
+      ? detectExecutable({
+          id: account.harnessId,
+          name: harnessName(account.harnessId),
+          environment,
+          binaryPath: configured,
+        })
+      : detectUnsupportedEngine(account.harnessId, environment, configured);
   }
 
   async resolve(id: string): Promise<ResolvedAgentAccount> {
@@ -562,7 +574,7 @@ export class AgentAccountManager {
   private async inspect(
     account: AgentAccount,
     environment: NodeJS.ProcessEnv,
-    harness: DiscoveredHarness | undefined,
+    harness: DetectedEngine | undefined,
   ): Promise<AgentAccountStatus> {
     const sources = nativeSources(environment);
     let authentication: AgentAccountStatus["authentication"] = "unknown";

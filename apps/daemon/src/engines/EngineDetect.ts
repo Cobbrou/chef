@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { access, realpath } from "node:fs/promises";
+import { access, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import type { HarnessId } from "@chef/domain";
 import { Effect, Option } from "effect";
 
-import { attempt, runPromise } from "./errors";
+import { attempt, runPromise } from "../errors";
 
 const execute = promisify(execFile);
 
@@ -19,7 +19,7 @@ const harnesses = [
   { id: "amp", name: "Amp" },
 ] as const;
 
-export interface DiscoveredHarness {
+export interface DetectedEngine {
   id: HarnessId;
   name: string;
   available: boolean;
@@ -65,25 +65,68 @@ function binaryCandidates(binaryPath: string, directories: readonly string[]): s
   return directories.map((directory) => join(directory, name));
 }
 
-function missingHarnessMessage(name: string, binaryPath: string | null): string {
+function missingExecutableMessage(name: string, binaryPath: string | null): string {
   return binaryPath === null
     ? `${name} is not installed in PATH or its usual local installation directories.`
     : `${name} was not found at ${binaryPath.trim()}. Check this account's binary path in Provider settings.`;
 }
 
-export function discoverHarness(
-  id: HarnessId,
-  inheritedEnvironment: Readonly<Record<string, string | undefined>>,
-  binaryPath: string | null,
-): Promise<DiscoveredHarness> {
+interface VersionProbe {
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly version: string;
+}
+
+const versionsByRealpath = new Map<string, VersionProbe>();
+
+export function clearDetectionCache(): void {
+  versionsByRealpath.clear();
+}
+
+async function probeVersion(
+  candidate: string,
+  environment: Readonly<Record<string, string | undefined>>,
+): Promise<string> {
+  const { mtimeMs, size } = await stat(candidate);
+  const cached = versionsByRealpath.get(candidate);
+
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.version;
+
+  const { stdout } = await execute(candidate, ["--version"], {
+    env: environment,
+    timeout: 5000,
+    maxBuffer: 64 * 1024,
+  });
+
+  const version = stdout.trim().split(/\r?\n/)[0] ?? "";
+
+  if (version) versionsByRealpath.set(candidate, { mtimeMs, size, version });
+  else versionsByRealpath.delete(candidate);
+
+  return version;
+}
+
+export function harnessName(id: HarnessId): string {
+  return harnesses.find((harness) => harness.id === id)?.name ?? id;
+}
+
+export function detectExecutable({
+  id,
+  name,
+  environment: inheritedEnvironment,
+  binaryPath,
+}: {
+  readonly id: HarnessId;
+  readonly name: string;
+  readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly binaryPath: string | null;
+}): Promise<DetectedEngine> {
   const directories = installationDirectories(inheritedEnvironment.PATH);
   const environment = {
     ...inheritedEnvironment,
     PATH: directories.join(delimiter),
     NO_COLOR: "1",
   };
-
-  const name = harnesses.find((harness) => harness.id === id)?.name ?? id;
 
   return runPromise(
     Effect.gen(function* () {
@@ -96,13 +139,7 @@ export function discoverHarness(
 
           await access(candidate, constants.X_OK);
 
-          const { stdout } = await execute(candidate, ["--version"], {
-            env: environment,
-            timeout: 5000,
-            maxBuffer: 64 * 1024,
-          });
-
-          return { candidate, version: stdout.trim().split(/\r?\n/)[0] };
+          return { candidate, version: await probeVersion(candidate, environment) };
         }).pipe(Effect.option);
 
         if (Option.isNone(installation) || !installation.value.version) continue;
@@ -112,19 +149,30 @@ export function discoverHarness(
         break;
       }
 
-      let message: string | null = executable ? null : missingHarnessMessage(name, binaryPath);
-
-      if (executable && id !== "claude")
-        message = `${name} is installed, but this Chef build has no conversation adapter for it. Use Claude Code or run this CLI in a terminal.`;
-
       return {
         id,
         name,
-        available: executable !== null && id === "claude",
+        available: executable !== null,
         version,
-        message,
+        message: executable ? null : missingExecutableMessage(name, binaryPath),
         executable,
       };
     }),
   );
+}
+
+export async function detectUnsupportedEngine(
+  id: HarnessId,
+  environment: Readonly<Record<string, string | undefined>>,
+  binaryPath: string | null,
+): Promise<DetectedEngine> {
+  const detected = await detectExecutable({ id, name: harnessName(id), environment, binaryPath });
+
+  return detected.executable
+    ? {
+        ...detected,
+        available: false,
+        message: `${detected.name} is installed, but this Chef build has no conversation adapter for it. Use Claude Code or run this CLI in a terminal.`,
+      }
+    : detected;
 }
