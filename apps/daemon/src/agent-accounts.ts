@@ -76,19 +76,33 @@ export class AgentAccountManager {
   async prepare(harnessId: AgentAccount["harnessId"], name: string): Promise<AgentAccount> {
     const driver = EngineRegistry.find(harnessId);
 
-    if (!driver?.accounts.supportsProfiles) throw new AgentAccountError(additionalAccountsMessage);
+    if (!driver) throw new AgentAccountError(additionalAccountsMessage);
 
     const validatedName = Schema.decodeUnknownOption(AgentAccount.fields.name)(name.trim());
 
     if (Option.isNone(validatedName))
       throw new AgentAccountError("Use a nonblank account name of at most 64 characters.");
 
-    if (
-      (await this.database.snapshot()).agentAccounts.some(
-        (account) => account.harnessId === harnessId && account.name === validatedName.value,
-      )
-    )
+    const existing = (await this.database.snapshot()).agentAccounts.filter(
+      (account) => account.harnessId === harnessId,
+    );
+
+    if (existing.some((account) => account.name === validatedName.value))
       throw new AgentAccountError(duplicateNameMessage(harnessId));
+
+    // SAFETY: an engine without isolated profiles runs on its own native sign-in, so it gets exactly one account and no Chef directory.
+    if (!driver.accounts.supportsProfiles) {
+      if (existing.length > 0)
+        throw new AgentAccountError(`${driver.displayName} is already added to Chef.`);
+
+      return Schema.decodeUnknownSync(AgentAccount)({
+        id: randomUUID(),
+        harnessId,
+        name: validatedName.value,
+        enabled: true,
+        configDirectory: null,
+      });
+    }
 
     const id = randomUUID();
     const acquired: string[] = [];
@@ -145,6 +159,9 @@ export class AgentAccountManager {
 
   async discard(account: AgentAccount): Promise<void> {
     const directory = account.configDirectory;
+
+    if (directory === null) return;
+
     const root = await realpath(join(this.dataDirectory, "agent-accounts"));
 
     // SAFETY: only delete the exclusively acquired, unregistered `<root>/<id>` directory.
@@ -282,9 +299,9 @@ export class AgentAccountManager {
   }
 
   async loginTarget(account: AgentAccount): Promise<EngineLoginTarget> {
-    const driver = EngineRegistry.find(account.harnessId);
+    const loginTarget = EngineRegistry.find(account.harnessId)?.accounts.loginTarget;
 
-    if (!driver)
+    if (!loginTarget)
       throw new AgentAccountError("Sign-in is currently available for Claude Code only.");
 
     const environment = await this.environment(account, { ...process.env });
@@ -293,7 +310,7 @@ export class AgentAccountManager {
     if (!harness.available || !harness.executable)
       throw new AgentAccountError(harness.message ?? "This agent account is unavailable.");
 
-    return driver.accounts.loginTarget(harness.executable, environment);
+    return loginTarget(harness.executable, environment);
   }
 
   async status(id: string): Promise<AgentAccountStatus> {
@@ -343,7 +360,7 @@ export class AgentAccountManager {
 
     const driver = EngineRegistry.find(account.harnessId);
 
-    if (!driver) return notApplicable;
+    if (!driver?.capabilities.usage.quotaWindows) return notApplicable;
     const environment = await this.environment(account, { ...process.env });
     const harness = await this.discover(account, environment);
     const status = await this.inspect(account, environment, harness);
