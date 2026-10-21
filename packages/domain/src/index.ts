@@ -1,18 +1,20 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
+
+export const UUID = Schema.String.check(Schema.isUUID());
 
 export const Machine = Schema.Struct({ id: Schema.String });
 
 export type Machine = typeof Machine.Type;
 
-export const ProjectId = Schema.UUID;
-export const ProjectName = Schema.String.pipe(Schema.pattern(/\S/));
-export const ForgeProvider = Schema.Literal("github", "gitlab", "gitea", "forgejo");
+export const ProjectId = UUID;
+export const ProjectName = Schema.String.check(Schema.isPattern(/\S/));
+export const ForgeProvider = Schema.Literals(["github", "gitlab", "gitea", "forgejo"]);
 
 export type ForgeProvider = typeof ForgeProvider.Type;
 
-export const ForgeHostname = Schema.String.pipe(
-  Schema.pattern(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/),
-  Schema.maxLength(253),
+export const ForgeHostname = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/),
+  Schema.isMaxLength(253),
 );
 
 export const ForgeHost = Schema.Struct({ provider: ForgeProvider, hostname: ForgeHostname });
@@ -28,14 +30,14 @@ export type ForgeSignIn = typeof ForgeSignIn.Type;
 
 export const ForgeStatus = Schema.Struct({
   provider: ForgeProvider,
-  cli: Schema.Literal("installed", "missing", "unavailable"),
+  cli: Schema.Literals(["installed", "missing", "unavailable"]),
   signIns: Schema.Array(ForgeSignIn),
 });
 
 export type ForgeStatus = typeof ForgeStatus.Type;
 
 export const Repository = Schema.Struct({
-  id: Schema.UUID,
+  id: UUID,
   name: Schema.String,
   repositoryPath: Schema.String,
   remoteUrl: Schema.NullOr(Schema.String),
@@ -47,18 +49,17 @@ export const Repository = Schema.Struct({
 
 export type Repository = typeof Repository.Type;
 
-export const RepositoryLocation = Repository.pipe(
-  Schema.omit("id", "baseBranch"),
-  Schema.extend(Schema.Struct({ gitDirectory: Schema.String })),
+export const RepositoryLocation = Repository.mapFields(Struct.omit(["id", "baseBranch"])).pipe(
+  Schema.fieldsAssign({ gitDirectory: Schema.String }),
 );
 
 export type RepositoryLocation = typeof RepositoryLocation.Type;
 
 export const projectImageByteLimit = 192 * 1024;
 
-export const ProjectImage = Schema.String.pipe(
-  Schema.pattern(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
-  Schema.maxLength(Math.ceil((projectImageByteLimit * 4) / 3) + 32),
+export const ProjectImage = Schema.String.check(
+  Schema.isPattern(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
+  Schema.isMaxLength(Math.ceil((projectImageByteLimit * 4) / 3) + 32),
 );
 
 export const Project = Schema.Struct({
@@ -71,22 +72,22 @@ export const Project = Schema.Struct({
 
 export type Project = typeof Project.Type;
 
-export const ThreadId = Schema.UUID;
+export const ThreadId = UUID;
 
-export const HarnessId = Schema.Literal("claude", "codex", "opencode", "amp");
+export const HarnessId = Schema.Literals(["claude", "codex", "opencode", "amp"]);
 
 export type HarnessId = typeof HarnessId.Type;
 
-export const AgentHarnessId = Schema.Literal("claude", "codex");
+export const AgentHarnessId = Schema.Literals(["claude", "codex"]);
 
 export type AgentHarnessId = typeof AgentHarnessId.Type;
 
-export const AgentAccountName = Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(64));
+export const AgentAccountName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(64));
 
 export type AgentAccountName = typeof AgentAccountName.Type;
 
 export const AgentAccount = Schema.Struct({
-  id: Schema.UUID,
+  id: UUID,
   harnessId: AgentHarnessId,
   name: AgentAccountName,
   enabled: Schema.Boolean,
@@ -95,23 +96,25 @@ export const AgentAccount = Schema.Struct({
 
 export type AgentAccount = typeof AgentAccount.Type;
 
-export const ModelId = Schema.String.pipe(Schema.pattern(/^\S+$/), Schema.maxLength(256));
+export const ModelId = Schema.String.check(Schema.isPattern(/^\S+$/), Schema.isMaxLength(256));
 
 export type ModelId = typeof ModelId.Type;
 
-export const AutoCompactWindow = Schema.Int.pipe(Schema.between(100_000, 1_000_000));
+export const AutoCompactWindow = Schema.Int.check(
+  Schema.isBetween({ minimum: 100_000, maximum: 1_000_000 }),
+);
 
-export const EffortLevel = Schema.Literal("low", "medium", "high", "xhigh", "max");
+export const EffortLevel = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
 
 export type EffortLevel = typeof EffortLevel.Type;
 
-export const ApprovalMode = Schema.Literal("ask", "auto");
+export const ApprovalMode = Schema.Literals(["ask", "auto"]);
 
 export type ApprovalMode = typeof ApprovalMode.Type;
 
 export const ModelPreference = Schema.Struct({
   id: ModelId,
-  name: Schema.NullOr(Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(128))),
+  name: Schema.NullOr(Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(128))),
   custom: Schema.Boolean,
   favorite: Schema.Boolean,
   enabled: Schema.Boolean,
@@ -120,13 +123,13 @@ export const ModelPreference = Schema.Struct({
 export type ModelPreference = typeof ModelPreference.Type;
 
 export const AgentAccountSettings = Schema.Struct({
-  agentAccountId: Schema.UUID,
-  binaryPath: Schema.NullOr(Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(4096))),
-  launchArguments: Schema.Array(Schema.NonEmptyString.pipe(Schema.maxLength(1024))).pipe(
-    Schema.maxItems(64),
+  agentAccountId: UUID,
+  binaryPath: Schema.NullOr(Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(4096))),
+  launchArguments: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(1024))).check(
+    Schema.isMaxLength(64),
   ),
   autoCompactWindow: Schema.NullOr(AutoCompactWindow),
-  models: Schema.Array(ModelPreference).pipe(Schema.maxItems(256)),
+  models: Schema.Array(ModelPreference).check(Schema.isMaxLength(256)),
   defaultModel: Schema.NullOr(ModelId),
   defaultEffort: Schema.NullOr(EffortLevel),
   titleModel: Schema.NullOr(ModelId),
@@ -138,11 +141,11 @@ export const rephraseInstructionsLimit = 4000;
 
 export const RephraseSettings = Schema.Struct({
   enabled: Schema.Boolean,
-  agentAccountId: Schema.NullOr(Schema.UUID),
+  agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   includeImages: Schema.Boolean,
-  instructions: Schema.String.pipe(Schema.maxLength(rephraseInstructionsLimit)),
+  instructions: Schema.String.check(Schema.isMaxLength(rephraseInstructionsLimit)),
 });
 
 export type RephraseSettings = typeof RephraseSettings.Type;
@@ -168,8 +171,8 @@ export const AgentModel = Schema.Struct({
 export type AgentModel = typeof AgentModel.Type;
 
 export const AgentAccountModels = Schema.Struct({
-  agentAccountId: Schema.UUID,
-  status: Schema.Literal("available", "unavailable"),
+  agentAccountId: UUID,
+  status: Schema.Literals(["available", "unavailable"]),
   models: Schema.Array(AgentModel),
   defaultModel: Schema.NullOr(ModelId),
   message: Schema.NullOr(Schema.String),
@@ -178,10 +181,10 @@ export const AgentAccountModels = Schema.Struct({
 export type AgentAccountModels = typeof AgentAccountModels.Type;
 
 export const AgentAccountStatus = Schema.Struct({
-  agentAccountId: Schema.UUID,
+  agentAccountId: UUID,
   available: Schema.Boolean,
-  authentication: Schema.Literal("ready", "required", "unknown"),
-  authKind: Schema.Literal("subscription", "api-key", "other", "unknown"),
+  authentication: Schema.Literals(["ready", "required", "unknown"]),
+  authKind: Schema.Literals(["subscription", "api-key", "other", "unknown"]),
   identity: Schema.NullOr(Schema.String),
   subscriptionType: Schema.NullOr(Schema.String),
   version: Schema.NullOr(Schema.String),
@@ -191,8 +194,8 @@ export const AgentAccountStatus = Schema.Struct({
 export type AgentAccountStatus = typeof AgentAccountStatus.Type;
 
 export const AgentAccountLogin = Schema.Struct({
-  agentAccountId: Schema.UUID,
-  status: Schema.Literal("waiting", "completed", "failed", "cancelled"),
+  agentAccountId: UUID,
+  status: Schema.Literals(["waiting", "completed", "failed", "cancelled"]),
   url: Schema.NullOr(Schema.String),
   message: Schema.NullOr(Schema.String),
 });
@@ -200,14 +203,16 @@ export const AgentAccountLogin = Schema.Struct({
 export type AgentAccountLogin = typeof AgentAccountLogin.Type;
 
 export const AgentAccountUsage = Schema.Struct({
-  agentAccountId: Schema.UUID,
-  status: Schema.Literal("available", "unavailable", "not-applicable"),
+  agentAccountId: UUID,
+  status: Schema.Literals(["available", "unavailable", "not-applicable"]),
   subscriptionType: Schema.NullOr(Schema.String),
   windows: Schema.Array(
     Schema.Struct({
       id: Schema.String,
       label: Schema.String,
-      utilization: Schema.NullOr(Schema.Number.pipe(Schema.between(0, 100))),
+      utilization: Schema.NullOr(
+        Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+      ),
       resetsAt: Schema.NullOr(Schema.String),
     }),
   ),
@@ -217,7 +222,7 @@ export const AgentAccountUsage = Schema.Struct({
 export type AgentAccountUsage = typeof AgentAccountUsage.Type;
 
 export const ThreadWorkspace = Schema.Struct({
-  repositoryId: Schema.UUID,
+  repositoryId: UUID,
   branch: Schema.NullOr(Schema.NonEmptyString),
   workspacePath: Schema.NonEmptyString,
 });
@@ -225,39 +230,41 @@ export const ThreadWorkspace = Schema.Struct({
 export type ThreadWorkspace = typeof ThreadWorkspace.Type;
 
 export const ThreadPane = Schema.Struct({
-  id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
-  kind: Schema.Literal("chat", "terminal", "changes", "pull-request"),
-  repositoryId: Schema.NullOr(Schema.UUID),
-  sessionId: Schema.NullOr(Schema.UUID),
+  id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  kind: Schema.Literals(["chat", "terminal", "changes", "pull-request"]),
+  repositoryId: Schema.NullOr(UUID),
+  sessionId: Schema.NullOr(UUID),
 });
 
 export type ThreadPane = typeof ThreadPane.Type;
 
 export const ThreadPaneGroup = Schema.Struct({
-  id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
-  tabIds: Schema.Array(Schema.NonEmptyString.pipe(Schema.maxLength(64))).pipe(Schema.maxItems(32)),
-  activeTabId: Schema.NullOr(Schema.NonEmptyString.pipe(Schema.maxLength(64))),
+  id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  tabIds: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(64))).check(
+    Schema.isMaxLength(32),
+  ),
+  activeTabId: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
 });
 
 export type ThreadPaneGroup = typeof ThreadPaneGroup.Type;
 
 export const ThreadSplit = Schema.Struct({
-  id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
-  orientation: Schema.Literal("horizontal", "vertical"),
-  first: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
-  second: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
-  ratio: Schema.Number.pipe(Schema.between(10, 90)),
+  id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  orientation: Schema.Literals(["horizontal", "vertical"]),
+  first: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  second: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  ratio: Schema.Number.check(Schema.isBetween({ minimum: 10, maximum: 90 })),
 });
 
 export type ThreadSplit = typeof ThreadSplit.Type;
 
 export const ThreadLayout = Schema.Struct({
-  rootId: Schema.NullOr(Schema.NonEmptyString.pipe(Schema.maxLength(64))),
-  panes: Schema.Array(ThreadPane).pipe(Schema.minItems(1), Schema.maxItems(32)),
-  groups: Schema.Array(ThreadPaneGroup).pipe(Schema.maxItems(32)),
-  splits: Schema.Array(ThreadSplit).pipe(Schema.maxItems(31)),
-}).pipe(
-  Schema.filter(
+  rootId: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
+  panes: Schema.Array(ThreadPane).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
+  groups: Schema.Array(ThreadPaneGroup).check(Schema.isMaxLength(32)),
+  splits: Schema.Array(ThreadSplit).check(Schema.isMaxLength(31)),
+}).check(
+  Schema.makeFilter(
     (layout) => {
       const nodes = new Set([...layout.groups, ...layout.splits].map((node) => node.id));
       const tabs = new Set(layout.panes.map((pane) => pane.id));
@@ -310,7 +317,7 @@ export const ThreadLayout = Schema.Struct({
         layout.splits.every((split) => visited.has(split.id))
       );
     },
-    { message: () => "Expected a valid Thread pane tree with unique Session identities" },
+    { message: "Expected a valid Thread pane tree with unique Session identities" },
   ),
 );
 
@@ -327,14 +334,14 @@ export const Thread = Schema.Struct({
   id: ThreadId,
   projectId: ProjectId,
   harnessId: Schema.NullOr(HarnessId),
-  agentAccountId: Schema.NullOr(Schema.UUID),
+  agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
   planMode: Schema.Boolean,
   name: Schema.NonEmptyString,
-  mode: Schema.Literal("worktree", "checkout"),
+  mode: Schema.Literals(["worktree", "checkout"]),
   workspaces: Schema.Array(ThreadWorkspace),
   layout: ThreadLayout,
   lastActivityAt: Schema.String,
@@ -352,7 +359,7 @@ export function isThreadUnread(thread: Pick<Thread, "lastActivityAt" | "lastRead
 
 export const PullRequestCheck = Schema.Struct({
   name: Schema.String,
-  state: Schema.Literal("pending", "success", "failure", "skipped"),
+  state: Schema.Literals(["pending", "success", "failure", "skipped"]),
   url: Schema.NullOr(Schema.String),
 });
 
@@ -362,7 +369,7 @@ export const GitHubBranch = Schema.Struct({ repository: Schema.String, branch: S
 
 export type GitHubBranch = typeof GitHubBranch.Type;
 
-export const PullRequestMergeMethod = Schema.Literal("squash", "merge", "rebase");
+export const PullRequestMergeMethod = Schema.Literals(["squash", "merge", "rebase"]);
 
 export type PullRequestMergeMethod = typeof PullRequestMergeMethod.Type;
 
@@ -371,13 +378,21 @@ export const PullRequest = Schema.Struct({
   title: Schema.String,
   body: Schema.String,
   url: Schema.String,
-  state: Schema.Literal("open", "draft", "merged", "closed"),
+  state: Schema.Literals(["open", "draft", "merged", "closed"]),
   baseRepository: Schema.NullOr(Schema.String),
   baseBranch: Schema.String,
   headBranch: Schema.String,
   headCommit: Schema.String,
-  mergeable: Schema.Literal("mergeable", "conflicting", "unknown"),
-  mergeState: Schema.Literal("clean", "blocked", "behind", "unstable", "dirty", "draft", "unknown"),
+  mergeable: Schema.Literals(["mergeable", "conflicting", "unknown"]),
+  mergeState: Schema.Literals([
+    "clean",
+    "blocked",
+    "behind",
+    "unstable",
+    "dirty",
+    "draft",
+    "unknown",
+  ]),
   mergeMethods: Schema.Array(PullRequestMergeMethod),
   additions: Schema.Int,
   deletions: Schema.Int,
@@ -388,33 +403,33 @@ export const PullRequest = Schema.Struct({
 export type PullRequest = typeof PullRequest.Type;
 
 export const WorkspacePullRequest = Schema.Struct({
-  repositoryId: Schema.UUID,
+  repositoryId: UUID,
   branch: Schema.NullOr(Schema.NonEmptyString),
   changed: Schema.Boolean,
-  result: Schema.Union(
+  result: Schema.Union([
     Schema.Struct({ status: Schema.Literal("found"), pullRequest: PullRequest }),
     Schema.Struct({
       status: Schema.Literal("none"),
       head: GitHubBranch,
       base: Schema.NullOr(GitHubBranch),
     }),
-    Schema.Struct({ status: Schema.Literal("detached", "not-github") }),
+    Schema.Struct({ status: Schema.Literals(["detached", "not-github"]) }),
     Schema.Struct({
       status: Schema.Literal("unavailable"),
-      reason: Schema.Literal("missing-cli", "sign-in", "failed"),
+      reason: Schema.Literals(["missing-cli", "sign-in", "failed"]),
       message: Schema.String,
     }),
-  ),
+  ]),
 });
 
 export type WorkspacePullRequest = typeof WorkspacePullRequest.Type;
 
-export const ForgeItemRelation = Schema.Literal("review-requested", "assigned", "authored");
+export const ForgeItemRelation = Schema.Literals(["review-requested", "assigned", "authored"]);
 
 export type ForgeItemRelation = typeof ForgeItemRelation.Type;
 
 export const ForgeItem = Schema.Struct({
-  kind: Schema.Literal("pull-request", "issue"),
+  kind: Schema.Literals(["pull-request", "issue"]),
   hostname: ForgeHostname,
   repository: Schema.String,
   projectId: Schema.NullOr(ProjectId),
@@ -430,8 +445,8 @@ export const ForgeItem = Schema.Struct({
   updatedAt: Schema.String,
   relations: Schema.Array(ForgeItemRelation),
   branch: Schema.NullOr(Schema.String),
-  checks: Schema.NullOr(Schema.Literal("pending", "success", "failure")),
-  review: Schema.NullOr(Schema.Literal("approved", "changes-requested", "review-required")),
+  checks: Schema.NullOr(Schema.Literals(["pending", "success", "failure"])),
+  review: Schema.NullOr(Schema.Literals(["approved", "changes-requested", "review-required"])),
 });
 
 export type ForgeItem = typeof ForgeItem.Type;
@@ -442,7 +457,7 @@ export const ForgeItems = Schema.Struct({
   problems: Schema.Array(
     Schema.Struct({
       hostname: ForgeHostname,
-      reason: Schema.Literal("missing-cli", "sign-in", "failed"),
+      reason: Schema.Literals(["missing-cli", "sign-in", "failed"]),
       message: Schema.String,
     }),
   ),
@@ -453,7 +468,7 @@ export type ForgeItems = typeof ForgeItems.Type;
 export const ChangedFile = Schema.Struct({
   path: Schema.NonEmptyString,
   originalPath: Schema.NullOr(Schema.NonEmptyString),
-  status: Schema.Literal(
+  status: Schema.Literals([
     "added",
     "modified",
     "deleted",
@@ -461,7 +476,7 @@ export const ChangedFile = Schema.Struct({
     "copied",
     "untracked",
     "conflicted",
-  ),
+  ]),
   staged: Schema.Boolean,
 });
 
@@ -471,8 +486,8 @@ export const WorkspaceBranch = Schema.Struct({
   name: Schema.NullOr(Schema.NonEmptyString),
   upstream: Schema.NullOr(Schema.NonEmptyString),
   publishRemote: Schema.NullOr(Schema.NonEmptyString),
-  ahead: Schema.NonNegativeInt,
-  behind: Schema.NonNegativeInt,
+  ahead: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  behind: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   lastCommit: Schema.NullOr(
     Schema.Struct({ hash: Schema.NonEmptyString, subject: Schema.String, message: Schema.String }),
   ),
@@ -480,32 +495,35 @@ export const WorkspaceBranch = Schema.Struct({
 
 export type WorkspaceBranch = typeof WorkspaceBranch.Type;
 
-export const WorkspaceGitAction = Schema.Union(
+export const WorkspaceGitAction = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literal("stage", "unstage", "discard"),
-    paths: Schema.Array(Schema.NonEmptyString).pipe(Schema.minItems(1), Schema.maxItems(10_000)),
+    kind: Schema.Literals(["stage", "unstage", "discard"]),
+    paths: Schema.Array(Schema.NonEmptyString).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(10_000),
+    ),
   }),
   Schema.Struct({
     kind: Schema.Literal("commit"),
-    message: Schema.String.pipe(Schema.maxLength(65_536)),
+    message: Schema.String.check(Schema.isMaxLength(65_536)),
     amend: Schema.Boolean,
     push: Schema.Boolean,
   }),
-  Schema.Struct({ kind: Schema.Literal("push", "pull", "fetch") }),
-);
+  Schema.Struct({ kind: Schema.Literals(["push", "pull", "fetch"]) }),
+]);
 
 export type WorkspaceGitAction = typeof WorkspaceGitAction.Type;
 
 export const WorkspaceChanges = Schema.Struct({
-  repositoryId: Schema.UUID,
+  repositoryId: UUID,
   branch: WorkspaceBranch,
   files: Schema.Array(
     Schema.Struct({
       ...ChangedFile.fields,
       lineChanges: Schema.NullOr(
         Schema.Struct({
-          additions: Schema.NonNegativeInt,
-          deletions: Schema.NonNegativeInt,
+          additions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+          deletions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
         }),
       ),
     }),
@@ -515,7 +533,7 @@ export const WorkspaceChanges = Schema.Struct({
 export type WorkspaceChanges = typeof WorkspaceChanges.Type;
 
 export const WorkspaceFileDiff = Schema.Struct({
-  repositoryId: Schema.UUID,
+  repositoryId: UUID,
   file: ChangedFile,
   original: Schema.NullOr(Schema.String),
   modified: Schema.NullOr(Schema.String),
@@ -525,12 +543,12 @@ export type WorkspaceFileDiff = typeof WorkspaceFileDiff.Type;
 
 const ConversationIdentity = {
   threadId: ThreadId,
-  runId: Schema.UUID,
-  sequence: Schema.Int.pipe(Schema.greaterThanOrEqualTo(1)),
+  runId: UUID,
+  sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   createdAt: Schema.String,
 };
 
-export const ConversationStatus = Schema.Literal(
+export const ConversationStatus = Schema.Literals([
   "preparing",
   "running",
   "awaiting-approval",
@@ -538,23 +556,23 @@ export const ConversationStatus = Schema.Literal(
   "failed",
   "cancelled",
   "interrupted",
-);
+]);
 
 export type ConversationStatus = typeof ConversationStatus.Type;
 
 export const ThreadActivity = Schema.Struct({
   threadId: ThreadId,
-  status: Schema.Literal("preparing", "running", "awaiting-approval"),
+  status: Schema.Literals(["preparing", "running", "awaiting-approval"]),
 });
 
 export type ThreadActivity = typeof ThreadActivity.Type;
 
 export const ActivityDay = Schema.Struct({
-  date: Schema.String.pipe(Schema.pattern(/^\d{4}-\d{2}-\d{2}$/)),
-  threads: Schema.Int.pipe(Schema.nonNegative()),
-  prompts: Schema.Int.pipe(Schema.nonNegative()),
-  durationMs: Schema.Number.pipe(Schema.finite(), Schema.nonNegative()),
-  costUsd: Schema.NullOr(Schema.Number.pipe(Schema.finite(), Schema.nonNegative())),
+  date: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
+  threads: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  prompts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  durationMs: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
+  costUsd: Schema.NullOr(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0))),
 });
 
 export type ActivityDay = typeof ActivityDay.Type;
@@ -567,18 +585,20 @@ export const ApprovalQuestion = Schema.Struct({
 
 export type ApprovalQuestion = typeof ApprovalQuestion.Type;
 
-export const ApprovalRule = Schema.Union(
+export const ApprovalRule = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("command-prefix"),
     words: Schema.NonEmptyArray(Schema.NonEmptyString),
   }),
   Schema.Struct({ kind: Schema.Literal("command"), command: Schema.NonEmptyString }),
   Schema.Struct({ kind: Schema.Literal("file-edit") }),
-);
+]);
 
 export type ApprovalRule = typeof ApprovalRule.Type;
 
-const UsageAmount = Schema.NullOr(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()));
+const UsageAmount = Schema.NullOr(
+  Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
+);
 
 export const RunUsage = Schema.Struct({
   complete: Schema.Boolean,
@@ -599,12 +619,12 @@ export const RunUsage = Schema.Struct({
 
 export type RunUsage = typeof RunUsage.Type;
 
-export const GenerationKind = Schema.Literal("reply", "title", "delegation", "rephrase");
+export const GenerationKind = Schema.Literals(["reply", "title", "delegation", "rephrase"]);
 
 export type GenerationKind = typeof GenerationKind.Type;
 
-const Cost = Schema.Number.pipe(Schema.finite(), Schema.nonNegative());
-const Count = Schema.Int.pipe(Schema.nonNegative());
+const Cost = Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0));
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const Spending = Schema.Struct({
   costUsd: Cost,
@@ -628,17 +648,17 @@ export const Spending = Schema.Struct({
 export type Spending = typeof Spending.Type;
 
 export const ToolOperation = Schema.Struct({
-  command: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
-  path: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
-  pattern: Schema.optional(Schema.String.pipe(Schema.maxLength(512))),
+  command: Schema.optional(Schema.String.check(Schema.isMaxLength(1024))),
+  path: Schema.optional(Schema.String.check(Schema.isMaxLength(1024))),
+  pattern: Schema.optional(Schema.String.check(Schema.isMaxLength(512))),
 });
 
 export type ToolOperation = typeof ToolOperation.Type;
 
 export const ToolActivity = Schema.Struct({
-  callId: Schema.NonEmptyString.pipe(Schema.maxLength(256)),
-  toolName: Schema.NonEmptyString.pipe(Schema.maxLength(256)),
-  status: Schema.Literal("pending", "running", "completed", "failed"),
+  callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+  toolName: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+  status: Schema.Literals(["pending", "running", "completed", "failed"]),
   operation: ToolOperation,
 });
 
@@ -648,46 +668,46 @@ export const attachmentByteLimit = 20 * 1024 * 1024;
 export const attachmentCountLimit = 10;
 
 export const MessageAttachment = Schema.Struct({
-  id: Schema.UUID,
-  name: Schema.NonEmptyString.pipe(Schema.maxLength(255)),
-  mediaType: Schema.NonEmptyString.pipe(Schema.maxLength(255)),
-  size: Schema.Int.pipe(Schema.between(0, attachmentByteLimit)),
+  id: UUID,
+  name: Schema.NonEmptyString.check(Schema.isMaxLength(255)),
+  mediaType: Schema.NonEmptyString.check(Schema.isMaxLength(255)),
+  size: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: attachmentByteLimit })),
 });
 
 export type MessageAttachment = typeof MessageAttachment.Type;
 
 export const MessageImage = Schema.Struct({
-  source: Schema.NonEmptyString.pipe(Schema.maxLength(4096)),
+  source: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
   attachment: MessageAttachment,
 });
 
 export type MessageImage = typeof MessageImage.Type;
 
 export const FileReference = Schema.Struct({
-  repositoryId: Schema.UUID,
-  path: Schema.NonEmptyString.pipe(Schema.maxLength(1024)),
+  repositoryId: UUID,
+  path: Schema.NonEmptyString.check(Schema.isMaxLength(1024)),
 });
 
 export type FileReference = typeof FileReference.Type;
 
 export const WorkspaceEntry = Schema.Struct({
   ...FileReference.fields,
-  kind: Schema.Literal("file", "folder"),
+  kind: Schema.Literals(["file", "folder"]),
 });
 
 export type WorkspaceEntry = typeof WorkspaceEntry.Type;
 
-export const SkillName = Schema.String.pipe(
-  Schema.pattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/),
-  Schema.maxLength(128),
+export const SkillName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/),
+  Schema.isMaxLength(128),
 );
 
 export const skillDescriptionLimit = 1024;
 
 export const Skill = Schema.Struct({
   name: SkillName,
-  description: Schema.String.pipe(Schema.maxLength(skillDescriptionLimit)),
-  scope: Schema.Literal("user", "project"),
+  description: Schema.String.check(Schema.isMaxLength(skillDescriptionLimit)),
+  scope: Schema.Literals(["user", "project"]),
 });
 
 export type Skill = typeof Skill.Type;
@@ -696,12 +716,12 @@ export const SkillDescription = Skill.fields.description;
 
 export const skillContentLimit = 60_000;
 
-export const SkillContent = Schema.String.pipe(Schema.maxLength(skillContentLimit));
+export const SkillContent = Schema.String.check(Schema.isMaxLength(skillContentLimit));
 
-export const SkillSource = Schema.Union(
+export const SkillSource = Schema.Union([
   Schema.Struct({ type: Schema.Literal("local") }),
   Schema.Struct({ type: Schema.Literal("skills.sh"), origin: Schema.String }),
-);
+]);
 
 export type SkillSource = typeof SkillSource.Type;
 
@@ -713,14 +733,14 @@ export const InstalledSkill = Schema.Struct({
 
 export type InstalledSkill = typeof InstalledSkill.Type;
 
-export const SkillTarget = Schema.Union(
+export const SkillTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("user") }),
   Schema.Struct({
     type: Schema.Literal("repository"),
     projectId: ProjectId,
-    repositoryId: Schema.UUID,
+    repositoryId: UUID,
   }),
-);
+]);
 
 export type SkillTarget = typeof SkillTarget.Type;
 
@@ -729,12 +749,12 @@ export const SkillCatalog = Schema.Struct({
   repositories: Schema.Array(
     Schema.Struct({
       projectId: ProjectId,
-      repositoryId: Schema.UUID,
+      repositoryId: UUID,
       directory: Schema.String,
       skills: Schema.Array(InstalledSkill),
     }),
   ),
-  skillsCli: Schema.Literal("available", "missing"),
+  skillsCli: Schema.Literals(["available", "missing"]),
 });
 
 export type SkillCatalog = typeof SkillCatalog.Type;
@@ -747,18 +767,18 @@ export const SkillDocument = Schema.Struct({
 
 export type SkillDocument = typeof SkillDocument.Type;
 
-export const SkillsSource = Schema.String.pipe(
-  Schema.pattern(/^[^-\s]\S*$/),
-  Schema.maxLength(2048),
+export const SkillsSource = Schema.String.check(
+  Schema.isPattern(/^[^-\s]\S*$/),
+  Schema.isMaxLength(2048),
 );
 
-export const MentionTarget = Schema.Union(
-  Schema.Struct({ type: Schema.Literal("repository"), repositoryId: Schema.UUID }),
+export const MentionTarget = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("repository"), repositoryId: UUID }),
   Schema.Struct({ type: Schema.Literal("file"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
   Schema.Struct({ type: Schema.Literal("thread"), threadId: ThreadId }),
-);
+]);
 
 export type MentionTarget = typeof MentionTarget.Type;
 
@@ -767,8 +787,8 @@ export function mentionedRepositoryId(target: MentionTarget): string | null {
 }
 
 export const PromptMention = Schema.Struct({
-  start: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
-  end: Schema.Int.pipe(Schema.greaterThan(0)),
+  start: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  end: Schema.Int.check(Schema.isGreaterThan(0)),
   target: MentionTarget,
 });
 
@@ -777,13 +797,13 @@ export type PromptMention = typeof PromptMention.Type;
 export const mentionCountLimit = 50;
 
 export const MessageContext = Schema.Struct({
-  mentions: Schema.Array(PromptMention).pipe(Schema.maxItems(mentionCountLimit)),
-  attachments: Schema.Array(MessageAttachment).pipe(Schema.maxItems(attachmentCountLimit)),
+  mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
+  attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
 });
 
 export type MessageContext = typeof MessageContext.Type;
 
-export const DraftId = Schema.UUID;
+export const DraftId = UUID;
 
 export const draftTitleLimit = 120;
 
@@ -792,8 +812,8 @@ export const draftBodyLimit = 16384;
 export const Draft = Schema.Struct({
   id: DraftId,
   projectId: ProjectId,
-  title: Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(draftTitleLimit)),
-  body: Schema.String.pipe(Schema.maxLength(draftBodyLimit)),
+  title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(draftTitleLimit)),
+  body: Schema.String.check(Schema.isMaxLength(draftBodyLimit)),
   createdAt: Schema.String,
   updatedAt: Schema.String,
   launchedThreadId: Schema.NullOr(ThreadId),
@@ -804,7 +824,7 @@ export type Draft = typeof Draft.Type;
 
 export const defaultDraftTitle = "Untitled draft";
 
-export const ConversationEvent = Schema.Union(
+export const ConversationEvent = Schema.Union([
   Schema.Struct({
     ...ConversationIdentity,
     type: Schema.Literal("tool-activity"),
@@ -813,21 +833,21 @@ export const ConversationEvent = Schema.Union(
   Schema.Struct({
     ...ConversationIdentity,
     type: Schema.Literal("run-usage"),
-    phase: Schema.Literal("metadata", "response", "delegation"),
+    phase: Schema.Literals(["metadata", "response", "delegation"]),
     sessionId: Schema.NullOr(Schema.String),
     report: Schema.NullOr(RunUsage),
   }),
   Schema.Struct({
     ...ConversationIdentity,
     type: Schema.Literal("message-start"),
-    messageId: Schema.UUID,
-    role: Schema.Literal("user", "assistant"),
+    messageId: UUID,
+    role: Schema.Literals(["user", "assistant"]),
     context: Schema.optional(MessageContext),
   }),
   Schema.Struct({
     ...ConversationIdentity,
     type: Schema.Literal("message-delta"),
-    messageId: Schema.UUID,
+    messageId: UUID,
     text: Schema.String,
   }),
   Schema.Struct({
@@ -838,8 +858,10 @@ export const ConversationEvent = Schema.Union(
   Schema.Struct({
     ...ConversationIdentity,
     type: Schema.Literal("message-end"),
-    messageId: Schema.UUID,
-    images: Schema.optional(Schema.Array(MessageImage).pipe(Schema.maxItems(attachmentCountLimit))),
+    messageId: UUID,
+    images: Schema.optional(
+      Schema.Array(MessageImage).check(Schema.isMaxLength(attachmentCountLimit)),
+    ),
   }),
   Schema.Struct({
     ...ConversationIdentity,
@@ -852,7 +874,7 @@ export const ConversationEvent = Schema.Union(
     type: Schema.Literal("approval-requested"),
     approvalId: Schema.String,
     toolName: Schema.String,
-    callId: Schema.optional(Schema.NonEmptyString.pipe(Schema.maxLength(256))),
+    callId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
     plan: Schema.optional(Schema.String),
@@ -862,26 +884,26 @@ export const ConversationEvent = Schema.Union(
     ...ConversationIdentity,
     type: Schema.Literal("approval-resolved"),
     approvalId: Schema.String,
-    decision: Schema.Literal("allow", "deny"),
+    decision: Schema.Literals(["allow", "deny"]),
   }),
   Schema.Struct({
     ...ConversationIdentity,
     type: Schema.Literal("run-started"),
-    parentRunId: Schema.UUID,
+    parentRunId: UUID,
     task: Schema.String,
     tools: Schema.Array(Schema.String),
   }),
-);
+]);
 
 export type ConversationEvent = typeof ConversationEvent.Type;
 
 export const TerminalSession = Schema.Struct({
-  id: Schema.UUID,
+  id: UUID,
   threadId: ThreadId,
-  repositoryId: Schema.optional(Schema.NullOr(Schema.UUID)),
+  repositoryId: Schema.optional(Schema.NullOr(UUID)),
   kind: Schema.Literal("terminal"),
-  executionId: Schema.UUID,
-  status: Schema.Literal("running", "exited", "interrupted"),
+  executionId: UUID,
+  status: Schema.Literals(["running", "exited", "interrupted"]),
   exitCode: Schema.NullOr(Schema.Int),
   failure: Schema.optional(Schema.String),
 });
@@ -889,38 +911,38 @@ export const TerminalSession = Schema.Struct({
 export type TerminalSession = typeof TerminalSession.Type;
 
 export const DiffSession = Schema.Struct({
-  id: Schema.UUID,
+  id: UUID,
   threadId: ThreadId,
-  repositoryId: Schema.UUID,
+  repositoryId: UUID,
   kind: Schema.Literal("diff"),
   file: Schema.NullOr(Schema.Struct({ path: Schema.NonEmptyString, staged: Schema.Boolean })),
 });
 
 export type DiffSession = typeof DiffSession.Type;
 
-export const Session = Schema.Union(TerminalSession, DiffSession);
+export const Session = Schema.Union([TerminalSession, DiffSession]);
 
 export type Session = typeof Session.Type;
 
 const TerminalEventIdentity = {
-  sessionId: Schema.UUID,
-  executionId: Schema.UUID,
-  sequence: Schema.Int.pipe(Schema.greaterThanOrEqualTo(1)),
+  sessionId: UUID,
+  executionId: UUID,
+  sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 };
 
-export const TerminalEvent = Schema.Union(
+export const TerminalEvent = Schema.Union([
   Schema.Struct({
     ...TerminalEventIdentity,
     type: Schema.Literal("data"),
-    data: Schema.String.pipe(Schema.maxLength(16384)),
+    data: Schema.String.check(Schema.isMaxLength(16384)),
   }),
   Schema.Struct({
     ...TerminalEventIdentity,
     type: Schema.Literal("exit"),
-    status: Schema.Literal("exited", "interrupted"),
+    status: Schema.Literals(["exited", "interrupted"]),
     exitCode: Schema.NullOr(Schema.Int),
   }),
-);
+]);
 
 export type TerminalEvent = typeof TerminalEvent.Type;
 
@@ -967,9 +989,9 @@ export function remoteKey(url: string): string {
 }
 
 export const LocalTool = Schema.Struct({
-  id: Schema.Literal("git", "gh", "glab", "tea", "fj", "codex", "claude", "opencode", "amp"),
-  category: Schema.Literal("git", "forge", "harness"),
-  status: Schema.Literal("installed", "missing", "error"),
+  id: Schema.Literals(["git", "gh", "glab", "tea", "fj", "codex", "claude", "opencode", "amp"]),
+  category: Schema.Literals(["git", "forge", "harness"]),
+  status: Schema.Literals(["installed", "missing", "error"]),
   version: Schema.NullOr(Schema.String),
   latestVersion: Schema.NullOr(Schema.String),
 });
