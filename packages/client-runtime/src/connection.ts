@@ -2,6 +2,7 @@ import type { ConversationEvent, Thread } from "@chef/domain";
 import {
   type ClientKind,
   type Command,
+  compatibleProtocol,
   decodeResponse,
   protocolVersion,
   type Reply,
@@ -191,12 +192,17 @@ export class EnvironmentConnection {
     ).catch((cause: Error) => cause);
 
     if (reply instanceof Error || reply.type !== "hello") {
-      const message = reply instanceof Error ? reply.message : "The daemon didn't answer hello.";
+      socket.close();
 
-      if (message.includes("protocol")) {
-        this.stopped = true;
-        this.setState("incompatible", message);
-      }
+      return;
+    }
+
+    if (!compatibleProtocol(reply.protocolVersion)) {
+      this.stopped = true;
+      this.setState(
+        "incompatible",
+        `This environment speaks protocol ${reply.protocolVersion}; this app speaks ${protocolVersion}.`,
+      );
 
       socket.close();
 

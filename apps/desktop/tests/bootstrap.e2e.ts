@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { decodeResponse, type Response } from "@chef/protocol";
+import { decodeResponse, protocolVersion, type Response } from "@chef/protocol";
 import { test, expect } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import WebSocket from "ws";
@@ -308,6 +308,21 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await expect(mobileNavigation).toBeHidden();
 
     const machineId = await window.getByTestId("machine-id").innerText();
+    const connection = await window.evaluate(() => globalThis.window.chef.connectionState());
+
+    expect(connection).toMatchObject({
+      connected: true,
+      daemonOutdated: false,
+      incompatible: null,
+      environment: {
+        protocolVersion,
+        environmentId: machineId,
+        managed: false,
+        scopes: ["admin"],
+        capabilities: { hello: true, "engine:claude": true },
+      },
+    });
+
     await window.getByRole("button", { name: "Toggle sidebar" }).click();
     await mobileNavigation.getByRole("link", { name: "Projects", exact: true }).click();
 

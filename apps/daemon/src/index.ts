@@ -7,8 +7,8 @@ import { join, resolve, sep } from "node:path";
 import { AgentAccountDisabledError, openDatabase } from "@chef/database";
 import { projectFolderName, remoteKey, type ThreadWorkspace } from "@chef/domain";
 import {
+  compatibleProtocol,
   decodeRequest,
-  protocolVersion,
   requestPayloadLimit,
   Response,
   type Snapshot,
@@ -26,6 +26,7 @@ import { ConversationError, ConversationManager } from "./conversations";
 import { DraftAssistant } from "./draft-assistant";
 import { EngineOptionUnsupported } from "./engines/EngineOptions";
 import { EngineRegistry } from "./engines/EngineRegistry";
+import { helloReply } from "./environment";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { forgeItems } from "./forge-items";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
@@ -37,15 +38,7 @@ import {
   threadPullRequests,
   updatePullRequest,
 } from "./pull-requests";
-import {
-  capabilities,
-  commandAllowed,
-  type ConnectionAccess,
-  daemonVersion,
-  environmentMachine,
-  RemoteGate,
-  remoteListenerConfig,
-} from "./remote";
+import { commandAllowed, type ConnectionAccess, RemoteGate, remoteListenerConfig } from "./remote";
 import { PromptRephraser } from "./rephrase";
 import { secretStoreBackend } from "./secrets";
 import {
@@ -273,6 +266,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     });
 
     const store = database;
+    const machineId = (yield* attempt(() => store.snapshot())).machine.id;
     const home = process.env.HOME;
     const projectsDirectory =
       home && (projectsDir === home || projectsDir.startsWith(home + sep))
@@ -468,28 +462,16 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           const command = request.command;
 
           if (command.type === "hello") {
-            if (command.protocolVersion !== protocolVersion) {
-              send({
-                id,
-                type: "error",
-                message: `This daemon speaks protocol ${protocolVersion}. Update the older side.`,
-              });
-
-              return;
-            }
-
-            connection.client = command.client;
-            const snapshot = yield* attempt(readSnapshot);
-            send({
-              id,
-              type: "hello",
-              protocolVersion,
-              daemonVersion,
-              environmentId: snapshot.machine.id,
-              machine: environmentMachine(snapshot.machine.id),
-              capabilities: capabilities(remote),
-              scopes: connection.scopes,
+            const compatible = compatibleProtocol(command.protocolVersion);
+            log.info({
+              action: "Chef client said hello",
+              client: command.client.kind,
+              clientVersion: command.client.version,
+              compatible,
             });
+
+            if (compatible) connection.client = command.client;
+            send(helloReply(id, machineId, remote, connection.scopes, process.env));
 
             return;
           }

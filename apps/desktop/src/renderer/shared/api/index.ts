@@ -28,6 +28,7 @@ import {
   decodeResponse,
   Snapshot,
   type Command,
+  type DaemonEnvironment,
   type AgentAccountLoginCommand,
   type CreateProjectCommand,
   type GenerateCommitMessageCommand,
@@ -49,7 +50,12 @@ import { Schema } from "effect";
 
 export { DesktopStateContext, useDesktopState, type DesktopView } from "./state";
 
-export type ConnectionState = { connected: boolean };
+export type ConnectionState = {
+  connected: boolean;
+  environment: DaemonEnvironment | null;
+  daemonOutdated: boolean;
+  incompatible: string | null;
+};
 
 export class RequestError extends Error {
   constructor(
@@ -67,6 +73,7 @@ declare global {
       platform: NodeJS.Platform;
       request(command: Command): Promise<Reply>;
       chooseDirectory(): Promise<string | null>;
+      connectionState(): Promise<ConnectionState>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
       onConversationEvent(listener: (event: ConversationEvent) => void): () => void;

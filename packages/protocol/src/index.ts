@@ -498,7 +498,7 @@ export type ClientKind = typeof ClientKind.Type;
 
 export const HelloCommand = Schema.Struct({
   type: Schema.Literal("hello"),
-  protocolVersion: Schema.Int.check(Schema.isGreaterThan(0)),
+  protocolVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   client: Schema.Struct({
     kind: ClientKind,
     version: Schema.String.check(Schema.isMaxLength(64)),
@@ -737,17 +737,24 @@ export const RequestField = Schema.Literals([
 
 export type RequestField = typeof RequestField.Type;
 
+export const HelloReply = Schema.Struct({
+  id: Schema.String,
+  type: Schema.Literal("hello"),
+  protocolVersion: Schema.Int,
+  daemonVersion: Schema.String,
+  environmentId: Schema.String,
+  machine: EnvironmentMachine,
+  capabilities: Capabilities,
+  managed: Schema.Boolean,
+  scopes: Schema.Array(CommandScope),
+});
+
+export type HelloReply = typeof HelloReply.Type;
+
+export type DaemonEnvironment = Omit<HelloReply, "id" | "type">;
+
 export const Response = Schema.Union([
-  Schema.Struct({
-    id: Schema.String,
-    type: Schema.Literal("hello"),
-    protocolVersion: Schema.Int,
-    daemonVersion: Schema.String,
-    environmentId: Schema.String,
-    machine: EnvironmentMachine,
-    capabilities: Capabilities,
-    scopes: Schema.Array(CommandScope),
-  }),
+  HelloReply,
   Schema.Struct({ id: Schema.String, type: Schema.Literal("snapshot"), snapshot: Snapshot }),
   Schema.Struct({
     id: Schema.String,
@@ -947,3 +954,9 @@ export type Reply = Exclude<
 export const decodeRequest = Schema.decodeUnknownSync(Request);
 export const decodeResponse = Schema.decodeUnknownSync(Response);
 export const decodeCommand = Schema.decodeUnknownSync(Command);
+
+export const decodeHelloVersion = Schema.decodeUnknownOption(
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("hello"), protocolVersion: Schema.Int }),
+);
+
+export const compatibleProtocol = (version: number): boolean => version === protocolVersion;

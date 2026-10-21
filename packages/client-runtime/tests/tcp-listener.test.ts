@@ -35,6 +35,7 @@ function waitFor(state: TransportState, connection: EnvironmentConnection): Prom
 
 function rawSocket(
   headers: Record<string, string>,
+  commands: ReadonlyArray<unknown> = [{ type: "snapshot" }],
 ): Promise<{ opened: boolean; replies: string[] }> {
   const { promise, resolve: done } = Promise.withResolvers<{
     opened: boolean;
@@ -46,12 +47,15 @@ function rawSocket(
   let opened = false;
   socket.on("open", () => {
     opened = true;
-    socket.send(JSON.stringify({ id: "1", command: { type: "snapshot" } }));
+    commands.forEach((command, index) =>
+      socket.send(JSON.stringify({ id: String(index + 1), command })),
+    );
   });
 
   socket.on("message", (data) => {
     replies.push(String(data));
-    socket.close();
+
+    if (replies.length === commands.length) socket.close();
   });
 
   socket.on("error", () => undefined);
@@ -159,6 +163,22 @@ test("a TCP client must send hello before anything else", async () => {
   expect(opened).toBe(true);
   expect(JSON.parse(replies[0] ?? "{}")).toMatchObject({ type: "error", id: "1" });
   expect(replies[0]).toContain("hello");
+});
+
+test("an incompatible hello gets the daemon's version but no access", async () => {
+  const { replies } = await rawSocket({ Authorization: `Bearer ${token}` }, [
+    { type: "hello", protocolVersion: 99, client: { kind: "cli", version: "test" } },
+    { type: "snapshot" },
+  ]);
+
+  expect(JSON.parse(replies[0] ?? "{}")).toMatchObject({
+    id: "1",
+    type: "hello",
+    protocolVersion: 1,
+  });
+
+  expect(JSON.parse(replies[1] ?? "{}")).toMatchObject({ id: "2", type: "error" });
+  expect(replies[1]).toContain("hello");
 });
 
 test("a ticket works once", async () => {

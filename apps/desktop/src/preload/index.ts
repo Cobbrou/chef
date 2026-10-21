@@ -1,8 +1,13 @@
 import type { AgentAccountLogin, ConversationEvent, TerminalEvent } from "@chef/domain";
-import type { Command, Reply, Snapshot } from "@chef/protocol";
+import type { Command, DaemonEnvironment, Reply, Snapshot } from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
-type ConnectionState = { connected: boolean };
+type ConnectionState = {
+  connected: boolean;
+  environment: DaemonEnvironment | null;
+  daemonOutdated: boolean;
+  incompatible: string | null;
+};
 
 function watchZoom(): void {
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
@@ -21,6 +26,7 @@ contextBridge.exposeInMainWorld("chef", {
   platform: process.platform,
   request: (command: Command): Promise<Reply> => ipcRenderer.invoke("chef:command", command),
   chooseDirectory: (): Promise<string | null> => ipcRenderer.invoke("chef:choose-directory"),
+  connectionState: (): Promise<ConnectionState> => ipcRenderer.invoke("chef:connection-state"),
   onSnapshotChange: (listener: (snapshot: Snapshot) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: Snapshot) => listener(snapshot);
     ipcRenderer.on("chef:snapshot-changed", handler);

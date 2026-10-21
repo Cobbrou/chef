@@ -1,18 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { hostname } from "node:os";
 
 import {
   allCommandScopes,
   CommandScope,
-  type Capabilities,
   type ClientKind,
   type Command,
   commandScopes,
 } from "@chef/protocol";
 import { Option, Schema } from "effect";
-
-export const daemonVersion = "0.0.0";
 
 export const minimumTokenLength = 32;
 
@@ -198,20 +194,4 @@ export class RemoteGate {
 
 export function commandAllowed(access: ConnectionAccess, command: Command): boolean {
   return access.scopes.includes("admin") || access.scopes.includes(commandScopes[command.type]);
-}
-
-export function capabilities(remote: RemoteListenerConfig | null): Capabilities {
-  return {
-    hello: true,
-    "command-scopes": true,
-    "tcp-listener": remote !== null,
-    "ws-ticket": remote !== null,
-    subscriptions: false,
-    "activity-feed": false,
-    pairing: false,
-  };
-}
-
-export function environmentMachine(machineId: string) {
-  return { id: machineId, name: hostname(), platform: process.platform };
 }

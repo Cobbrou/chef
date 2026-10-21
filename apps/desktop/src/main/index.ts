@@ -5,11 +5,20 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
 
-import { Command, decodeCommand, decodeResponse, type Reply, type Request } from "@chef/protocol";
+import {
+  Command,
+  type DaemonEnvironment,
+  decodeCommand,
+  decodeResponse,
+  protocolVersion,
+  type Reply,
+  type Request,
+} from "@chef/protocol";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
+import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
 
 const pending = new Map<
   string,
@@ -22,6 +31,8 @@ const pending = new Map<
 
 let socket: WebSocket | undefined;
 let connecting: Promise<WebSocket> | undefined;
+let environment: DaemonEnvironment | null = null;
+let incompatible: string | null = null;
 
 function dataDirectory(): string {
   if (process.env.CHEF_DATA_DIR) return process.env.CHEF_DATA_DIR;
@@ -33,8 +44,21 @@ function dataDirectory(): string {
 
 if (!app.isPackaged) app.setPath("userData", path.join(dataDirectory(), "electron"));
 
-function connectionState(): { connected: boolean } {
-  return { connected: socket?.readyState === WebSocket.OPEN };
+type ConnectionState = {
+  connected: boolean;
+  environment: DaemonEnvironment | null;
+  daemonOutdated: boolean;
+  incompatible: string | null;
+};
+
+function connectionState(): ConnectionState {
+  return {
+    connected: socket?.readyState === WebSocket.OPEN,
+    environment,
+    daemonOutdated:
+      environment !== null && daemonOutdated(environment.daemonVersion, app.getVersion()),
+    incompatible,
+  };
 }
 
 function publishConnectionState(): void {
@@ -65,27 +89,80 @@ function connectOnce(): Promise<WebSocket> {
     handshakeTimeout: 1500,
   });
 
-  let opened = false;
-  client.once("open", () => {
-    opened = true;
+  const helloId = randomUUID();
+  let settled = false;
+  const helloTimer = setTimeout(() => {
+    fail(new Error("The local service didn't answer hello"));
+    client.terminate();
+  }, 5000);
+
+  const fail = (reason: Error) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(helloTimer);
+    reject(reason);
+  };
+
+  const greeted = (data: string) => {
+    const outcome = helloOutcome(data);
+    settled = true;
+    clearTimeout(helloTimer);
+
+    if (outcome.kind === "incompatible") {
+      incompatible = outcome.message;
+      environment = null;
+      publishConnectionState();
+      reject(new IncompatibleDaemon(outcome.message));
+      client.close();
+
+      return;
+    }
+
+    environment = outcome.environment;
+    incompatible = null;
     socket = client;
+
+    if (connectionState().daemonOutdated)
+      console.warn(
+        `Chef's local service (${environment?.daemonVersion}) is older than the app (${app.getVersion()}).`,
+      );
+
     publishConnectionState();
     resolve(client);
+  };
+
+  client.once("open", () => {
+    const hello: Request = {
+      id: helloId,
+      command: {
+        type: "hello",
+        protocolVersion,
+        client: { kind: "desktop", version: app.getVersion() },
+      },
+    };
+
+    client.send(JSON.stringify(hello));
   });
 
-  client.on("error", (error: Error) => {
-    if (!opened) reject(error);
-  });
+  client.on("error", fail);
 
   client.on("close", () => {
-    if (!opened) reject(new Error("Local service unavailable"));
+    if (!settled) fail(new Error("Local service unavailable"));
     else if (socket === client) disconnect(new Error("Connection to the local service lost"));
   });
 
   client.on("message", (data, isBinary) => {
     try {
       if (isBinary) throw new Error("Unexpected binary response");
-      const response = decodeResponse(JSON.parse(data.toString()));
+      const message: unknown = JSON.parse(data.toString());
+
+      if (!settled && Object(message).id === helloId) {
+        greeted(data.toString());
+
+        return;
+      }
+
+      const response = decodeResponse(message);
 
       if (response.type === "snapshot-changed") {
         for (const window of BrowserWindow.getAllWindows()) {
@@ -132,7 +209,8 @@ function connectOnce(): Promise<WebSocket> {
       pending.delete(response.id);
       clearTimeout(request.timer);
       request.resolve(response);
-    } catch {
+    } catch (error) {
+      fail(error instanceof Error ? error : new Error("Unreadable reply from the local service"));
       client.terminate();
     }
   });
@@ -205,7 +283,8 @@ async function ensureConnected(): Promise<WebSocket> {
 
       try {
         return await connectOnce();
-      } catch {
+      } catch (error) {
+        if (error instanceof IncompatibleDaemon) throw error;
         await startDaemon();
         const deadline = Date.now() + 8000;
         let lastError: unknown;
@@ -214,6 +293,7 @@ async function ensureConnected(): Promise<WebSocket> {
           try {
             return await connectOnce();
           } catch (error) {
+            if (error instanceof IncompatibleDaemon) throw error;
             lastError = error;
             await new Promise<void>((resolve) => setTimeout(resolve, 150));
           }
@@ -346,6 +426,8 @@ ipcMain.handle("chef:command", (_event, command: typeof Command.Encoded) =>
 );
 
 let lastChosenParent: string | undefined;
+
+ipcMain.handle("chef:connection-state", () => connectionState());
 
 ipcMain.handle("chef:choose-directory", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);
