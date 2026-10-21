@@ -2,13 +2,15 @@ import type { HarnessId } from "@chef/domain";
 import { Effect } from "effect";
 
 import { claudeCodeDriver } from "./claude/ClaudeCodeDriver";
+import { codexDriver } from "./codex/CodexDriver";
 import { EngineUnavailable, type EngineDriver, type EngineKind } from "./Engine";
+import { openCodeDriver } from "./opencode/OpenCodeDriver";
 import { piDriver } from "./pi/PiDriver";
 
 const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
   claude: "claude-code",
-  codex: null,
-  opencode: null,
+  codex: "codex",
+  opencode: "opencode",
   amp: null,
   pi: "pi",
   omp: null,
@@ -17,6 +19,8 @@ const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
 
 const drivers: Readonly<Record<EngineKind, EngineDriver>> = {
   "claude-code": claudeCodeDriver,
+  codex: codexDriver,
+  opencode: openCodeDriver,
   pi: piDriver,
 };
 

@@ -86,7 +86,14 @@ export const HarnessId = Schema.Literals([
 
 export type HarnessId = typeof HarnessId.Type;
 
-export const AgentHarnessId = Schema.Literals(["claude", "codex", "pi", "omp", "opencode-acp"]);
+export const AgentHarnessId = Schema.Literals([
+  "claude",
+  "codex",
+  "opencode",
+  "pi",
+  "omp",
+  "opencode-acp",
+]);
 
 export type AgentHarnessId = typeof AgentHarnessId.Type;
 

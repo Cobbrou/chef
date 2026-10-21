@@ -22,7 +22,7 @@ import type { EngineOptionUnsupported } from "./EngineOptions";
 
 export type { EngineCapabilities };
 
-export type EngineKind = "claude-code" | "pi";
+export type EngineKind = "claude-code" | "codex" | "opencode" | "pi";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
@@ -77,6 +77,9 @@ export type EngineEvent =
 
 export class EngineUnavailable extends Data.TaggedError("EngineUnavailable")<{
   readonly message: string;
+  readonly reason?: "unsupported-api";
+  readonly found?: string;
+  readonly supported?: string;
 }> {}
 
 export class EngineProtocolError extends Data.TaggedError("EngineProtocolError")<{
@@ -122,9 +125,16 @@ export interface TurnInput {
   readonly images?: ReadonlyArray<AgentImage>;
 }
 
+export interface EngineRunOptions {
+  readonly model: AgentRequest["model"];
+  readonly effort: AgentRequest["effort"];
+}
+
 export interface EngineSession {
   readonly events: Stream.Stream<EngineEvent, EngineError>;
   readonly startTurn: (input: TurnInput) => Effect.Effect<void, EngineProtocolError>;
+  readonly steer?: (input: TurnInput) => Effect.Effect<void, EngineError>;
+  readonly setOptions?: (options: EngineRunOptions) => Effect.Effect<void, EngineError>;
   readonly interrupt: (reason?: AbortSignal["reason"]) => Effect.Effect<void>;
   readonly respond: (
     requestId: EngineRequestId,
