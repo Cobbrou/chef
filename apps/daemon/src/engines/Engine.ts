@@ -20,7 +20,7 @@ import type { DetectedEngine } from "./EngineDetect";
 
 export type { EngineCapabilities };
 
-export type EngineKind = "claude-code" | "opencode";
+export type EngineKind = "claude-code" | "codex" | "opencode";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
@@ -96,9 +96,16 @@ export interface TurnInput {
   readonly images?: ReadonlyArray<AgentImage>;
 }
 
+export interface EngineRunOptions {
+  readonly model: AgentRequest["model"];
+  readonly effort: AgentRequest["effort"];
+}
+
 export interface EngineSession {
   readonly events: Stream.Stream<EngineEvent, EngineError>;
   readonly startTurn: (input: TurnInput) => Effect.Effect<void, EngineProtocolError>;
+  readonly steer?: (input: TurnInput) => Effect.Effect<void, EngineProtocolError>;
+  readonly setOptions?: (options: EngineRunOptions) => Effect.Effect<void>;
   readonly interrupt: (reason?: AbortSignal["reason"]) => Effect.Effect<void>;
   readonly respond: (
     requestId: EngineRequestId,

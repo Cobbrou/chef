@@ -1,0 +1,2826 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chef mobile, RFC 0003 mockups</title>
+    <!--
+  Static mockups for RFC 0003 (apps/mobile). Not production code.
+  Tokens come from packages/ui/src/styles/globals.css (.dark) and apps/mobile/src/lib/theme.ts (POC):
+  every value maps to a React Native StyleSheet value (no blur, no gradient, no CSS-only effect).
+  Font: Outfit (the desktop's --font-sans). Mono only for paths, commands and diffs.
+  Icons: Lucide (same set as the desktop, lucide-react), inlined below as SVG nodes.
+  Frame: iPhone 16 Pro, 402 x 874 pt, safe areas 62 top / 34 bottom.
+  Render: node render.mjs (Playwright + Chromium, deviceScaleFactor 2).
+-->
+    <style>
+      :root {
+        --bg: #0a0a0a;
+        --surface: #171717;
+        --raised: #262626;
+        --hover: #1f1f1f;
+        --line: rgba(255, 255, 255, 0.1);
+        --line-soft: rgba(255, 255, 255, 0.07);
+        --input: rgba(255, 255, 255, 0.15);
+        --fg: #fafafa;
+        --muted: #a1a1a1;
+        --faint: #808080;
+        --primary: #615fff;
+        --primary-fg: #eef2ff;
+        --amber: #ffb900;
+        --amber-ink: #ffd166;
+        --amber-tint: rgba(255, 185, 0, 0.11);
+        --green: #00d492;
+        --red: #ff6467;
+        --sky: #00bcff;
+        --font: "Outfit Variable", "Outfit", system-ui, sans-serif;
+        --mono: "JetBrains Mono", "SF Mono", "DM Mono", ui-monospace, monospace;
+        --r-sm: 6px;
+        --r-md: 8px;
+        --r-lg: 10px;
+        --r-xl: 14px;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html {
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        font-family: var(--font);
+        background: #e7e7e5;
+        color: #111;
+        padding: 48px;
+      }
+      .board {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 56px 40px;
+        align-items: flex-start;
+        width: max-content;
+      }
+      .board.row {
+        flex-wrap: nowrap;
+      }
+      .shot {
+        display: inline-flex;
+        width: max-content;
+        vertical-align: top;
+        flex-direction: column;
+        gap: 16px;
+        padding: 24px;
+        background: #e7e7e5;
+      }
+      .shot .phones {
+        display: flex;
+        gap: 32px;
+        align-items: flex-start;
+      }
+      .cap {
+        width: 426px;
+        font: 400 15px/1.4 var(--font);
+        color: #3a3a3a;
+      }
+      .cap b {
+        font-weight: 600;
+        color: #111;
+      }
+      .bare .shot > .cap {
+        display: none;
+      }
+      .board-title {
+        font: 600 28px/1.1 var(--font);
+        letter-spacing: -0.02em;
+        color: #111;
+        margin-bottom: 6px;
+      }
+      .board-sub {
+        font: 400 16px/1.45 var(--font);
+        color: #4a4a4a;
+        max-width: 900px;
+        margin-bottom: 36px;
+      }
+
+      /* ---------- device ---------- */
+      .device {
+        width: 426px;
+        height: 898px;
+        border-radius: 68px;
+        background: #1c1c1e;
+        padding: 12px;
+        flex: none;
+        box-shadow:
+          inset 0 0 0 1.5px #3a3a3c,
+          0 24px 48px -16px rgba(0, 0, 0, 0.35);
+      }
+      .screen {
+        position: relative;
+        width: 402px;
+        height: 874px;
+        border-radius: 56px;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--font);
+      }
+      .island {
+        position: absolute;
+        top: 11px;
+        left: 138px;
+        width: 126px;
+        height: 37px;
+        border-radius: 20px;
+        background: #000;
+        z-index: 60;
+      }
+      .sb {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 54px;
+        z-index: 55;
+        pointer-events: none;
+      }
+      .sb .tm {
+        position: absolute;
+        left: 0;
+        width: 138px;
+        top: 16px;
+        text-align: center;
+        font: 600 17px/22px var(--font);
+        letter-spacing: -0.01em;
+      }
+      .sb .ic {
+        position: absolute;
+        right: 0;
+        width: 138px;
+        top: 20px;
+        display: flex;
+        justify-content: center;
+        gap: 6px;
+        align-items: center;
+      }
+      .home {
+        position: absolute;
+        bottom: 8px;
+        left: 131px;
+        width: 140px;
+        height: 5px;
+        border-radius: 3px;
+        background: #fff;
+        z-index: 60;
+      }
+      .body {
+        position: absolute;
+        inset: 0;
+        padding-top: 62px;
+      }
+
+      /* ---------- primitives ---------- */
+      svg.i {
+        display: block;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .nav {
+        height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 6px;
+      }
+      .nav .grp {
+        display: flex;
+        align-items: center;
+      }
+      .ibtn {
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        color: var(--fg);
+        border-radius: 22px;
+      }
+      .ibtn.fill {
+        position: relative;
+      }
+      .ibtn.fill::before {
+        content: "";
+        position: absolute;
+        inset: 4px;
+        border-radius: 18px;
+        background: var(--raised);
+      }
+      .ibtn.fill svg {
+        position: relative;
+      }
+      .ibtn.pri::before {
+        background: var(--primary);
+      }
+      .back {
+        display: flex;
+        align-items: center;
+        gap: 0;
+        height: 44px;
+        padding-right: 10px;
+        font: 400 17px var(--font);
+        color: var(--fg);
+      }
+      .ltitle {
+        font: 600 32px/38px var(--font);
+        letter-spacing: -0.025em;
+        padding: 2px 20px 0;
+      }
+      .tophead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px 0 0;
+      }
+      .sub {
+        font: 400 14px/20px var(--font);
+        color: var(--muted);
+        padding: 2px 20px 0;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .mono {
+        font-family: var(--mono);
+        font-size: 0.86em;
+        letter-spacing: -0.01em;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: none;
+        display: inline-block;
+      }
+      .dot.on {
+        background: var(--green);
+      }
+      .dot.off {
+        box-shadow: inset 0 0 0 1.5px var(--faint);
+      }
+      .dot.warn {
+        background: var(--amber);
+      }
+      .dot.bad {
+        background: var(--red);
+      }
+      .add {
+        color: var(--green);
+      }
+      .del {
+        color: var(--red);
+      }
+      .btn {
+        height: 50px;
+        border-radius: var(--r-lg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font: 600 16px var(--font);
+        background: var(--raised);
+        color: var(--fg);
+        border: 1px solid var(--line);
+      }
+      .btn.pri {
+        background: var(--primary);
+        color: var(--primary-fg);
+        border-color: transparent;
+      }
+      .btn.ghost {
+        background: transparent;
+        border-color: var(--input);
+      }
+      .btn.danger {
+        background: transparent;
+        border-color: var(--input);
+        color: var(--red);
+      }
+      .btn.sm {
+        height: 36px;
+        font-size: 14px;
+        padding: 0 14px;
+        border-radius: var(--r-md);
+      }
+
+      /* chips */
+      .chips {
+        display: flex;
+        gap: 8px;
+        padding: 14px 20px 4px;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .chip {
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font: 500 14px var(--font);
+        color: var(--fg);
+        flex: none;
+      }
+      .chip .c {
+        color: var(--faint);
+        font-weight: 500;
+      }
+      .chip.on {
+        background: var(--fg);
+        color: #0a0a0a;
+        border-color: transparent;
+      }
+      .chip.on .c {
+        color: #5a5a5a;
+      }
+      .chip.dim {
+        color: var(--muted);
+      }
+
+      /* section header + rows */
+      .sh {
+        display: flex;
+        align-items: baseline;
+        gap: 7px;
+        padding: 18px 20px 2px;
+        font: 600 15px/20px var(--font);
+        letter-spacing: -0.005em;
+      }
+      .sh .n {
+        color: var(--faint);
+        font-weight: 500;
+      }
+      .sh .r {
+        margin-left: auto;
+        font-weight: 400;
+        font-size: 13px;
+        color: var(--faint);
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 20px 1fr auto;
+        column-gap: 12px;
+        padding: 12px 20px 13px;
+        position: relative;
+      }
+      .row + .row::before {
+        content: "";
+        position: absolute;
+        left: 52px;
+        right: 0;
+        top: 0;
+        height: 1px;
+        background: var(--line-soft);
+      }
+      .row .lead {
+        grid-row: 1 / span 3;
+        padding-top: 2px;
+        display: flex;
+        justify-content: center;
+      }
+      .row .t {
+        font: 500 16px/22px var(--font);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        letter-spacing: -0.005em;
+      }
+      .row .tm {
+        font: 400 13px/22px var(--font);
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+        padding-left: 8px;
+      }
+      .row .meta {
+        grid-column: 2/4;
+        font: 400 14px/20px var(--font);
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .row .meta .s {
+        color: #4d4d4d;
+      }
+      .row .ln3 {
+        grid-column: 2/4;
+        margin-top: 6px;
+        font: 400 13px/18px var(--font);
+        color: var(--muted);
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .row.cached .t,
+      .row.cached .meta {
+        color: var(--faint);
+      }
+      .ask {
+        grid-column: 2/4;
+        margin-top: 8px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: var(--r-md);
+        background: var(--amber-tint);
+        color: var(--amber-ink);
+        font: 500 13px/18px var(--font);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .ask code {
+        font-family: var(--mono);
+        font-size: 12.5px;
+        color: var(--fg);
+        font-weight: 400;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 999px;
+        background: var(--raised);
+        font: 500 12px var(--font);
+        color: var(--muted);
+      }
+      .pill.ok {
+        background: rgba(0, 212, 146, 0.12);
+        color: #5ee5b4;
+      }
+      .pill.bad {
+        background: rgba(255, 100, 103, 0.13);
+        color: #ff9a9c;
+      }
+      .pill.warn {
+        background: var(--amber-tint);
+        color: var(--amber-ink);
+      }
+
+      /* dot-matrix loader (desktop: components/ui/dotmatrix) */
+      .dmx {
+        display: grid;
+        grid-template-columns: repeat(3, 4px);
+        grid-auto-rows: 4px;
+        gap: 2px;
+        color: var(--sky);
+      }
+      .dmx i {
+        display: block;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: 0.22;
+      }
+      .dmx i:nth-child(1),
+      .dmx i:nth-child(5),
+      .dmx i:nth-child(9) {
+        opacity: 1;
+      }
+      .dmx i:nth-child(2),
+      .dmx i:nth-child(4) {
+        opacity: 0.5;
+      }
+
+      .sk {
+        display: inline-block;
+        height: 14px;
+        border-radius: 4px;
+        background: #1f1f1f;
+        vertical-align: middle;
+      }
+      /* tab bar */
+      .tabbar {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 84px;
+        background: var(--bg);
+        border-top: 1px solid var(--line-soft);
+        display: flex;
+        padding: 6px 10px 0;
+        z-index: 40;
+      }
+      .tab {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        font: 500 11px/13px var(--font);
+        color: var(--faint);
+        position: relative;
+        height: 49px;
+        justify-content: center;
+      }
+      .tab.on {
+        color: var(--fg);
+      }
+      .badge {
+        position: absolute;
+        top: 2px;
+        left: calc(50% + 6px);
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 9px;
+        background: var(--amber);
+        color: #1a1300;
+        font: 700 11px/18px var(--font);
+        text-align: center;
+        box-shadow: 0 0 0 2px var(--bg);
+      }
+
+      /* thread header */
+      .th-title {
+        font: 600 21px/26px var(--font);
+        letter-spacing: -0.015em;
+        padding: 2px 20px 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .th-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 20px 0;
+        font: 400 13px/18px var(--font);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .th-meta .s {
+        color: #4d4d4d;
+      }
+      .seg {
+        margin: 14px 20px 0;
+        display: flex;
+        padding: 3px;
+        border-radius: var(--r-lg);
+        background: var(--raised);
+        height: 40px;
+      }
+      .seg div {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border-radius: 7px;
+        font: 500 14px var(--font);
+        color: var(--muted);
+        border: 1px solid transparent;
+      }
+      .seg div.on {
+        background: #363636;
+        color: var(--fg);
+        border-color: var(--input);
+      }
+      .seg .add,
+      .seg .del {
+        font-size: 12.5px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* transcript */
+      .tx {
+        padding: 18px 20px 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .ub {
+        align-self: flex-end;
+        max-width: 300px;
+        background: var(--raised);
+        border-radius: 18px 18px 6px 18px;
+        padding: 10px 14px;
+        font: 400 15.5px/22px var(--font);
+      }
+      .am {
+        font: 400 15.5px/23px var(--font);
+        color: var(--fg);
+      }
+      .am code,
+      .ub code {
+        font-family: var(--mono);
+        font-size: 13px;
+        background: var(--raised);
+        border-radius: 4px;
+        padding: 1px 4px;
+      }
+      .cursor {
+        display: inline-block;
+        width: 8px;
+        height: 17px;
+        background: var(--fg);
+        vertical-align: -3px;
+        margin-left: 2px;
+        border-radius: 1px;
+      }
+      .fold {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 28px;
+        font: 400 14px var(--font);
+        color: var(--muted);
+      }
+      .tools {
+        display: flex;
+        flex-direction: column;
+      }
+      .tool {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 28px;
+        font: 400 12.5px var(--mono);
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .tool b {
+        color: var(--fg);
+        font-weight: 500;
+      }
+      .tool .d {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--green);
+        flex: none;
+      }
+      .tool .x {
+        margin-left: auto;
+        font-family: var(--font);
+        font-size: 12.5px;
+        color: var(--faint);
+      }
+      .runbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font: 400 13px/18px var(--font);
+        color: var(--muted);
+        padding-top: 2px;
+      }
+      .runbar .s {
+        color: #4d4d4d;
+      }
+
+      /* composer (floats: one real shadow) */
+      .composer {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 40px;
+        background: var(--surface);
+        border: 1px solid var(--input);
+        border-radius: 24px;
+        padding: 12px 6px 4px 16px;
+        z-index: 30;
+        box-shadow: 0 -12px 32px 8px rgba(10, 10, 10, 0.95);
+      }
+      .composer .ph {
+        font: 400 16px/22px var(--font);
+        color: var(--faint);
+        min-height: 22px;
+        padding-right: 10px;
+      }
+      .composer .val {
+        font: 400 16px/22px var(--font);
+        color: var(--fg);
+        padding-right: 10px;
+      }
+      .composer .bar {
+        display: flex;
+        align-items: center;
+        margin-top: 4px;
+        margin-left: -10px;
+      }
+      .composer .bar .sp {
+        flex: 1;
+      }
+      .composer .ibtn {
+        color: var(--muted);
+      }
+      .stop {
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: var(--fg);
+        display: grid;
+        place-items: center;
+        margin: 4px;
+      }
+      .send {
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: var(--primary);
+        color: var(--primary-fg);
+        display: grid;
+        place-items: center;
+        margin: 4px;
+      }
+      .mention {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 24px;
+        padding: 0 7px;
+        border-radius: 6px;
+        background: rgba(97, 95, 255, 0.18);
+        color: #c7c8ff;
+        font: 400 13px var(--mono);
+        vertical-align: 1px;
+      }
+
+      /* diff */
+      .files {
+        margin-top: 14px;
+      }
+      .frow {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 44px;
+        padding: 0 20px;
+        font: 400 14px var(--font);
+        position: relative;
+      }
+      .frow + .frow::before {
+        content: "";
+        position: absolute;
+        left: 46px;
+        right: 0;
+        top: 0;
+        height: 1px;
+        background: var(--line-soft);
+      }
+      .frow .st {
+        width: 16px;
+        font: 600 12px var(--mono);
+        text-align: center;
+      }
+      .frow .p {
+        flex: 1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-family: var(--mono);
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .frow .p b {
+        color: var(--fg);
+        font-weight: 500;
+      }
+      .frow .n {
+        font: 500 13px var(--font);
+        font-variant-numeric: tabular-nums;
+        display: flex;
+        gap: 8px;
+      }
+      .frow.on {
+        background: #141414;
+      }
+      .frow.on::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 8px;
+        bottom: 8px;
+        width: 3px;
+        border-radius: 0 2px 2px 0;
+        background: var(--fg);
+      }
+      .dhead {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 44px;
+        padding: 0 8px 0 20px;
+        margin-top: 10px;
+        background: var(--surface);
+        border-top: 1px solid var(--line-soft);
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .dhead .p {
+        flex: 1;
+        font: 500 13px var(--mono);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .dhead .c {
+        font: 400 13px var(--font);
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+      }
+      .code {
+        font: 400 12px/22px var(--mono);
+        overflow: hidden;
+        padding-top: 2px;
+      }
+      .dl .cx {
+        white-space: pre;
+      }
+      .dl {
+        display: grid;
+        grid-template-columns: 44px 16px 1fr;
+        position: relative;
+      }
+      .dl .ln {
+        color: #5c5c5c;
+        text-align: right;
+        padding-right: 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      .dl .sg {
+        color: #5c5c5c;
+        text-align: center;
+      }
+      .dl .cx {
+        color: #d4d4d4;
+        overflow: hidden;
+      }
+      .dl.hk {
+        background: #111;
+        color: var(--faint);
+      }
+      .dl.hk .cx {
+        color: #7c8db5;
+      }
+      .dl.a {
+        background: rgba(0, 212, 146, 0.09);
+      }
+      .dl.a .sg,
+      .dl.a .ln {
+        color: #3fbf8f;
+      }
+      .dl.r {
+        background: rgba(255, 100, 103, 0.09);
+      }
+      .dl.r .sg,
+      .dl.r .ln {
+        color: #e06668;
+      }
+      .dl.sel {
+        background: rgba(97, 95, 255, 0.22);
+        box-shadow: inset 3px 0 0 var(--primary);
+      }
+      .dl.sel .ln,
+      .dl.sel .sg {
+        color: #c7c8ff;
+      }
+      .k {
+        color: #c792ea;
+      }
+      .s1 {
+        color: #c3e88d;
+      }
+      .f {
+        color: #82aaff;
+      }
+      .pn {
+        color: #89ddff;
+      }
+      .nm {
+        color: #f78c6c;
+      }
+
+      /* grouped list (iOS inset grouped, flat tone step) */
+      .gl {
+        margin: 8px 16px 0;
+        background: var(--surface);
+        border-radius: var(--r-xl);
+        overflow: hidden;
+      }
+      .gh {
+        padding: 16px 32px 2px;
+        font: 500 13px/18px var(--font);
+        color: var(--muted);
+      }
+      .gi {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 48px;
+        padding: 7px 14px 7px 16px;
+        position: relative;
+        font: 400 16px/21px var(--font);
+      }
+      .gi + .gi::before {
+        content: "";
+        position: absolute;
+        left: 16px;
+        right: 0;
+        top: 0;
+        height: 1px;
+        background: var(--line-soft);
+      }
+      .gi.ind + .gi.ind::before {
+        left: 48px;
+      }
+      .gi .l {
+        flex: 1;
+        min-width: 0;
+      }
+      .gi .l small {
+        display: block;
+        font: 400 13px/18px var(--font);
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .gi .v {
+        color: var(--muted);
+        font-size: 15px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+      }
+      .gi.dim {
+        color: var(--faint);
+      }
+      .radio {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 1.5px #5a5a5a;
+        flex: none;
+        display: grid;
+        place-items: center;
+      }
+      .radio.on {
+        background: var(--primary);
+        box-shadow: none;
+        color: #fff;
+      }
+      .effort {
+        display: flex;
+        padding: 3px;
+        border-radius: var(--r-lg);
+        background: var(--raised);
+        height: 36px;
+        margin: 2px 0 4px;
+      }
+      .effort div {
+        flex: 1;
+        display: grid;
+        place-items: center;
+        border-radius: 7px;
+        font: 500 12.5px var(--font);
+        color: var(--muted);
+        border: 1px solid transparent;
+      }
+      .effort div.on {
+        background: #363636;
+        color: var(--fg);
+        border-color: var(--input);
+      }
+
+      /* sheet */
+      .scrim {
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.62);
+        z-index: 20;
+      }
+      .sheet {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: var(--surface);
+        border-radius: 28px 28px 0 0;
+        z-index: 25;
+        padding: 0 20px 34px;
+        border-top: 1px solid var(--line);
+      }
+      .grab {
+        width: 36px;
+        height: 5px;
+        border-radius: 3px;
+        background: #4a4a4a;
+        margin: 8px auto 0;
+      }
+      .codeblock {
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: var(--r-lg);
+        padding: 12px 14px;
+        font: 400 13.5px/21px var(--mono);
+        color: var(--fg);
+        white-space: pre;
+        overflow: hidden;
+      }
+      .codeblock .pr {
+        color: var(--faint);
+      }
+      .facts {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        column-gap: 16px;
+        font: 400 14px/30px var(--font);
+      }
+      .facts dt {
+        color: var(--muted);
+      }
+      .facts dd {
+        color: var(--fg);
+        text-align: right;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* lock screen */
+      .lock {
+        background: #0e0f10;
+      }
+      .ntf {
+        margin: 0 10px 8px;
+        background: #232425;
+        border-radius: 22px;
+        padding: 12px 14px 13px;
+        display: grid;
+        grid-template-columns: 38px 1fr auto;
+        column-gap: 11px;
+      }
+      .ntf .ap {
+        width: 38px;
+        height: 38px;
+        border-radius: 9px;
+        background: #317f6f;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        grid-row: 1 / span 3;
+      }
+      .ntf .h {
+        font: 600 15px/20px var(--font);
+      }
+      .ntf .w {
+        font: 400 13px/20px var(--font);
+        color: #9a9a9a;
+      }
+      .ntf .b {
+        grid-column: 2/4;
+        font: 400 15px/20px var(--font);
+        color: #e8e8e8;
+      }
+      .ntf .su {
+        grid-column: 2/4;
+        font: 400 15px/20px var(--font);
+        color: #bdbdbd;
+      }
+      .lbtn {
+        position: absolute;
+        bottom: 46px;
+        width: 50px;
+        height: 50px;
+        border-radius: 25px;
+        background: #232425;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        z-index: 5;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ================= 1. Threads ================= -->
+    <div class="shot" id="s1">
+      <div class="device">
+        <div class="screen">
+          <div class="body">
+            <div class="tophead">
+              <div class="ltitle">Threads</div>
+              <div class="ibtn fill pri" style="color: var(--primary-fg)">
+                <i data-i="plus" data-s="20" data-w="2.25"></i>
+              </div>
+            </div>
+            <div class="sub num">2 of 3 environments online · synced 02:14</div>
+            <div class="chips">
+              <span class="chip on">All <span class="c num">9</span></span>
+              <span class="chip"><span class="dot on"></span>vps-holis</span>
+              <span class="chip"><span class="dot on"></span>mac-maison</span>
+              <span class="chip dim"><span class="dot off"></span>linux-boulot</span>
+            </div>
+
+            <div class="sh">Needs you <span class="n num">2</span></div>
+            <div class="row">
+              <div class="lead" style="color: var(--amber)">
+                <i data-i="shield-question-mark" data-s="18"></i>
+              </div>
+              <div class="t">Migrate daemon to Effect 4</div>
+              <div class="tm">2 min</div>
+              <div class="meta">
+                chef <span class="s">·</span> vps-holis <span class="s">·</span> Claude Code
+              </div>
+              <div class="ask">Allow Bash <code>bun install</code></div>
+            </div>
+            <div class="row">
+              <div class="lead" style="color: var(--amber)">
+                <i data-i="message-circle-question-mark" data-s="18"></i>
+              </div>
+              <div class="t">OpenCode engine adapter</div>
+              <div class="tm">14 min</div>
+              <div class="meta">
+                chef <span class="s">·</span> mac-maison <span class="s">·</span> OpenCode
+              </div>
+              <div class="ask">Which file should own engine paths?</div>
+            </div>
+
+            <div class="sh">Running <span class="n num">1</span></div>
+            <div class="row">
+              <div class="lead" style="padding-top: 5px">
+                <span class="dmx"
+                  ><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+                ></span>
+              </div>
+              <div class="t">CI: lint and typecheck on PRs</div>
+              <div class="tm num">1m 12s</div>
+              <div class="meta">
+                chef <span class="s">·</span> vps-holis <span class="s">·</span> Codex
+              </div>
+              <div class="ln3">
+                <span class="mono" style="color: var(--muted)"
+                  >Bash <span style="color: var(--fg)">bun run typecheck</span></span
+                >
+              </div>
+            </div>
+
+            <div class="sh">Finished while you were away <span class="n num">3</span></div>
+            <div class="row">
+              <div class="lead" style="color: var(--green)">
+                <i data-i="circle-check" data-s="18"></i>
+              </div>
+              <div class="t">Fix worktree fetch on stale base</div>
+              <div class="tm">1 h</div>
+              <div class="meta">
+                chef <span class="s">·</span> vps-holis <span class="s">·</span> Claude Code
+              </div>
+              <div class="ln3">
+                <span class="num"><span class="add">+84</span> <span class="del">−12</span></span
+                ><span class="pill ok"
+                  ><i data-i="git-pull-request" data-s="12" data-w="2"></i>#131 checks passed</span
+                >
+              </div>
+            </div>
+            <div class="row">
+              <div class="lead" style="color: var(--red)">
+                <i data-i="circle-x" data-s="18"></i>
+              </div>
+              <div class="t">Rename Machine in Environments UI</div>
+              <div class="tm">3 h</div>
+              <div class="meta">
+                chef <span class="s">·</span> mac-maison <span class="s">·</span> Codex
+              </div>
+              <div class="ln3">
+                <span class="pill bad">Run failed</span><span class="mono">bun test exited 1</span>
+              </div>
+            </div>
+            <div class="row cached">
+              <div class="lead" style="color: var(--faint)">
+                <i data-i="cloud-off" data-s="18"></i>
+              </div>
+              <div class="t">Spending page totals per env</div>
+              <div class="tm">9 h</div>
+              <div class="meta">
+                chef <span class="s">·</span> linux-boulot <span class="s">·</span> cached
+              </div>
+            </div>
+          </div>
+          <div class="tabbar">
+            <div class="tab on">
+              <i data-i="list" data-s="24" data-w="2"></i>Threads<span class="badge">2</span>
+            </div>
+            <div class="tab"><i data-i="server" data-s="24"></i>Environments</div>
+            <div class="tab"><i data-i="notebook-pen" data-s="24"></i>Drafts</div>
+            <div class="tab"><i data-i="settings" data-s="24"></i>Settings</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>1. Threads.</b> One inbox across every environment, sorted by what each Thread needs from
+        you.
+      </div>
+    </div>
+
+    <!-- ================= 2. Thread (live) ================= -->
+    <div class="shot" id="s2">
+      <div class="device">
+        <div class="screen">
+          <div class="body">
+            <div class="nav">
+              <div class="back"><i data-i="chevron-left" data-s="28" data-w="2"></i>Threads</div>
+              <div class="ibtn"><i data-i="ellipsis" data-s="22" data-w="2"></i></div>
+            </div>
+            <div class="th-title">CI: lint and typecheck on PRs</div>
+            <div class="th-meta">
+              <span class="dot on"></span>vps-holis <span class="s">·</span> Codex
+              <span class="s">·</span> gpt-5.5 <span class="s">·</span> high
+              <span class="s">·</span> <i data-i="git-branch" data-s="13"></i>worktree
+            </div>
+            <div class="seg">
+              <div class="on">Chat</div>
+              <div>Changes <span class="add">+42</span><span class="del">−6</span></div>
+              <div>PR</div>
+            </div>
+
+            <div class="tx">
+              <div class="ub">
+                Add a CI workflow that runs lint and typecheck on every PR, with Bun pinned to the
+                version in <code>package.json</code>.
+              </div>
+              <div class="fold"><i data-i="chevron-right" data-s="16"></i>Thought for 9s</div>
+              <div class="tools">
+                <div class="tool"><span class="d"></span><b>Read</b>package.json</div>
+                <div class="tool">
+                  <span class="d"></span><b>Read</b>.github/workflows/release.yml
+                </div>
+                <div class="tool">
+                  <span class="d"></span><b>Edit</b>.github/workflows/ci.yml<span class="x num"
+                    ><span class="add">+42</span> <span class="del">−6</span></span
+                  >
+                </div>
+                <div class="tool">
+                  <span class="d"></span><b>Bash</b>bun run lint<span class="x">passed</span>
+                </div>
+              </div>
+              <div class="am">
+                The workflow installs Bun from the <code>packageManager</code> field, caches
+                <code>~/.bun/install/cache</code>, then runs lint and typecheck as two parallel
+                jobs. Lint passes locally. Running typecheck now<span class="cursor"></span>
+              </div>
+              <div class="tools">
+                <div class="tool">
+                  <span class="dmx" style="transform: scale(0.75); margin: 0 -2px"
+                    ><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span
+                  ><b>Bash</b>bun run typecheck<span class="x num">14s</span>
+                </div>
+              </div>
+              <div class="runbar num">
+                Running <span class="s">·</span> 1m 12s <span class="s">·</span> $0.21
+              </div>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="ph">Send a follow-up</div>
+            <div class="bar">
+              <div class="ibtn"><i data-i="paperclip" data-s="20"></i></div>
+              <div class="ibtn"><i data-i="camera" data-s="20"></i></div>
+              <div class="sp"></div>
+              <div class="ibtn"><i data-i="mic" data-s="20"></i></div>
+              <div class="stop" title="Stop run">
+                <svg width="12" height="12" viewBox="0 0 12 12">
+                  <rect width="12" height="12" rx="2.5" fill="#0a0a0a" />
+                </svg>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>2. Thread, live.</b> Tools on one mono line each, the answer streaming, Stop in the
+        composer while a run is active.
+      </div>
+    </div>
+
+    <!-- ================= 3. Changes (diff review) ================= -->
+    <div class="shot" id="s3">
+      <div class="device">
+        <div class="screen">
+          <div class="body">
+            <div class="nav">
+              <div class="back"><i data-i="chevron-left" data-s="28" data-w="2"></i>Threads</div>
+              <div class="ibtn"><i data-i="ellipsis" data-s="22" data-w="2"></i></div>
+            </div>
+            <div class="th-title">Fix worktree fetch on stale base</div>
+            <div class="th-meta">
+              <span class="dot on"></span>vps-holis <span class="s">·</span> Claude Code
+              <span class="s">·</span> Opus 5.5 <span class="s">·</span> medium
+            </div>
+            <div class="seg">
+              <div>Chat</div>
+              <div class="on">Changes <span class="add">+84</span><span class="del">−12</span></div>
+              <div>PR #131</div>
+            </div>
+
+            <div class="files">
+              <div class="frow on">
+                <span class="st" style="color: var(--amber)">M</span
+                ><span class="p">apps/daemon/src/<b>threads.ts</b></span
+                ><span class="n"><span class="add">+61</span><span class="del">−9</span></span>
+              </div>
+              <div class="frow">
+                <span class="st" style="color: var(--amber)">M</span
+                ><span class="p">packages/database/src/<b>index.ts</b></span
+                ><span class="n"><span class="add">+19</span><span class="del">−3</span></span>
+              </div>
+              <div class="frow">
+                <span class="st" style="color: var(--green)">A</span
+                ><span class="p">apps/daemon/tests/<b>fetch.test.ts</b></span
+                ><span class="n"
+                  ><span class="add">+4</span
+                  ><span class="del" style="color: var(--faint)">0</span></span
+                >
+              </div>
+            </div>
+
+            <div class="dhead">
+              <span class="p">threads.ts</span><span class="c">1 of 3</span>
+              <div class="ibtn" style="width: 40px"><i data-i="chevron-up" data-s="18"></i></div>
+              <div class="ibtn" style="width: 40px"><i data-i="chevron-down" data-s="18"></i></div>
+            </div>
+            <div class="code">
+              <div class="dl hk">
+                <span class="ln"></span><span class="sg"></span
+                ><span class="cx">@@ -210,9 +210,17 @@ withWorktree</span>
+              </div>
+              <div class="dl">
+                <span class="ln">210</span><span class="sg"></span
+                ><span class="cx"
+                  ><span class="k">const</span> repository = <span class="k">yield</span>*
+                  Repositories.<span class="f">get</span>(id)</span
+                >
+              </div>
+              <div class="dl">
+                <span class="ln">211</span><span class="sg"></span
+                ><span class="cx"><span class="k">const</span> base = repository.baseBranch</span>
+              </div>
+              <div class="dl r">
+                <span class="ln">212</span><span class="sg">−</span
+                ><span class="cx"
+                  ><span class="k">yield</span>* git([<span class="s1">"worktree"</span>,
+                  <span class="s1">"add"</span>, path,
+                  <span class="s1">`refs/heads/${base}`</span>])</span
+                >
+              </div>
+              <div class="dl a">
+                <span class="ln">212</span><span class="sg">+</span
+                ><span class="cx"
+                  ><span class="k">if</span> (repository.fetchBeforeWorktree) {</span
+                >
+              </div>
+              <div class="dl a">
+                <span class="ln">213</span><span class="sg">+</span
+                ><span class="cx">
+                  <span class="k">yield</span>* git([<span class="s1">"fetch"</span>,
+                  <span class="s1">"origin"</span>, base], { timeoutMs:
+                  <span class="nm">30_000</span> })</span
+                >
+              </div>
+              <div class="dl a">
+                <span class="ln">214</span><span class="sg">+</span><span class="cx">}</span>
+              </div>
+              <div class="dl a sel">
+                <span class="ln">215</span><span class="sg">+</span
+                ><span class="cx"
+                  ><span class="k">const</span> ref = <span class="k">yield</span>*
+                  <span class="f">freshestRef</span>(base)</span
+                >
+              </div>
+              <div class="dl a">
+                <span class="ln">216</span><span class="sg">+</span
+                ><span class="cx"
+                  ><span class="k">yield</span>* git([<span class="s1">"worktree"</span>,
+                  <span class="s1">"add"</span>, path, ref])</span
+                >
+              </div>
+              <div class="dl">
+                <span class="ln">217</span><span class="sg"></span
+                ><span class="cx"><span class="k">return</span> { path, base, ref }</span>
+              </div>
+              <div class="dl">
+                <span class="ln">218</span><span class="sg"></span><span class="cx">})</span>
+              </div>
+              <div class="dl hk">
+                <span class="ln"></span><span class="sg"></span
+                ><span class="cx">@@ -248,4 +256,9 @@ freshestRef</span>
+              </div>
+              <div class="dl a">
+                <span class="ln">256</span><span class="sg">+</span
+                ><span class="cx"
+                  ><span class="k">const</span> <span class="f">freshestRef</span> = (base:
+                  <span class="k">string</span>) =></span
+                >
+              </div>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="val">
+              <span class="mention"
+                ><i data-i="at-sign" data-s="12" data-w="2"></i>threads.ts:215</span
+              >
+              Fall back to the local ref when the fetch times out, don't fail the worktree.
+            </div>
+            <div class="bar">
+              <div class="ibtn"><i data-i="paperclip" data-s="20"></i></div>
+              <div class="sp"></div>
+              <div class="send"><i data-i="arrow-up" data-s="18" data-w="2.25"></i></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>3. Changes.</b> Files, then the unified diff. A long-press on a line opens the composer
+        with an <span style="font-family: var(--mono); font-size: 13px">@file:line</span> mention:
+        the request is a plain prompt.
+      </div>
+    </div>
+
+    <!-- ================= 4. Approval sheet ================= -->
+    <div class="shot" id="s4">
+      <div class="device">
+        <div class="screen">
+          <div class="body">
+            <div class="nav">
+              <div class="back"><i data-i="chevron-left" data-s="28" data-w="2"></i>Threads</div>
+              <div class="ibtn"><i data-i="ellipsis" data-s="22" data-w="2"></i></div>
+            </div>
+            <div class="th-title">Migrate daemon to Effect 4</div>
+            <div class="th-meta">
+              <span class="dot on"></span>vps-holis <span class="s">·</span> Claude Code
+              <span class="s">·</span> Opus 5.5 <span class="s">·</span> high
+            </div>
+            <div class="seg">
+              <div class="on">Chat</div>
+              <div>Changes <span class="add">+318</span><span class="del">−274</span></div>
+              <div>PR</div>
+            </div>
+            <div class="tx">
+              <div class="ub">Bump effect to v4 in every workspace and fix the type errors.</div>
+              <div class="tools">
+                <div class="tool">
+                  <span class="d"></span><b>Edit</b>packages/protocol/package.json
+                </div>
+                <div class="tool">
+                  <span class="d"></span><b>Edit</b>packages/domain/package.json
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="scrim"></div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                margin-top: 18px;
+                font: 500 13px var(--font);
+                color: var(--amber-ink);
+              "
+            >
+              <i data-i="shield-question-mark" data-s="16"></i>Claude Code is waiting
+              <span style="color: var(--faint); font-weight: 400; margin-left: auto" class="num"
+                >2 min</span
+              >
+            </div>
+            <div style="font: 600 24px/30px var(--font); letter-spacing: -0.02em; margin-top: 8px">
+              Run a shell command?
+            </div>
+            <div style="font: 400 15px/21px var(--font); color: var(--muted); margin-top: 4px">
+              Reinstall dependencies to regenerate the lockfile after the Effect 4 bump.
+            </div>
+            <div class="codeblock" style="margin-top: 16px">
+              <span class="pr">$ </span>bun install
+              <span class="pr">cwd ~/.chef/worktrees/9f2c41/chef</span>
+            </div>
+            <dl class="facts" style="margin-top: 12px">
+              <dt>Tool</dt>
+              <dd>Bash</dd>
+              <dt>Writes outside the worktree</dt>
+              <dd>No</dd>
+              <dt>Network</dt>
+              <dd>Yes</dd>
+              <dt>Environment</dt>
+              <dd>vps-holis</dd>
+            </dl>
+            <div
+              style="display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; margin-top: 20px"
+            >
+              <div class="btn danger">Deny</div>
+              <div class="btn">
+                Always allow <span class="mono" style="font-weight: 500">bun install</span>
+              </div>
+            </div>
+            <div class="btn pri" style="margin-top: 10px">Allow once</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>4. Approval.</b> A sheet over the Thread, also opened straight from the notification. The
+        command reads first, the answer sits under the thumb.
+      </div>
+    </div>
+
+    <!-- ================= 5. New thread ================= -->
+    <div class="shot" id="s5">
+      <div class="device">
+        <div class="screen">
+          <div class="body" style="padding-top: 62px">
+            <div class="nav" style="padding: 0 8px 0 12px">
+              <div
+                style="
+                  font: 400 17px var(--font);
+                  color: var(--fg);
+                  height: 44px;
+                  display: flex;
+                  align-items: center;
+                  padding: 0 8px;
+                "
+              >
+                Cancel
+              </div>
+              <div style="font: 600 17px var(--font)">New thread</div>
+              <div style="height: 44px; display: flex; align-items: center">
+                <div class="btn pri sm" style="height: 34px; border-radius: 17px; padding: 0 16px">
+                  Start
+                </div>
+              </div>
+            </div>
+            <div
+              style="
+                margin: 10px 16px 0;
+                background: var(--surface);
+                border: 1px solid var(--input);
+                border-radius: var(--r-xl);
+                padding: 12px 14px 6px;
+              "
+            >
+              <div style="font: 400 16px/24px var(--font)">
+                Add tests for the reconnect backoff in
+                <span class="mention"
+                  ><i data-i="at-sign" data-s="12" data-w="2"></i
+                  >client-runtime/src/connection.ts</span
+                >
+                then open a draft PR.
+              </div>
+              <div style="display: flex; align-items: center; margin: 4px -10px 0">
+                <div class="ibtn" style="color: var(--muted)">
+                  <i data-i="paperclip" data-s="19"></i>
+                </div>
+                <div class="ibtn" style="color: var(--muted)">
+                  <i data-i="at-sign" data-s="19"></i>
+                </div>
+                <div style="flex: 1"></div>
+                <div class="ibtn" style="color: var(--muted)"><i data-i="mic" data-s="19"></i></div>
+              </div>
+            </div>
+
+            <div class="gh">Environment</div>
+            <div class="gl">
+              <div class="gi ind">
+                <span class="radio on"><i data-i="check" data-s="13" data-w="3"></i></span>
+                <div class="l">Auto<small>Picks vps-holis: 1 run active, CPU 22%</small></div>
+              </div>
+              <div class="gi ind">
+                <span class="radio"></span>
+                <div class="l">vps-holis<small>Linux · tailnet · 1 run</small></div>
+                <span class="dot on"></span>
+              </div>
+              <div class="gi ind">
+                <span class="radio"></span>
+                <div class="l">mac-maison<small>macOS · LAN · 2 runs</small></div>
+                <span class="dot on"></span>
+              </div>
+              <div class="gi ind dim">
+                <span class="radio" style="opacity: 0.5"></span>
+                <div class="l">linux-boulot<small>Offline 9 h · saved as a draft</small></div>
+                <span class="dot off"></span>
+              </div>
+            </div>
+
+            <div class="gh">Run</div>
+            <div class="gl">
+              <div class="gi">
+                <div class="l">Project</div>
+                <span class="v">chef<i data-i="chevron-right" data-s="16"></i></span>
+              </div>
+              <div
+                class="gi"
+                style="flex-wrap: wrap; row-gap: 10px; padding-top: 12px; padding-bottom: 10px"
+              >
+                <div class="l">Engine</div>
+                <div
+                  style="display: flex; gap: 5px; width: 100%; flex-wrap: nowrap; overflow: hidden"
+                >
+                  <span class="chip on" style="height: 30px; padding: 0 9px; font-size: 13px"
+                    >Claude Code</span
+                  ><span class="chip" style="height: 30px; padding: 0 9px; font-size: 13px"
+                    >Codex</span
+                  ><span class="chip" style="height: 30px; padding: 0 9px; font-size: 13px"
+                    >OpenCode</span
+                  ><span
+                    class="chip dim"
+                    style="height: 30px; padding: 0 9px; font-size: 13px; opacity: 0.45"
+                    >OMP</span
+                  ><span class="chip" style="height: 30px; padding: 0 9px; font-size: 13px"
+                    >Pi</span
+                  >
+                </div>
+                <small
+                  style="
+                    font: 400 13px/18px var(--font);
+                    color: var(--muted);
+                    width: 100%;
+                    margin-top: -2px;
+                  "
+                  >OMP is not installed on vps-holis.</small
+                >
+              </div>
+              <div class="gi">
+                <div class="l">Model</div>
+                <span class="v">Opus 5.5<i data-i="chevron-right" data-s="16"></i></span>
+              </div>
+              <div class="gi" style="padding-top: 8px; padding-bottom: 8px">
+                <div class="l">Effort</div>
+                <div class="effort" style="width: 236px; margin: 0">
+                  <div>low</div>
+                  <div class="on">medium</div>
+                  <div>high</div>
+                  <div>xhigh</div>
+                  <div>max</div>
+                </div>
+              </div>
+              <div class="gi">
+                <div class="l">Workspace</div>
+                <span class="v"
+                  >New worktree from main<i data-i="chevron-right" data-s="16"></i
+                ></span>
+              </div>
+              <div class="gi">
+                <div class="l">Approvals</div>
+                <span class="v">Ask<i data-i="chevron-right" data-s="16"></i></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>5. New thread.</b> Prompt first. Auto states its pick and why. Engines, models and effort
+        come from the target environment; OMP is not installed on vps-holis.
+      </div>
+    </div>
+
+    <!-- ================= 6. Environments and pairing ================= -->
+    <div class="shot" id="s6">
+      <div class="phones">
+        <!-- 6a Environments -->
+        <div class="device" id="s6a">
+          <div class="screen">
+            <div class="body">
+              <div class="tophead">
+                <div class="ltitle">Environments</div>
+                <div class="ibtn fill"><i data-i="plus" data-s="20" data-w="2.25"></i></div>
+              </div>
+              <div class="sub">This phone holds read and operate tokens.</div>
+
+              <div class="gl" style="margin-top: 18px">
+                <div class="gi" style="padding-top: 12px; padding-bottom: 10px">
+                  <div class="l" style="font-weight: 500">
+                    vps-holis<small>Linux · daemon 0.4.0 · protocol 1</small>
+                  </div>
+                  <span class="pill ok num"
+                    ><span class="dot on" style="width: 6px; height: 6px"></span>Online · 38
+                    ms</span
+                  >
+                </div>
+                <div class="gi">
+                  <div class="l" style="color: var(--muted); font-size: 15px">Route</div>
+                  <span class="v mono" style="font-size: 13px; color: var(--fg)"
+                    >vps-holis.tail3f2a.ts.net</span
+                  >
+                </div>
+                <div class="gi">
+                  <div class="l" style="color: var(--muted); font-size: 15px">Fallback</div>
+                  <span class="v mono" style="font-size: 13px">100.88.12.4 · tailnet</span>
+                </div>
+                <div class="gi">
+                  <div class="l" style="color: var(--muted); font-size: 15px">Scopes</div>
+                  <span class="v">read, operate</span>
+                </div>
+                <div class="gi">
+                  <div class="l" style="color: var(--red)">Forget this environment</div>
+                </div>
+              </div>
+
+              <div class="gl" style="margin-top: 14px">
+                <div class="gi" style="padding-top: 10px; padding-bottom: 10px">
+                  <div class="l" style="font-weight: 500">
+                    mac-maison<small>macOS · LAN 192.168.1.20 · 2 runs</small>
+                  </div>
+                  <span class="pill ok num"
+                    ><span class="dot on" style="width: 6px; height: 6px"></span>Online · 4 ms</span
+                  ><i data-i="chevron-right" data-s="16" style="color: var(--faint)"></i>
+                </div>
+                <div class="gi" style="padding-top: 10px; padding-bottom: 10px">
+                  <div class="l" style="font-weight: 500; color: var(--muted)">
+                    linux-boulot<small>Last seen 9 h ago · cached, read-only</small>
+                  </div>
+                  <span class="pill num">Offline</span
+                  ><i data-i="chevron-right" data-s="16" style="color: var(--faint)"></i>
+                </div>
+              </div>
+
+              <div style="margin: 16px 16px 0" class="btn">
+                <i data-i="qr-code" data-s="18"></i>Pair an environment
+              </div>
+              <div
+                style="padding: 12px 32px 0; font: 400 13px/18px var(--font); color: var(--faint)"
+              >
+                To revoke this phone, use the desktop or
+                <span class="mono">chef-daemon devices</span> on the machine.
+              </div>
+            </div>
+            <div class="tabbar">
+              <div class="tab">
+                <i data-i="list" data-s="24"></i>Threads<span class="badge">2</span>
+              </div>
+              <div class="tab on"><i data-i="server" data-s="24" data-w="2"></i>Environments</div>
+              <div class="tab"><i data-i="notebook-pen" data-s="24"></i>Drafts</div>
+              <div class="tab"><i data-i="settings" data-s="24"></i>Settings</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6b Scan -->
+        <div class="device" id="s6b">
+          <div class="screen" style="background: #000">
+            <div class="body" style="padding-top: 62px">
+              <div class="cam" style="position: absolute; inset: 0; background: #141414"></div>
+              <div class="nav" style="position: relative; z-index: 3; padding: 0 10px">
+                <div class="ibtn fill"><i data-i="x" data-s="20"></i></div>
+                <div style="font: 600 17px var(--font)">Pair an environment</div>
+                <div class="ibtn fill"><i data-i="flashlight" data-s="19"></i></div>
+              </div>
+              <!-- the laptop screen the camera sees -->
+              <div
+                style="
+                  position: absolute;
+                  left: 46px;
+                  top: 170px;
+                  width: 310px;
+                  height: 330px;
+                  border-radius: 14px;
+                  background: #1d1e20;
+                  z-index: 2;
+                  padding: 18px 18px 0;
+                  transform: rotate(-2deg);
+                "
+              >
+                <div style="font: 400 11px/16px var(--mono); color: #9a9a9a">
+                  <div>$ chef-daemon pair --name "iPhone"</div>
+                  <div>Scan within 5 min. Single use.</div>
+                </div>
+                <div
+                  id="qr"
+                  style="
+                    margin: 14px auto 0;
+                    width: 196px;
+                    height: 196px;
+                    background: #fff;
+                    padding: 10px;
+                    border-radius: 4px;
+                  "
+                ></div>
+              </div>
+              <!-- viewfinder corners -->
+              <svg
+                style="position: absolute; left: 81px; top: 225px; z-index: 4"
+                width="240"
+                height="240"
+                viewBox="0 0 240 240"
+                fill="none"
+                stroke="#fff"
+                stroke-width="5"
+                stroke-linecap="round"
+              >
+                <path
+                  d="M3 44V20Q3 3 20 3h24M196 3h24q17 0 17 17v24M237 196v24q0 17-17 17h-24M44 237H20Q3 237 3 220v-24"
+                />
+              </svg>
+              <div
+                style="
+                  position: absolute;
+                  left: 0;
+                  right: 0;
+                  bottom: 0;
+                  background: var(--surface);
+                  border-radius: 28px 28px 0 0;
+                  padding: 22px 20px 34px;
+                  z-index: 5;
+                "
+              >
+                <div style="font: 600 20px/26px var(--font); letter-spacing: -0.01em">
+                  Scan the code from your machine
+                </div>
+                <div style="font: 400 15px/21px var(--font); color: var(--muted); margin-top: 6px">
+                  Run <span class="mono" style="color: var(--fg)">chef-daemon pair</span> on the Mac
+                  or VPS. The secret stays in the link and works once.
+                </div>
+                <div
+                  style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px"
+                >
+                  <div class="btn"><i data-i="clipboard-paste" data-s="18"></i>Paste link</div>
+                  <div class="btn"><i data-i="keyboard" data-s="18"></i>Enter by hand</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6c Confirm -->
+        <div class="device" id="s6c">
+          <div class="screen">
+            <div class="body">
+              <div class="nav" style="padding: 0 6px">
+                <div class="back"><i data-i="chevron-left" data-s="28" data-w="2"></i>Scan</div>
+              </div>
+              <div style="padding: 8px 20px 0">
+                <div style="font: 600 28px/34px var(--font); letter-spacing: -0.02em">
+                  Pair with vps-holis?
+                </div>
+                <div style="font: 400 15px/21px var(--font); color: var(--muted); margin-top: 6px">
+                  The daemon answered with these details. Pair only if you just ran
+                  <span class="mono" style="color: var(--fg)">chef-daemon pair</span> on this
+                  machine.
+                </div>
+              </div>
+              <div class="gl" style="margin-top: 18px">
+                <div class="gi">
+                  <div class="l" style="color: var(--muted); font-size: 15px">Machine</div>
+                  <span class="v" style="color: var(--fg)">vps-holis</span>
+                </div>
+                <div class="gi">
+                  <div class="l" style="color: var(--muted); font-size: 15px">Platform</div>
+                  <span class="v" style="color: var(--fg)">Linux x64</span>
+                </div>
+                <div class="gi">
+                  <div class="l" style="color: var(--muted); font-size: 15px">URL</div>
+                  <span class="v mono" style="color: var(--fg); font-size: 13px"
+                    >https://vps-holis.tail3f2a.ts.net</span
+                  >
+                </div>
+                <div class="gi">
+                  <div class="l" style="color: var(--muted); font-size: 15px">Daemon</div>
+                  <span class="v" style="color: var(--fg)">0.4.0 · protocol 1</span>
+                </div>
+              </div>
+              <div class="gh">This phone will be able to</div>
+              <div class="gl">
+                <div class="gi ind">
+                  <span style="color: var(--green)"
+                    ><i data-i="check" data-s="18" data-w="2.25"></i
+                  ></span>
+                  <div class="l">Read<small>Threads, transcripts, diffs, PR state</small></div>
+                </div>
+                <div class="gi ind">
+                  <span style="color: var(--green)"
+                    ><i data-i="check" data-s="18" data-w="2.25"></i
+                  ></span>
+                  <div class="l">Operate<small>Prompts, approvals, start and stop runs</small></div>
+                </div>
+                <div class="gi ind dim">
+                  <span><i data-i="x" data-s="18" data-w="2"></i></span>
+                  <div class="l">
+                    Not granted<small style="color: var(--faint)">terminal, git, admin</small>
+                  </div>
+                </div>
+              </div>
+              <div
+                style="
+                  position: absolute;
+                  left: 20px;
+                  right: 20px;
+                  bottom: 42px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 10px;
+                "
+              >
+                <div class="btn pri">Pair this phone</div>
+                <div class="btn ghost">Cancel</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cap" style="width: auto">
+        <b>6. Environments and pairing.</b> Each environment shows its state, route, fallback and
+        scopes. Pairing scans the QR from <span class="mono">chef-daemon pair</span> and always ends
+        on a confirmation of what the daemon reported.
+      </div>
+    </div>
+    <script>
+      window.afterIcons = function () {
+        const el = document.getElementById("qr");
+        if (!el) return;
+        const N = 29,
+          c = 176 / N;
+        let h = '<svg width="176" height="176" viewBox="0 0 176 176">';
+        let seed = 7;
+        const rnd = () => {
+          seed = (seed * 16807) % 2147483647;
+          return seed / 2147483647;
+        };
+        const finder = (x, y) => {
+          h += `<rect x="${x * c}" y="${y * c}" width="${7 * c}" height="${7 * c}" fill="#000"/><rect x="${(x + 1) * c}" y="${(y + 1) * c}" width="${5 * c}" height="${5 * c}" fill="#fff"/><rect x="${(x + 2) * c}" y="${(y + 2) * c}" width="${3 * c}" height="${3 * c}" fill="#000"/>`;
+        };
+        const inF = (x, y) => (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9);
+        for (let y = 0; y < N; y++)
+          for (let x = 0; x < N; x++) {
+            if (inF(x, y)) continue;
+            if (rnd() < 0.47)
+              h += `<rect x="${(x * c).toFixed(2)}" y="${(y * c).toFixed(2)}" width="${c.toFixed(2)}" height="${c.toFixed(2)}" fill="#000"/>`;
+          }
+        finder(0, 0);
+        finder(N - 7, 0);
+        finder(0, N - 7);
+        el.innerHTML = h + "</svg>";
+      };
+    </script>
+
+    <!-- ================= 7. Notifications ================= -->
+    <div class="shot" id="s7">
+      <div class="device">
+        <div class="screen lock">
+          <div class="body" style="padding-top: 62px">
+            <div
+              style="
+                text-align: center;
+                margin-top: 18px;
+                font: 500 19px/24px var(--font);
+                color: #d9d9d9;
+              "
+            >
+              Wednesday 21 October
+            </div>
+            <div
+              style="
+                text-align: center;
+                font: 600 92px/96px var(--font);
+                letter-spacing: -0.03em;
+                color: #f2f2f2;
+              "
+              class="num"
+            >
+              9:41
+            </div>
+            <div style="position: absolute; left: 0; right: 0; bottom: 118px">
+              <div class="ntf">
+                <div class="ap"><i data-i="bell" data-s="20" data-w="2"></i></div>
+                <div class="h">Waiting for approval</div>
+                <div class="w">now</div>
+                <div class="su">vps-holis</div>
+                <div class="b">Migrate daemon to Effect 4</div>
+              </div>
+              <div class="ntf">
+                <div class="ap"><i data-i="bell" data-s="20" data-w="2"></i></div>
+                <div class="h">Run completed</div>
+                <div class="w">12 min</div>
+                <div class="su">vps-holis</div>
+                <div class="b">Fix worktree fetch on stale base</div>
+              </div>
+              <div class="ntf">
+                <div class="ap"><i data-i="bell" data-s="20" data-w="2"></i></div>
+                <div class="h">Run failed</div>
+                <div class="w">48 min</div>
+                <div class="su">mac-maison</div>
+                <div class="b">Rename Machine in Environments UI</div>
+              </div>
+            </div>
+            <div class="lbtn" style="left: 46px"><i data-i="flashlight" data-s="22"></i></div>
+            <div class="lbtn" style="right: 46px"><i data-i="camera" data-s="22"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>7. Notifications.</b> Sent by ntfy in v1. Event in the title, environment as subtitle,
+        Thread in the body; no transcript, path or command. A tap opens
+        <span class="mono">chef://env/…/thread/…</span>.
+      </div>
+    </div>
+
+    <!-- ================= States board ================= -->
+    <div class="shot" id="states" style="padding: 40px">
+      <div class="board-title">States</div>
+      <div class="board-sub">
+        The seven screens at the moments that go wrong or need a decision. Streaming is screen 2.
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(4, 426px); gap: 48px 32px">
+        <!-- A empty -->
+        <div>
+          <div class="device">
+            <div class="screen">
+              <div class="body">
+                <div class="tophead">
+                  <div class="ltitle">Threads</div>
+                  <div class="ibtn fill" style="opacity: 0.4">
+                    <i data-i="plus" data-s="20" data-w="2.25"></i>
+                  </div>
+                </div>
+                <div class="sub">No environment paired yet</div>
+                <div style="padding: 120px 24px 0">
+                  <div style="color: var(--muted)">
+                    <i data-i="laptop" data-s="28" data-w="1.5"></i>
+                  </div>
+                  <div
+                    style="
+                      font: 600 22px/28px var(--font);
+                      letter-spacing: -0.015em;
+                      margin-top: 14px;
+                    "
+                  >
+                    Pair your first environment
+                  </div>
+                  <div
+                    style="font: 400 15px/22px var(--font); color: var(--muted); margin-top: 6px"
+                  >
+                    On your Mac or VPS, run this and scan the code it prints. Threads from every
+                    paired machine land here.
+                  </div>
+                  <div class="codeblock" style="margin-top: 16px; font-size: 13px">
+                    chef-daemon pair --name "iPhone"
+                  </div>
+                  <div class="btn pri" style="margin-top: 20px">
+                    <i data-i="qr-code" data-s="18"></i>Scan QR code
+                  </div>
+                  <div class="btn ghost" style="margin-top: 10px">
+                    <i data-i="clipboard-paste" data-s="18"></i>Paste a chef://pair link
+                  </div>
+                </div>
+              </div>
+              <div class="tabbar">
+                <div class="tab on"><i data-i="list" data-s="24" data-w="2"></i>Threads</div>
+                <div class="tab"><i data-i="server" data-s="24"></i>Environments</div>
+                <div class="tab"><i data-i="notebook-pen" data-s="24"></i>Drafts</div>
+                <div class="tab"><i data-i="settings" data-s="24"></i>Settings</div>
+              </div>
+            </div>
+          </div>
+          <div class="cap" style="margin-top: 14px">
+            <b>Empty.</b> First launch: the list's place holds the one thing to do.
+          </div>
+        </div>
+
+        <!-- B loading -->
+        <div>
+          <div class="device">
+            <div class="screen">
+              <div class="body">
+                <div class="tophead">
+                  <div class="ltitle">Threads</div>
+                  <div class="ibtn fill pri" style="color: var(--primary-fg)">
+                    <i data-i="plus" data-s="20" data-w="2.25"></i>
+                  </div>
+                </div>
+                <div class="sub">
+                  <span class="dmx" style="transform: scale(0.7); color: var(--muted)"
+                    ><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span
+                  >Connecting to 3 environments
+                </div>
+                <div class="chips">
+                  <span class="chip on">All</span
+                  ><span class="chip"><span class="dot warn"></span>vps-holis</span
+                  ><span class="chip"><span class="dot warn"></span>mac-maison</span
+                  ><span class="chip"><span class="dot warn"></span>linux-boulot</span>
+                </div>
+                <div class="sh">Needs you</div>
+                <div class="row">
+                  <div class="lead">
+                    <span class="sk" style="width: 18px; height: 18px; border-radius: 9px"></span>
+                  </div>
+                  <div class="t"><span class="sk" style="width: 210px"></span></div>
+                  <div class="tm"><span class="sk" style="width: 34px"></span></div>
+                  <div class="meta">
+                    <span class="sk" style="width: 170px; height: 12px"></span>
+                  </div>
+                </div>
+                <div class="sh">Running</div>
+                <div class="row">
+                  <div class="lead">
+                    <span class="sk" style="width: 18px; height: 18px; border-radius: 9px"></span>
+                  </div>
+                  <div class="t"><span class="sk" style="width: 180px"></span></div>
+                  <div class="tm"><span class="sk" style="width: 40px"></span></div>
+                  <div class="meta">
+                    <span class="sk" style="width: 150px; height: 12px"></span>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="lead">
+                    <span class="sk" style="width: 18px; height: 18px; border-radius: 9px"></span>
+                  </div>
+                  <div class="t"><span class="sk" style="width: 236px"></span></div>
+                  <div class="tm"><span class="sk" style="width: 30px"></span></div>
+                  <div class="meta">
+                    <span class="sk" style="width: 160px; height: 12px"></span>
+                  </div>
+                </div>
+                <div class="sh">Finished while you were away</div>
+                <div class="row">
+                  <div class="lead">
+                    <span class="sk" style="width: 18px; height: 18px; border-radius: 9px"></span>
+                  </div>
+                  <div class="t"><span class="sk" style="width: 200px"></span></div>
+                  <div class="tm"><span class="sk" style="width: 26px"></span></div>
+                  <div class="meta">
+                    <span class="sk" style="width: 176px; height: 12px"></span>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="lead">
+                    <span class="sk" style="width: 18px; height: 18px; border-radius: 9px"></span>
+                  </div>
+                  <div class="t"><span class="sk" style="width: 226px"></span></div>
+                  <div class="tm"><span class="sk" style="width: 26px"></span></div>
+                  <div class="meta">
+                    <span class="sk" style="width: 140px; height: 12px"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="tabbar">
+                <div class="tab on"><i data-i="list" data-s="24" data-w="2"></i>Threads</div>
+                <div class="tab"><i data-i="server" data-s="24"></i>Environments</div>
+                <div class="tab"><i data-i="notebook-pen" data-s="24"></i>Drafts</div>
+                <div class="tab"><i data-i="settings" data-s="24"></i>Settings</div>
+              </div>
+            </div>
+          </div>
+          <div class="cap" style="margin-top: 14px">
+            <b>Loading.</b> Cold start without cache only: flat bars at the real row sizes, headers
+            shown at once. With a cache, the list shows straight away.
+          </div>
+        </div>
+
+        <!-- C offline -->
+        <div>
+          <div class="device">
+            <div class="screen">
+              <div class="body">
+                <div class="nav">
+                  <div class="back">
+                    <i data-i="chevron-left" data-s="28" data-w="2"></i>Threads
+                  </div>
+                  <div class="ibtn"><i data-i="ellipsis" data-s="22" data-w="2"></i></div>
+                </div>
+                <div class="th-title">Spending page totals per env</div>
+                <div class="th-meta">
+                  <span class="dot off"></span>linux-boulot <span class="s">·</span> Claude Code
+                  <span class="s">·</span> Sonnet 5 <span class="s">·</span> medium
+                </div>
+                <div
+                  style="
+                    margin: 14px 16px 0;
+                    background: var(--surface);
+                    border-radius: var(--r-xl);
+                    padding: 12px 14px;
+                    display: grid;
+                    grid-template-columns: 20px 1fr auto;
+                    column-gap: 10px;
+                    align-items: start;
+                  "
+                >
+                  <span style="color: var(--muted); padding-top: 1px"
+                    ><i data-i="wifi-off" data-s="18"></i
+                  ></span>
+                  <div>
+                    <div style="font: 500 15px/20px var(--font)">linux-boulot is offline</div>
+                    <div
+                      style="font: 400 13px/18px var(--font); color: var(--muted); margin-top: 2px"
+                      class="num"
+                    >
+                      Cached transcript from 17:32. Retrying in 12 s.
+                    </div>
+                  </div>
+                  <div
+                    style="
+                      font: 500 14px/20px var(--font);
+                      color: var(--fg);
+                      height: 44px;
+                      margin: -12px -4px -12px 0;
+                      display: flex;
+                      align-items: center;
+                      padding: 0 4px;
+                    "
+                  >
+                    Retry
+                  </div>
+                </div>
+                <div class="tx" style="opacity: 0.62">
+                  <div class="ub">
+                    Show spending totals per environment on the Spending page, with the priciest
+                    Thread for each.
+                  </div>
+                  <div class="tools">
+                    <div class="tool">
+                      <span class="d"></span><b>Read</b>apps/desktop/src/renderer/pages/analytics
+                    </div>
+                    <div class="tool">
+                      <span class="d"></span><b>Edit</b>packages/domain/src/index.ts
+                    </div>
+                  </div>
+                  <div class="am">
+                    Spending now groups by environment. The priciest Thread per environment comes
+                    from <code>Spending.threads.priciest</code>.
+                  </div>
+                  <div class="runbar num">
+                    Completed <span class="s">·</span> 6m 40s <span class="s">·</span> $1.12
+                  </div>
+                </div>
+              </div>
+              <div class="composer">
+                <div class="ph">Write a draft for linux-boulot</div>
+                <div class="bar">
+                  <div class="ibtn"><i data-i="paperclip" data-s="20"></i></div>
+                  <div class="sp"></div>
+                  <div class="btn sm" style="height: 36px; margin: 4px; border-radius: 18px">
+                    <i data-i="notebook-pen" data-s="16"></i>Save draft
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="cap" style="margin-top: 14px">
+            <b>Offline, reconnecting.</b> The cache stays readable. A prompt becomes a Draft,
+            offered at launch when the environment is back.
+          </div>
+        </div>
+
+        <!-- D token refused -->
+        <div>
+          <div class="device">
+            <div class="screen">
+              <div class="body">
+                <div class="tophead">
+                  <div class="ltitle">Environments</div>
+                  <div class="ibtn fill"><i data-i="plus" data-s="20" data-w="2.25"></i></div>
+                </div>
+                <div class="sub">This phone holds read and operate tokens.</div>
+                <div class="gl" style="margin-top: 18px">
+                  <div
+                    class="gi"
+                    style="padding-top: 12px; padding-bottom: 12px; flex-wrap: wrap; row-gap: 12px"
+                  >
+                    <div class="l" style="font-weight: 500">
+                      mac-maison<small>macOS · LAN 192.168.1.20</small>
+                    </div>
+                    <span class="pill bad"
+                      ><span class="dot bad" style="width: 6px; height: 6px"></span>Token
+                      refused</span
+                    >
+                    <div style="width: 100%; font: 400 14px/20px var(--font); color: var(--muted)">
+                      The daemon answered but rejected this phone's token. It was revoked or the
+                      daemon was reset.
+                    </div>
+                    <div style="display: flex; gap: 10px; width: 100%">
+                      <div class="btn pri sm" style="flex: 1; height: 44px">
+                        <i data-i="qr-code" data-s="16"></i>Pair again
+                      </div>
+                      <div class="btn danger sm" style="flex: 1; height: 44px">Forget</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="gl" style="margin-top: 14px">
+                  <div class="gi" style="padding-top: 10px; padding-bottom: 10px">
+                    <div class="l" style="font-weight: 500">
+                      vps-holis<small>Linux · tailnet · 1 run</small>
+                    </div>
+                    <span class="pill ok"
+                      ><span class="dot on" style="width: 6px; height: 6px"></span>Online · 38
+                      ms</span
+                    ><i data-i="chevron-right" data-s="16" style="color: var(--faint)"></i>
+                  </div>
+                  <div class="gi" style="padding-top: 10px; padding-bottom: 10px">
+                    <div class="l" style="font-weight: 500; color: var(--muted)">
+                      linux-boulot<small>Last seen 9 h ago · cached, read-only</small>
+                    </div>
+                    <span class="pill">Offline</span
+                    ><i data-i="chevron-right" data-s="16" style="color: var(--faint)"></i>
+                  </div>
+                </div>
+              </div>
+              <div class="tabbar">
+                <div class="tab"><i data-i="list" data-s="24"></i>Threads</div>
+                <div class="tab on"><i data-i="server" data-s="24" data-w="2"></i>Environments</div>
+                <div class="tab"><i data-i="notebook-pen" data-s="24"></i>Drafts</div>
+                <div class="tab"><i data-i="settings" data-s="24"></i>Settings</div>
+              </div>
+            </div>
+          </div>
+          <div class="cap" style="margin-top: 14px">
+            <b>Token refused.</b> Told apart from "unreachable" thanks to the WS ticket (401). The
+            fix is to pair again, never to retype a token.
+          </div>
+        </div>
+
+        <!-- E run finished -->
+        <div>
+          <div class="device">
+            <div class="screen">
+              <div class="body">
+                <div class="nav">
+                  <div class="back">
+                    <i data-i="chevron-left" data-s="28" data-w="2"></i>Threads
+                  </div>
+                  <div class="ibtn"><i data-i="ellipsis" data-s="22" data-w="2"></i></div>
+                </div>
+                <div class="th-title">Fix worktree fetch on stale base</div>
+                <div class="th-meta">
+                  <span class="dot on"></span>vps-holis <span class="s">·</span> Claude Code
+                  <span class="s">·</span> Opus 5.5 <span class="s">·</span> medium
+                </div>
+                <div class="seg">
+                  <div class="on">Chat</div>
+                  <div>Changes <span class="add">+84</span><span class="del">−12</span></div>
+                  <div>PR #131</div>
+                </div>
+                <div class="tx">
+                  <div class="tools">
+                    <div class="tool">
+                      <span class="d"></span><b>Bash</b>bun test apps/daemon<span class="x"
+                        >48 passed</span
+                      >
+                    </div>
+                    <div class="tool">
+                      <span class="d"></span><b>Bash</b>gh pr create --draft<span class="x"
+                        >#131</span
+                      >
+                    </div>
+                  </div>
+                  <div class="am">
+                    New worktrees now fetch the base first, with a 30 s timeout, and fall back to
+                    the local ref. The fix is behind <code>fetchBeforeWorktree</code>, on by
+                    default. I opened draft PR #131.
+                  </div>
+                  <div class="runbar num" style="color: var(--fg)">
+                    <span style="color: var(--green)"
+                      ><i data-i="circle-check" data-s="16"></i></span
+                    >Completed <span class="s">·</span>
+                    <span style="color: var(--muted)">4m 12s · $0.84</span>
+                  </div>
+                  <div
+                    style="
+                      background: var(--surface);
+                      border-radius: var(--r-xl);
+                      margin: 2px -4px 0;
+                    "
+                  >
+                    <div class="gi" style="min-height: 52px">
+                      <span style="color: var(--muted)"
+                        ><i data-i="file-code" data-s="18"></i
+                      ></span>
+                      <div class="l">3 files changed</div>
+                      <span class="v num"
+                        ><span class="add">+84</span><span class="del">−12</span
+                        ><i data-i="chevron-right" data-s="16"></i
+                      ></span>
+                    </div>
+                    <div class="gi" style="min-height: 52px">
+                      <span style="color: var(--muted)"
+                        ><i data-i="git-pull-request" data-s="18"></i
+                      ></span>
+                      <div class="l">PR #131 · draft</div>
+                      <span class="v"
+                        ><span class="pill ok">Checks passed</span
+                        ><i data-i="chevron-right" data-s="16"></i
+                      ></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="composer">
+                <div class="ph">Send a follow-up</div>
+                <div class="bar">
+                  <div class="ibtn"><i data-i="paperclip" data-s="20"></i></div>
+                  <div class="ibtn"><i data-i="camera" data-s="20"></i></div>
+                  <div class="sp"></div>
+                  <div class="ibtn"><i data-i="mic" data-s="20"></i></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="cap" style="margin-top: 14px">
+            <b>Run finished.</b> Duration and cost close the run, followed by the two things to
+            review: the diff and the PR.
+          </div>
+        </div>
+
+        <!-- F approval pending, inline -->
+        <div>
+          <div class="device">
+            <div class="screen">
+              <div class="body">
+                <div class="nav">
+                  <div class="back">
+                    <i data-i="chevron-left" data-s="28" data-w="2"></i>Threads
+                  </div>
+                  <div class="ibtn"><i data-i="ellipsis" data-s="22" data-w="2"></i></div>
+                </div>
+                <div class="th-title">Migrate daemon to Effect 4</div>
+                <div class="th-meta">
+                  <span class="dot on"></span>vps-holis <span class="s">·</span> Claude Code
+                  <span class="s">·</span> Opus 5.5 <span class="s">·</span> high
+                </div>
+                <div class="seg">
+                  <div class="on">Chat</div>
+                  <div>Changes <span class="add">+318</span><span class="del">−274</span></div>
+                  <div>PR</div>
+                </div>
+                <div class="tx">
+                  <div class="ub">
+                    Bump effect to v4 in every workspace and fix the type errors.
+                  </div>
+                  <div class="tools">
+                    <div class="tool">
+                      <span class="d"></span><b>Edit</b>packages/protocol/package.json
+                    </div>
+                    <div class="tool">
+                      <span class="d"></span><b>Edit</b>packages/domain/package.json
+                    </div>
+                    <div class="tool">
+                      <span class="d"></span><b>Edit</b>apps/daemon/package.json
+                    </div>
+                  </div>
+                  <div class="am">
+                    The manifests are updated. I need to reinstall dependencies to regenerate the
+                    lockfile.
+                  </div>
+                  <div
+                    style="
+                      background: var(--amber-tint);
+                      border-radius: var(--r-xl);
+                      padding: 12px 12px 12px 14px;
+                      display: flex;
+                      align-items: center;
+                      gap: 12px;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font: 500 14px/20px var(--font); color: var(--amber-ink)">
+                        Waiting for your approval
+                      </div>
+                      <div style="font: 400 13px var(--mono); color: var(--fg); margin-top: 3px">
+                        Bash bun install
+                      </div>
+                    </div>
+                    <div
+                      class="btn sm"
+                      style="height: 44px; background: var(--fg); color: #0a0a0a; border: 0"
+                    >
+                      Review
+                    </div>
+                  </div>
+                  <div class="runbar num">
+                    Waiting <span class="s">·</span> 2 min <span class="s">·</span> 3m 05s
+                    <span class="s">·</span> $0.46
+                  </div>
+                </div>
+              </div>
+              <div class="composer">
+                <div class="ph">Send a follow-up</div>
+                <div class="bar">
+                  <div class="ibtn"><i data-i="paperclip" data-s="20"></i></div>
+                  <div class="ibtn"><i data-i="camera" data-s="20"></i></div>
+                  <div class="sp"></div>
+                  <div class="ibtn"><i data-i="mic" data-s="20"></i></div>
+                  <div class="stop">
+                    <svg width="12" height="12" viewBox="0 0 12 12">
+                      <rect width="12" height="12" rx="2.5" fill="#0a0a0a" />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="cap" style="margin-top: 14px">
+            <b>Approval pending.</b> In the Thread, the request stays pinned where the run stopped.
+            Review opens the sheet from screen 4.
+          </div>
+        </div>
+
+        <!-- G question -->
+        <div>
+          <div class="device">
+            <div class="screen">
+              <div class="body">
+                <div class="nav">
+                  <div class="back">
+                    <i data-i="chevron-left" data-s="28" data-w="2"></i>Threads
+                  </div>
+                </div>
+                <div class="th-title">OpenCode engine adapter</div>
+                <div class="th-meta">
+                  <span class="dot on"></span>mac-maison <span class="s">·</span> OpenCode
+                  <span class="s">·</span> gpt-5.5 <span class="s">·</span> medium
+                </div>
+                <div class="seg">
+                  <div class="on">Chat</div>
+                  <div>Changes <span class="add">+12</span><span class="del">−0</span></div>
+                  <div>PR</div>
+                </div>
+                <div class="tx">
+                  <div class="ub">
+                    Add an OpenCode adapter behind the engine interface from RFC 0002.
+                  </div>
+                  <div class="tools">
+                    <div class="tool">
+                      <span class="d"></span><b>Read</b>docs/rfcs/0002-orchestrator.md
+                    </div>
+                    <div class="tool"><span class="d"></span><b>Grep</b>enginePath</div>
+                  </div>
+                </div>
+              </div>
+              <div class="scrim"></div>
+              <div class="sheet">
+                <div class="grab"></div>
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    margin-top: 18px;
+                    font: 500 13px var(--font);
+                    color: var(--amber-ink);
+                  "
+                >
+                  <i data-i="message-circle-question-mark" data-s="16"></i>OpenCode asks
+                  <span style="color: var(--faint); font-weight: 400; margin-left: auto" class="num"
+                    >14 min</span
+                  >
+                </div>
+                <div
+                  style="font: 600 22px/28px var(--font); letter-spacing: -0.02em; margin-top: 8px"
+                >
+                  Which file should own engine paths?
+                </div>
+                <div style="margin: 14px -4px 0; background: var(--bg); border-radius: var(--r-xl)">
+                  <div class="gi ind">
+                    <span class="radio on"><i data-i="check" data-s="13" data-w="3"></i></span>
+                    <div class="l">
+                      packages/domain/src/engines.ts<small
+                        >Next to the engine capability schema</small
+                      >
+                    </div>
+                  </div>
+                  <div class="gi ind">
+                    <span class="radio"></span>
+                    <div class="l">
+                      apps/daemon/src/config.ts<small>With the rest of the daemon config</small>
+                    </div>
+                  </div>
+                  <div class="gi ind">
+                    <span class="radio"></span>
+                    <div class="l">
+                      A new packages/engines<small>Shared by the daemon and the desktop</small>
+                    </div>
+                  </div>
+                  <div class="gi ind">
+                    <span class="radio"></span>
+                    <div class="l" style="color: var(--muted)">Answer in my own words</div>
+                  </div>
+                </div>
+                <div
+                  style="
+                    display: grid;
+                    grid-template-columns: 1fr 1.6fr;
+                    gap: 10px;
+                    margin-top: 20px;
+                  "
+                >
+                  <div class="btn danger">Deny</div>
+                  <div class="btn pri">Send answer</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="cap" style="margin-top: 14px">
+            <b>Question.</b> The same sheet for <span class="mono">questions[]</span>: options as a
+            single-choice list, plus a free answer.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= Overview ================= -->
+    <div class="shot" id="overview" style="padding: 56px">
+      <div class="board-title" style="font-size: 34px">Chef mobile, RFC 0003</div>
+      <div class="board-sub">
+        Seven screens for the phone client of the remote daemon: follow, unblock, be told, review,
+        launch, pair. Dark theme, Outfit and the shadcn tokens from
+        <span class="mono">packages/ui</span>; every surface maps to a React Native StyleSheet.
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(5, 426px); gap: 56px 32px">
+        <div>
+          <div data-clone="#s1 .device"></div>
+          <div class="cap" style="margin-top: 14px">
+            <b>1. Threads.</b> Needs you, Running, Finished while you were away.
+          </div>
+        </div>
+        <div>
+          <div data-clone="#s2 .device"></div>
+          <div class="cap" style="margin-top: 14px">
+            <b>2. Thread, live.</b> Chat, Changes, PR. Follow-up and Stop.
+          </div>
+        </div>
+        <div>
+          <div data-clone="#s3 .device"></div>
+          <div class="cap" style="margin-top: 14px">
+            <b>3. Changes.</b> Ask for a change on one line.
+          </div>
+        </div>
+        <div>
+          <div data-clone="#s4 .device"></div>
+          <div class="cap" style="margin-top: 14px">
+            <b>4. Approval.</b> Modal sheet, also opened from the notification.
+          </div>
+        </div>
+        <div>
+          <div data-clone="#s5 .device"></div>
+          <div class="cap" style="margin-top: 14px">
+            <b>5. New thread.</b> Environment with Auto, engine, model, effort.
+          </div>
+        </div>
+        <div>
+          <div data-clone="#s6a"></div>
+          <div class="cap" style="margin-top: 14px">
+            <b>6. Environments.</b> State, route, fallback, scopes.
+          </div>
+        </div>
+        <div>
+          <div data-clone="#s6b"></div>
+          <div class="cap" style="margin-top: 14px">
+            <b>6. Pairing.</b> Scan the code from <span class="mono">chef-daemon pair</span>.
+          </div>
+        </div>
+        <div>
+          <div data-clone="#s6c"></div>
+          <div class="cap" style="margin-top: 14px">
+            <b>6. Confirm.</b> Always shown before a token is stored.
+          </div>
+        </div>
+        <div>
+          <div data-clone="#s7 .device"></div>
+          <div class="cap" style="margin-top: 14px">
+            <b>7. Notifications.</b> ntfy, title, environment, Thread. Nothing else.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const ICONS = {
+        plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+        list: '<path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/>',
+        server:
+          '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
+        "notebook-pen":
+          '<path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/>',
+        settings:
+          '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+        "chevron-left": '<path d="m15 18-6-6 6-6"/>',
+        "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+        "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+        "chevron-up": '<path d="m18 15-6-6-6 6"/>',
+        ellipsis:
+          '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+        paperclip:
+          '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+        camera:
+          '<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/>',
+        mic: '<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>',
+        square: '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+        "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+        check: '<path d="M20 6 9 17l-5-5"/>',
+        "circle-check": '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+        "circle-x": '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+        "shield-question-mark":
+          '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+        "message-circle-question-mark":
+          '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+        "git-pull-request":
+          '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/>',
+        "git-branch":
+          '<path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>',
+        "cloud-off":
+          '<path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057"/><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78"/><path d="m2 2 20 20"/>',
+        brain:
+          '<path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5"/><path d="M17.997 5.125a4 4 0 0 1 2.526 5.77"/><path d="M18 18a4 4 0 0 0 2-7.464"/><path d="M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517"/><path d="M6 18a4 4 0 0 1-2-7.464"/><path d="M6.003 5.125a4 4 0 0 0-2.526 5.77"/>',
+        x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+        "qr-code":
+          '<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>',
+        "clipboard-paste":
+          '<path d="M11 14h10"/><path d="M16 4h2a2 2 0 0 1 2 2v1.344"/><path d="m17 18 4-4-4-4"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113"/><rect x="8" y="2" width="8" height="4" rx="1"/>',
+        keyboard:
+          '<path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>',
+        "triangle-alert":
+          '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+        "refresh-cw":
+          '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+        "wifi-off":
+          '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+        "key-round":
+          '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>',
+        lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+        flashlight:
+          '<path d="M12 13v1"/><path d="M17 2a1 1 0 0 1 1 1v4a3 3 0 0 1-.6 1.8l-.6.8A4 4 0 0 0 16 12v8a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2v-8a4 4 0 0 0-.8-2.4l-.6-.8A3 3 0 0 1 6 7V3a1 1 0 0 1 1-1z"/><path d="M6 6h12"/>',
+        "message-square-plus":
+          '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 8v6"/><path d="M9 11h6"/>',
+        copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+        "at-sign":
+          '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+        hourglass:
+          '<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>',
+        "loader-circle": '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+        laptop:
+          '<path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/>',
+        "file-pen-line":
+          '<path d="M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z"/><path d="M14.487 7.858A1 1 0 0 1 14 7V2"/><path d="M20 19.645V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l2.516 2.516"/><path d="M8 18h1"/>',
+        image:
+          '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+        "circle-alert":
+          '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+        "arrow-right": '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+        "git-merge":
+          '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
+        "file-plus":
+          '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M9 15h6"/><path d="M12 18v-6"/>',
+        "file-code":
+          '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/>',
+        "scan-line":
+          '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
+        bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+        "rotate-cw":
+          '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+      };
+      const SB =
+        '<div class="sb"><div class="tm">9:41</div><div class="ic">' +
+        '<svg width="19" height="12" viewBox="0 0 19 12"><rect x="0" y="8" width="3.2" height="4" rx="1" fill="currentColor"/><rect x="5" y="5.5" width="3.2" height="6.5" rx="1" fill="currentColor"/><rect x="10" y="3" width="3.2" height="9" rx="1" fill="currentColor"/><rect x="15" y="0" width="3.2" height="12" rx="1" fill="currentColor"/></svg>' +
+        '<svg width="17" height="12" viewBox="0 0 17 12"><path d="M8.5 2.3c2.4 0 4.6.9 6.2 2.5l1.2-1.2C13.9 1.6 11.3.5 8.5.5S3.1 1.6 1.1 3.6l1.2 1.2C3.9 3.2 6.1 2.3 8.5 2.3z" fill="currentColor"/><path d="M8.5 5.8c1.4 0 2.8.6 3.8 1.5l1.2-1.2c-1.3-1.3-3.1-2.1-5-2.1s-3.7.8-5 2.1l1.2 1.2c1-.9 2.4-1.5 3.8-1.5z" fill="currentColor"/><path d="M8.5 9.2c.6 0 1.1.2 1.5.6L8.5 11.3 7 9.8c.4-.4.9-.6 1.5-.6z" fill="currentColor"/></svg>' +
+        '<svg width="28" height="13" viewBox="0 0 28 13"><rect x=".5" y=".5" width="24" height="12" rx="3.8" stroke="currentColor" stroke-opacity=".4" fill="none"/><rect x="2" y="2" width="21" height="9" rx="2.5" fill="currentColor"/><path d="M26 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2z" fill="currentColor" fill-opacity=".45"/></svg>' +
+        '</div></div><div class="island"></div><div class="home"></div>';
+      document.querySelectorAll(".screen").forEach((s) => {
+        if (!s.hasAttribute("data-nosb")) s.insertAdjacentHTML("afterbegin", SB);
+      });
+      document.querySelectorAll("i[data-i]").forEach((el) => {
+        const s = el.dataset.s || 20,
+          w = el.dataset.w || 1.75;
+        el.outerHTML =
+          '<svg class="i" width="' +
+          s +
+          '" height="' +
+          s +
+          '" viewBox="0 0 24 24" stroke-width="' +
+          w +
+          '"' +
+          (el.getAttribute("style") ? ' style="' + el.getAttribute("style") + '"' : "") +
+          ">" +
+          ICONS[el.dataset.i] +
+          "</svg>";
+      });
+      if (window.afterIcons) window.afterIcons();
+      document.querySelectorAll("[data-clone]").forEach((el) => {
+        const src = document.querySelector(el.dataset.clone);
+        const c = src.cloneNode(true);
+        c.removeAttribute("id");
+        el.replaceWith(c);
+      });
+    </script>
+  </body>
+</html>
