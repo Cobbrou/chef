@@ -6,7 +6,13 @@ import { join, resolve, sep } from "node:path";
 
 import { AgentAccountDisabledError, openDatabase } from "@chef/database";
 import { projectFolderName, remoteKey, type ThreadWorkspace } from "@chef/domain";
-import { decodeRequest, requestPayloadLimit, Response, type Snapshot } from "@chef/protocol";
+import {
+  compatibleProtocol,
+  decodeRequest,
+  requestPayloadLimit,
+  Response,
+  type Snapshot,
+} from "@chef/protocol";
 import { Cause, Effect, Result, Exit, Match, Option, Schema, Scope, Semaphore } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
@@ -19,6 +25,7 @@ import { CommitMessageWriter } from "./commit-message";
 import { ConversationError, ConversationManager } from "./conversations";
 import { DraftAssistant } from "./draft-assistant";
 import { EngineOptionUnsupported } from "./engines/EngineOptions";
+import { helloReply } from "./environment";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { forgeItems } from "./forge-items";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
@@ -216,6 +223,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     });
 
     const store = database;
+    const machineId = (yield* attempt(() => store.snapshot())).machine.id;
     const home = process.env.HOME;
     const projectsDirectory =
       home && (projectsDir === home || projectsDir.startsWith(home + sep))
@@ -382,6 +390,20 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         const reply = Effect.gen(function* () {
           const request = decodeRequest(yield* Effect.fromResult(payload));
           const command = request.command;
+
+          // Optional for now: clients that never say hello keep working.
+          if (command.type === "hello") {
+            log.info({
+              action: "Chef client said hello",
+              client: command.client.kind,
+              clientVersion: command.client.version,
+              compatible: compatibleProtocol(command.protocolVersion),
+            });
+
+            send(helloReply(id, machineId, process.env));
+
+            return;
+          }
 
           if (
             command.type === "tools" ||
