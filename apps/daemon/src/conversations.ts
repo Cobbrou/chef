@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import { AttachmentUnavailableError, type Database } from "@chef/database";
 import {
-  type ApprovalQuestion,
   type ConversationEvent,
   type ConversationStatus,
   defaultThreadLayout,
@@ -22,17 +21,9 @@ import type { PromptContext, SendMessageCommand, StartConversationCommand } from
 import { Effect, Schema } from "effect";
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts";
-import {
-  runEngineTurn,
-  type AgentApprovalDecision,
-  type AgentImage,
-  type AgentRequest,
-} from "./agents";
-import {
-  rememberableApproval,
-  type ApprovalScope,
-  type RememberableApproval,
-} from "./approval-rules";
+import { runEngineTurn, type AgentImage, type AgentRequest } from "./agents";
+import type { ApprovalScope } from "./approval-rules";
+import { ApprovalBroker, type ApprovalRun } from "./conversations/ApprovalBroker";
 import { AttachmentService } from "./conversations/AttachmentService";
 import {
   makeEventProjector,
@@ -118,23 +109,11 @@ const maxActiveChildren = 2;
 const delegationTaskLimit = 8000;
 const delegationResultLimit = 8000;
 
-interface PendingApproval {
-  questions?: readonly ApprovalQuestion[];
-  plan: boolean;
-  remembered?: RememberableApproval;
-  resolve(result: AgentApprovalDecision): void;
-}
-
-interface LiveRun {
-  id: string;
-  thread: Thread;
-  controller: AbortController;
-  approvals: Map<string, PendingApproval>;
+interface LiveRun extends ApprovalRun<LiveRun> {
   finished: Promise<void>;
   events: Promise<void>;
   parent?: LiveRun;
   children: Map<string, LiveRun>;
-  ended: boolean;
   status: ConversationStatus;
 }
 
@@ -151,6 +130,7 @@ export class ConversationManager {
   private readonly generate: Generate;
   private readonly attachments: AttachmentService;
   private readonly prompts: PromptAssembler;
+  private readonly approvals: ApprovalBroker<LiveRun>;
 
   constructor(
     private readonly database: Database,
@@ -162,6 +142,12 @@ export class ConversationManager {
     this.generate = makeGenerate(database);
     this.attachments = new AttachmentService(database, dataDirectory);
     this.prompts = new PromptAssembler(database, dataDirectory);
+    this.approvals = new ApprovalBroker({
+      database,
+      run: (threadId) => this.runs.get(threadId),
+      emit: (run, events) => this.emit(run, events),
+      snapshotChanged: () => this.callbacks.snapshotChanged(),
+    });
   }
 
   async start(command: StartConversationCommand): Promise<Thread> {
@@ -315,90 +301,7 @@ export class ConversationManager {
     answers?: Readonly<Record<string, string>>,
     scope: "once" | "always" = "once",
   ): Promise<void> {
-    const root = this.runs.get(threadId);
-    const run =
-      root &&
-      [root, ...root.children.values()].find((item) => approvalId.startsWith(`${item.id}:`));
-
-    const approval = run?.approvals.get(approvalId);
-
-    if (!run || run.ended || run.controller.signal.aborted || !approval)
-      throw new ConversationError(
-        "This approval belongs to a stopped or completed run and can no longer be answered.",
-      );
-
-    if (
-      decision === "allow" &&
-      approval.questions?.some((question) => !answers?.[question.question]?.trim())
-    )
-      throw new ConversationError("Answer each question before continuing.");
-
-    if (scope === "always" && decision !== "allow")
-      throw new ConversationError("Only an allowed request can be remembered.");
-
-    const remembered = scope === "always" ? approval.remembered : undefined;
-
-    if (scope === "always" && !remembered)
-      throw new ConversationError("Chef can't remember this request. Allow it once instead.");
-
-    run.approvals.delete(approvalId);
-
-    await runPromise(
-      attempt(async () => {
-        if (remembered)
-          await this.database.addApprovalRule(remembered.repositoryId, remembered.rule);
-
-        if (approval.plan && decision === "allow" && root) {
-          await this.database.setThreadPlanMode(threadId, false);
-          root.thread = { ...root.thread, planMode: false };
-          await this.callbacks.snapshotChanged();
-        }
-
-        await this.emit(run, [
-          { type: "approval-resolved", approvalId, decision },
-          {
-            type: "run-status",
-            status: run.approvals.size ? "awaiting-approval" : "running",
-            message: null,
-          },
-        ]);
-
-        approval.resolve(
-          decision === "allow"
-            ? { decision: "allow", answers }
-            : {
-                decision: "deny",
-                message: approval.plan
-                  ? "The user wants to keep planning. Stop and wait for their feedback before revising the plan."
-                  : "The user denied this request.",
-              },
-        );
-      }).pipe(
-        Effect.tapError((cause) =>
-          Effect.sync(() => {
-            approval.resolve({
-              decision: "deny",
-              message: "Chef could not save this approval.",
-              interrupt: true,
-            });
-
-            run.controller.abort(cause);
-          }),
-        ),
-      ),
-    );
-
-    if (!remembered || !root) return;
-
-    for (const item of [root, ...root.children.values()])
-      for (const [id, pending] of item.approvals)
-        if (
-          !item.ended &&
-          !item.controller.signal.aborted &&
-          pending.remembered?.repositoryId === remembered.repositoryId &&
-          pending.remembered.allowedBy(remembered.rule)
-        )
-          await this.respond(threadId, id, "allow");
+    return this.approvals.respond(threadId, approvalId, decision, answers, scope);
   }
 
   async stageAttachment(input: {
@@ -645,80 +548,6 @@ export class ConversationManager {
     });
   }
 
-  private permission(run: LiveRun, scope?: ApprovalScope): AgentRequest["onApproval"] {
-    return async ({ toolName, input, signal, callId, questions, plan, action }) => {
-      const remembered = scope && action ? await rememberableApproval(scope, action) : null;
-      const allowed =
-        remembered !== null &&
-        (await this.database.approvalRules(remembered.repositoryId)).some(remembered.allowedBy);
-
-      if (run.controller.signal.aborted || signal.aborted)
-        return { decision: "deny", message: "This run has stopped.", interrupt: true };
-
-      // SAFETY: auto mode approves actions, never the user's own decisions: questions and plans always ask.
-      if (!questions && plan === undefined && (run.parent ?? run).thread.approvalMode === "auto")
-        return { decision: "allow" };
-
-      if (allowed) return { decision: "allow" };
-
-      const approvalId = `${run.id}:${randomUUID()}`;
-      const pending = Promise.withResolvers<AgentApprovalDecision>();
-
-      const approval: PendingApproval = {
-        questions,
-        plan: plan !== undefined,
-        remembered: remembered ?? undefined,
-        resolve: pending.resolve,
-      };
-
-      run.approvals.set(approvalId, approval);
-      const abort = () =>
-        pending.resolve({
-          decision: "deny",
-          message: "This request was interrupted.",
-          interrupt: true,
-        });
-
-      signal.addEventListener("abort", abort, { once: true });
-      run.controller.signal.addEventListener("abort", abort, { once: true });
-
-      return runPromise(
-        attempt(async () => {
-          await this.emit(run, [
-            {
-              type: "approval-requested",
-              approvalId,
-              toolName,
-              callId: callId && callId.length <= 256 ? callId : undefined,
-              input,
-              questions,
-              plan,
-              alwaysAllow: remembered ? { label: remembered.label } : undefined,
-            },
-            {
-              type: "run-status",
-              status: "awaiting-approval",
-              message:
-                plan === undefined
-                  ? "Claude Code needs your decision before continuing."
-                  : "Claude Code finished planning. Review the plan before it continues.",
-            },
-          ]);
-
-          return await pending.promise;
-        }).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              signal.removeEventListener("abort", abort);
-              run.controller.signal.removeEventListener("abort", abort);
-              run.approvals.delete(approvalId);
-            }),
-          ),
-        ),
-      );
-    };
-  }
-
   private titleAndBranch(
     run: LiveRun,
     agent: ResolvedAgentAccount,
@@ -928,7 +757,7 @@ export class ConversationManager {
         const effort =
           run.thread.effort ?? (run.thread.model === null ? agent.defaultEffort : null);
 
-        const approve = this.permission(run, approvalScope);
+        const approve = this.approvals.permission(run, approvalScope);
 
         const projection = makeEventProjector({
           messageId,
@@ -1072,7 +901,7 @@ export class ConversationManager {
     parent.controller.signal.addEventListener("abort", stop, { once: true });
     signal?.addEventListener("abort", stop, { once: true });
     const messageId = randomUUID();
-    const approve = this.permission(child, launch.approvalScope);
+    const approve = this.approvals.permission(child, launch.approvalScope);
     const projector = makeEventProjector({
       messageId,
       phase: "delegation",
