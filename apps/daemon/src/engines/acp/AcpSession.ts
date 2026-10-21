@@ -67,7 +67,6 @@ function unsupportedOption(input: OpenSessionInput): string | undefined {
   if (input.tools) return "tool restrictions";
   if (input.delegate) return "delegation";
   if (input.systemPrompt !== undefined) return "a custom system prompt";
-  if (input.options.planMode) return "plan mode";
 
   return undefined;
 }
