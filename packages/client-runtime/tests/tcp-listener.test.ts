@@ -171,14 +171,17 @@ test("an incompatible hello gets the daemon's version but no access", async () =
     { type: "snapshot" },
   ]);
 
-  expect(JSON.parse(replies[0] ?? "{}")).toMatchObject({
-    id: "1",
-    type: "hello",
-    protocolVersion: 1,
-  });
+  const byId = new Map(
+    replies.map((reply) => {
+      const parsed = JSON.parse(reply);
 
-  expect(JSON.parse(replies[1] ?? "{}")).toMatchObject({ id: "2", type: "error" });
-  expect(replies[1]).toContain("hello");
+      return [String(parsed.id), parsed];
+    }),
+  );
+
+  expect(byId.get("1")).toMatchObject({ type: "hello", protocolVersion: 1 });
+  expect(byId.get("2")).toMatchObject({ type: "error" });
+  expect(byId.get("2")?.message).toContain("hello");
 });
 
 test("a ticket works once", async () => {

@@ -133,11 +133,12 @@ await Effect.runPromise(
               }),
               yield* remote.request({ type: "create-project", name: "Nope", sources: [] }),
               yield* remote.request({ type: "update-harness", harness: "claude" }),
+              yield* remote.request({ type: "rename-machine", name: "Hijacked" }),
             ];
 
             assert.deepEqual(
               forbidden.map(refused),
-              [true, true, true, true],
+              [true, true, true, true, true],
               JSON.stringify(forbidden),
             );
 

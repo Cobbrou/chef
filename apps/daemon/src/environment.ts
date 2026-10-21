@@ -1,6 +1,4 @@
-import { hostname } from "node:os";
-
-import { HarnessId } from "@chef/domain";
+import { HarnessId, type Machine } from "@chef/domain";
 import {
   type Capabilities,
   type CommandScope,
@@ -33,7 +31,7 @@ export function capabilities(remote: RemoteListenerConfig | null): Capabilities 
 
 export function helloReply(
   id: string,
-  machineId: string,
+  machine: Machine,
   remote: RemoteListenerConfig | null,
   scopes: ReadonlyArray<CommandScope>,
   environment: NodeJS.ProcessEnv,
@@ -43,8 +41,8 @@ export function helloReply(
     type: "hello",
     protocolVersion,
     daemonVersion,
-    environmentId: machineId,
-    machine: { id: machineId, name: hostname(), platform: process.platform },
+    environmentId: machine.id,
+    machine,
     capabilities: capabilities(remote),
     managed: environment.CHEF_DAEMON_MANAGED === "1",
     scopes,

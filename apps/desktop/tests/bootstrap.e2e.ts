@@ -365,6 +365,37 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await expect(window.getByTestId("machine-id")).toHaveText(machineId);
 
+    const machineName = window.getByTestId("machine-name");
+    const originalName = await machineName.innerText();
+    const renameMachine = window.getByRole("button", { name: `Rename ${originalName}` });
+
+    await renameMachine.click();
+    const nameField = window.getByLabel("Name for this computer", { exact: true });
+
+    await expect(nameField).toBeFocused();
+    await expect(nameField).toHaveValue(originalName);
+
+    await nameField.press("Escape");
+
+    await expect(renameMachine).toBeFocused();
+
+    await renameMachine.click();
+    await nameField.fill("   ");
+    await window.getByRole("button", { name: "Save name", exact: true }).click();
+
+    await expect(window.getByRole("alert")).toHaveText("Enter a name between 1 and 64 characters.");
+    await expect(nameField).toBeFocused();
+
+    await nameField.fill("Studio Mac");
+    await nameField.press("Enter");
+
+    await expect(machineName).toHaveText("Studio Mac");
+    await expect(window.getByRole("button", { name: "Rename Studio Mac" })).toBeFocused();
+
+    await window.reload();
+
+    await expect(machineName).toHaveText("Studio Mac");
+
     await stopDaemon(dataDir);
 
     const serviceConnection = window.getByRole("region", {
@@ -381,6 +412,11 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await expect(serviceConnection).toBeHidden();
     await expect(window.getByTestId("machine-id")).toHaveText(machineId);
+    await expect
+      .poll(() =>
+        window.evaluate(async () => (await globalThis.window.chef.connectionState()).environment),
+      )
+      .toMatchObject({ environmentId: machineId, machine: { name: "Studio Mac" } });
 
     await window.getByRole("link", { name: "Projects", exact: true }).click();
 

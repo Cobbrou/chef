@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 
 import {
   AgentAccount,
@@ -81,6 +82,8 @@ export class AttachmentUnavailableError extends Error {
 }
 
 export interface Database {
+  machine(): Promise<Machine>;
+  renameMachine(name: string): Promise<void>;
   snapshot(): Promise<{
     machine: Machine;
     projects: ReadonlyArray<Project>;
@@ -237,6 +240,11 @@ export async function openDatabase(filename: string): Promise<Database> {
         .withTransaction(
           Effect.gen(function* () {
             yield* sql`CREATE TABLE IF NOT EXISTS machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL)`;
+            const machineColumns = yield* sql<{ name: string }>`PRAGMA table_info(machine)`;
+
+            if (!machineColumns.some((column) => column.name === "name"))
+              yield* sql`ALTER TABLE machine ADD COLUMN name TEXT`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL)`;
             yield* sql`CREATE TABLE IF NOT EXISTS repositories (
           id TEXT PRIMARY KEY,
@@ -914,12 +922,34 @@ export async function openDatabase(filename: string): Promise<Database> {
       );
     });
 
+  const readMachine = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const [machine] = yield* sql<{
+      id: string;
+      name: string | null;
+    }>`SELECT id, name FROM machine WHERE singleton = 1`;
+
+    return Schema.decodeUnknownSync(Machine)({
+      id: machine?.id,
+      name: machine?.name ?? (hostname().trim().slice(0, 64).trim() || "This computer"),
+      platform: process.platform,
+    });
+  });
+
   return {
+    machine: () => runtime.runPromise(readMachine),
+    renameMachine: (name) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE machine SET name = ${name.trim()} WHERE singleton = 1`;
+        }),
+      ),
     snapshot: () =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const [machine] = yield* sql`SELECT id FROM machine WHERE singleton = 1`;
+          const machine = yield* readMachine;
           const projects = yield* sql<{
             id: string;
             name: string;
@@ -1033,7 +1063,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return {
             drafts: Schema.decodeUnknownSync(Schema.Array(Draft))(drafts),
-            machine: Schema.decodeUnknownSync(Machine)(machine),
+            machine,
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(
               agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
             ),

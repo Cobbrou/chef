@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { protocolVersion } from "@chef/protocol";
 import { Effect } from "effect";
@@ -14,6 +15,7 @@ const desktopHello: Sent = {
   client: { kind: "desktop", version: "0.0.0" },
 };
 
+const defaultName = hostname().trim().slice(0, 64).trim() || "This computer";
 const environment = { ...process.env };
 
 delete environment.CHEF_DAEMON_MANAGED;
@@ -41,9 +43,11 @@ await Effect.runPromise(
             assert.equal(hello.environmentId, legacySnapshot.snapshot.machine.id);
             assert.deepEqual(hello.machine, {
               id: hello.environmentId,
-              name: hostname(),
+              name: defaultName,
               platform: process.platform,
             });
+
+            assert.deepEqual(legacySnapshot.snapshot.machine, hello.machine);
 
             assert.equal(hello.managed, false);
             assert.deepEqual(hello.scopes, ["admin"], "the Unix socket is fully trusted");
@@ -75,6 +79,32 @@ await Effect.runPromise(
           }),
         );
 
+        const legacy = new DatabaseSync(path.join(dataDir, "chef.sqlite"));
+        legacy.exec("ALTER TABLE machine DROP COLUMN name");
+        legacy.close();
+
+        yield* withDaemon(dataDir, environment, (daemon) =>
+          Effect.gen(function* () {
+            const client = yield* daemon.unix();
+            const hello = yield* client.request(desktopHello);
+            assert.ok(hello.type === "hello");
+            assert.equal(hello.environmentId, environmentId, "a database without names migrates");
+            assert.equal(hello.machine.name, defaultName);
+
+            const renamed = yield* client.request({ type: "rename-machine", name: "  Studio  " });
+            assert.ok(renamed.type === "snapshot", JSON.stringify(renamed));
+            assert.equal(renamed.snapshot.machine.name, "Studio");
+
+            const blank = yield* client.request({ type: "rename-machine", name: "   " });
+            assert.equal(blank.type, "error", "a blank name is refused");
+
+            const greeted = yield* client.request(desktopHello);
+            assert.ok(greeted.type === "hello");
+            assert.equal(greeted.machine.name, "Studio", "hello reflects a rename at once");
+            client.close();
+          }),
+        );
+
         yield* withDaemon(dataDir, { ...environment, CHEF_DAEMON_MANAGED: "1" }, (daemon) =>
           Effect.gen(function* () {
             const client = yield* daemon.unix();
@@ -87,6 +117,7 @@ await Effect.runPromise(
               "the environment id survives a restart",
             );
 
+            assert.equal(hello.machine.name, "Studio", "the name survives a restart");
             client.close();
           }),
         );

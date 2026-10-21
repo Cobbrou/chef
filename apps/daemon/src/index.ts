@@ -273,7 +273,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     });
 
     const store = database;
-    const machineId = (yield* attempt(() => store.snapshot())).machine.id;
     const home = process.env.HOME;
     const projectsDirectory =
       home && (projectsDir === home || projectsDir.startsWith(home + sep))
@@ -481,7 +480,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             });
 
             if (compatible) connection.client = command.client;
-            send(helloReply(id, machineId, remote, connection.scopes, process.env));
+            const machine = yield* attempt(() => store.machine());
+            send(helloReply(id, machine, remote, connection.scopes, process.env));
 
             return;
           }
@@ -1114,6 +1114,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                   }),
                 ),
               );
+          } else if (command.type === "rename-machine") {
+            yield* attempt(() => store.renameMachine(command.name));
           } else if (command.type === "rename-project") {
             yield* attempt(() => store.renameProject(command.projectId, command.name));
           } else if (command.type === "attach-repositories") {
