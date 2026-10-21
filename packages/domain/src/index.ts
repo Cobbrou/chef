@@ -1,6 +1,6 @@
 import { Schema, Struct } from "effect";
 
-export const UUID = Schema.String.check(Schema.isUUID());
+export const UUID = Schema.String.check(Schema.isGUID());
 
 export const Machine = Schema.Struct({ id: Schema.String });
 
