@@ -951,6 +951,15 @@ export type Reply = Exclude<
   }
 >;
 
+export type Push = Exclude<Response, Reply>;
+
+export const pushScopes: { readonly [Type in Push["type"]]: CommandScope } = {
+  "snapshot-changed": "read",
+  "conversation-event": "read",
+  "terminal-event": "terminal",
+  "agent-account-login-changed": "admin",
+};
+
 export const decodeRequest = Schema.decodeUnknownSync(Request);
 export const decodeResponse = Schema.decodeUnknownSync(Response);
 export const decodeCommand = Schema.decodeUnknownSync(Command);

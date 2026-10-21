@@ -5,6 +5,7 @@ import {
   compatibleProtocol,
   decodeResponse,
   protocolVersion,
+  type Push,
   type Reply,
   type Response,
 } from "@chef/protocol";
@@ -21,8 +22,6 @@ export type TransportState =
   | "unauthorized";
 
 export type HelloReply = Extract<Reply, { type: "hello" }>;
-
-export type Push = Exclude<Response, Reply>;
 
 export type ConnectionOptions = {
   readonly route: EnvironmentRoute;
