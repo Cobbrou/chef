@@ -34,6 +34,7 @@ import {
   ModelId,
   LocalTool,
   Machine,
+  MachineName,
   Project,
   ProjectId,
   ProjectImage,
@@ -118,6 +119,7 @@ export const SnapshotCommand = Schema.Union([
     type: Schema.Literal("remove-agent-account"),
     agentAccountId: UUID,
   }),
+  Schema.Struct({ type: Schema.Literal("rename-machine"), name: MachineName }),
   Schema.Struct({
     type: Schema.Literal("rename-project"),
     projectId: ProjectId,
@@ -488,14 +490,6 @@ export const HelloCommand = Schema.Struct({
 
 export type HelloCommand = typeof HelloCommand.Type;
 
-export const EnvironmentMachine = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  platform: Schema.String,
-});
-
-export type EnvironmentMachine = typeof EnvironmentMachine.Type;
-
 export const Capabilities = Schema.Record(
   Schema.String,
   Schema.Union([Schema.Boolean, Schema.Number]),
@@ -666,6 +660,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandScope }
   "terminate-terminal": "terminal",
   "create-project": "admin",
   "rename-project": "admin",
+  "rename-machine": "admin",
   "attach-repositories": "admin",
   "relocate-repository": "admin",
   "set-repository-base-branch": "admin",
@@ -722,7 +717,7 @@ export const HelloReply = Schema.Struct({
   protocolVersion: Schema.Int,
   daemonVersion: Schema.String,
   environmentId: Schema.String,
-  machine: EnvironmentMachine,
+  machine: Machine,
   capabilities: Capabilities,
   managed: Schema.Boolean,
   scopes: Schema.Array(CommandScope),
