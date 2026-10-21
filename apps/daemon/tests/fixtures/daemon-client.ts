@@ -1,0 +1,133 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { createConnection } from "node:net";
+import path from "node:path";
+
+import { type Command, decodeResponse, type Response } from "@chef/protocol";
+import { Effect, Option, Schedule, Schema } from "effect";
+import WebSocket from "ws";
+
+export type Sent = Command | { readonly type: "hello"; readonly protocolVersion: number };
+
+export type DaemonClient = {
+  readonly pushes: ReadonlyArray<Response>;
+  readonly request: (command: Sent) => Effect.Effect<Response, Error>;
+  readonly close: () => void;
+};
+
+export type Daemon = {
+  readonly unix: () => Effect.Effect<DaemonClient, Error>;
+  readonly tcp: (address: string, token: string) => Effect.Effect<DaemonClient, Error>;
+};
+
+const daemonEntry = process.argv[2]!;
+const decodeId = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
+
+async function stopDaemon(daemon: ChildProcess): Promise<void> {
+  if (daemon.exitCode !== null || daemon.signalCode !== null) return;
+  const exited = once(daemon, "exit");
+  daemon.kill("SIGTERM");
+  await exited;
+}
+
+function open(create: () => WebSocket): Promise<DaemonClient> {
+  const { promise, resolve, reject } = Promise.withResolvers<DaemonClient>();
+  const socket = create();
+  const pushes: Array<Response> = [];
+  const pending = new Map<string, PromiseWithResolvers<Response>>();
+  let next = 0;
+
+  socket.on("close", () => {
+    for (const reply of pending.values())
+      reply.reject(new Error("The daemon closed the connection"));
+
+    pending.clear();
+  });
+
+  socket.on("message", (data) => {
+    const message = JSON.parse(data.toString());
+    const id = Option.getOrUndefined(decodeId(message))?.id;
+    const response = decodeResponse(message);
+
+    if (id === undefined) {
+      pushes.push(response);
+
+      return;
+    }
+
+    pending.get(id)?.resolve(response);
+    pending.delete(id);
+  });
+
+  socket.once("open", () =>
+    resolve({
+      pushes,
+      request: (command) =>
+        Effect.tryPromise({
+          try: () => {
+            const id = `request-${++next}`;
+            const reply = Promise.withResolvers<Response>();
+            pending.set(id, reply);
+            socket.send(JSON.stringify({ id, command }));
+
+            return reply.promise;
+          },
+          catch: (cause) => new Error(`${command.type} failed`, { cause }),
+        }),
+      close: () => socket.close(),
+    }),
+  );
+
+  socket.once("error", reject);
+
+  return promise;
+}
+
+const retried = <A>(daemon: ChildProcess, connect: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: connect,
+    catch: (cause) =>
+      daemon.exitCode === null
+        ? new Error("The daemon isn't listening yet", { cause })
+        : new Error(`The daemon exited with ${daemon.exitCode}`),
+  }).pipe(Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 200 }));
+
+export const withDaemon = <A, E>(
+  dataDir: string,
+  environment: NodeJS.ProcessEnv,
+  use: (daemon: Daemon) => Effect.Effect<A, E>,
+) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() =>
+      spawn(process.execPath, [daemonEntry], {
+        stdio: "ignore",
+        env: {
+          ...environment,
+          CHEF_DATA_DIR: dataDir,
+          CHEF_PROJECTS_DIR: path.join(dataDir, "projects"),
+        },
+      }),
+    ),
+    (daemon) =>
+      use({
+        unix: () =>
+          retried(daemon, () =>
+            open(
+              () =>
+                new WebSocket("ws://localhost/", {
+                  createConnection: () => createConnection(path.join(dataDir, "daemon.sock")),
+                }),
+            ),
+          ),
+        tcp: (address, token) =>
+          retried(daemon, () =>
+            open(
+              () =>
+                new WebSocket(`ws://${address}/`, {
+                  headers: { Authorization: `Bearer ${token}` },
+                }),
+            ),
+          ),
+      }),
+    (daemon) => Effect.promise(() => stopDaemon(daemon)),
+  );
