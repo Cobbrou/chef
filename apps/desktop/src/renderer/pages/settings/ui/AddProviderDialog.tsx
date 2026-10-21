@@ -16,11 +16,24 @@ import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
-import { useDesktopState } from "../../../shared/api";
+import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import { ProviderSignIn } from "./ProviderSignIn";
+
+// SAFETY: these engines run on their own native sign-in and model, so Chef adds one account each and never signs in for them.
+const agentManaged = [
+  { id: "omp", name: "OMP", help: "Uses OMP's own sign-in and model over ACP." },
+  {
+    id: "opencode-acp",
+    name: "OpenCode (ACP)",
+    help: "Uses OpenCode's own sign-in and model over ACP.",
+  },
+] as const;
+
+type Provider = "claude" | (typeof agentManaged)[number]["id"];
 
 export function AddProviderDialog({
   disabled,
@@ -72,7 +85,9 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
   const [slot] = useState(() => `new:${crypto.randomUUID()}` as const);
   const login = useEnvironmentStore((state) => state.accountLogins[slot]?.login);
   const releaseLogin = useEnvironmentStore((state) => state.releaseLogin);
-  const [provider, setProvider] = useState<"claude" | null>(null);
+  const [provider, setProvider] = useState<Provider | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
   const [stage, setStage] = useState<"provider" | "profile" | "connect">("provider");
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
@@ -86,6 +101,25 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
     added.current = true;
     onAdded(login.agentAccountId, name.trim());
   }, [login, name, onAdded]);
+
+  async function addAgentManaged(engine: (typeof agentManaged)[number]) {
+    setAdding(true);
+    setAddError(null);
+
+    try {
+      const { agentAccountId } = await desktop.createAgentAccount({
+        type: "create-agent-account",
+        harnessId: engine.id,
+        name: engine.name,
+      });
+
+      onAdded(agentAccountId, engine.name);
+    } catch (cause) {
+      setAddError(`Couldn't add ${engine.name}. ${userMessage(cause)}`);
+    } finally {
+      setAdding(false);
+    }
+  }
 
   function continueWithName() {
     const value = name.trim();
@@ -130,6 +164,13 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
             value={provider}
             onValueChange={(value) => {
               if (value === "claude") setProvider(value);
+              else {
+                const engine = agentManaged.find((item) => item.id === value);
+
+                if (engine) setProvider(engine.id);
+              }
+
+              setAddError(null);
             }}
           >
             <div className="flex items-center gap-3 rounded-lg border p-3">
@@ -154,6 +195,36 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
                 </span>
               </Label>
             </div>
+            {agentManaged.map((engine) => {
+              const added =
+                view.status === "ready" &&
+                view.snapshot.agentAccounts.some((account) => account.harnessId === engine.id);
+
+              return (
+                <div key={engine.id} className="flex items-center gap-3 rounded-lg border p-3">
+                  <RadioGroupItem
+                    id={`${id}-${engine.id}`}
+                    value={engine.id}
+                    disabled={added}
+                    aria-labelledby={`${id}-${engine.id}-name`}
+                    aria-describedby={`${id}-${engine.id}-help`}
+                  />
+                  <Label htmlFor={`${id}-${engine.id}`} className="flex-1">
+                    <span>
+                      <span id={`${id}-${engine.id}-name`} className="block">
+                        {engine.name}
+                      </span>
+                      <span
+                        id={`${id}-${engine.id}-help`}
+                        className="mt-1 block text-xs font-normal text-muted-foreground"
+                      >
+                        {added ? "Already added." : engine.help}
+                      </span>
+                    </span>
+                  </Label>
+                </div>
+              );
+            })}
             <div className="flex items-center gap-3 rounded-lg border p-3">
               <RadioGroupItem
                 id={`${id}-codex`}
@@ -178,10 +249,25 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
               </Label>
             </div>
           </RadioGroup>
+          {addError && (
+            <p role="alert" className="text-sm text-destructive">
+              {addError}
+            </p>
+          )}
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-            <Button type="button" disabled={!provider} onClick={() => setStage("profile")}>
-              Continue
+            <Button
+              type="button"
+              disabled={!provider || adding}
+              onClick={() => {
+                const engine = agentManaged.find((item) => item.id === provider);
+
+                if (engine) void addAgentManaged(engine);
+                else setStage("profile");
+              }}
+            >
+              {adding && <Spinner />}
+              {provider === "claude" || !provider ? "Continue" : "Add"}
             </Button>
           </DialogFooter>
         </>

@@ -18,6 +18,13 @@ import { ProviderAccount } from "./ProviderAccount";
 import { ProviderSignIn } from "./ProviderSignIn";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 
+const providerSections = [
+  { harnessId: "claude", title: "Claude Code", always: true },
+  { harnessId: "codex", title: "Codex", always: true },
+  { harnessId: "omp", title: "OMP", always: false },
+  { harnessId: "opencode-acp", title: "OpenCode (ACP)", always: false },
+] as const;
+
 export function AgentAccountsSettings() {
   const { view } = useDesktopState();
   const {
@@ -176,10 +183,12 @@ export function AgentAccountsSettings() {
         </>
       }
     >
-      {(["claude", "codex"] as const).map((harnessId) => {
-        const title = harnessId === "claude" ? "Claude Code" : "Codex";
-
-        return (
+      {providerSections
+        .filter(
+          ({ harnessId, always }) =>
+            always || accounts.some((account) => account.harnessId === harnessId),
+        )
+        .map(({ harnessId, title }) => (
           <SettingsSection
             key={harnessId}
             title={title}
@@ -472,8 +481,7 @@ export function AgentAccountsSettings() {
               )}
             </div>
           </SettingsSection>
-        );
-      })}
+        ))}
       <p className="text-xs text-muted-foreground">
         Chef never stores or copies credentials.
         <span role="status" className="sr-only">
