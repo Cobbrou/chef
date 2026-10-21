@@ -162,6 +162,26 @@ describe("one-shot generation helper", () => {
     expect(outcomes[1]).toBe(cause);
   });
 
+  test("a signal aborted before the generation rejects with its reason without starting the engine", async () => {
+    const controller = new AbortController();
+    const reason = new ConversationError("Rephrasing stopped.");
+    let started = false;
+
+    controller.abort(reason);
+
+    const outcome = await makeGenerate(
+      usageLedger().database,
+      fakeEngines((input) =>
+        Effect.sync(() => {
+          started = true;
+        }).pipe(Effect.andThen(completing(input))),
+      ),
+    )({ ...generation(controller.signal), kind: "rephrase" }).catch((cause) => cause);
+
+    expect(outcome).toBe(reason);
+    expect(started).toBe(false);
+  });
+
   test("aborting the signal interrupts the engine and rejects with the abort reason", async () => {
     const controller = new AbortController();
     const reason = new ConversationError("Stopped.");

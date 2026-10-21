@@ -57,6 +57,9 @@ export const makeGenerate =
     const record = recorder(database, generation);
     const { agent, signal } = generation;
 
+    // SAFETY: runPromiseExit only listens for a later abort; a signal aborted while the caller prepared must not start the engine.
+    if (signal.aborted) return Promise.reject(signal.reason);
+
     return Effect.runPromiseExit(
       engines.get(agent.account.harnessId).pipe(
         Effect.flatMap((driver) =>
