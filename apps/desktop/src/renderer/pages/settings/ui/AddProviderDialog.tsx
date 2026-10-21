@@ -25,6 +25,11 @@ import { ProviderSignIn } from "./ProviderSignIn";
 
 // SAFETY: these engines run on their own native sign-in and model, so Chef adds one account each and never signs in for them.
 const agentManaged = [
+  {
+    id: "pi",
+    name: "Pi",
+    help: "Uses Pi's own providers. Configure them by running pi, then /login.",
+  },
   { id: "omp", name: "OMP", help: "Uses OMP's own sign-in and model over ACP." },
   {
     id: "opencode-acp",

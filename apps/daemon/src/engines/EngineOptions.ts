@@ -3,7 +3,13 @@ import { Data } from "effect";
 
 import type { EngineDriver } from "./Engine";
 
-export type EngineOption = "effort" | "fastMode" | "planMode" | "approvalMode";
+export type EngineOption =
+  | "effort"
+  | "fastMode"
+  | "planMode"
+  | "approvalMode"
+  | "model"
+  | "structuredOutput";
 
 export class EngineOptionUnsupported extends Data.TaggedError("EngineOptionUnsupported")<{
   readonly option: EngineOption;
@@ -15,6 +21,13 @@ export interface RequestedEngineOptions {
   readonly fastMode: boolean;
   readonly planMode: boolean;
   readonly approvalMode: ApprovalMode;
+}
+
+export function effectiveApprovalMode(
+  driver: Pick<EngineDriver, "capabilities">,
+  requested: ApprovalMode | undefined,
+): ApprovalMode {
+  return requested ?? (driver.capabilities.approvals.enforcement === "none" ? "auto" : "ask");
 }
 
 export function unsupportedEngineOption(

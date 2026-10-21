@@ -172,7 +172,7 @@ function commandApproval(
   };
 }
 
-function inside(root: string, path: string): boolean {
+export function inside(root: string, path: string): boolean {
   const offset = relative(root, path);
 
   return (

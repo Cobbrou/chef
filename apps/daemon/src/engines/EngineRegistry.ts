@@ -3,20 +3,26 @@ import { Effect } from "effect";
 
 import { ompDriver, opencodeAcpDriver } from "./acp/AcpDriver";
 import { claudeCodeDriver } from "./claude/ClaudeCodeDriver";
+import { codexDriver } from "./codex/CodexDriver";
 import { EngineUnavailable, type EngineDriver, type EngineKind } from "./Engine";
+import { openCodeDriver } from "./opencode/OpenCodeDriver";
+import { piDriver } from "./pi/PiDriver";
 
 const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
   claude: "claude-code",
-  codex: null,
-  opencode: null,
+  codex: "codex",
+  opencode: "opencode",
   amp: null,
-  pi: null,
+  pi: "pi",
   omp: "omp",
   "opencode-acp": "opencode-acp",
 };
 
 const drivers: Readonly<Record<EngineKind, EngineDriver>> = {
   "claude-code": claudeCodeDriver,
+  codex: codexDriver,
+  opencode: openCodeDriver,
+  pi: piDriver,
   omp: ompDriver,
   "opencode-acp": opencodeAcpDriver,
 };
