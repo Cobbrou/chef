@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { mkdir, realpath } from "node:fs/promises";
+import { join } from "node:path";
 
 import { AttachmentUnavailableError, type Database } from "@chef/database";
 import {
@@ -33,12 +33,7 @@ import {
   type ApprovalScope,
   type RememberableApproval,
 } from "./approval-rules";
-import {
-  AttachmentService,
-  isAgentImageMediaType,
-  messagesApiImageBase64Limit,
-  storedAttachmentName,
-} from "./conversations/AttachmentService";
+import { AttachmentService } from "./conversations/AttachmentService";
 import {
   makeEventProjector,
   type Coalescing,
@@ -46,6 +41,7 @@ import {
   type EventProjector,
 } from "./conversations/EventProjector";
 import { makeGenerate, type Generate } from "./conversations/Generation";
+import { PromptAssembler } from "./conversations/PromptAssembler";
 import { unsupportedEngineOption, type RequestedEngineOptions } from "./engines/EngineOptions";
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, runPromise } from "./errors";
@@ -121,7 +117,6 @@ const maxActiveChildren = 2;
 
 const delegationTaskLimit = 8000;
 const delegationResultLimit = 8000;
-const transcriptCharacterLimit = 200_000;
 
 interface PendingApproval {
   questions?: readonly ApprovalQuestion[];
@@ -155,6 +150,7 @@ export class ConversationManager {
   private closing = false;
   private readonly generate: Generate;
   private readonly attachments: AttachmentService;
+  private readonly prompts: PromptAssembler;
 
   constructor(
     private readonly database: Database,
@@ -165,6 +161,7 @@ export class ConversationManager {
   ) {
     this.generate = makeGenerate(database);
     this.attachments = new AttachmentService(database, dataDirectory);
+    this.prompts = new PromptAssembler(database, dataDirectory);
   }
 
   async start(command: StartConversationCommand): Promise<Thread> {
@@ -455,209 +452,6 @@ export class ConversationManager {
         await run.finished;
       }),
     );
-  }
-
-  private async transcript(thread: Thread): Promise<string> {
-    const children = new Set<string>();
-    const messages = new Map<string, { role: string; text: string }>();
-    let cursor = 0;
-
-    for (;;) {
-      const replay = await this.database.conversationReplay(thread.id, cursor);
-
-      for (const event of replay.events) {
-        if (event.type === "run-started") children.add(event.runId);
-        if (children.has(event.runId)) continue;
-        if (event.type === "message-start")
-          messages.set(event.messageId, { role: event.role, text: "" });
-        else if (event.type === "message-delta") {
-          const message = messages.get(event.messageId);
-
-          if (message) message.text += event.text;
-        }
-      }
-
-      if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
-      cursor = replay.cursor;
-    }
-
-    const body = [...messages.values()]
-      .filter((message) => message.text.trim())
-      .map(
-        (message) =>
-          `## ${message.role === "user" ? "User" : "Assistant"}\n\n${message.text.trim()}`,
-      )
-      .join("\n\n");
-
-    const kept =
-      body.length > transcriptCharacterLimit
-        ? `(Earlier messages omitted.)\n\n${body.slice(-transcriptCharacterLimit)}`
-        : body;
-
-    return `# Chef Thread ${JSON.stringify(thread.name)}\n\n${kept || "(No messages yet.)"}\n`;
-  }
-
-  private async attachedContext(
-    thread: Thread,
-    project: Project,
-    prompt: string,
-    request: MessageContext,
-    skills: readonly LocatedSkill[],
-  ): Promise<{ section: string; images: AgentImage[]; directories: string[] }> {
-    const workspaceOf = (repositoryId: string) => {
-      const repository = project.repositories.find((item) => item.id === repositoryId);
-      const root = thread.workspaces.find(
-        (workspace) => workspace.repositoryId === repositoryId,
-      )?.workspacePath;
-
-      if (!repository || !root)
-        throw new ConversationError(
-          "A mentioned Repository has no workspace in this Thread.",
-          "context",
-        );
-
-      return { repository, root };
-    };
-
-    const meanings = new Map<string, string>();
-    const skillBodies: string[] = [];
-    const directories: string[] = [];
-    const threads = request.mentions.some(({ target }) => target.type === "thread")
-      ? (await this.database.snapshot()).threads
-      : [];
-
-    for (const mention of request.mentions) {
-      const text = JSON.stringify(prompt.slice(mention.start, mention.end));
-      const target = mention.target;
-      const key = `${text}\0${JSON.stringify(target)}`;
-
-      if (meanings.has(key)) continue;
-
-      if (target.type === "repository") {
-        const { repository, root } = workspaceOf(target.repositoryId);
-        meanings.set(
-          key,
-          `- ${text} means the Repository ${repository.name}, whose workspace is ${root}`,
-        );
-      } else if (target.type === "file" || target.type === "folder") {
-        const { repository, root } = workspaceOf(target.repositoryId);
-        const path = resolve(root, target.path);
-        const inside = relative(root, path);
-
-        if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
-          throw new ConversationError(
-            `A mentioned ${target.type} is outside its Repository.`,
-            "context",
-          );
-
-        meanings.set(
-          key,
-          `- ${text} means the ${target.type} ${path} (Repository ${repository.name})`,
-        );
-      } else if (target.type === "thread") {
-        const mentioned = threads.find((item) => item.id === target.threadId);
-
-        if (!mentioned)
-          throw new ConversationError("A mentioned Thread no longer exists.", "context");
-
-        const directory = join(this.dataDirectory, "thread-mentions", thread.id);
-        const path = join(directory, `${mentioned.id}.md`);
-        await mkdir(directory, { recursive: true, mode: 0o700 });
-        await writeFile(path, await this.transcript(mentioned), { mode: 0o600 });
-
-        if (!directories.includes(directory)) directories.push(directory);
-
-        const workspaces = mentioned.workspaces.flatMap((workspace) => {
-          const repository = project.repositories.find(
-            (item) => item.id === workspace.repositoryId,
-          );
-
-          return repository
-            ? [
-                `${repository.name} at ${workspace.workspacePath}${workspace.branch ? ` on branch ${workspace.branch}` : ""}`,
-              ]
-            : [];
-        });
-
-        meanings.set(
-          key,
-          `- ${text} means the other Chef Thread ${JSON.stringify(mentioned.name)}; its conversation so far is in ${path}${workspaces.length ? `, and its workspaces are ${workspaces.join("; ")}` : ""}`,
-        );
-      } else {
-        const skill = skills.find((item) => item.name === target.name);
-
-        if (!skill)
-          throw new ConversationError(
-            `The skill "${target.name}" is no longer available.`,
-            "context",
-          );
-
-        if (skill.scope === "user")
-          meanings.set(
-            key,
-            `- ${text} means the skill "${skill.name}": before answering, invoke the Skill tool with the skill "${skill.name}" and follow it.`,
-          );
-        else {
-          meanings.set(
-            key,
-            `- ${text} means the Repository skill "${skill.name}": before answering, follow it (included below); its files are in ${skill.directory}.`,
-          );
-
-          skillBodies.push(
-            `<skill name="${skill.name}">`,
-            await readFile(join(skill.directory, "SKILL.md"), "utf8"),
-            "</skill>",
-          );
-        }
-      }
-    }
-
-    const root = request.attachments.length
-      ? await realpath(join(this.dataDirectory, "attachments"))
-      : "";
-
-    const images: Array<Promise<AgentImage>> = [];
-    const imageNames: string[] = [];
-    const attached: string[] = [];
-
-    for (const attachment of request.attachments) {
-      const directory = join(root, attachment.id);
-      const path = join(directory, storedAttachmentName(attachment.name));
-      const mediaType = attachment.mediaType;
-
-      if (
-        isAgentImageMediaType(mediaType) &&
-        Math.ceil(attachment.size / 3) * 4 <= messagesApiImageBase64Limit
-      ) {
-        images.push(
-          readFile(path).then((data) => ({ mediaType, base64: data.toString("base64") })),
-        );
-
-        imageNames.push(attachment.name);
-      } else {
-        attached.push(`- ${path} (${attachment.name}, ${mediaType}, ${attachment.size} bytes)`);
-        directories.push(directory);
-      }
-    }
-
-    const lines = [
-      ...(meanings.size
-        ? ["Mentions in the user prompt, by their exact text:", ...meanings.values()]
-        : []),
-      ...(attached.length ? ["Attached files:", ...attached] : []),
-      ...(imageNames.length
-        ? [`Attached images, included with this message: ${imageNames.join(", ")}`]
-        : []),
-      ...skillBodies,
-    ];
-
-    return {
-      section: lines.length
-        ? `\n\nContext the user attached to this message (read the files when relevant):\n${lines.join("\n")}`
-        : "",
-      images: await Promise.all(images),
-      directories,
-    };
   }
 
   private async reserve(
@@ -1091,7 +885,14 @@ export class ConversationManager {
           (workspace) => workspace.workspacePath === workingDirectory,
         );
 
-        const attached = await this.attachedContext(run.thread, project, prompt, request, skills);
+        const attached = await this.prompts.attachedContext(
+          run.thread,
+          project,
+          prompt,
+          request,
+          skills,
+        );
+
         const directories = [
           ...paths.filter((path) => path !== workingDirectory),
           ...attached.directories,
