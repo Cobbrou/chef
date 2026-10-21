@@ -19,7 +19,7 @@ import {
   listenerProblem,
   listenerSummary,
   networkOptions,
-  pairingChangeFromPoll,
+  offersAfter,
   pairingReducer,
   publicUrlProblem,
   reaches,
@@ -51,10 +51,8 @@ const off: RemoteListener = {
       network: "netbird",
       interfaceName: "wt0",
       label: "wt0 (100.92.41.17, NetBird)",
-      domain: "netbird.selfhosted",
     },
     { host: "127.0.0.1", kind: "loopback", network: null, interfaceName: null, label: "loopback" },
-    { host: "192.168.1.20", kind: "lan", network: null, interfaceName: "en0", label: "en0" },
   ],
 };
 
@@ -66,7 +64,6 @@ const listening: RemoteListener = {
   url: "http://100.92.41.17:8787",
   source: "settings",
   saved: { host: "100.92.41.17", port: 8787, publicUrl: null, enabled: true },
-  since: at(10, 21, 9, 12),
 };
 
 const access = (listener: RemoteListener, devices: ReadonlyArray<Device> = []): RemoteAccess => ({
@@ -145,11 +142,10 @@ describe("listener summary", () => {
     });
   });
 
-  test("listening reports the address and since when", () => {
+  test("listening reports the address", () => {
     expect(listenerSummary(access(listening))).toEqual({
       kind: "listening",
       address: "100.92.41.17:8787",
-      since: "09:12",
       fromEnvironment: false,
     });
   });
@@ -161,20 +157,22 @@ describe("listener summary", () => {
   });
 
   test("unreachable names the overlay that went down and since when", () => {
-    const summary = listenerSummary(
-      access({
-        ...listening,
-        state: "unreachable",
-        unreachableSince: at(10, 21, 14, 20),
-        network: "netbird",
-        candidates: [],
-      }),
-    );
+    const down: RemoteListener = {
+      ...listening,
+      state: "unreachable",
+      unreachableSince: at(10, 21, 14, 20),
+    };
 
-    expect(summary).toEqual({
+    expect(listenerSummary(access(down))).toEqual({
       kind: "unreachable",
       text: "NetBird is down on this Mac: 100.92.41.17 is gone since 14:20.",
       network: "NetBird",
+    });
+
+    expect(listenerSummary(access({ ...down, candidates: [] }))).toEqual({
+      kind: "unreachable",
+      text: "The overlay network is down on this Mac: 100.92.41.17 is gone since 14:20.",
+      network: "the overlay network",
     });
   });
 
@@ -193,12 +191,12 @@ describe("network options", () => {
       badge: "Detected",
       selectable: true,
       description:
-        "Interface wt0 on netbird.selfhosted. Plain http is accepted here: traffic stays in the WireGuard tunnel.",
+        "Interface wt0. Plain http is accepted here: traffic stays in the WireGuard tunnel.",
     });
 
     expect(tailscale).toMatchObject({ badge: "Not running", selectable: false, host: null });
     expect(loopback).toMatchObject({ host: "127.0.0.1", selectable: true });
-    expect(lan).toMatchObject({ host: "192.168.1.20", badge: "Not offered", selectable: false });
+    expect(lan).toMatchObject({ host: null, badge: "Not offered", selectable: false });
   });
 
   test("the saved choice wins over detection when listening is off", () => {
@@ -227,8 +225,8 @@ describe("addresses and errors", () => {
     );
 
     expect(publicUrlProblem("https://mac-maison.home.arpa")).toBeNull();
-    expect(publicUrlProblem("http://100.92.41.17:8787")).toBeNull();
-    expect(publicUrlProblem("http://mac.tail1234.ts.net")).toBeNull();
+    expect(publicUrlProblem("http://100.92.41.17:8787")).toContain("must use https");
+    expect(publicUrlProblem("http://mac.tail1234.ts.net")).toContain("must use https");
     expect(publicUrlProblem("mac-maison")).toContain("Enter a full URL");
   });
 
@@ -387,21 +385,24 @@ describe("pairing", () => {
     expect(failed).toEqual({ stage: "failed", scopes: ["read", "operate"], message: "nope" });
   });
 
-  test("polling turns a vanished offer into consumed, expired or cancelled", () => {
-    const after = (devices: ReadonlyArray<Device>) => ({ ...access(listening, devices) });
+  test("pushed pairing changes keep the pending offers in step", () => {
+    const other = { ...offer, id: "0b6d1f7e-2a9b-4c55-8d3e-222222222222" };
 
-    expect(pairingChangeFromPoll(offer, [], { ...after([]), offers: [offer] }, now)).toBeNull();
-    expect(pairingChangeFromPoll(offer, [ipad], after([ipad, iphone]), now)).toEqual({
-      status: "consumed",
-      offer,
-      device: iphone,
-    });
+    expect(offersAfter([], { status: "created", offer })).toEqual([offer]);
+    expect(offersAfter([offer, other], { status: "consumed", offer, device: iphone })).toEqual([
+      other,
+    ]);
 
-    expect(pairingChangeFromPoll(offer, [], after([]), Date.parse(offer.expiresAt))?.status).toBe(
-      "expired",
-    );
-
-    expect(pairingChangeFromPoll(offer, [], after([]), now)?.status).toBe("cancelled");
+    expect(offersAfter([offer], { status: "expired", offer })).toEqual([]);
+    expect(
+      pairingReducer(
+        { stage: "offer", scopes: offer.scopes, started },
+        {
+          type: "change",
+          change: { status: "created", offer },
+        },
+      ).stage,
+    ).toBe("offer");
   });
 
   test("the QR has a four-module quiet zone", () => {
