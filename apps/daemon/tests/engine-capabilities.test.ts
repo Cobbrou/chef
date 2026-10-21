@@ -11,9 +11,11 @@ import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
 import { claudeModels } from "../src/engines/claude/ClaudeProbe";
 import {
   EngineOptionUnsupported,
+  effectiveApprovalMode,
   unsupportedEngineOption,
   type RequestedEngineOptions,
 } from "../src/engines/EngineOptions";
+import { piDriver } from "../src/engines/pi/PiDriver";
 
 const account = (harnessId: AgentAccount["harnessId"]): AgentAccount => ({
   id: "6f1c5d8e-6d0b-4c1a-9a51-6d1f4c2b9e10",
@@ -105,5 +107,12 @@ describe("engine capabilities", () => {
         { effort: null, fastMode: false, planMode: true, approvalMode: "auto" },
       )?.option,
     ).toBe("planMode");
+  });
+
+  test("a missing approval mode means auto without approvals and ask with them", () => {
+    expect(effectiveApprovalMode(piDriver, undefined)).toBe("auto");
+    expect(effectiveApprovalMode(claudeCodeDriver, undefined)).toBe("ask");
+    expect(effectiveApprovalMode(piDriver, "ask")).toBe("ask");
+    expect(effectiveApprovalMode(claudeCodeDriver, "auto")).toBe("auto");
   });
 });

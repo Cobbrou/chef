@@ -23,6 +23,13 @@ export interface RequestedEngineOptions {
   readonly approvalMode: ApprovalMode;
 }
 
+export function effectiveApprovalMode(
+  driver: Pick<EngineDriver, "capabilities">,
+  requested: ApprovalMode | undefined,
+): ApprovalMode {
+  return requested ?? (driver.capabilities.approvals.enforcement === "none" ? "auto" : "ask");
+}
+
 export function unsupportedEngineOption(
   driver: Pick<EngineDriver, "displayName" | "capabilities">,
   options: RequestedEngineOptions,

@@ -16,6 +16,7 @@ import {
   type EngineEvent,
   type EngineSession,
 } from "./engines/Engine";
+import { effectiveApprovalMode, unsupportedEngineOption } from "./engines/EngineOptions";
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, runPromise } from "./errors";
 
@@ -157,6 +158,16 @@ export function runEngineTurn<A, E>(
     Effect.scoped(
       Effect.gen(function* () {
         const driver = yield* EngineRegistry.get(request.harnessId);
+        const approvalMode = effectiveApprovalMode(driver, request.approvalMode);
+        const unsupported = unsupportedEngineOption(driver, {
+          effort: request.effort,
+          fastMode: request.fastMode,
+          planMode: request.planMode ?? false,
+          approvalMode,
+        });
+
+        if (unsupported) return yield* unsupported;
+
         const session = yield* driver.openSession({
           executable: request.executable,
           environment: request.environment,
@@ -171,7 +182,7 @@ export function runEngineTurn<A, E>(
             effort: request.effort,
             fastMode: request.fastMode,
             planMode: request.planMode,
-            approvalMode: request.approvalMode,
+            approvalMode,
             autoCompactWindow: request.autoCompactWindow,
           },
           resume: Option.fromNullishOr(request.resume).pipe(

@@ -574,7 +574,7 @@ describe("Pi driver", () => {
       expect(error.message).toBe("Pi 0.9.2 is not supported; Chef supports Pi >=1.3.0 <2.0.0.");
     }));
 
-  test("runAgent drives Pi through the registry without an approval mode", () =>
+  test("runAgent runs Pi in auto mode when no approval mode is given and refuses ask before launching it", () =>
     withControlledPi(async (pi) => {
       const texts: string[] = [];
       const sessions: string[] = [];
@@ -603,6 +603,14 @@ describe("Pi driver", () => {
 
       await runAgent(request);
 
+      const launches = (await pi.log()).filter((entry) => "argv" in entry).length;
+      const refused = await runAgent({ ...request, approvalMode: "ask" }).catch(
+        (cause: unknown) => cause,
+      );
+
+      expect(refused).toBeInstanceOf(EngineOptionUnsupported);
+      expect(refused instanceof EngineOptionUnsupported && refused.option).toBe("approvalMode");
+      expect((await pi.log()).filter((entry) => "argv" in entry).length).toBe(launches);
       expect(texts).toEqual(["Hello from Pi."]);
       expect(sessions).toEqual([sessionFile(pi)]);
     }));
