@@ -59,10 +59,10 @@ export const repositorySkillLocation = (
 const maxSkillFileBytes = 1024 * 1024;
 
 const SkillsLock = Schema.Struct({
-  skills: Schema.Record({ key: Schema.String, value: Schema.Unknown }),
+  skills: Schema.Record(Schema.String, Schema.Unknown),
 });
 
-const decodeLock = Schema.decodeUnknownOption(Schema.parseJson(SkillsLock));
+const decodeLock = Schema.decodeUnknownOption(Schema.fromJsonString(SkillsLock));
 const decodeLockEntry = Schema.decodeUnknownOption(Schema.Struct({ source: Schema.String }));
 
 function lockPath(location: SkillLocation): string {

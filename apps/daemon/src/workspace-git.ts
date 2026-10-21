@@ -48,7 +48,7 @@ const failures: ReadonlyArray<Failure> = [
 
 const GitFailure = Schema.Struct({
   killed: Schema.optional(Schema.Boolean),
-  stderr: Schema.optional(Schema.Union(Schema.String, Schema.instanceOf(Buffer))),
+  stderr: Schema.optional(Schema.Union([Schema.String, Schema.instanceOf(Buffer)])),
 });
 
 const gitFailure = Schema.decodeUnknownOption(GitFailure);

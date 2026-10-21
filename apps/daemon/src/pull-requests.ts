@@ -7,7 +7,7 @@ import type {
   WorkspacePullRequest,
 } from "@chef/domain";
 import { pullRequestDescriptionLimit } from "@chef/protocol";
-import { Effect, Either, Match, Option, Schema } from "effect";
+import { Effect, Result, Match, Option, Schema } from "effect";
 
 import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
 import { RepositoryError } from "./projects";
@@ -35,7 +35,7 @@ const StatusContext = Schema.Struct({
 
 const Contexts = Schema.Struct({
   pageInfo: Schema.Struct({ hasNextPage: Schema.Boolean, endCursor: Schema.NullOr(Schema.String) }),
-  nodes: Schema.Array(Schema.Union(CheckRun, StatusContext)),
+  nodes: Schema.Array(Schema.Union([CheckRun, StatusContext])),
 });
 
 const LastCommit = Schema.Struct({
@@ -54,7 +54,7 @@ const PullRequestFields = {
   title: Schema.String,
   body: Schema.String,
   url: Schema.String,
-  state: Schema.Literal("OPEN", "CLOSED", "MERGED"),
+  state: Schema.Literals(["OPEN", "CLOSED", "MERGED"]),
   isDraft: Schema.Boolean,
   baseRepository: Schema.NullOr(
     Schema.Struct({
@@ -67,7 +67,7 @@ const PullRequestFields = {
   baseRefName: Schema.String,
   headRefName: Schema.String,
   headRefOid: Schema.String,
-  mergeable: Schema.Literal("MERGEABLE", "CONFLICTING", "UNKNOWN"),
+  mergeable: Schema.Literals(["MERGEABLE", "CONFLICTING", "UNKNOWN"]),
   mergeStateStatus: Schema.String,
   additions: Schema.Int,
   deletions: Schema.Int,
@@ -78,7 +78,7 @@ const PullRequestNode = Schema.Struct({ ...PullRequestFields, commits: LastCommi
 
 const DefaultBranch = Schema.NullOr(Schema.Struct({ name: Schema.String }));
 
-const HeadPullRequests = Schema.parseJson(
+const HeadPullRequests = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
       repository: Schema.Struct({
@@ -98,13 +98,13 @@ const HeadPullRequests = Schema.parseJson(
   }),
 );
 
-const ChecksPage = Schema.parseJson(
+const ChecksPage = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({ node: Schema.Struct({ commits: LastCommit }) }),
   }),
 );
 
-const GraphQLErrors = Schema.parseJson(
+const GraphQLErrors = Schema.fromJsonString(
   Schema.Struct({
     errors: Schema.Array(
       Schema.Struct({
@@ -319,7 +319,7 @@ function allChecks(
         `after=${after}`,
       ]);
 
-      contexts = (yield* Schema.decodeUnknown(ChecksPage)(stdout)).data.node.commits.nodes[0]
+      contexts = (yield* Schema.decodeUnknownEffect(ChecksPage)(stdout)).data.node.commits.nodes[0]
         ?.commit.statusCheckRollup?.contexts;
 
       checks.push(...(contexts?.nodes ?? []));
@@ -428,7 +428,7 @@ function lookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
     `name=${head.name}`,
     `ref=${head.ref}`,
   ]).pipe(
-    Effect.flatMap((stdout) => Schema.decodeUnknown(HeadPullRequests)(stdout)),
+    Effect.flatMap((stdout) => Schema.decodeUnknownEffect(HeadPullRequests)(stdout)),
     Effect.flatMap(({ data }) => {
       const found = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
 
@@ -450,7 +450,7 @@ function lookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
         base: branch ? { repository: base.nameWithOwner, branch } : null,
       });
     }),
-    Effect.catchAll((cause) =>
+    Effect.catch((cause) =>
       Effect.succeed(
         cause instanceof RepositoryError
           ? unavailable("failed", cause.message)
@@ -518,23 +518,23 @@ function resolveWorkspace(
 ): Effect.Effect<ResolvedWorkspace> {
   return Effect.gen(function* () {
     const checkout = yield* attempt(() => inspectThreadCheckout(workspacePath, signal)).pipe(
-      Effect.either,
+      Effect.result,
     );
 
-    if (Either.isLeft(checkout))
+    if (Result.isFailure(checkout))
       return {
         kind: "stopped",
         branch: storedBranch,
         changed: true,
         result: unavailable(
           "failed",
-          checkout.left instanceof RepositoryError
-            ? checkout.left.message
+          checkout.failure instanceof RepositoryError
+            ? checkout.failure.message
             : "This Thread checkout is unavailable. Refresh to try again.",
         ),
       } as const;
 
-    if (checkout.right.workspacePath !== workspacePath)
+    if (checkout.success.workspacePath !== workspacePath)
       return {
         kind: "stopped",
         branch: storedBranch,
@@ -545,7 +545,7 @@ function resolveWorkspace(
         ),
       } as const;
 
-    const { branch } = checkout.right;
+    const { branch } = checkout.success;
     const changed = yield* workspaceChanged(workspacePath, branch);
 
     if (!branch)
@@ -597,7 +597,7 @@ export function threadPullRequests(
   );
 }
 
-const RepositoryTarget = Schema.parseJson(
+const RepositoryTarget = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
       repository: Schema.Struct({
@@ -615,7 +615,7 @@ const RepositoryTarget = Schema.parseJson(
   }),
 );
 
-const CreatedPullRequest = Schema.parseJson(
+const CreatedPullRequest = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
       createPullRequest: Schema.Struct({ pullRequest: Schema.Struct(PullRequestFields) }),
@@ -623,7 +623,7 @@ const CreatedPullRequest = Schema.parseJson(
   }),
 );
 
-const UpdatedPullRequest = Schema.parseJson(
+const UpdatedPullRequest = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
       updatePullRequest: Schema.Struct({ pullRequest: PullRequestNode }),
@@ -631,7 +631,7 @@ const UpdatedPullRequest = Schema.parseJson(
   }),
 );
 
-const MergedPullRequest = Schema.parseJson(
+const MergedPullRequest = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
       mergePullRequest: Schema.Struct({ pullRequest: PullRequestNode }),
@@ -639,7 +639,7 @@ const MergedPullRequest = Schema.parseJson(
   }),
 );
 
-const BaseBranches = Schema.parseJson(
+const BaseBranches = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
       repository: Schema.Struct({
@@ -779,7 +779,7 @@ function currentPullRequest(
       `owner=${head.owner}`,
       `name=${head.name}`,
       `ref=${head.ref}`,
-    ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(HeadPullRequests)(stdout)));
+    ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(HeadPullRequests)(stdout)));
 
     const node = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
 
@@ -861,7 +861,7 @@ export function createPullRequest(
         `query=${repositoryQuery}`,
         `owner=${head.owner}`,
         `name=${head.name}`,
-      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(RepositoryTarget)(stdout)));
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(RepositoryTarget)(stdout)));
 
       const { repository } = target.data;
       const base = repository.parent ?? repository;
@@ -911,11 +911,11 @@ export function createPullRequest(
         ...(repository.parent ? [`headRepositoryId=${repository.id}`] : []),
         `title=${title}`,
         `body=${command.body}`,
-      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(CreatedPullRequest)(stdout)));
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(CreatedPullRequest)(stdout)));
 
       return yield* pullRequestMetadata(created.data.createPullRequest.pullRequest, []);
     }).pipe(
-      Effect.catchAll((cause) => Effect.fail(actionFailure(cause, hostname, "create"))),
+      Effect.catch((cause) => Effect.fail(actionFailure(cause, hostname, "create"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
   );
@@ -949,7 +949,7 @@ export function updatePullRequest(
         `title=${title}`,
         `body=${command.body}`,
         `base=${command.base}`,
-      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(UpdatedPullRequest)(stdout)));
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(UpdatedPullRequest)(stdout)));
 
       const node = updated.data.updatePullRequest.pullRequest;
 
@@ -957,7 +957,7 @@ export function updatePullRequest(
         Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
       );
     }).pipe(
-      Effect.catchAll((cause) => Effect.fail(actionFailure(cause, hostname, "update"))),
+      Effect.catch((cause) => Effect.fail(actionFailure(cause, hostname, "update"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
   );
@@ -1016,7 +1016,7 @@ export function mergePullRequest(
         `id=${current.id}`,
         `method=${command.method.toUpperCase()}`,
         `expected=${command.headCommit}`,
-      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(MergedPullRequest)(stdout)));
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(MergedPullRequest)(stdout)));
 
       const node = merged.data.mergePullRequest.pullRequest;
 
@@ -1024,7 +1024,7 @@ export function mergePullRequest(
         Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
       );
     }).pipe(
-      Effect.catchAll((cause) => Effect.fail(actionFailure(cause, hostname, "merge"))),
+      Effect.catch((cause) => Effect.fail(actionFailure(cause, hostname, "merge"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
   );
@@ -1064,7 +1064,7 @@ export function pullRequestBranches(
         `query=${branchesQuery}`,
         `owner=${owner}`,
         `name=${name}`,
-      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(BaseBranches)(stdout)))).data;
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(BaseBranches)(stdout)))).data;
 
       const sameRepository = owner === head.owner && name === head.name;
 
@@ -1075,6 +1075,6 @@ export function pullRequestBranches(
           ...repository.refs.nodes.map((ref) => ref.name),
         ]),
       ].filter((branch) => !(sameRepository && branch === node.headRefName));
-    }).pipe(Effect.catchAll((cause) => Effect.fail(actionFailure(cause, hostname, "load")))),
+    }).pipe(Effect.catch((cause) => Effect.fail(actionFailure(cause, hostname, "load")))),
   );
 }

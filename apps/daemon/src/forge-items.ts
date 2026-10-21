@@ -49,7 +49,7 @@ const PullRequestNode = Schema.Struct({
 const IssueNode = Schema.Struct({ __typename: Schema.Literal("Issue"), ...SharedFields });
 
 const Search = Schema.Struct({
-  nodes: Schema.Array(Schema.NullOr(Schema.Union(PullRequestNode, IssueNode))),
+  nodes: Schema.Array(Schema.NullOr(Schema.Union([PullRequestNode, IssueNode]))),
 });
 
 const searches = [
@@ -66,7 +66,7 @@ const qualifiers: Record<(typeof searches)[number]["relation"], string> = {
   authored: "author:@me",
 };
 
-const SearchResults = Schema.parseJson(
+const SearchResults = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
       reviewRequested: Search,
@@ -154,7 +154,7 @@ function searchHost(
         `${alias}=is:${kind === "pull-request" ? "pr" : "issue"} is:open archived:false ${qualifiers[relation]} sort:updated-desc`,
     ),
   ]).pipe(
-    Effect.flatMap((stdout) => Schema.decodeUnknown(SearchResults)(stdout)),
+    Effect.flatMap((stdout) => Schema.decodeUnknownEffect(SearchResults)(stdout)),
     Effect.map(({ data }) => {
       const found = new Map<string, ForgeItem>();
 
@@ -181,7 +181,7 @@ function searchHost(
 
       return { items: [...found.values()] };
     }),
-    Effect.catchAll((cause) =>
+    Effect.catch((cause) =>
       Effect.succeed({
         items: [],
         problem: Match.value(failureKind(cause)).pipe(
@@ -221,7 +221,7 @@ export function forgeItems(
     if (project.archivedAt !== null) continue;
 
     for (const repository of project.repositories) {
-      const remote = Option.flatMap(Option.fromNullable(repository.remoteUrl), parseGitHubRemote);
+      const remote = Option.flatMap(Option.fromNullishOr(repository.remoteUrl), parseGitHubRemote);
 
       if (Option.isNone(remote)) continue;
       const { hostname } = remote.value;

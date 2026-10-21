@@ -4,7 +4,7 @@ import { basename, isAbsolute, join } from "node:path";
 
 import { cloneFolderName, type ForgeProvider, type RepositoryLocation } from "@chef/domain";
 import type { RepositorySource, RequestField } from "@chef/protocol";
-import { Either, Effect, Match, Option } from "effect";
+import { Result, Effect, Match, Option } from "effect";
 
 import { attempt, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { execute, giteaCloneCommand, repositoryFromForge } from "./tools";
@@ -354,7 +354,7 @@ export function withRepositories(
         return yield* attempt(() =>
           inspectRepository(destination, source.provider === "git" ? undefined : source.provider),
         );
-      }).pipe(Effect.tapErrorCause(() => release));
+      }).pipe(Effect.tapCause(() => release));
 
       return { repository, release };
     }).pipe(
@@ -380,17 +380,21 @@ export function withRepositories(
           )
         : undefined;
 
-      const results = yield* Effect.all(sources.map(prepare), { concurrency: 3, mode: "either" });
-      const prepared = results.flatMap((result) => (Either.isRight(result) ? [result.right] : []));
+      const results = yield* Effect.all(sources.map(prepare), { concurrency: 3, mode: "result" });
+      const prepared = results.flatMap((result) =>
+        Result.isSuccess(result) ? [result.success] : [],
+      );
       const releaseAll = Effect.forEach(prepared, (item) => item.release, { discard: true }).pipe(
-        Effect.zipRight(
+        Effect.andThen(
           createdDirectory === undefined
             ? Effect.void
             : Effect.ignore(attempt(() => rmdir(projectDirectory))),
         ),
       );
 
-      const failures = results.flatMap((result) => (Either.isLeft(result) ? [result.left] : []));
+      const failures = results.flatMap((result) =>
+        Result.isFailure(result) ? [result.failure] : [],
+      );
 
       if (failures.length > 0) {
         yield* releaseAll;
@@ -401,7 +405,7 @@ export function withRepositories(
       yield* Effect.gen(function* () {
         yield* ensureActive;
         yield* attempt(() => save(prepared.map((item) => item.repository)));
-      }).pipe(Effect.tapErrorCause(() => releaseAll));
+      }).pipe(Effect.tapCause(() => releaseAll));
     }),
   );
 }

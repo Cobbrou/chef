@@ -4,7 +4,7 @@ import { lstat, mkdir, realpath, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { worktreeFolderName, type Repository, type ThreadWorkspace } from "@chef/domain";
-import { Effect, Either, Option } from "effect";
+import { Effect, Result, Option } from "effect";
 
 import { attempt, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError } from "./projects";
@@ -377,9 +377,9 @@ export function withWorktree(
             ],
             signal,
           ),
-        ).pipe(Effect.either);
+        ).pipe(Effect.result);
 
-        if (Either.isLeft(acquired)) {
+        if (Result.isFailure(acquired)) {
           const reason = yield* attempt(() =>
             git(repository.repositoryPath, [
               "reflog",
@@ -388,9 +388,9 @@ export function withWorktree(
               "--format=%gs",
               `refs/heads/${branch}`,
             ]),
-          ).pipe(Effect.either);
+          ).pipe(Effect.result);
 
-          if (Either.isLeft(reason))
+          if (Result.isFailure(reason))
             return yield* Effect.fail(
               new RepositoryError(
                 `Git couldn't confirm ownership of branch "${branch}" after interrupted creation. Inspect that branch and Git hooks or locks before trying again; Chef has not deleted an unverified branch.`,
@@ -398,7 +398,7 @@ export function withWorktree(
               ),
             );
 
-          branchOwned = reason.right === acquisitionReason;
+          branchOwned = reason.success === acquisitionReason;
 
           return yield* Effect.fail(
             new RepositoryError(
@@ -441,7 +441,7 @@ export function withWorktree(
         yield* attempt(() => save(workspace));
 
         return workspace;
-      }).pipe(Effect.tapErrorCause(() => release));
+      }).pipe(Effect.tapCause(() => release));
     }),
   );
 }

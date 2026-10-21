@@ -99,7 +99,7 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
 
               return runPromise(
                 Ref.set(resumeToken, Option.some(token)).pipe(
-                  Effect.zipRight(deliver({ type: "session.ready", resumeToken: token })),
+                  Effect.andThen(deliver({ type: "session.ready", resumeToken: token })),
                 ),
               );
             },
@@ -130,11 +130,11 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
 
       return previous
         ? Effect.sync(() => unconsumed.delete(previous)).pipe(
-            Effect.zipRight(Deferred.succeed(previous, undefined)),
+            Effect.andThen(Deferred.succeed(previous, undefined)),
           )
         : Effect.void;
     }).pipe(
-      Effect.zipRight(Queue.take(queue)),
+      Effect.andThen(Queue.take(queue)),
       Effect.flatMap(
         Envelope.$match({
           Event: ({ event, consumed }): Effect.Effect<EngineEvent, Option.Option<EngineError>> =>
@@ -176,7 +176,7 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
             );
 
           return Queue.offer(queue, Envelope.Event({ event: { type: "turn.started" } })).pipe(
-            Effect.zipRight(
+            Effect.andThen(
               Effect.sync(() => {
                 turn = start(turnInput);
               }),

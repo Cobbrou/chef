@@ -34,7 +34,7 @@ const ActivityInput = Schema.Struct({
 
 const decodeActivityInput = Schema.decodeUnknownOption(ActivityInput);
 const decodeActivityText = Schema.decodeUnknownOption(Schema.String);
-const decodeStreamActivityInput = Schema.decodeUnknownOption(Schema.parseJson(ActivityInput));
+const decodeStreamActivityInput = Schema.decodeUnknownOption(Schema.fromJsonString(ActivityInput));
 const isReplayedUserMessage = Schema.is(Schema.Struct({ isReplay: Schema.Literal(true) }));
 const isDetachedToolResult = Schema.is(Schema.Struct({ detachedToolCall: Schema.Literal(true) }));
 const decodeAgentModel = Schema.decodeUnknownOption(AgentModel);
@@ -291,7 +291,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
             action: rememberable
               ? Option.getOrUndefined(
                   decodeApprovalTarget(input).pipe(
-                    Option.flatMapNullable((target) => approvalAction(toolName, target)),
+                    Option.flatMapNullishOr((target) => approvalAction(toolName, target)),
                   ),
                 )
               : undefined,
@@ -565,7 +565,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
 }
 
 const UsageWindow = Schema.Struct({
-  utilization: Schema.NullOr(Schema.Number.pipe(Schema.between(0, 100))),
+  utilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
   resets_at: Schema.NullOr(Schema.String),
 });
 
@@ -806,7 +806,7 @@ function probeClaude<T>(
 
       return Promise.race([read(activeQuery), interrupted]);
     }).pipe(
-      Effect.catchAll(() => Effect.succeed(fallback)),
+      Effect.catch(() => Effect.succeed(fallback)),
       Effect.ensuring(
         Effect.gen(function* () {
           clearTimeout(timer);

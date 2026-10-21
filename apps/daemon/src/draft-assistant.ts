@@ -130,7 +130,7 @@ export class DraftAssistant {
 
         return markdown;
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             controller.signal.aborted && controller.signal.reason instanceof ConversationError
               ? controller.signal.reason

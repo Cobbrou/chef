@@ -226,7 +226,7 @@ export class PromptRephraser {
 
         return restored;
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             controller.signal.aborted && controller.signal.reason instanceof ConversationError
               ? controller.signal.reason

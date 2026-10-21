@@ -12,7 +12,7 @@ import {
   type LocalTool,
 } from "@chef/domain";
 import type { ForgePage, ForgeQuery } from "@chef/protocol";
-import { Effect, Option, type ParseResult, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
 
@@ -143,12 +143,12 @@ const GitLabRepository = Schema.Struct({
 type GitLabRepository = typeof GitLabRepository.Type;
 
 function forgeApi<A, I>(
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   provider: "github" | "gitlab",
   hostname: string,
   endpoint: string,
   timeout = 25000,
-): Effect.Effect<A, ToolError | ParseResult.ParseError> {
+): Effect.Effect<A, ToolError | Schema.SchemaError> {
   const cli = provider === "github" ? "gh" : "glab";
 
   return Effect.tryPromise({
@@ -174,7 +174,7 @@ function forgeApi<A, I>(
             ? `Sign in with gh auth login to browse your repositories on ${hostname}.`
             : `Couldn't reach ${hostname}. Check your connection and authenticate with ${cli} auth login.`,
       ),
-  }).pipe(Effect.flatMap(Schema.decodeUnknown(schema)));
+  }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(schema)));
 }
 
 function githubRepository(repository: GitHubRepository): ForgeRepository {
@@ -304,7 +304,7 @@ function authStatus(
     }),
   ).pipe(
     Effect.map(({ stdout, stderr }): AuthStatus => ({ type: "output", stdout, stderr })),
-    Effect.catchAll((cause) =>
+    Effect.catch((cause) =>
       Effect.succeed<AuthStatus>(
         hasErrorCode(cause, "ENOENT")
           ? { type: "missing" }
@@ -319,18 +319,18 @@ function authStatus(
   );
 }
 
-const GitHubAuthStatus = Schema.parseJson(
+const GitHubAuthStatus = Schema.fromJsonString(
   Schema.Struct({
-    hosts: Schema.Record({
-      key: Schema.String,
-      value: Schema.Array(
+    hosts: Schema.Record(
+      Schema.String,
+      Schema.Array(
         Schema.Struct({
           state: Schema.String,
           active: Schema.Boolean,
           login: Schema.optional(Schema.String),
         }),
       ),
-    }),
+    ),
   }),
 );
 
@@ -432,7 +432,7 @@ type GiteaLogin = {
   default: boolean;
 };
 
-const TeaLogins = Schema.parseJson(
+const TeaLogins = Schema.fromJsonString(
   Schema.Array(
     Schema.Struct({
       name: Schema.String,
@@ -571,7 +571,7 @@ function giteaCommand(login: GiteaLogin, args: ReadonlyArray<string>, timeout = 
 }
 
 function teaApi<A, I>(
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   login: GiteaLogin,
   endpoint: string,
   timeout = 25000,
@@ -581,7 +581,7 @@ function teaApi<A, I>(
     ["api", "--login", login.selector, "--method", "GET", "--output", "-", endpoint],
     timeout,
   ).pipe(
-    Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(schema))),
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(schema))),
     Effect.mapError(
       () =>
         new ToolError(

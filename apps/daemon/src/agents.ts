@@ -147,7 +147,7 @@ export function runAgent(request: AgentRequest): Promise<AgentResult> {
             planMode: request.planMode,
             autoCompactWindow: request.autoCompactWindow,
           },
-          resume: Option.fromNullable(request.resume).pipe(
+          resume: Option.fromNullishOr(request.resume).pipe(
             Option.map((value) => ({ engine: driver.kind, value, cwd: request.cwd })),
           ),
           delegate: request.delegate,
@@ -170,10 +170,13 @@ export function runAgent(request: AgentRequest): Promise<AgentResult> {
 
         yield* session.startTurn({ prompt: request.prompt, images: request.images });
 
-        return yield* Stream.runFoldEffect(session.events, nothing, (result, event) =>
-          event.type === "turn.completed"
-            ? Effect.succeed({ structuredOutput: event.structuredOutput })
-            : dispatch(request, session, event).pipe(Effect.as(result)),
+        return yield* Stream.runFoldEffect(
+          session.events,
+          () => nothing,
+          (result, event) =>
+            event.type === "turn.completed"
+              ? Effect.succeed({ structuredOutput: event.structuredOutput })
+              : dispatch(request, session, event).pipe(Effect.as(result)),
         );
       }),
     ).pipe(

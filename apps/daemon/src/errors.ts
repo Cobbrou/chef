@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 
 const SystemErrorFields = Schema.Struct({
-  code: Schema.Union(Schema.String, Schema.Number),
+  code: Schema.Union([Schema.String, Schema.Number]),
   syscall: Schema.optional(Schema.String),
 });
 
