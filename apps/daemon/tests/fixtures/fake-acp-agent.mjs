@@ -4,6 +4,8 @@ import { appendFileSync } from "node:fs";
 const [subcommand, ...argvFlags] = process.argv.slice(2);
 
 if (subcommand === "--version") {
+  if (process.env.FAKE_ACP_NO_VERSION) process.exit(1);
+
   process.stdout.write("fake-acp 1.0.0\n");
   process.exit(0);
 }
@@ -60,14 +62,18 @@ async function prompt(id, { sessionId, prompt: blocks }) {
   const prompted = blocks.find((block) => block.type === "text").text;
   const steps = prompted.startsWith("[")
     ? JSON.parse(prompted)
-    : [
-        {
-          update: {
-            sessionUpdate: "agent_message_chunk",
-            content: { type: "text", text: "fake-acp reply" },
-          },
-        },
-      ];
+    : process.env.FAKE_ACP_LEAK_ON_PROMPT
+      ? [{ leakEnv: "FAKE_ACP_SECRET" }]
+      : process.env.FAKE_ACP_REPLY_ENV
+        ? [{ echoEnv: process.env.FAKE_ACP_REPLY_ENV }]
+        : [
+            {
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "fake-acp reply" },
+              },
+            },
+          ];
 
   const images = blocks.filter((block) => block.type === "image").length;
 
@@ -107,6 +113,20 @@ async function prompt(id, { sessionId, prompt: blocks }) {
       process.exit(step.crash.code);
     }
 
+    if (step.echoEnv) send(text(sessionId, `${step.echoEnv}=${process.env[step.echoEnv]}`));
+
+    if (step.leakEnv) {
+      process.stderr.write(`dumping ${process.env[step.leakEnv]}\n`);
+      process.exit(5);
+    }
+
+    if (step.errorLeakingEnv)
+      return send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32603, message: `Bad key ${process.env[step.errorLeakingEnv]}` },
+      });
+
     if (step.error) return send({ jsonrpc: "2.0", id, error: step.error });
     if (step.stop) return send(respond(id, { stopReason: step.stop }));
   }
@@ -129,6 +149,11 @@ function handle(message) {
   switch (method) {
     case "initialize":
       if (flag("silent")) return;
+
+      if (flag("leak-env")) {
+        process.stderr.write(`no ACP for ${process.env.FAKE_ACP_SECRET}\n`);
+        process.exit(3);
+      }
 
       return send(
         respond(id, {
