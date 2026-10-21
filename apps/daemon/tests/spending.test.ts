@@ -63,8 +63,12 @@ test("splits cost by generation kind, counting resumed sessions once", () => {
         usage(firstThread, thirdRun, "delegation", "child", report(0.25)),
         usage(secondThread, thirdRun, "response", "other", report(0.5), "2026-09-30T08:00:00.000Z"),
       ],
-      rephrases: [
-        { createdAt: "2026-10-02T09:00:00.000Z", report: report(0.02, "claude-haiku-4-5") },
+      standalone: [
+        {
+          kind: "rephrase",
+          createdAt: "2026-10-02T09:00:00.000Z",
+          report: report(0.02, "claude-haiku-4-5"),
+        },
       ],
     },
     new Map([
@@ -98,7 +102,7 @@ test("splits cost by generation kind, counting resumed sessions once", () => {
 });
 
 test("reports an empty history as zero spend", () => {
-  const result = spending({ threadUsage: [], rephrases: [] }, new Map());
+  const result = spending({ threadUsage: [], standalone: [] }, new Map());
 
   expect(result.costUsd).toBe(0);
   expect(result.since).toBeNull();

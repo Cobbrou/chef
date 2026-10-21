@@ -209,7 +209,7 @@ export class CommitMessageWriter {
           schema: writtenSchema,
           prompt: instructions.join("\n"),
           onUsage: async (report) => {
-            if (report) await this.database.recordRephraseUsage(report);
+            if (report) await this.database.recordGenerationUsage("commit-message", report);
           },
           onApproval: async () => ({
             decision: "deny",

@@ -198,7 +198,7 @@ export class PromptRephraser {
           prompt: instructions.join("\n"),
           images,
           onUsage: async (report) => {
-            if (report) await this.database.recordRephraseUsage(report);
+            if (report) await this.database.recordGenerationUsage("rephrase", report);
           },
           onApproval: async () => ({
             decision: "deny",

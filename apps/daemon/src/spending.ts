@@ -1,4 +1,4 @@
-import type { GenerationUsage } from "@chef/database";
+import type { GenerationUsage, GenerationUsageKind } from "@chef/database";
 import type { GenerationKind, RunUsage, Spending } from "@chef/domain";
 
 const kinds = {
@@ -6,6 +6,12 @@ const kinds = {
   metadata: "title",
   delegation: "delegation",
 } as const satisfies Record<GenerationUsage["threadUsage"][number]["phase"], GenerationKind>;
+
+const standaloneKinds = {
+  rephrase: "rephrase",
+  draft: "rephrase",
+  "commit-message": "rephrase",
+} as const satisfies Record<GenerationUsageKind, GenerationKind>;
 
 const tokenFields = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 
@@ -70,14 +76,15 @@ export function spending(
     sessions.set(key, session);
   }
 
-  usage.rephrases.forEach((rephrase, index) => {
-    count("rephrase", String(index));
+  usage.standalone.forEach((generation, index) => {
+    const kind = standaloneKinds[generation.kind];
+    count(kind, String(index));
 
-    if (since === null || rephrase.createdAt < since) since = rephrase.createdAt;
-    const session: Session = { kind: "rephrase", threadId: null, costUsd: 0, models: new Map() };
+    if (since === null || generation.createdAt < since) since = generation.createdAt;
+    const session: Session = { kind, threadId: null, costUsd: 0, models: new Map() };
 
-    keepCumulativeMaximum(session, rephrase.report);
-    sessions.set(`rephrase:${index}`, session);
+    keepCumulativeMaximum(session, generation.report);
+    sessions.set(`standalone:${index}`, session);
   });
 
   const kindCosts = new Map<GenerationKind, number>();

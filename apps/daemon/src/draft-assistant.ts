@@ -108,7 +108,7 @@ export class DraftAssistant {
           schema: improvedSchema,
           prompt: instructions.join("\n"),
           onUsage: async (report) => {
-            if (report) await this.database.recordRephraseUsage(report);
+            if (report) await this.database.recordGenerationUsage("draft", report);
           },
           onApproval: async (request) =>
             readOnlyTools.some((tool) => tool === request.toolName)
