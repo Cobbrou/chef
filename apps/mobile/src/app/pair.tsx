@@ -1,5 +1,6 @@
 import {
   normalizeEnvironmentUrl,
+  parseOverlayDomains,
   parsePairingLink,
   routeSendsTokenInClear,
 } from "@chef/client-runtime/links";
@@ -18,6 +19,8 @@ import {
 import { colors, radius, space, text } from "../lib/theme";
 import { environments } from "../model/environments";
 import { Button, Card } from "../ui/primitives";
+
+const overlayDomains = parseOverlayDomains(process.env.EXPO_PUBLIC_CHEF_OVERLAY_DOMAINS);
 
 export default function PairScreen() {
   const incoming = Linking.useLinkingURL();
@@ -46,8 +49,10 @@ export default function PairScreen() {
       return;
     }
 
-    if (routeSendsTokenInClear(route)) {
-      setError("Use https, a Tailscale address (100.x or *.ts.net) or localhost.");
+    if (routeSendsTokenInClear(route, overlayDomains)) {
+      setError(
+        "Plain http is only allowed on a private overlay network (NetBird or Tailscale: 100.64.0.0/10, *.netbird.cloud, *.ts.net or a domain in EXPO_PUBLIC_CHEF_OVERLAY_DOMAINS) or on localhost. Otherwise use https.",
+      );
 
       return;
     }

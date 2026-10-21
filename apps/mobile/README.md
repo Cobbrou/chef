@@ -30,15 +30,29 @@ CHEF_DAEMON_TCP=127.0.0.1:8787 node apps/daemon/dist/index.js
 
 Le lien d'appairage s'obtient avec `bun run --cwd apps/daemon pair-link [url-publique]`.
 
-## Sur un téléphone (Expo Go + Tailscale)
+## Sur un téléphone (Expo Go + réseau overlay : NetBird ou Tailscale)
 
-1. Installer Tailscale sur le téléphone et sur la machine du daemon (même tailnet).
-2. Exposer le daemon dans le tailnet, au choix :
-   - `CHEF_DAEMON_TCP=<ip-tailscale>:8787` (http, accepté sur une adresse 100.x) ;
-   - ou `CHEF_DAEMON_TCP=127.0.0.1:8787` puis `tailscale serve --bg --https=443 http://127.0.0.1:8787`
-     (https avec un vrai certificat `*.ts.net`, recommandé).
+Le téléphone et la machine du daemon doivent être sur le même réseau overlay privé, par exemple
+NetBird (auto-hébergé ou netbird.cloud) ou Tailscale. L'app accepte le http simple, avec le token
+en clair, uniquement vers :
+
+- localhost, `127.0.0.0/8` et `::1` ;
+- la plage `100.64.0.0/10`, utilisée par NetBird et Tailscale ;
+- les noms en `*.netbird.cloud` et `*.ts.net` ;
+- les domaines listés dans `EXPO_PUBLIC_CHEF_OVERLAY_DOMAINS`, séparés par des virgules
+  (par exemple le domaine DNS d'un NetBird auto-hébergé : `EXPO_PUBLIC_CHEF_OVERLAY_DOMAINS=netbird.example.org`).
+  La variable est lue au lancement de Metro.
+
+Partout ailleurs, il faut du https.
+
+1. Installer le client NetBird ou Tailscale sur le téléphone et sur la machine du daemon (même réseau).
+2. Exposer le daemon sur l'overlay, au choix :
+   - `CHEF_DAEMON_TCP=<ip-overlay>:8787` (http, accepté sur une adresse 100.64/10) ;
+   - ou `CHEF_DAEMON_TCP=127.0.0.1:8787` derrière un proxy https (par exemple
+     `tailscale serve --bg --https=443 http://127.0.0.1:8787` avec un certificat `*.ts.net`, ou un
+     reverse proxy avec certificat sur l'hôte NetBird). C'est l'option recommandée.
 3. Lancer Metro joignable par le téléphone :
-   `REACT_NATIVE_PACKAGER_HOSTNAME=<ip-tailscale-du-poste> bun run --cwd apps/mobile start`.
+   `REACT_NATIVE_PACKAGER_HOSTNAME=<ip-overlay-du-poste> bun run --cwd apps/mobile start`.
 4. Ouvrir le QR code d'Expo avec Expo Go (SDK 58), puis « Add environment » et coller le lien
    d'appairage ou l'adresse + le token.
 

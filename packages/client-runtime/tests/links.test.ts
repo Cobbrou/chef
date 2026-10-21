@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import {
   normalizeEnvironmentUrl,
   pairingLink,
+  parseOverlayDomains,
   parsePairingLink,
   routeSendsTokenInClear,
   threadLink,
@@ -41,7 +42,32 @@ test("websocket urls carry the ticket, never the token", () => {
   expect(webSocketUrl("https://vps.ts.net", "abc")).toBe("wss://vps.ts.net/?ticket=abc");
 });
 
-test("plain http is only accepted silently on loopback and tailnet hosts", () => {
+test("plain http is accepted on loopback, the 100.64/10 overlay range and overlay domains", () => {
+  const clear = (url: string, domains?: readonly string[]) =>
+    routeSendsTokenInClear({ url, token: "t" }, domains);
+
+  expect(clear("http://localhost:8787")).toBe(false);
+  expect(clear("http://127.0.0.1:8787")).toBe(false);
+  expect(clear("http://[::1]:8787")).toBe(false);
+  expect(clear("http://100.64.0.2:8787")).toBe(false);
+  expect(clear("http://100.127.255.254:8787")).toBe(false);
+  expect(clear("http://100.128.0.1:8787")).toBe(true);
+  expect(clear("http://100.63.0.1:8787")).toBe(true);
+  expect(clear("http://vps.tail1234.ts.net:8787")).toBe(false);
+  expect(clear("http://vps.netbird.cloud:8787")).toBe(false);
+  expect(clear("http://evil-ts.net:8787")).toBe(true);
+  expect(clear("http://vps.netbird.example.org:8787")).toBe(true);
+  expect(clear("http://vps.netbird.example.org:8787", ["netbird.example.org"])).toBe(false);
+  expect(clear("http://vps.netbird.example.org:8787", ["*.netbird.example.org"])).toBe(false);
+  expect(clear("http://netbird.example.org.attacker.com", ["netbird.example.org"])).toBe(true);
+});
+
+test("overlay domains parse from a comma-separated setting", () => {
+  expect(parseOverlayDomains(" a.example , ,b.example")).toEqual(["a.example", "b.example"]);
+  expect(parseOverlayDomains(undefined)).toEqual([]);
+});
+
+test("plain http is only accepted silently on loopback and overlay hosts", () => {
   expect(routeSendsTokenInClear({ url: "http://100.88.1.2:8787", token: "t" })).toBe(false);
   expect(routeSendsTokenInClear({ url: "http://203.0.113.4:8787", token: "t" })).toBe(true);
   expect(routeSendsTokenInClear({ url: "https://203.0.113.4", token: "t" })).toBe(false);
