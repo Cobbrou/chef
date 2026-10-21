@@ -37,12 +37,7 @@ import {
   threadPullRequests,
   updatePullRequest,
 } from "./pull-requests";
-import {
-  commandAllowed,
-  type ConnectionAccess,
-  RemoteGate,
-  remoteListenerConfig,
-} from "./remote";
+import { commandAllowed, type ConnectionAccess, RemoteGate, remoteListenerConfig } from "./remote";
 import { PromptRephraser } from "./rephrase";
 import {
   createSkill,
@@ -443,7 +438,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           const request = decodeRequest(yield* Effect.fromResult(payload));
           const command = request.command;
 
-          // Optional on the Unix socket so older clients keep working; TCP clients must say it first.
           if (command.type === "hello") {
             const compatible = compatibleProtocol(command.protocolVersion);
             log.info({
@@ -453,7 +447,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               compatible,
             });
 
-            // An incompatible client still gets the daemon's version so it can refuse it clearly.
             if (compatible) connection.client = command.client;
             send(helloReply(id, machineId, remote, connection.scopes, process.env));
 

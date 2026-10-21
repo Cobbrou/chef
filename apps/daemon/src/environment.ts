@@ -15,7 +15,6 @@ import type { RemoteListenerConfig } from "./remote";
 
 export const daemonVersion = packageJson.version;
 
-// A feature a client may rely on is listed here; an absent key means unsupported.
 export function capabilities(remote: RemoteListenerConfig | null): Capabilities {
   const engines = HarnessId.literals.filter((harness) => EngineRegistry.find(harness) !== null);
 
@@ -47,7 +46,6 @@ export function helloReply(
     environmentId: machineId,
     machine: { id: machineId, name: hostname(), platform: process.platform },
     capabilities: capabilities(remote),
-    // Only a supervisor (systemd, launchd) sets this; a desktop-spawned daemon stays unmanaged.
     managed: environment.CHEF_DAEMON_MANAGED === "1",
     scopes,
   };

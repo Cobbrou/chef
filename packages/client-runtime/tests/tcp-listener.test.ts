@@ -54,6 +54,7 @@ function rawSocket(
 
   socket.on("message", (data) => {
     replies.push(String(data));
+
     if (replies.length === commands.length) socket.close();
   });
 
@@ -170,7 +171,12 @@ test("an incompatible hello gets the daemon's version but no access", async () =
     { type: "snapshot" },
   ]);
 
-  expect(JSON.parse(replies[0] ?? "{}")).toMatchObject({ id: "1", type: "hello", protocolVersion: 1 });
+  expect(JSON.parse(replies[0] ?? "{}")).toMatchObject({
+    id: "1",
+    type: "hello",
+    protocolVersion: 1,
+  });
+
   expect(JSON.parse(replies[1] ?? "{}")).toMatchObject({ id: "2", type: "error" });
   expect(replies[1]).toContain("hello");
 });
