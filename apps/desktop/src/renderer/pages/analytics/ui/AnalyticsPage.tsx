@@ -2,8 +2,8 @@ import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-
 import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
 import { IconCommits } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCommits";
 import { IconCupHot } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCupHot";
-import { IconDraft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDraft";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
+import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPencilSparkle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilSparkle";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import type { GenerationKind, Spending } from "@chef/domain";
@@ -73,7 +73,7 @@ const kinds: Record<
   },
   draft: {
     label: "Draft assistant",
-    icon: IconDraft,
+    icon: IconNoteText,
     swatch: "bg-chart-4",
     describe: (count) => `${plural(count, "draft")} improved`,
   },
