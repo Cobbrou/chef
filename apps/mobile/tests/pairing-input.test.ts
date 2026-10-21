@@ -5,7 +5,6 @@ import { expect, test } from "bun:test";
 import {
   displayAddress,
   networkOf,
-  normalizeShortCode,
   readCredential,
   readScannedCode,
 } from "../src/model/pairing-input";
@@ -13,11 +12,11 @@ import {
 const token = "k3Q9vXy2bN8mP4rT6wZ1aC5dF7gH0jLs";
 
 test("short codes accept lowercase, a missing dash and Crockford look-alikes", () => {
-  expect(normalizeShortCode("7KQM-4XPD")).toBe("7KQM-4XPD");
-  expect(normalizeShortCode(" 7kqm4xpd ")).toBe("7KQM-4XPD");
-  expect(normalizeShortCode("iloo-LLOO")).toBe("1100-1100");
-  expect(normalizeShortCode("7KQM-4XP")).toBeNull();
-  expect(normalizeShortCode("7KQM-4XPU")).toBeNull();
+  expect(readCredential("7KQM-4XPD")).toEqual({ kind: "code", code: "7KQM-4XPD" });
+  expect(readCredential(" 7kqm4xpd ")).toEqual({ kind: "code", code: "7KQM-4XPD" });
+  expect(readCredential("iloo-LLOO")).toEqual({ kind: "code", code: "1100-1100" });
+  expect(readCredential("7KQM-4XP")).toBeNull();
+  expect(readCredential("7KQM-4XPU")).toBeNull();
 });
 
 test("the code field takes a short code, a one-time secret or a long token", () => {
@@ -38,6 +37,15 @@ test("a scanned chef://pair link becomes a target, anything else is reported as 
   expect(readScannedCode(`chef://pair?env=http%3A%2F%2Flocalhost%3A8787#${token}`)).toEqual({
     kind: "target",
     target: { url: "http://localhost:8787", credential: { kind: "token", token } },
+  });
+
+  const secret = "cps_4m3Zr9QeXk2Vt7Lp0bWnYc8HsJd1FgA6";
+
+  expect(
+    readScannedCode(`chef://pair?env=${encodeURIComponent("http://100.92.41.17:8787")}#${secret}`),
+  ).toEqual({
+    kind: "target",
+    target: { url: "http://100.92.41.17:8787", credential: { kind: "secret", secret } },
   });
 
   expect(readScannedCode("exp://100.92.41.17:8081")).toEqual({
