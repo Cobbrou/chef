@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export async function installClaudeFixture(directory: string) {
@@ -13,4 +13,15 @@ export async function installClaudeFixture(directory: string) {
   await chmod(executable, 0o700);
 
   return { binDirectory, pidFile, logFile };
+}
+
+let versionProbes = 0;
+
+// The daemon caches `--version` per binary (realpath, mtime, size). Bumping the mtime makes the
+// next preflight run `--version` again, so a test can hold it with CHEF_FIXTURE_CLAUDE_VERSION_GATE.
+export async function forceClaudeVersionProbe(fixture: { binDirectory: string }) {
+  versionProbes += 1;
+  const time = new Date(Date.now() + versionProbes * 1000);
+
+  await utimes(path.join(fixture.binDirectory, "claude"), time, time);
 }

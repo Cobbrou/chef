@@ -21,7 +21,7 @@ import { Effect, Schema } from "effect";
 import type { Locator, Page } from "playwright";
 import WebSocket from "ws";
 
-import { installClaudeFixture } from "./claude-fixture";
+import { forceClaudeVersionProbe, installClaudeFixture } from "./claude-fixture";
 import { expectReachableWithoutScrolling, withDesktop } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
 
@@ -2667,7 +2667,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
   test.skip(process.platform === "win32", "Controlled native preflight uses POSIX");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
-    const { environment } = await controlledEnvironment(desktop.directory);
+    const { environment, fixture } = await controlledEnvironment(desktop.directory);
     const versionGate = path.join(desktop.directory, "activation-preflight");
     const window = await desktop.launch({
       ...environment,
@@ -2723,6 +2723,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
             if (history.type !== "conversation-state")
               throw new Error("Expected durable conversation");
 
+            await forceClaudeVersionProbe(fixture);
             await writeFile(`${versionGate}.armed`, "");
             const pending = otherClientRequest(
               desktop.dataDirectory,
