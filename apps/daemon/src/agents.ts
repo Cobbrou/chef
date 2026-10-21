@@ -137,7 +137,7 @@ export type TurnRequest = Omit<
   "onSession" | "onText" | "onThinking" | "onToolActivity" | "onUsage" | "onApproval"
 >;
 
-const failWithHistoricError = <E>(error: E | EngineError) =>
+export const failWithHistoricError = <E>(error: E | EngineError) =>
   Effect.fail(
     error instanceof EngineTurnFailed
       ? error.cause
