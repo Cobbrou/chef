@@ -90,6 +90,7 @@ export const HarnessId = Schema.Literals([
   "pi",
   "omp",
   "opencode-acp",
+  "custom-acp",
 ]);
 
 export type HarnessId = typeof HarnessId.Type;
@@ -101,6 +102,7 @@ export const AgentHarnessId = Schema.Literals([
   "pi",
   "omp",
   "opencode-acp",
+  "custom-acp",
 ]);
 
 export type AgentHarnessId = typeof AgentHarnessId.Type;
@@ -118,6 +120,50 @@ export const AgentAccount = Schema.Struct({
 });
 
 export type AgentAccount = typeof AgentAccount.Type;
+
+export const EnvironmentVariableName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/),
+  Schema.isMaxLength(128),
+);
+
+// SAFETY: env values may be secrets; this stored definition stays in the daemon and only CustomAcpAgentSummary reaches the renderer.
+export const CustomAcpAgent = Schema.Struct({
+  command: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(4096)),
+  args: Schema.Array(Schema.String.check(Schema.isMaxLength(4096))).check(Schema.isMaxLength(64)),
+  // SAFETY: a refined Record key silently drops keys that don't match; the names are checked on the whole record instead.
+  env: Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(32768))).check(
+    Schema.isPropertyNames(EnvironmentVariableName),
+  ),
+});
+
+export type CustomAcpAgent = typeof CustomAcpAgent.Type;
+
+// SAFETY: a sealed value is an AES-256-GCM envelope `v1:<iv>:<tag>:<ciphertext>` in base64; only the daemon holds its key. The length bound covers the largest env value encoded in UTF-8.
+export const SealedSecret = Schema.String.check(
+  Schema.isPattern(
+    /^v1:[A-Za-z0-9+/]{16}:[A-Za-z0-9+/]{22}==:(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/,
+  ),
+  Schema.isMaxLength(131_200),
+);
+
+// SAFETY: the definition SQLite keeps: command and arguments in clear, every env value sealed.
+export const StoredCustomAcpAgent = Schema.Struct({
+  command: CustomAcpAgent.fields.command,
+  args: CustomAcpAgent.fields.args,
+  env: Schema.Record(Schema.String, SealedSecret).check(
+    Schema.isPropertyNames(EnvironmentVariableName),
+  ),
+});
+
+export type StoredCustomAcpAgent = typeof StoredCustomAcpAgent.Type;
+
+export const CustomAcpAgentSummary = Schema.Struct({
+  command: CustomAcpAgent.fields.command,
+  args: CustomAcpAgent.fields.args,
+  envKeys: Schema.Array(EnvironmentVariableName),
+});
+
+export type CustomAcpAgentSummary = typeof CustomAcpAgentSummary.Type;
 
 export const EngineCapabilities = Schema.Struct({
   session: Schema.Struct({
@@ -956,7 +1002,7 @@ export const ConversationEvent = Schema.Union([
     ...ConversationIdentity,
     type: Schema.Literal("approval-resolved"),
     approvalId: Schema.String,
-    decision: Schema.Literals(["allow", "deny"]),
+    decision: Schema.Literals(["allow", "deny", "withdrawn"]),
   }),
   Schema.Struct({
     ...ConversationIdentity,
@@ -1061,7 +1107,19 @@ export function remoteKey(url: string): string {
 }
 
 export const LocalTool = Schema.Struct({
-  id: Schema.Literals(["git", "gh", "glab", "tea", "fj", "codex", "claude", "opencode", "amp"]),
+  id: Schema.Literals([
+    "git",
+    "gh",
+    "glab",
+    "tea",
+    "fj",
+    "codex",
+    "claude",
+    "opencode",
+    "amp",
+    "pi",
+    "omp",
+  ]),
   category: Schema.Literals(["git", "forge", "harness"]),
   status: Schema.Literals(["installed", "missing", "error"]),
   version: Schema.NullOr(Schema.String),
@@ -1069,6 +1127,10 @@ export const LocalTool = Schema.Struct({
 });
 
 export type LocalTool = typeof LocalTool.Type;
+
+export function harnessTool(harness: HarnessId): Exclude<HarnessId, "opencode-acp"> {
+  return harness === "opencode-acp" ? "opencode" : harness;
+}
 
 export const ForgeRepository = Schema.Struct({
   fullName: Schema.String,

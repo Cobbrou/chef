@@ -1,11 +1,11 @@
-import { IconClaudeai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClaudeai";
-import { IconOpenaiCodex } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenaiCodex";
 import type { AgentAccount } from "@chef/domain";
 import { AccordionContent, AccordionItem, AccordionTrigger } from "@chef/ui/components/accordion";
 import { Switch } from "@chef/ui/components/switch";
 import type { ReactNode } from "react";
 
+import { harnessName } from "../../../features/select-model";
 import type { AgentAccountStatusLoad } from "../../../shared/model";
+import { HarnessIcon } from "../../../shared/ui/harness-icon";
 
 const subscriptionNames: Record<string, string> = {
   pro: "Claude Pro Subscription",
@@ -64,7 +64,9 @@ export function ProviderAccount({
       ? plan
       : status.authKind === "api-key"
         ? "API billing"
-        : "Billing unverified"
+        : status.authKind === "other"
+          ? `Sign-in managed by ${harnessName(account)}`
+          : "Billing unverified"
     : undefined;
 
   return (
@@ -80,11 +82,7 @@ export function ProviderAccount({
                 aria-hidden="true"
                 className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/40 text-muted-foreground [&_svg]:size-4"
               >
-                {account.harnessId === "claude" ? (
-                  <IconClaudeai />
-                ) : account.harnessId === "codex" ? (
-                  <IconOpenaiCodex />
-                ) : null}
+                <HarnessIcon harnessId={account.harnessId} />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium wrap-anywhere">{account.name}</span>

@@ -12,7 +12,7 @@ async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("OMP is added once from Add Provider, runs on its own sign-in and answers a Thread over ACP", async () => {
+test("OMP is added once from Add Provider, lists its own models and answers a Thread on the chosen one over ACP", async () => {
   test.skip(process.platform === "win32", "The fake ACP agent is a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
@@ -31,6 +31,7 @@ test("OMP is added once from Add Provider, runs on its own sign-in and answers a
     const window = await desktop.launch({
       PATH: bin,
       CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_TEST_ACP_FLAGS: "--models-config",
     });
 
     await window.emulateMedia({ reducedMotion: "reduce" });
@@ -51,7 +52,7 @@ test("OMP is added once from Add Provider, runs on its own sign-in and answers a
     await expect(dialog).toBeHidden();
     await expect(window.getByRole("heading", { name: "OMP", exact: true })).toBeVisible();
     await expect(details).toHaveAttribute("aria-expanded", "true");
-    await expect(window.getByText(/OMP uses its own sign-in and model settings/)).toBeVisible({
+    await expect(details).toContainText("Connected · Sign-in managed by OMP", {
       timeout: 20_000,
     });
 
@@ -78,9 +79,10 @@ test("OMP is added once from Add Provider, runs on its own sign-in and answers a
     await form.getByRole("button", { name: /^Model: / }).click();
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
     await picker.getByRole("button", { name: /^OMP/ }).click();
-    await picker.getByRole("option", { name: "Default", exact: true }).click();
+    await picker.getByRole("option", { name: /^Beta/ }).click();
 
-    await expect(form.getByRole("button", { name: /^Model: OMP/ })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Model: .*Beta/ })).toBeVisible();
+    await expect(window.getByText("Provider needs attention")).toHaveCount(0);
     await expect(form.getByRole("button", { name: "Plan mode", exact: true })).toHaveCount(0);
     await expect(form.getByRole("button", { name: /^Approval mode: / })).toBeVisible();
 

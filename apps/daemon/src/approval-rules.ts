@@ -78,6 +78,7 @@ const readers: ReadonlySet<string> = new Set([
 // SAFETY: editing hook, editor or agent configuration can run code later, so these paths always ask.
 const sensitiveSegments: ReadonlySet<string> = new Set([
   ".claude",
+  ".codex",
   ".devcontainer",
   ".git",
   ".husky",

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import type { AgentAccount, AgentAccountLogin } from "@chef/domain";
 
 import { AgentAccountError, type AgentAccountManager } from "./agent-accounts";
+import { EngineRegistry } from "./engines/EngineRegistry";
 
 const loginTimeout = 10 * 60 * 1000;
 const outputLimit = 64 * 1024;
@@ -168,13 +169,19 @@ export class AgentAccountLogins {
 
     if (session.draft && state.status === "completed") {
       const draft = session.draft;
+      const subscription = EngineRegistry.find(draft.harnessId)?.accounts.profileSubscription;
 
       state = await this.accounts
         .statusOf(draft)
         .then(async (status) => {
-          if (status.authentication !== "ready" || status.authKind !== "subscription")
+          if (
+            status.authentication !== "ready" ||
+            (subscription && status.authKind !== "subscription")
+          )
             throw new AgentAccountError(
-              "This sign-in isn't a Claude subscription. Sign in with a Claude subscription to add this profile.",
+              subscription
+                ? `This sign-in isn't a ${subscription} subscription. Sign in with a ${subscription} subscription to add this profile.`
+                : `This sign-in didn't complete. Sign in to ${EngineRegistry.displayName(draft.harnessId)} again to add this profile.`,
             );
 
           await this.accounts.register(draft);

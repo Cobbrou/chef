@@ -49,6 +49,8 @@ function readNodeReplay(): Promise<typeof ReplayProof.Type> {
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(
