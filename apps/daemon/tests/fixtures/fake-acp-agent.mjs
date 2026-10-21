@@ -41,6 +41,59 @@ const text = (sessionId, value) =>
     content: { type: "text", text: value },
   });
 
+const modelChoices = [
+  { value: "fake/alpha", name: "Alpha", description: "Fake provider" },
+  { value: "fake/beta", name: "Beta" },
+];
+
+let currentModel = "fake/alpha";
+
+const modelOption = () => ({
+  id: "model",
+  name: "Model",
+  category: "model",
+  type: "select",
+  currentValue: currentModel,
+  options: modelChoices,
+});
+
+const sessionModels = () => {
+  if (flag("models-config"))
+    return {
+      configOptions: [
+        {
+          id: "mode",
+          name: "Mode",
+          category: "mode",
+          type: "select",
+          currentValue: "default",
+          options: [{ value: "default", name: "Default" }],
+        },
+        modelOption(),
+      ],
+    };
+
+  if (flag("models-legacy"))
+    return {
+      models: {
+        currentModelId: currentModel,
+        availableModels: modelChoices.map(({ value, name, description }) => ({
+          modelId: value,
+          name,
+          description,
+        })),
+      },
+    };
+
+  return {};
+};
+
+const unknownModel = (id, value) => ({
+  jsonrpc: "2.0",
+  id,
+  error: { code: -32602, message: `Unknown model: ${value}` },
+});
+
 const pending = new Map();
 let cancelled = Promise.withResolvers();
 let requests = 0;
@@ -142,8 +195,15 @@ function handle(message) {
         }),
       );
     case "session/new":
+      if (flag("auth-required"))
+        return send({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32000, message: "Authentication required" },
+        });
+
       return send(
-        respond(id, { sessionId: "fake-session-1" }),
+        respond(id, { sessionId: "fake-session-1", ...sessionModels() }),
         update("fake-session-1", {
           sessionUpdate: "available_commands_update",
           availableCommands: [],
@@ -156,8 +216,22 @@ function handle(message) {
           content: { type: "text", text: "earlier prompt" },
         }),
         text(params.sessionId, "replayed history"),
-        respond(id, {}),
+        respond(id, sessionModels()),
       );
+    case "session/set_config_option":
+      if (!modelChoices.some((choice) => choice.value === params.value))
+        return send(unknownModel(id, params.value));
+
+      currentModel = params.value;
+
+      return send(respond(id, { configOptions: [modelOption()] }));
+    case "session/set_model":
+      if (!modelChoices.some((choice) => choice.value === params.modelId))
+        return send(unknownModel(id, params.modelId));
+
+      currentModel = params.modelId;
+
+      return send(respond(id, {}));
     case "session/prompt":
       return void prompt(id, params);
     case "session/cancel":
