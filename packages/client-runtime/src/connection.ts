@@ -1,0 +1,300 @@
+import type { ConversationEvent, Thread } from "@chef/domain";
+import {
+  type ClientKind,
+  type Command,
+  decodeResponse,
+  protocolVersion,
+  type Reply,
+  type Response,
+} from "@chef/protocol";
+import { Either, Option, Schema } from "effect";
+
+import { type EnvironmentRoute, webSocketUrl } from "./links";
+
+export type TransportState =
+  | "idle"
+  | "connecting"
+  | "connected"
+  | "offline"
+  | "incompatible"
+  | "unauthorized";
+
+export type HelloReply = Extract<Reply, { type: "hello" }>;
+
+export type Push = Exclude<Response, Reply>;
+
+export type ConnectionOptions = {
+  readonly route: EnvironmentRoute;
+  readonly client: { readonly kind: ClientKind; readonly version: string };
+  readonly onState?: (state: TransportState, detail: string | null) => void;
+  readonly onPush?: (push: Push) => void;
+  readonly createWebSocket?: (url: string) => WebSocket;
+  readonly maxBackoffMs?: number;
+};
+
+export class RequestFailed extends Error {
+  override readonly name = "RequestFailed";
+
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
+
+type Pending = {
+  readonly resolve: (reply: Reply) => void;
+  readonly reject: (error: RequestFailed) => void;
+  readonly timer: ReturnType<typeof setTimeout>;
+};
+
+const stableAfterMs = 10_000;
+
+type TicketOutcome =
+  | { readonly kind: "ticket"; readonly ticket: string }
+  | { readonly kind: "unauthorized" }
+  | { readonly kind: "failed"; readonly detail: string };
+
+const decodeTicket = Schema.decodeUnknownOption(Schema.Struct({ ticket: Schema.String }));
+
+const pushTypes: ReadonlySet<string> = new Set<Push["type"]>([
+  "snapshot-changed",
+  "conversation-event",
+  "terminal-event",
+  "agent-account-login-changed",
+]);
+
+function isPush(response: Response): response is Push {
+  return pushTypes.has(response.type);
+}
+
+function isReplyOf<Type extends Reply["type"]>(
+  reply: Reply,
+  type: Type,
+): reply is Extract<Reply, { type: Type }> {
+  return reply.type === type;
+}
+
+export class EnvironmentConnection {
+  state: TransportState = "idle";
+  hello: HelloReply | null = null;
+
+  private socket: WebSocket | null = null;
+  private readonly pending = new Map<string, Pending>();
+  private attempt = 0;
+  private sequence = 0;
+  private stopped = true;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly options: ConnectionOptions) {}
+
+  start(): void {
+    if (!this.stopped) return;
+    this.stopped = false;
+    void this.connect();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.clearTimers();
+    this.socket?.close();
+    this.socket = null;
+    this.failPending("Disconnected");
+    this.setState("idle", null);
+  }
+
+  retryNow(): void {
+    if (this.stopped || this.state === "connecting" || this.state === "connected") return;
+    this.clearTimers();
+    this.attempt = 0;
+    void this.connect();
+  }
+
+  async call<Type extends Reply["type"]>(
+    command: Command,
+    expected: Type,
+    timeoutMs = 15_000,
+  ): Promise<Extract<Reply, { type: Type }>> {
+    if (this.state !== "connected") throw new RequestFailed("Not connected to this environment.");
+    const reply = await this.send(command, timeoutMs);
+
+    if (!isReplyOf(reply, expected)) throw new RequestFailed(`Unexpected ${reply.type} reply.`);
+
+    return reply;
+  }
+
+  private send(command: Command, timeoutMs: number): Promise<Reply> {
+    const socket = this.socket;
+
+    if (!socket || socket.readyState !== 1)
+      return Promise.reject(new RequestFailed("Not connected to this environment."));
+
+    this.sequence += 1;
+    const id = `${Date.now().toString(36)}-${this.sequence}`;
+    const { promise, resolve, reject } = Promise.withResolvers<Reply>();
+    const timer = setTimeout(() => {
+      this.pending.delete(id);
+      reject(new RequestFailed(`${command.type} timed out.`));
+    }, timeoutMs);
+
+    this.pending.set(id, { resolve, reject, timer });
+    socket.send(JSON.stringify({ id, command }));
+
+    return promise;
+  }
+
+  private async connect(): Promise<void> {
+    this.setState("connecting", null);
+    const { url, token } = this.options.route;
+    const outcome = await fetch(`${url}/v1/ws-ticket`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (response): Promise<TicketOutcome> => {
+        if (response.status === 401 || response.status === 403) return { kind: "unauthorized" };
+
+        return Option.match(decodeTicket(response.ok ? await response.json() : null), {
+          onNone: () => ({ kind: "failed", detail: `Ticket request failed (${response.status})` }),
+          onSome: ({ ticket }) => ({ kind: "ticket", ticket }),
+        });
+      })
+      .catch((cause: Error): TicketOutcome => ({ kind: "failed", detail: cause.message }));
+
+    if (outcome.kind === "unauthorized") {
+      this.setState("unauthorized", "The daemon refused this token.");
+
+      return;
+    }
+
+    if (outcome.kind === "failed") {
+      this.scheduleRetry(outcome.detail);
+
+      return;
+    }
+
+    if (this.stopped) return;
+
+    const create = this.options.createWebSocket ?? ((address: string) => new WebSocket(address));
+    const socket = create(webSocketUrl(url, outcome.ticket));
+    this.socket = socket;
+    socket.onopen = () => void this.handshake(socket);
+    socket.onmessage = (event) => this.receive(String(event.data));
+    socket.onclose = () => this.closed(socket);
+  }
+
+  private async handshake(socket: WebSocket): Promise<void> {
+    const reply = await this.send(
+      { type: "hello", protocolVersion, client: this.options.client },
+      10_000,
+    ).catch((cause: Error) => cause);
+
+    if (reply instanceof Error || reply.type !== "hello") {
+      const message = reply instanceof Error ? reply.message : "The daemon didn't answer hello.";
+
+      if (message.includes("protocol")) {
+        this.stopped = true;
+        this.setState("incompatible", message);
+      }
+
+      socket.close();
+
+      return;
+    }
+
+    if (this.socket !== socket) return;
+
+    this.hello = reply;
+    this.setState("connected", null);
+    this.stableTimer = setTimeout(() => {
+      this.attempt = 0;
+    }, stableAfterMs);
+  }
+
+  private receive(data: string): void {
+    const decoded = Either.try(() => decodeResponse(JSON.parse(data)));
+
+    if (Either.isLeft(decoded)) return;
+    const response = decoded.right;
+
+    if (isPush(response)) {
+      this.options.onPush?.(response);
+
+      return;
+    }
+
+    const pending = this.pending.get(response.id);
+
+    if (!pending) return;
+    this.pending.delete(response.id);
+    clearTimeout(pending.timer);
+
+    if (response.type === "error")
+      pending.reject(new RequestFailed(response.message, response.field));
+    else pending.resolve(response);
+  }
+
+  private closed(socket: WebSocket): void {
+    if (this.socket !== socket) return;
+    this.socket = null;
+
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.failPending("Connection lost");
+
+    if (this.stopped || this.state === "incompatible" || this.state === "unauthorized") return;
+    this.scheduleRetry("Connection lost");
+  }
+
+  private scheduleRetry(detail: string): void {
+    if (this.stopped) return;
+    this.setState("offline", detail);
+    const cap = this.options.maxBackoffMs ?? 300_000;
+    const delay = Math.min(cap, 500 * 2 ** this.attempt) * (0.5 + Math.random() * 0.5);
+    this.attempt += 1;
+    this.retryTimer = setTimeout(() => void this.connect(), delay);
+  }
+
+  private failPending(message: string): void {
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new RequestFailed(message));
+    }
+
+    this.pending.clear();
+  }
+
+  private clearTimers(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.retryTimer = null;
+    this.stableTimer = null;
+  }
+
+  private setState(state: TransportState, detail: string | null): void {
+    this.state = state;
+    this.options.onState?.(state, detail);
+  }
+}
+
+export async function loadConversation(
+  connection: EnvironmentConnection,
+  threadId: string,
+  after = 0,
+): Promise<{ thread: Thread; events: ReadonlyArray<ConversationEvent>; cursor: number }> {
+  const events: Array<ConversationEvent> = [];
+  let cursor = after;
+
+  for (;;) {
+    const page = await connection.call(
+      { type: "conversation", threadId, after: cursor },
+      "conversation-state",
+    );
+
+    events.push(...page.events);
+    cursor = page.cursor;
+
+    if (page.events.length === 0 || page.cursor >= page.watermark)
+      return { thread: page.thread, events, cursor };
+  }
+}

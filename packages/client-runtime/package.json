@@ -1,0 +1,23 @@
+{
+  "name": "@chef/client-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./connection": "./src/connection.ts",
+    "./links": "./src/links.ts",
+    "./transcript": "./src/transcript.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@chef/domain": "workspace:*",
+    "@chef/protocol": "workspace:*",
+    "effect": "^3.22.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

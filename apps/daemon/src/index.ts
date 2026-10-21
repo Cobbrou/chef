@@ -6,10 +6,16 @@ import { join, resolve, sep } from "node:path";
 
 import { AgentAccountDisabledError, openDatabase } from "@chef/database";
 import { projectFolderName, remoteKey, type ThreadWorkspace } from "@chef/domain";
-import { decodeRequest, requestPayloadLimit, Response, type Snapshot } from "@chef/protocol";
+import {
+  decodeRequest,
+  protocolVersion,
+  requestPayloadLimit,
+  Response,
+  type Snapshot,
+} from "@chef/protocol";
 import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
-import { WebSocketServer, type RawData } from "ws";
+import { WebSocketServer, type RawData, type WebSocket } from "ws";
 
 import { activityDays, activitySince } from "./activity";
 import { AgentAccountLogins } from "./agent-account-login";
@@ -29,6 +35,15 @@ import {
   threadPullRequests,
   updatePullRequest,
 } from "./pull-requests";
+import {
+  capabilities,
+  commandAllowed,
+  type ConnectionAccess,
+  daemonVersion,
+  environmentMachine,
+  RemoteGate,
+  remoteListenerConfig,
+} from "./remote";
 import { PromptRephraser } from "./rephrase";
 import {
   createSkill,
@@ -185,6 +200,17 @@ function listen(server: Server, path: string): Promise<void> {
   return promise;
 }
 
+function listenTcp(server: Server, host: string, port: number): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  server.once("error", reject);
+  server.listen(port, host, () => {
+    server.off("error", reject);
+    resolve();
+  });
+
+  return promise;
+}
+
 function closeServer(server: Server): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   server.close((error) => (error ? reject(error) : resolve()));
@@ -199,6 +225,7 @@ const serve = (
   projectsDir: string,
 ) =>
   Effect.gen(function* () {
+    const remote = remoteListenerConfig(process.env);
     yield* recoverSocket(socketPath);
     const database = yield* attempt(() => openDatabase(join(dataDir, "chef.sqlite")));
     yield* Scope.addFinalizer(
@@ -210,13 +237,41 @@ const serve = (
     yield* attempt(() => database.interruptTerminalSessions());
     yield* attempt(() => database.interruptConversationRuns());
     const server = createServer();
-    const sockets = new WebSocketServer({ server, maxPayload: requestPayloadLimit });
+    const sockets = new WebSocketServer({ noServer: true, maxPayload: requestPayloadLimit });
+    const access = new WeakMap<WebSocket, ConnectionAccess>();
+    const gate = remote ? new RemoteGate(remote) : null;
+    const remoteServer = gate
+      ? createServer((request, response) => gate.handleHttp(request, response))
+      : null;
+
+    server.on("upgrade", (request, socket, head) => {
+      sockets.handleUpgrade(request, socket, head, (client) => {
+        access.set(client, { transport: "unix", scopes: ["admin"], client: null });
+        sockets.emit("connection", client, request);
+      });
+    });
+
+    remoteServer?.on("upgrade", (request, socket, head) => {
+      if (!gate?.authorizeUpgrade(request)) {
+        log.warn({ action: "Chef daemon TCP connection refused" });
+        socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+
+        return;
+      }
+
+      sockets.handleUpgrade(request, socket, head, (client) => {
+        access.set(client, { transport: "tcp", scopes: gate.config.scopes, client: null });
+        sockets.emit("connection", client, request);
+      });
+    });
+
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
     const threadRefreshes = new Map<string, { semaphore: Effect.Semaphore; pending: number }>();
     const closeConnections = Effect.gen(function* () {
       for (const client of sockets.clients) client.terminate();
       if (server.listening) yield* Effect.promise(() => closeServer(server));
+      if (remoteServer?.listening) yield* Effect.promise(() => closeServer(remoteServer));
     });
 
     const store = database;
@@ -367,6 +422,12 @@ const serve = (
     );
 
     sockets.on("connection", (socket) => {
+      const connection = access.get(socket) ?? {
+        transport: "tcp",
+        scopes: [],
+        client: null,
+      };
+
       const send = (response: Response) => {
         if (socket.readyState === socket.OPEN)
           socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
@@ -385,6 +446,49 @@ const serve = (
         const reply = Effect.gen(function* () {
           const request = decodeRequest(yield* payload);
           const command = request.command;
+
+          if (command.type === "hello") {
+            if (command.protocolVersion !== protocolVersion) {
+              send({
+                id,
+                type: "error",
+                message: `This daemon speaks protocol ${protocolVersion}. Update the older side.`,
+              });
+
+              return;
+            }
+
+            connection.client = command.client;
+            const snapshot = yield* attempt(readSnapshot);
+            send({
+              id,
+              type: "hello",
+              protocolVersion,
+              daemonVersion,
+              environmentId: snapshot.machine.id,
+              machine: environmentMachine(snapshot.machine.id),
+              capabilities: capabilities(remote),
+              scopes: connection.scopes,
+            });
+
+            return;
+          }
+
+          if (connection.transport === "tcp" && connection.client === null) {
+            send({ id, type: "error", message: "Send hello before any other command." });
+
+            return;
+          }
+
+          if (!commandAllowed(connection, command)) {
+            send({
+              id,
+              type: "error",
+              message: `This device isn't allowed to run ${command.type}.`,
+            });
+
+            return;
+          }
 
           if (
             command.type === "tools" ||
@@ -1281,6 +1385,19 @@ const serve = (
 
     yield* attempt(() => listen(server, socketPath));
     yield* attempt(() => chmod(socketPath, 0o600));
+
+    if (remote && remoteServer) {
+      yield* attempt(() => listenTcp(remoteServer, remote.host, remote.port));
+      log.info({
+        action: "Chef daemon TCP listener ready",
+        host: remote.host,
+        port: remote.port,
+        scopes: remote.scopes.join(","),
+      });
+
+      remoteServer.on("error", (error) => reportError("daemon_tcp_failed", error));
+    }
+
     log.info({ action: "Chef daemon ready" });
 
     let stopping: Promise<void> | undefined;
