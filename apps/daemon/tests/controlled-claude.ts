@@ -49,6 +49,7 @@ type WireEvent =
 
 export type WireMessage =
   | { type: "stream_event"; parent_tool_use_id: string | null; event: WireEvent }
+  | { type: "system"; subtype: string; [key: string]: WireInput }
   | { type: "assistant"; parent_tool_use_id: string | null; message: AssistantPayload }
   | {
       type: "user";
@@ -84,6 +85,7 @@ export type WireMessage =
 
 export interface ControlledScenario {
   steps: WireMessage[];
+  later?: WireMessage[];
   holdOpen?: boolean;
   decision?: "allow" | "deny";
   concurrent?: boolean;
@@ -92,7 +94,10 @@ export interface ControlledScenario {
 
 type Request = Parameters<typeof runClaude>[0];
 
-type Callbacks = Pick<Request, "onToolActivity" | "onText" | "onSession" | "onApproval" | "signal">;
+type Callbacks = Pick<
+  Request,
+  "onToolActivity" | "onText" | "onSession" | "onApproval" | "onUsage" | "signal"
+>;
 
 export function withControlledExecutable<T>(
   use: (executable: string, directory: string) => Promise<T>,
