@@ -6,22 +6,22 @@ import {
   query,
   type Options,
   type Query,
-  type SDKResultSuccess,
   type SDKUserMessage,
   type Settings,
 } from "@anthropic-ai/claude-agent-sdk";
-import {
-  ApprovalQuestion,
-  AgentModel,
-  EffortLevel,
-  type AgentAccountUsage,
-  type ToolActivity,
-  type ToolOperation,
-} from "@chef/domain";
+import { ApprovalQuestion, AgentModel, EffortLevel, type AgentAccountUsage } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 import { z } from "zod";
 
 import type { AgentApprovalAction, AgentImage, AgentRequest, AgentResult } from "./agents";
+import {
+  endOfMessages,
+  initialTurnState,
+  mapClaudeMessage,
+  mapToolPermission,
+  TurnOutcome,
+} from "./engines/claude/ClaudeMessages";
+import type { EngineEvent } from "./engines/Engine";
 import { attempt, runPromise } from "./errors";
 import {
   processTable,
@@ -30,18 +30,6 @@ import {
   type ProcessIdentity,
 } from "./processes";
 
-const ActivityInput = Schema.Struct({
-  command: Schema.optional(Schema.Unknown),
-  file_path: Schema.optional(Schema.Unknown),
-  path: Schema.optional(Schema.Unknown),
-  pattern: Schema.optional(Schema.Unknown),
-});
-
-const decodeActivityInput = Schema.decodeUnknownOption(ActivityInput);
-const decodeActivityText = Schema.decodeUnknownOption(Schema.String);
-const decodeStreamActivityInput = Schema.decodeUnknownOption(Schema.fromJsonString(ActivityInput));
-const isReplayedUserMessage = Schema.is(Schema.Struct({ isReplay: Schema.Literal(true) }));
-const isDetachedToolResult = Schema.is(Schema.Struct({ detachedToolCall: Schema.Literal(true) }));
 const decodeAgentModel = Schema.decodeUnknownOption(AgentModel);
 const isEffortLevel = Schema.is(EffortLevel);
 
@@ -121,120 +109,16 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
 
   request.signal.addEventListener("abort", abort, { once: true });
 
-  const streamed = new Set<string>();
-  const streamedThinking = new Set<string>();
-  let messageId: string | undefined;
-  let sessionId: string | undefined;
-  let result: SDKResultSuccess | undefined;
-  let turnEnded = false;
-  let textEmitted = false;
-  let liveBackgroundTasks: ReadonlySet<string> = new Set();
-  const callsSettledByTaskNotification = new Set<string>();
-  const tools = new Map<string, ToolActivity>();
-  const toolBlocks = new Map<number, { callId: string; json: string; oversized: boolean }>();
-  const toolInputLimit = 65536;
+  let state = initialTurnState({ cwd: request.cwd, resume: request.resume });
 
-  const operation = (
-    toolName: string,
-    input: Option.Option<typeof ActivityInput.Type>,
-  ): ToolOperation => {
-    if (Option.isNone(input)) return {};
-
-    const text = (key: keyof typeof ActivityInput.Type, limit: number) => {
-      const value = decodeActivityText(input.value[key]);
-
-      if (Option.isNone(value)) return undefined;
-
-      const field = value.value;
-      let end = Math.min(field.length, limit);
-
-      if (
-        end < field.length &&
-        field.charCodeAt(end - 1) >= 0xd800 &&
-        field.charCodeAt(end - 1) <= 0xdbff &&
-        field.charCodeAt(end) >= 0xdc00 &&
-        field.charCodeAt(end) <= 0xdfff
-      )
-        end--;
-
-      return field.slice(0, end);
-    };
-
-    if (toolName === "Bash") return { command: text("command", 1024) };
-    if (toolName === "Read" || toolName === "Edit" || toolName === "Write")
-      return { path: text("file_path", 1024) };
-
-    if (toolName === "Grep" || toolName === "Glob")
-      return { path: text("path", 1024), pattern: text("pattern", 512) };
-
-    return {};
-  };
-
-  const updateTool = async (
-    callId: string,
-    toolName: string,
-    status: ToolActivity["status"],
-    projected?: ToolOperation,
-  ) => {
-    if (
-      !request.onToolActivity ||
-      !callId ||
-      callId.length > 256 ||
-      !toolName ||
-      toolName.length > 256
-    )
-      return;
-
-    const previous = tools.get(callId);
-
-    if (previous && (previous.status === "completed" || previous.status === "failed")) return;
-    if (previous && status === "pending") return;
-    const activity: ToolActivity = {
-      callId,
-      toolName: previous?.toolName ?? toolName,
-      status,
-      operation: projected ?? previous?.operation ?? {},
-    };
-
-    if (
-      previous &&
-      previous.status === activity.status &&
-      previous.toolName === activity.toolName &&
-      previous.operation.command === activity.operation.command &&
-      previous.operation.path === activity.operation.path &&
-      previous.operation.pattern === activity.operation.pattern
-    )
-      return;
-
-    tools.set(callId, activity);
-    await request.onToolActivity(activity);
-  };
-
-  const finishInput = async (index: number) => {
-    const block = toolBlocks.get(index);
-
-    if (!block || block.oversized || !block.json) return;
-    const input = decodeStreamActivityInput(block.json);
-
-    if (Option.isNone(input)) return;
-    const activity = tools.get(block.callId);
-
-    if (activity)
-      await updateTool(
-        block.callId,
-        activity.toolName,
-        "running",
-        operation(activity.toolName, input),
-      );
-  };
-
-  const emitText = async (text: string) => {
-    if (!request.onText || !text) return;
-    if (turnEnded && textEmitted) await request.onText("\n\n");
-
-    turnEnded = false;
-    textEmitted = true;
-    await request.onText(text);
+  const dispatch = async (events: ReadonlyArray<EngineEvent>) => {
+    for (const event of events) {
+      if (event.type === "session.ready") await request.onSession?.(event.resumeToken.value);
+      if (event.type === "message.delta") await request.onText?.(event.text);
+      if (event.type === "reasoning.delta") await request.onThinking?.(event.text);
+      if (event.type === "tool.updated") await request.onToolActivity?.(event.activity);
+      if (event.type === "usage.reported") await request.onUsage?.(event.report, event.sessionId);
+    }
   };
 
   return runPromise(
@@ -275,13 +159,15 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
         disallowedTools: ["Task", "Agent"],
         settings,
         canUseTool: async (toolName, input, permission) => {
-          if (!permission.agentID)
-            await updateTool(
-              permission.toolUseID,
-              toolName,
-              "running",
-              operation(toolName, decodeActivityInput(input)),
-            );
+          const mapped = mapToolPermission(state, {
+            toolName,
+            input,
+            toolUseID: permission.toolUseID,
+            agentID: permission.agentID,
+          });
+
+          state = mapped.state;
+          await dispatch(mapped.events);
 
           const askRule = permission.matchedAskRule;
           // SAFETY: only Chef's own whole-tool ask rules may be remembered; user ask rules, prompts forbidding standing approval and blocked paths always ask.
@@ -410,201 +296,23 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
       for await (const message of activeQuery) {
         request.signal.throwIfAborted();
 
-        if (
-          message.type === "system" &&
-          message.subtype === "init" &&
-          sessionId !== message.session_id
-        ) {
-          sessionId = message.session_id;
-          await request.onSession?.(sessionId);
-        }
+        const mapped = mapClaudeMessage(state, message);
+        state = mapped.state;
+        await dispatch(mapped.events);
 
-        if (message.type === "system" && message.subtype === "background_tasks_changed")
-          liveBackgroundTasks = new Set(
-            message.tasks.filter((task) => !task.ambient).map((task) => task.task_id),
-          );
-
-        if (
-          message.type === "system" &&
-          message.subtype === "task_started" &&
-          message.is_backgrounded &&
-          message.tool_use_id
-        )
-          callsSettledByTaskNotification.add(message.tool_use_id);
-
-        if (
-          message.type === "system" &&
-          message.subtype === "task_notification" &&
-          message.tool_use_id &&
-          callsSettledByTaskNotification.delete(message.tool_use_id)
-        ) {
-          const activity = tools.get(message.tool_use_id);
-
-          if (activity)
-            await updateTool(
-              message.tool_use_id,
-              activity.toolName,
-              message.status === "completed" ? "completed" : "failed",
-            );
-        }
-
-        if (
-          message.type === "stream_event" &&
-          (message.parent_tool_use_id === null || message.parent_tool_use_id === undefined)
-        ) {
-          if (message.event.type === "message_start") {
-            messageId = message.event.message.id;
-            toolBlocks.clear();
-          }
-
-          if (
-            message.event.type === "content_block_start" &&
-            message.event.content_block.type === "tool_use"
-          ) {
-            const block = message.event.content_block;
-            toolBlocks.set(message.event.index, { callId: block.id, json: "", oversized: false });
-            await updateTool(
-              block.id,
-              block.name,
-              "pending",
-              operation(block.name, decodeActivityInput(block.input)),
-            );
-          }
-
-          if (
-            message.event.type === "content_block_delta" &&
-            message.event.delta.type === "input_json_delta"
-          ) {
-            const block = toolBlocks.get(message.event.index);
-
-            if (block && !block.oversized) {
-              const json = block.json + message.event.delta.partial_json;
-
-              if (Buffer.byteLength(json, "utf8") > toolInputLimit) {
-                block.json = "";
-                block.oversized = true;
-              } else {
-                block.json = json;
-                await finishInput(message.event.index);
-              }
-            }
-          }
-
-          if (message.event.type === "content_block_stop") {
-            await finishInput(message.event.index);
-            toolBlocks.delete(message.event.index);
-          }
-
-          if (
-            message.event.type === "content_block_delta" &&
-            message.event.delta.type === "text_delta"
-          ) {
-            if (messageId) streamed.add(messageId);
-            await emitText(message.event.delta.text);
-          }
-
-          if (
-            message.event.type === "content_block_delta" &&
-            message.event.delta.type === "thinking_delta"
-          ) {
-            if (messageId) streamedThinking.add(messageId);
-            await request.onThinking?.(message.event.delta.thinking);
-          }
-        } else if (
-          message.type === "assistant" &&
-          (message.parent_tool_use_id === null || message.parent_tool_use_id === undefined)
-        ) {
-          for (const block of message.message.content) {
-            if (block.type === "thinking" && !streamedThinking.has(message.message.id))
-              await request.onThinking?.(block.thinking);
-
-            if (block.type === "text" && !streamed.has(message.message.id))
-              await emitText(block.text);
-
-            if (block.type === "tool_use")
-              await updateTool(
-                block.id,
-                block.name,
-                "running",
-                operation(block.name, decodeActivityInput(block.input)),
-              );
-          }
-        } else if (
-          message.type === "tool_progress" &&
-          (message.parent_tool_use_id === null || message.parent_tool_use_id === undefined)
-        ) {
-          await updateTool(message.tool_use_id, message.tool_name, "running");
-        } else if (
-          message.type === "user" &&
-          (message.parent_tool_use_id === null || message.parent_tool_use_id === undefined) &&
-          !isReplayedUserMessage(message) &&
-          Array.isArray(message.message.content) &&
-          !isDetachedToolResult(message.tool_use_result)
-        ) {
-          for (const block of message.message.content) {
-            if (
-              block.type !== "tool_result" ||
-              callsSettledByTaskNotification.has(block.tool_use_id)
-            )
-              continue;
-
-            const activity = tools.get(block.tool_use_id);
-
-            if (activity)
-              await updateTool(
-                block.tool_use_id,
-                activity.toolName,
-                block.is_error ? "failed" : "completed",
-              );
-          }
-        } else if (message.type === "result") {
-          const amount = (value: number | undefined): number | null =>
-            value !== undefined && Number.isFinite(value) && value >= 0 ? value : null;
-
-          await request.onUsage?.(
-            {
-              complete: message.subtype === "success" && !message.is_error,
-              costUsd: amount(message.total_cost_usd),
-              durationMs: amount(message.duration_ms),
-              apiDurationMs: amount(message.duration_api_ms),
-              models: Object.entries(message.modelUsage ?? {}).map(([model, usage]) => ({
-                model,
-                costUsd: amount(usage.costUSD),
-                inputTokens: amount(usage.inputTokens),
-                outputTokens: amount(usage.outputTokens),
-                cacheReadTokens: amount(usage.cacheReadInputTokens),
-                cacheWriteTokens: amount(usage.cacheCreationInputTokens),
-              })),
-            },
-            message.session_id || sessionId || request.resume,
-          );
-
-          if (message.subtype !== "success")
-            throw new Error(
-              message.errors.join("\n") || "Claude Code could not complete this turn.",
-            );
-
-          if (message.is_error)
-            throw new Error(message.result || "Claude Code could not complete this turn.");
-
-          result = message;
-          turnEnded = true;
-
-          if (liveBackgroundTasks.size > 0) continue;
-
+        if (Option.isSome(mapped.outcome)) {
+          if (TurnOutcome.$is("Failed")(mapped.outcome.value)) throw mapped.outcome.value.error;
           break;
         }
       }
 
       request.signal.throwIfAborted();
 
-      if (!result)
-        throw new Error(
-          stderr.trim() ||
-            "Claude Code ended without completing this turn. Check authentication and try again.",
-        );
+      const outcome = endOfMessages(state, stderr);
 
-      return { structuredOutput: result.structured_output };
+      if (TurnOutcome.$is("Failed")(outcome)) throw outcome.error;
+
+      return { structuredOutput: outcome.structuredOutput };
     }).pipe(
       Effect.ensuring(
         Effect.gen(function* () {
