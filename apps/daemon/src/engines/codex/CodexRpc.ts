@@ -143,7 +143,14 @@ const makeRpc = (
         pending.delete(id);
 
         if (message.error)
-          yield* Deferred.fail(deferred, new CodexRequestFailed({ method: "", ...message.error }));
+          yield* Deferred.fail(
+            deferred,
+            new CodexRequestFailed({
+              method: "",
+              code: message.error.code,
+              message: message.error.message,
+            }),
+          );
         else yield* Deferred.succeed(deferred, message.result);
       });
 
@@ -205,7 +212,7 @@ const makeRpc = (
           const result = yield* Deferred.await(deferred).pipe(
             Effect.mapError((failure) =>
               failure instanceof CodexRequestFailed
-                ? new CodexRequestFailed({ ...failure, method })
+                ? new CodexRequestFailed({ method, code: failure.code, message: failure.message })
                 : failure,
             ),
             Effect.timeoutOption(timeout),
