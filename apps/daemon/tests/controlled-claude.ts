@@ -75,6 +75,11 @@ export type WireMessage =
         permission_suggestions: WireInput[];
         matched_ask_rule?: { source: string; tool_name: string; rule_content?: string };
       };
+    }
+  | {
+      type: "control_request";
+      request_id: string;
+      request: { subtype: "mcp_message"; server_name: string; message: WireInput };
     };
 
 export interface ControlledScenario {
@@ -82,6 +87,7 @@ export interface ControlledScenario {
   holdOpen?: boolean;
   decision?: "allow" | "deny";
   concurrent?: boolean;
+  result?: { readonly [key: string]: WireInput };
 }
 
 type Request = Parameters<typeof runClaude>[0];

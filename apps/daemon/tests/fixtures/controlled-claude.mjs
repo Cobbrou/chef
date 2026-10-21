@@ -38,6 +38,7 @@ const Scenario = Schema.Struct({
   holdOpen: Schema.optional(Schema.Boolean),
   decision: Schema.optional(Schema.Literal("allow", "deny")),
   concurrent: Schema.optional(Schema.Boolean),
+  result: Schema.optional(JsonObject),
 });
 
 const Prompt = Schema.Struct({ prompt: Schema.String });
@@ -71,7 +72,9 @@ const IncomingMessage = Schema.Union(
     response: Schema.Struct({
       subtype: Schema.Literal("success", "error"),
       request_id: Schema.String,
-      response: Schema.optional(Schema.Struct({ behavior: Schema.Literal("allow", "deny") })),
+      response: Schema.optional(
+        Schema.Struct({ behavior: Schema.optional(Schema.Literal("allow", "deny")) }),
+      ),
     }),
   }),
   Schema.Struct({
@@ -83,7 +86,8 @@ const IncomingMessage = Schema.Union(
   }),
 );
 
-const sessionId = randomUUID();
+const resumed = process.argv.find((argument) => argument.startsWith("--resume="));
+const sessionId = resumed ? resumed.slice("--resume=".length) : randomUUID();
 const pending = new Map();
 
 const output = (message) =>
@@ -91,7 +95,7 @@ const output = (message) =>
     JSON.stringify({ uuid: randomUUID(), session_id: sessionId, ...message }) + "\n",
   );
 
-function complete(structured_output) {
+function complete(structured_output, result = {}) {
   output({
     type: "result",
     subtype: "success",
@@ -106,6 +110,7 @@ function complete(structured_output) {
     usage: { input_tokens: 0, output_tokens: 0 },
     modelUsage: {},
     permission_denials: [],
+    ...result,
   });
 }
 
@@ -136,7 +141,7 @@ async function run(message) {
   }
 
   const scenario = Schema.decodeUnknownSync(Schema.parseJson(Scenario))(
-    prompt.split("\n\nUser prompt:\n").at(-1),
+    prompt.split(/\n\n(?:User prompt|Delegated task):\n/).at(-1),
   );
 
   const answers = [];
@@ -150,15 +155,16 @@ async function run(message) {
       const answer = new Promise((resolve) => pending.set(step.request_id, resolve));
 
       output(step);
-      answers.push(answer);
 
-      if (!scenario.concurrent) expectDecision(await answer);
+      if (step.request.subtype !== "can_use_tool") await answer;
+      else if (scenario.concurrent) answers.push(answer);
+      else expectDecision(await answer);
     } else output(step);
   }
 
   for (const response of await Promise.all(answers)) expectDecision(response);
 
-  if (!scenario.holdOpen) complete();
+  if (!scenario.holdOpen) complete(undefined, scenario.result);
 }
 
 const input = readline.createInterface({ input: process.stdin });
