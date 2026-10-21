@@ -17,8 +17,6 @@ export async function installClaudeFixture(directory: string) {
 
 let versionProbes = 0;
 
-// The daemon caches `--version` per binary (realpath, mtime, size). Bumping the mtime makes the
-// next preflight run `--version` again, so a test can hold it with CHEF_FIXTURE_CLAUDE_VERSION_GATE.
 export async function forceClaudeVersionProbe(fixture: { binDirectory: string }) {
   versionProbes += 1;
   const time = new Date(Date.now() + versionProbes * 1000);
