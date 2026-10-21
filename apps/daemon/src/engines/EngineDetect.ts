@@ -49,6 +49,7 @@ export function installationDirectories(inheritedPath: string | undefined): stri
       "/usr/local/bin",
       "/Applications/Codex.app/Contents/Resources",
       "/Applications/Codex.app/Contents/Resources/bin",
+      "/Applications/ChatGPT.app/Contents/Resources",
     ]),
   ];
 }
@@ -74,39 +75,115 @@ function missingExecutableMessage(name: string, binaryPath: string | null): stri
     : `${name} was not found at ${binaryPath.trim()}. Check this account's binary path in Provider settings.`;
 }
 
-interface VersionProbe {
+interface BinaryProbe<A> {
   readonly mtimeMs: number;
   readonly size: number;
-  readonly version: string;
+  readonly value: A;
 }
 
-const versionsByRealpath = new Map<string, VersionProbe>();
+const probeCaches: (() => void)[] = [];
+
+const verifiedContractsByRealpath = new Map<string, Omit<BinaryProbe<null>, "value">>();
+
+export interface EngineContract {
+  readonly arguments: readonly string[];
+  readonly accepts: (stdout: string) => boolean;
+  readonly message: string;
+}
+
+interface ContractProbe {
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly key: string;
+  readonly accepted: boolean;
+}
+
+const contractsByRealpath = new Map<string, ContractProbe>();
 
 export function clearDetectionCache(): void {
-  versionsByRealpath.clear();
+  for (const clear of probeCaches) clear();
+  contractsByRealpath.clear();
+  verifiedContractsByRealpath.clear();
 }
+
+export async function verifyContract(
+  executable: string,
+  check: () => Promise<void>,
+): Promise<void> {
+  const { mtimeMs, size } = await stat(executable);
+  const verified = verifiedContractsByRealpath.get(executable);
+
+  if (verified && verified.mtimeMs === mtimeMs && verified.size === size) return;
+  verifiedContractsByRealpath.delete(executable);
+  await check();
+  verifiedContractsByRealpath.set(executable, { mtimeMs, size });
+}
+
+// SAFETY: a probe result is reused only while the binary keeps its mtime and size; a failed probe (null or thrown) is never cached.
+export function binaryProbeCache<A>(): (
+  candidate: string,
+  probe: () => Promise<A | null>,
+) => Promise<A | null> {
+  const cache = new Map<string, BinaryProbe<A>>();
+  probeCaches.push(() => cache.clear());
+
+  return async (candidate, probe) => {
+    const { mtimeMs, size } = await stat(candidate);
+    const cached = cache.get(candidate);
+
+    if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.value;
+
+    const value = await probe();
+
+    if (value === null) cache.delete(candidate);
+    else cache.set(candidate, { mtimeMs, size, value });
+
+    return value;
+  };
+}
+
+const versions = binaryProbeCache<string>();
 
 async function probeVersion(
   candidate: string,
   environment: Readonly<Record<string, string | undefined>>,
 ): Promise<string> {
-  const { mtimeMs, size } = await stat(candidate);
-  const cached = versionsByRealpath.get(candidate);
+  const version = await versions(candidate, async () => {
+    const { stdout } = await execute(candidate, ["--version"], {
+      env: environment,
+      timeout: 5000,
+      maxBuffer: 64 * 1024,
+    });
 
-  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.version;
-
-  const { stdout } = await execute(candidate, ["--version"], {
-    env: environment,
-    timeout: 5000,
-    maxBuffer: 64 * 1024,
+    return stdout.trim().split(/\r?\n/)[0] || null;
   });
 
-  const version = stdout.trim().split(/\r?\n/)[0] ?? "";
+  return version ?? "";
+}
 
-  if (version) versionsByRealpath.set(candidate, { mtimeMs, size, version });
-  else versionsByRealpath.delete(candidate);
+async function probeContract(
+  candidate: string,
+  environment: Readonly<Record<string, string | undefined>>,
+  contract: EngineContract,
+): Promise<boolean> {
+  const { mtimeMs, size } = await stat(candidate);
+  const key = JSON.stringify(contract.arguments);
+  const cached = contractsByRealpath.get(candidate);
 
-  return version;
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size && cached.key === key)
+    return cached.accepted;
+
+  const { stdout } = await execute(candidate, [...contract.arguments], {
+    env: environment,
+    timeout: 5000,
+    maxBuffer: 256 * 1024,
+  });
+
+  const accepted = contract.accepts(stdout);
+
+  contractsByRealpath.set(candidate, { mtimeMs, size, key, accepted });
+
+  return accepted;
 }
 
 export function harnessName(id: HarnessId): string {
@@ -117,13 +194,17 @@ export function harnessName(id: HarnessId): string {
 export function detectExecutable({
   id,
   name,
+  command = id,
   environment: inheritedEnvironment,
   binaryPath,
+  contract,
 }: {
   readonly id: HarnessId;
   readonly name: string;
+  readonly command?: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly binaryPath: string | null;
+  readonly contract?: EngineContract;
 }): Promise<DetectedEngine> {
   const directories = installationDirectories(inheritedEnvironment.PATH);
   const environment = {
@@ -137,7 +218,7 @@ export function detectExecutable({
       let executable: string | null = null;
       let version: string | null = null;
 
-      for (const path of binaryCandidates(binaryPath ?? id, directories)) {
+      for (const path of binaryCandidates(binaryPath ?? command, directories)) {
         const installation = yield* attempt(async () => {
           const candidate = await realpath(path);
 
@@ -153,12 +234,23 @@ export function detectExecutable({
         break;
       }
 
+      const compatible =
+        executable === null || contract === undefined
+          ? true
+          : yield* attempt(() => probeContract(executable!, environment, contract)).pipe(
+              Effect.orElseSucceed(() => false),
+            );
+
       return {
         id,
         name,
-        available: executable !== null,
+        available: executable !== null && compatible,
         version,
-        message: executable ? null : missingExecutableMessage(name, binaryPath),
+        message: executable
+          ? compatible
+            ? null
+            : contract!.message
+          : missingExecutableMessage(name, binaryPath),
         executable,
       };
     }),
