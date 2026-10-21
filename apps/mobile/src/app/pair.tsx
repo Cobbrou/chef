@@ -15,7 +15,7 @@ import {
   defaultDeviceName,
   type PairedEnvironment,
   pairingApi,
-  type PairingPreview,
+  type PairingSession,
 } from "../model/pairing";
 import { type PairingFailure, pairingFailure } from "../model/pairing-failure";
 import {
@@ -24,6 +24,7 @@ import {
   type PairingTarget,
   readPairingLink,
 } from "../model/pairing-input";
+import { PairingSessions } from "../model/pairing-session";
 import { ConfirmStep } from "../ui/pairing/confirm-step";
 import { ManualStep, PasteStep } from "../ui/pairing/entry-steps";
 import { FadeIn, Heading, StepScreen } from "../ui/pairing/parts";
@@ -35,7 +36,7 @@ type Step =
   | { readonly name: "paste" }
   | { readonly name: "manual"; readonly address: string; readonly code: string }
   | { readonly name: "checking"; readonly target: PairingTarget }
-  | { readonly name: "confirm"; readonly preview: PairingPreview }
+  | { readonly name: "confirm"; readonly session: PairingSession }
   | { readonly name: "success"; readonly paired: PairedEnvironment }
   | {
       readonly name: "failure";
@@ -55,14 +56,25 @@ export default function PairScreen() {
   const [step, setStep] = useState<Step>(scan);
   const [busy, setBusy] = useState(false);
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
-  const request = useRef(0);
+  const [sessions] = useState(() => new PairingSessions());
   const openedLink = useRef<string | null>(null);
 
-  const go = useCallback((next: Step) => {
-    request.current += 1;
-    setBusy(false);
-    setStep(next);
-  }, []);
+  const go = useCallback(
+    (next: Step) => {
+      if (next.name !== "confirm") sessions.discard();
+      setBusy(false);
+      setStep(next);
+    },
+    [sessions],
+  );
+
+  useEffect(
+    () => () => {
+      sessions.discard();
+      openedLink.current = null;
+    },
+    [sessions],
+  );
 
   const edit = useCallback(
     (target: PairingTarget) =>
@@ -83,32 +95,30 @@ export default function PairScreen() {
   const preview = useCallback(
     async (target: PairingTarget, waitOnScreen: boolean) => {
       if (waitOnScreen) go({ name: "checking", target });
-      const id = ++request.current;
       setBusy(true);
 
       try {
-        const answer = await pairingApi.preview(target);
+        const session = await sessions.open(() => pairingApi.open(target));
 
-        if (id !== request.current) return;
-        if (answer.deviceName) setDeviceName(answer.deviceName);
-        go({ name: "confirm", preview: answer });
+        if (!session) return;
+        if (session.preview.deviceName) setDeviceName(session.preview.deviceName);
+        go({ name: "confirm", session });
       } catch (cause) {
-        if (id === request.current) fail(target, cause);
+        fail(target, cause);
       }
     },
-    [fail, go],
+    [fail, go, sessions],
   );
 
-  const pair = async (answer: PairingPreview) => {
-    const id = ++request.current;
+  const pair = async (session: PairingSession) => {
     setBusy(true);
 
     try {
-      const paired = await pairingApi.pair(answer, deviceName.trim() || defaultDeviceName());
+      const paired = await sessions.pair(session, deviceName.trim() || defaultDeviceName());
 
-      if (id === request.current) go({ name: "success", paired });
+      if (paired) go({ name: "success", paired });
     } catch (cause) {
-      if (id === request.current) fail(answer.target, cause);
+      fail(session.preview.target, cause);
     }
   };
 
@@ -175,12 +185,12 @@ export default function PairScreen() {
           </StepScreen>
         ) : step.name === "confirm" ? (
           <ConfirmStep
-            preview={step.preview}
+            preview={step.session.preview}
             deviceName={deviceName}
             onDeviceName={setDeviceName}
             busy={busy}
             onBack={toScan}
-            onPair={() => void pair(step.preview)}
+            onPair={() => void pair(step.session)}
             onCancel={close}
           />
         ) : step.name === "success" ? (
