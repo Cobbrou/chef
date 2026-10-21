@@ -20,7 +20,7 @@ import type { DetectedEngine } from "./EngineDetect";
 
 export type { EngineCapabilities };
 
-export type EngineKind = "claude-code";
+export type EngineKind = "claude-code" | "opencode";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
@@ -53,6 +53,9 @@ export type EngineEvent =
 
 export class EngineUnavailable extends Data.TaggedError("EngineUnavailable")<{
   readonly message: string;
+  readonly reason?: "unsupported-api";
+  readonly found?: string;
+  readonly supported?: string;
 }> {}
 
 export class EngineProtocolError extends Data.TaggedError("EngineProtocolError")<{
