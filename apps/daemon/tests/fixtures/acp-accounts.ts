@@ -96,7 +96,7 @@ await runPromise(
           GIT_CONFIG_GLOBAL: path.join(directory, "gitconfig"),
           GIT_CONFIG_NOSYSTEM: "1",
           CHEF_TEST_ACP_LOG: log,
-          CHEF_TEST_ACP_FLAGS: "--load-session",
+          CHEF_TEST_ACP_FLAGS: "--load-session --models-config",
         });
 
         const checkout = path.join(directory, "pantry");
@@ -146,7 +146,7 @@ await runPromise(
 
             assert.deepEqual(snapshotAgentAccount(account).capabilities, ompDriver.capabilities);
             await assert.rejects(accounts.create("omp", "Second OMP"), /already added/);
-            await assert.rejects(accounts.create("amp", "Amp"), /Claude Code only/);
+            await assert.rejects(accounts.create("amp", "Amp"), /additional accounts/);
             assert.equal(
               await database.createAgentAccount({ ...account, id: crypto.randomUUID() }),
               false,
@@ -155,15 +155,23 @@ await runPromise(
             const status = await accounts.status(id);
 
             assert.equal(status.available, true, status.message ?? undefined);
-            assert.equal(status.authentication, "unknown");
+            assert.equal(status.authentication, "ready");
             assert.equal(status.version, "fake-acp 1.0.0");
-            assert.match(status.message ?? "", /own sign-in/);
+            assert.equal(status.message, "Sign-in managed by OMP.");
 
             const models = await accounts.models(id, new AbortController().signal);
 
             assert.deepEqual(
-              { status: models.status, models: models.models, defaultModel: models.defaultModel },
-              { status: "available", models: [], defaultModel: null },
+              {
+                status: models.status,
+                models: models.models.map((model) => model.id),
+                defaultModel: models.defaultModel,
+              },
+              {
+                status: "available",
+                models: ["fake/alpha", "fake/beta"],
+                defaultModel: "fake/alpha",
+              },
             );
 
             assert.equal(
@@ -171,7 +179,7 @@ await runPromise(
               "not-applicable",
             );
 
-            await assert.rejects(accounts.loginTarget(account), /Claude Code only/);
+            await assert.rejects(accounts.loginTarget(account), /available for OMP/);
             assert.equal((await accounts.resolve(id)).executable, await realpath(omp));
 
             const conversations = new Conversations(database, dataDirectory, accounts);
@@ -209,6 +217,7 @@ await runPromise(
             const thread = await conversations.manager.start({
               ...request,
               type: "start-conversation",
+              model: "fake/beta",
               prompt: "Stock the pantry",
             });
 
@@ -228,7 +237,7 @@ await runPromise(
                   type: "send-message",
                   threadId: thread.id,
                   prompt: "And the spices",
-                  model: null,
+                  model: "fake/beta",
                   effort: null,
                   fastMode: false,
                   approvalMode: "ask",
@@ -261,10 +270,12 @@ await runPromise(
               .map((line) => decodeLogEntry(line).method)
               .filter((method) => method?.startsWith("session/"));
 
-            assert.deepEqual(methods, [
+            assert.deepEqual(methods.slice(-6), [
               "session/new",
+              "session/set_config_option",
               "session/prompt",
               "session/load",
+              "session/set_config_option",
               "session/prompt",
             ]);
 
@@ -272,7 +283,7 @@ await runPromise(
               assert.match(String(error), /one-shot structured generations/);
 
             console.log(
-              "OMP account added once, agent-managed status, empty model catalog, no quota or sign-in, ACP run and session/load resume passed.",
+              "OMP account added once, ready status from its session, model catalog, no quota or sign-in, ACP run on a chosen model and session/load resume passed.",
             );
           }).pipe(Effect.ensuring(Effect.promise(() => database.close()))),
         );

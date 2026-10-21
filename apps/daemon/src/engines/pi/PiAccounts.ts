@@ -27,6 +27,7 @@ export function piAgentModel(model: PiModel): AgentModel {
 
 export const piAccounts: EngineAccounts = {
   supportsProfiles: false,
+  profileSubscription: null,
   profileDirectories: [],
   profileEnvironment: async () => null,
   detect: detectPi,

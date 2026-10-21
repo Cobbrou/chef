@@ -31,6 +31,8 @@ test("RunService completes a run in order, rejects a second reserve on a busy Th
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(

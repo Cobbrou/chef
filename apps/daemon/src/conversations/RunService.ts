@@ -21,6 +21,7 @@ import type { ResolvedAgentAccount } from "../agent-accounts";
 import type { runEngineTurn } from "../agents";
 import type { ApprovalScope } from "../approval-rules";
 import { ConversationError } from "../conversations";
+import { EngineRegistry } from "../engines/EngineRegistry";
 import { attempt, runPromise } from "../errors";
 import { resolveSkill, type LocatedSkill } from "../prompt-context";
 import { inspectThreadCheckout, projectBaseBranch, withWorktree } from "../threads";
@@ -627,6 +628,9 @@ export class RunService {
 
         projector = projection;
 
+        const delegable =
+          EngineRegistry.find(agent.account.harnessId)?.capabilities.tools.mcpInjection ?? false;
+
         await this.emit(run, [{ type: "run-status", status: "running", message: null }]);
         await this.runTurn(
           {
@@ -644,21 +648,23 @@ export class RunService {
             resume: session?.sessionId ?? null,
             signal: run.controller.signal,
             protectedDirectories,
-            delegate: this.delegations.delegation(run, {
-              executable: agent.executable,
-              environment: agent.environment,
-              model,
-              effort,
-              fastMode: run.thread.fastMode,
-              launchArguments: agent.launchArguments,
-              autoCompactWindow: agent.autoCompactWindow,
-              cwd: workingDirectory,
-              approvalScope,
-              directories,
-              protectedDirectories,
-              context,
-            }),
-            prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.\nTo show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
+            delegate: delegable
+              ? this.delegations.delegation(run, {
+                  executable: agent.executable,
+                  environment: agent.environment,
+                  model,
+                  effort,
+                  fastMode: run.thread.fastMode,
+                  launchArguments: agent.launchArguments,
+                  autoCompactWindow: agent.autoCompactWindow,
+                  cwd: workingDirectory,
+                  approvalScope,
+                  directories,
+                  protectedDirectories,
+                  context,
+                })
+              : undefined,
+            prompt: `${context}\n${delegable ? "To hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
             images: attached.images,
           },
           projection.run,

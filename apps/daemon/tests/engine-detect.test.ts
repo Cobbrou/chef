@@ -1,11 +1,17 @@
 /// <reference types="bun-types" />
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmod, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { clearDetectionCache, detectExecutable, harnessName } from "../src/engines/EngineDetect";
+import {
+  clearDetectionCache,
+  detectExecutable,
+  detectUnsupportedEngine,
+  harnessBinary,
+  harnessName,
+} from "../src/engines/EngineDetect";
 
 describe("detectExecutable", () => {
   let directory: string;
@@ -79,4 +85,34 @@ test("every engine id has its own display name for unsupported-engine messages",
   expect(harnessName("pi")).toBe("Pi");
   expect(harnessName("omp")).toBe("OMP");
   expect(harnessName("opencode-acp")).toBe("OpenCode (ACP)");
+});
+
+test("every engine id looks for its own binary name", () => {
+  expect(harnessBinary("claude")).toBe("claude");
+  expect(harnessBinary("codex")).toBe("codex");
+  expect(harnessBinary("pi")).toBe("pi");
+  expect(harnessBinary("omp")).toBe("omp");
+  expect(harnessBinary("opencode-acp")).toBe("opencode");
+  expect(harnessBinary("opencode")).toBe("opencode");
+  expect(harnessBinary("amp")).toBe("amp");
+});
+
+test("an OpenCode ACP account finds the opencode binary", async () => {
+  clearDetectionCache();
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "chef-engine-binary-")));
+  const executable = join(directory, "opencode");
+  await writeFile(executable, '#!/bin/sh\necho "opencode 1.2.3"\n');
+  await chmod(executable, 0o700);
+
+  const detected = await detectUnsupportedEngine("opencode-acp", { PATH: directory }, null);
+
+  clearDetectionCache();
+  await rm(directory, { recursive: true, force: true });
+
+  expect(detected).toMatchObject({
+    id: "opencode-acp",
+    name: "OpenCode (ACP)",
+    version: "opencode 1.2.3",
+    executable,
+  });
 });
