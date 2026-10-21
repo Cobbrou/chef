@@ -23,6 +23,8 @@ const providerSections = [
   { harnessId: "claude", title: "Claude Code", always: true },
   { harnessId: "codex", title: "Codex", always: true },
   { harnessId: "pi", title: "Pi", always: false },
+  { harnessId: "omp", title: "OMP", always: false },
+  { harnessId: "opencode-acp", title: "OpenCode (ACP)", always: false },
 ] as const;
 
 const sectionHints: Partial<Record<AgentHarnessId, string>> = {

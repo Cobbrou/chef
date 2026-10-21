@@ -30,6 +30,12 @@ const agentManaged = [
     name: "Pi",
     help: "Uses Pi's own providers. Configure them by running pi, then /login.",
   },
+  { id: "omp", name: "OMP", help: "Uses OMP's own sign-in and model over ACP." },
+  {
+    id: "opencode-acp",
+    name: "OpenCode (ACP)",
+    help: "Uses OpenCode's own sign-in and model over ACP.",
+  },
 ] as const;
 
 type Provider = "claude" | (typeof agentManaged)[number]["id"];

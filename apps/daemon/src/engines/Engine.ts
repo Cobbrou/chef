@@ -22,7 +22,7 @@ import type { EngineOptionUnsupported } from "./EngineOptions";
 
 export type { EngineCapabilities };
 
-export type EngineKind = "claude-code" | "codex" | "opencode" | "pi";
+export type EngineKind = "claude-code" | "codex" | "opencode" | "pi" | "omp" | "opencode-acp";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
