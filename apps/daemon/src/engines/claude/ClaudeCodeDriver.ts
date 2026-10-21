@@ -1,4 +1,4 @@
-import { Data, Deferred, Effect, Option, Queue, Ref, type Scope, Stream } from "effect";
+import { Cause, Data, Deferred, Effect, Option, Queue, Ref, type Scope, Stream } from "effect";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../../agents";
 import { runClaude } from "../../claude";
@@ -137,14 +137,14 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
       Effect.andThen(Queue.take(queue)),
       Effect.flatMap(
         Envelope.$match({
-          Event: ({ event, consumed }): Effect.Effect<EngineEvent, Option.Option<EngineError>> =>
+          Event: ({ event, consumed }): Effect.Effect<EngineEvent, EngineError | Cause.Done> =>
             Effect.sync(() => {
               pulled = consumed;
 
               return event;
             }),
-          End: () => Effect.fail(Option.none()),
-          Failure: ({ error }) => Effect.fail(Option.some(error)),
+          End: () => Cause.done(),
+          Failure: ({ error }) => Effect.fail(error),
         }),
       ),
     );
@@ -167,7 +167,7 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
     );
 
     return {
-      events: Stream.repeatEffectOption(pull),
+      events: Stream.fromEffectRepeat(pull),
       startTurn: (turnInput) =>
         Effect.suspend(() => {
           if (turn)
