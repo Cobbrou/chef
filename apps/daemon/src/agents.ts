@@ -1,4 +1,5 @@
 import type {
+  ApprovalMode,
   ApprovalQuestion,
   EffortLevel,
   HarnessId,
@@ -15,6 +16,7 @@ import {
   type EngineEvent,
   type EngineSession,
 } from "./engines/Engine";
+import { effectiveApprovalMode, unsupportedEngineOption } from "./engines/EngineOptions";
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, runPromise } from "./errors";
 
@@ -69,6 +71,7 @@ export interface AgentRequest {
   effort: EffortLevel | null;
   fastMode: boolean;
   planMode?: boolean;
+  approvalMode?: ApprovalMode;
   launchArguments: readonly string[];
   autoCompactWindow: number | null;
   prompt: string;
@@ -127,6 +130,7 @@ function dispatch(
       "generation.started": ({ sessionId }) => notify(() => request.onUsage?.(null, sessionId)),
       "usage.reported": ({ report, sessionId }) =>
         notify(() => request.onUsage?.(report, sessionId)),
+      notice: () => Effect.void,
       "turn.completed": () => Effect.void,
     }),
   );
@@ -154,6 +158,16 @@ export function runEngineTurn<A, E>(
     Effect.scoped(
       Effect.gen(function* () {
         const driver = yield* EngineRegistry.get(request.harnessId);
+        const approvalMode = effectiveApprovalMode(driver, request.approvalMode);
+        const unsupported = unsupportedEngineOption(driver, {
+          effort: request.effort,
+          fastMode: request.fastMode,
+          planMode: request.planMode ?? false,
+          approvalMode,
+        });
+
+        if (unsupported) return yield* unsupported;
+
         const session = yield* driver.openSession({
           executable: request.executable,
           environment: request.environment,
@@ -168,12 +182,14 @@ export function runEngineTurn<A, E>(
             effort: request.effort,
             fastMode: request.fastMode,
             planMode: request.planMode,
+            approvalMode,
             autoCompactWindow: request.autoCompactWindow,
           },
           resume: Option.fromNullishOr(request.resume).pipe(
             Option.map((value) => ({ engine: driver.kind, value, cwd: request.cwd })),
           ),
-          delegate: request.delegate,
+          // SAFETY: Chef's delegate tool is an injected MCP tool; an engine that can't inject one runs without delegation.
+          delegate: driver.capabilities.tools.mcpInjection ? request.delegate : undefined,
           systemPrompt: request.systemPrompt,
           tools: request.tools,
           schema: request.schema,

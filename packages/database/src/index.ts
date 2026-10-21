@@ -1177,17 +1177,23 @@ export async function openDatabase(filename: string): Promise<Database> {
               ),
           });
 
-          if (account.harnessId !== "claude" || account.configDirectory === null)
+          // SAFETY: Claude and Codex defaults are seeded by migrations; other engines get their one native account on request.
+          const seededDefault = account.harnessId === "claude" || account.harnessId === "codex";
+
+          if (account.configDirectory === null ? seededDefault : account.harnessId !== "claude")
             return yield* Effect.fail(
               new Error(
-                "Only additional Claude accounts with a private configuration directory can be created",
+                "Only additional Claude accounts with a private configuration directory, or one native account per other engine, can be created",
               ),
             );
 
           const sql = yield* SqlClient.SqlClient;
           const rows =
             yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled)
-            VALUES (${account.id}, ${account.harnessId}, ${account.name}, ${account.configDirectory}, ${account.enabled ? 1 : 0})
+            SELECT ${account.id}, ${account.harnessId}, ${account.name}, ${account.configDirectory}, ${account.enabled ? 1 : 0}
+            WHERE ${account.configDirectory} IS NOT NULL OR NOT EXISTS (
+              SELECT 1 FROM agent_accounts WHERE harness_id = ${account.harnessId} AND config_directory IS NULL
+            )
             ON CONFLICT(harness_id, name) DO NOTHING RETURNING id`;
 
           return rows.length !== 0;

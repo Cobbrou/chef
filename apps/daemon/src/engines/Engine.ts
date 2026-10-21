@@ -3,6 +3,7 @@ import type {
   AgentAccountStatus,
   AgentAccountUsage,
   AgentModel,
+  ApprovalMode,
   EngineCapabilities,
   RunUsage,
   ToolActivity,
@@ -17,10 +18,11 @@ import type {
   AgentRequest,
 } from "../agents";
 import type { DetectedEngine } from "./EngineDetect";
+import type { EngineOptionUnsupported } from "./EngineOptions";
 
 export type { EngineCapabilities };
 
-export type EngineKind = "claude-code" | "codex";
+export type EngineKind = "claude-code" | "codex" | "opencode" | "pi" | "omp" | "opencode-acp";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
@@ -32,12 +34,23 @@ export type EngineRequestId = string;
 
 export type EngineResponse = AgentApprovalDecision;
 
+export type ToolKind =
+  | "read"
+  | "edit"
+  | "delete"
+  | "move"
+  | "search"
+  | "execute"
+  | "think"
+  | "fetch"
+  | "other";
+
 export type EngineEvent =
   | { readonly type: "session.ready"; readonly resumeToken: ResumeToken }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
   | { readonly type: "reasoning.delta"; readonly text: string }
-  | { readonly type: "tool.updated"; readonly activity: ToolActivity }
+  | { readonly type: "tool.updated"; readonly activity: ToolActivity; readonly kind?: ToolKind }
   | {
       readonly type: "approval.requested";
       readonly requestId: EngineRequestId;
@@ -48,11 +61,25 @@ export type EngineEvent =
       readonly type: "usage.reported";
       readonly report: RunUsage;
       readonly sessionId: string | null;
+      readonly cumulative?: boolean;
     }
-  | { readonly type: "turn.completed"; readonly structuredOutput: unknown };
+  | {
+      readonly type: "notice";
+      readonly level: "info" | "warning" | "error";
+      readonly text: string;
+    }
+  | {
+      readonly type: "turn.completed";
+      readonly structuredOutput: unknown;
+      readonly status?: "completed" | "interrupted" | "failed";
+      readonly error?: string;
+    };
 
 export class EngineUnavailable extends Data.TaggedError("EngineUnavailable")<{
   readonly message: string;
+  readonly reason?: "unsupported-api";
+  readonly found?: string;
+  readonly supported?: string;
 }> {}
 
 export class EngineProtocolError extends Data.TaggedError("EngineProtocolError")<{
@@ -63,7 +90,11 @@ export class EngineTurnFailed extends Data.TaggedError("EngineTurnFailed")<{
   readonly cause: unknown;
 }> {}
 
-export type EngineError = EngineUnavailable | EngineProtocolError | EngineTurnFailed;
+export type EngineError =
+  | EngineUnavailable
+  | EngineProtocolError
+  | EngineTurnFailed
+  | EngineOptionUnsupported;
 
 export interface OpenSessionInput {
   readonly executable: string;
@@ -79,6 +110,7 @@ export interface OpenSessionInput {
     readonly effort: AgentRequest["effort"];
     readonly fastMode: boolean;
     readonly planMode?: boolean;
+    readonly approvalMode?: ApprovalMode;
     readonly autoCompactWindow: number | null;
   };
   readonly resume: Option.Option<ResumeToken>;
@@ -101,13 +133,13 @@ export interface EngineRunOptions {
 export interface EngineSession {
   readonly events: Stream.Stream<EngineEvent, EngineError>;
   readonly startTurn: (input: TurnInput) => Effect.Effect<void, EngineProtocolError>;
-  readonly steer?: (input: TurnInput) => Effect.Effect<void, EngineProtocolError>;
-  readonly setOptions?: (options: EngineRunOptions) => Effect.Effect<void>;
+  readonly steer?: (input: TurnInput) => Effect.Effect<void, EngineError>;
+  readonly setOptions?: (options: EngineRunOptions) => Effect.Effect<void, EngineError>;
   readonly interrupt: (reason?: AbortSignal["reason"]) => Effect.Effect<void>;
   readonly respond: (
     requestId: EngineRequestId,
     response: Effect.Effect<EngineResponse, unknown>,
-  ) => Effect.Effect<void>;
+  ) => Effect.Effect<void, EngineError>;
   readonly resumeToken: Effect.Effect<Option.Option<ResumeToken>>;
 }
 
@@ -178,7 +210,9 @@ export interface EngineAccounts {
     input: EngineProbeInput,
   ) => Promise<{ models: AgentModel[]; defaultModel: string | null } | null>;
   readonly usage: (input: EngineProbeInput) => Promise<Omit<AgentAccountUsage, "agentAccountId">>;
-  readonly loginTarget: (executable: string, environment: NodeJS.ProcessEnv) => EngineLoginTarget;
+  readonly loginTarget:
+    | ((executable: string, environment: NodeJS.ProcessEnv) => EngineLoginTarget)
+    | null;
 }
 
 export interface EngineDriver {

@@ -341,7 +341,7 @@ describe("runAgent over the engine registry", () => {
 
   test("an unsupported harness fails with the historical plain error", async () => {
     const outcome = await runPromise(
-      attempt(() => runAgent({ ...agentRequest("claude", "/"), harnessId: "opencode" })).pipe(
+      attempt(() => runAgent({ ...agentRequest("claude", "/"), harnessId: "amp" })).pipe(
         Effect.flip,
       ),
     );
@@ -349,7 +349,7 @@ describe("runAgent over the engine registry", () => {
     expect(outcome).toBeInstanceOf(Error);
     expect(outcome instanceof Error && outcome.constructor).toBe(Error);
     expect(outcome instanceof Error && outcome.message).toBe(
-      "This Chef build has no conversation adapter for opencode.",
+      "This Chef build has no conversation adapter for amp.",
     );
   });
 });

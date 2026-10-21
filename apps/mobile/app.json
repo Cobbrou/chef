@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Chef",
+    "slug": "chef-mobile",
+    "scheme": "chef",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0a0a0a",
+    "ios": { "supportsTablet": false, "bundleIdentifier": "dev.chef.mobile" },
+    "android": { "package": "dev.chef.mobile" },
+    "web": { "bundler": "metro", "output": "single" },
+    "plugins": ["expo-router", "expo-secure-store"],
+    "experiments": { "typedRoutes": false }
+  }
+}
