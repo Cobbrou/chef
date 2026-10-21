@@ -30,9 +30,10 @@ import {
   ThreadSplit,
   ThreadWorkspace,
 } from "@chef/domain";
-import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
+
+import * as SqliteClient from "./sqlite-client";
 
 type RunUsageEvent = Extract<ConversationEvent, { type: "run-usage" }>;
 
@@ -211,7 +212,7 @@ function decodeDraftContent(input: DraftContent): DraftContent {
 }
 
 export async function openDatabase(filename: string): Promise<Database> {
-  const runtime = ManagedRuntime.make(SqliteClient.layer({ filename }));
+  const runtime = ManagedRuntime.make(SqliteClient.layer(filename));
 
   const migration = await runtime.runPromiseExit(
     Effect.gen(function* () {
