@@ -10,7 +10,7 @@
 
 > Méthode : l'état actuel s'appuie sur `main` au commit `62fb3e2`. La recherche sur les autres outils s'appuie sur leurs docs publiques et, quand c'est possible, sur leur code, lus le 21 oct. 2026. Un point non confirmé est marqué **(à vérifier)**.
 >
-> Les écrans sont décrits par des **wireframes basse fidélité** (ASCII). Ils fixent la structure et les états, pas le visuel. Les maquettes haute fidélité viendront plus tard, faites par un agent UI/UX dédié.
+> Les écrans sont décrits par des **maquettes haute fidélité** au §7, rendues depuis une source HTML versionnée dans `docs/rfcs/assets/0004-agents/`.
 
 ---
 
@@ -401,7 +401,7 @@ On garde trois niveaux plutôt que les P0–P3 de Codex : le P3 (« nice to have
 
 ### 5.7 Sortie dans l'UI
 
-- **Panneau Review** : un nouveau type de pane, `review`, à côté de `changes` et `pull-request`. Il liste les findings groupés par état, avec le statut de la relecture (moteur, durée, coût, budget consommé). Wireframe au §7.1.
+- **Panneau Review** : un nouveau type de pane, `review`, à côté de `changes` et `pull-request`. Il liste les findings groupés par état, avec le statut de la relecture (moteur, durée, coût, budget consommé). Maquette au §7.1.
 - **Dans le diff** : `FileDiffViewer` affiche un marqueur dans la gouttière sur les lignes d'un finding, qui ouvre sa carte. Les findings sont ancrés sur l'arbre relu. Si le fichier a changé depuis, le marqueur se place sur le hunk le plus proche et la carte le signale (« le code a changé depuis la relecture »).
 - **Carte de finding** : titre, scénario, sévérité, catégorie, règle citée, preuve (commande, code de sortie, fin de sortie, lien vers la repro), raison pour les états terminaux.
 - **Actions** :
@@ -512,117 +512,52 @@ apps/daemon/src
 
 ---
 
-## 7. Wireframes (basse fidélité)
+## 7. Maquettes
 
-> Ces wireframes fixent la structure, les états et les actions. Ce ne sont **pas** des maquettes : couleurs, typographie, espacements et icônes seront définis plus tard par un agent UI/UX, avec le thème du desktop. Les libellés sont indicatifs.
+> Maquettes haute fidélité, dans le thème sombre du desktop (tokens `.dark` de `packages/ui`, Outfit, Central Icons comme dans `apps/desktop`) et, pour le téléphone, dans le cadre des maquettes de la RFC 0003. Le desktop est rendu dans une fenêtre de 1440 px, en @2x. Source unique : [`assets/0004-agents/mockups.html`](assets/0004-agents/mockups.html). Planche d'ensemble : [`overview.png`](assets/0004-agents/overview.png).
 
 ### 7.1 Thread : panneau Review à côté du diff
 
-```
-┌─ Thread « Fix pagination » ──────────────────────────────────────────────────────────────┐
-│ [Chat] [Changes] [Review ●2] [PR #131]                                                    │
-├────────────────────────────────────────────┬─────────────────────────────────────────────┤
-│ Changes · apps/daemon/src/threads.ts       │ Review                        [Relire ▾]    │
-│                                            │ Codex · medium · 6 min · 0,41 $             │
-│  118   const page = cursor ?? 0            │ Budget [#######...] 70 %   arbre a1b2c3     │
-│  119 + const end = page + limit            │─────────────────────────────────────────────│
-│▲ 120 + return rows.slice(page, end - 1) ◀──┼── CONFIRMÉS (2)                             │
-│  121                                       │  ▲ major · correctness · threads.ts:120     │
-│                                            │    La dernière ligne de chaque page saute   │
-│                                            │    Repro : échoue comme prévu (exit 1)      │
-│                                            │    [Envoyer au coder] [Ignorer…] [Détails]  │
-│                                            │  ▲ minor · performance · changes.ts:88      │
-│                                            │                                             │
-│                                            │ ÉCARTÉS (3)                    [déplier]    │
-│                                            │ NON VÉRIFIABLES (1)            [déplier]    │
-│                                            │  · demande des données de prod (Sentry)     │
-│                                            │                                             │
-│                                            │ [x] tout   [Envoyer 2 au coder]             │
-│                                            │ [Publier sur la PR]  [Voir le raisonnement] │
-└────────────────────────────────────────────┴─────────────────────────────────────────────┘
-▲ = marqueur de gouttière, ouvre la carte du finding
-```
+![Thread « Fix pagination » : panneau Changes à gauche, panneau Review terminé à droite](assets/0004-agents/thread-review.png)
+
+Le panneau Review est un pane `review` du workbench, avec le même en-tête d'onglets que Changes et Pull request. Le marqueur de gouttière sur la ligne 120 du diff ouvre le finding confirmé. Le compteur de l'onglet et le badge de la ligne du Thread dans la sidebar comptent les findings confirmés (§5.7, « 2 confirmés »).
 
 États du panneau :
 
-- **Aucune relecture** : texte court et bouton « Relire ». Si un déclencheur automatique est actif, on l'indique (« relecture auto en fin de Run »).
-- **Scan en cours** : la liste se remplit de soupçons, compteur « 3 soupçons », bouton « Annuler ».
+- **Aucune relecture** : texte court et bouton « Review ». Si un déclencheur automatique est actif, on l'indique (« relecture auto en fin de Run »).
+- **Scan en cours** : la liste se remplit de soupçons, compteur « 3 soupçons », bouton « Cancel ».
 - **Vérification en cours** : chaque finding montre son état (`suspected`, `verifying` avec la commande en cours, puis terminal), et la barre de budget avance.
-- **Terminée** : groupes par état, résumé du reviewer en tête. « Relu, rien à signaler » s'il n'y a aucun finding.
-- **Périmée** : le worktree du coder a changé depuis l'arbre relu. Bandeau « Le code a changé depuis la relecture · [Relire les changements] ».
-- **Sautée** : « Relecture auto sautée : quota à 86 % · [Relire quand même] ».
-- **Échec** : erreur typée du moteur (RFC 0002) et bouton « Réessayer ».
+- **Terminée** : groupes par état, résumé du reviewer en tête. « Reviewed, nothing to report » s'il n'y a aucun finding.
+- **Périmée** : le worktree du coder a changé depuis l'arbre relu. Bandeau « The code changed since this review · [Review the changes] ».
+- **Sautée** : « Automatic review skipped: quota at 86% · [Review anyway] ».
+- **Échec** : erreur typée du moteur (RFC 0002) et bouton « Retry ».
+- **Moteur en repli** (Pi, §5.8) : avertissement « Pi runs commands without asking », pas d'état en direct, les findings arrivent à la fin.
+
+![Les huit états du panneau Review](assets/0004-agents/review-states.png)
 
 ### 7.2 Carte de finding
 
-```
-┌─ major · correctness ────────────────────────────── confirmed ─┐
-│ La dernière ligne de chaque page saute                          │
-│ apps/daemon/src/threads.ts:119-120                              │
-│                                                                 │
-│ Scénario : limit = 20 et 45 lignes → la page 1 renvoie 19 lignes│
-│                                                                 │
-│ Preuve                                                          │
-│   $ bun test .chef-review/f_12/pagination.test.ts               │
-│   exit 1 · attendu 20 lignes, reçu 19                           │
-│   [Ouvrir la repro]  [Copier la commande]                       │
-│                                                                 │
-│ Règle : —                     Relecture r_7 · arbre a1b2c3      │
-│ [Envoyer au coder]  [Re-vérifier]  [Ignorer… (raison requise)]  │
-└─────────────────────────────────────────────────────────────────┘
-```
+Une carte s'ouvre sur place dans la liste, comme un fichier dans Changes. La sévérité colore l'icône (Blocker rouge, Major ambre, Minor gris), l'état est écrit en toutes lettres.
 
-Variantes : `ruled-out` montre la raison et la sortie de la repro qui passe ; `unverifiable` montre la raison et un bouton « Re-vérifier » ; `dismissed` montre qui l'a ignoré, la raison et « Rouvrir ».
+![Carte de finding dans ses sept états](assets/0004-agents/finding-states.png)
+
+Variantes : `ruled-out` montre la raison et la sortie de la repro qui passe ; `unverifiable` montre la raison et un bouton « Re-verify » ; `dismissed` montre qui l'a ignoré, la raison, l'entrée de mémoire créée et « Reopen » ; `resolved` montre la même repro, qui passe désormais.
 
 ### 7.3 Settings > Agents
 
-```
-┌─ Settings ─────────┬─────────────────────────────────────────────────────────────────────┐
-│ General            │ Agents                                             [Nouvel agent]   │
-│ Accounts           │─────────────────────────────────────────────────────────────────────│
-│ Skills             │ reviewer        intégré + .chef/agents/reviewer.md         Reviewer │
-│ > Agents           │ migrations-sql  .chef/agents                               Thread   │
-│ Projects           │ code-reviewer   .claude/agents · lecture seule             Thread   │
-│ …                  │ perso-docs      utilisateur (cet environnement)            Thread   │
-│                    │ ! broken.md     ligne 4 : « effort » doit être une chaîne           │
-│                    │─────────────────────────────────────────────────────────────────────│
-│                    │ reviewer                                                            │
-│                    │  Moteur [hériter du Thread v]  Modèle [hériter v]  Effort [medium v]│
-│                    │  (i) Regard croisé : choisir un autre moteur que le coder           │
-│                    │  Déclencheurs  [x] manuel  [ ] fin de Run  [ ] sur PR               │
-│                    │  Budget  8 findings · 20 min · 6 cmd/finding · 120 s/cmd            │
-│                    │  Seuil de notification [major v]   Garde quota [80 %]               │
-│                    │  Sources de données (MCP)  [sentry] [+]                             │
-│                    │  Règles  .chef/review.md · lu sur main · 3,2 KiB                    │
-│                    │  Mémoire  14 entrées  [Voir et éditer]                              │
-│                    │  Moteur choisi : MCP oui · restriction d'outils oui · approbations  │
-│                    │  [Ouvrir le fichier]                                                │
-└────────────────────┴─────────────────────────────────────────────────────────────────────┘
-```
+![Settings > Agents : agents du repo, fichier invalide, agents utilisateur](assets/0004-agents/settings-agents.png)
 
-Un agent de repo s'édite dans son fichier (« Ouvrir le fichier »). Le formulaire n'écrit que dans les profils utilisateur et dans `review_settings`. Chef ne réécrit jamais en silence un fichier versionné.
+![Settings > Agents > reviewer : profil lu dans le fichier, réglages de relecture du projet, règles et mémoire](assets/0004-agents/settings-reviewer.png)
+
+Un agent de repo s'édite dans son fichier (« Open file »). Le formulaire n'écrit que dans les profils utilisateur et dans `review_settings`. Chef ne réécrit jamais en silence un fichier versionné. La page suit le motif des pages Projects : une liste, puis une page par agent avec un lien de retour.
 
 ### 7.4 Mobile (RFC 0003)
 
-```
-┌─────────────────────────────┐
-│ <  Fix pagination   Review  │
-│ Relecture terminée · 6 min  │
-│ 2 confirmés · 3 écartés     │
-│─────────────────────────────│
-│ ▲ major  threads.ts:120     │
-│   La dernière ligne saute   │
-│   Repro : échoue (exit 1)   │
-│   [Envoyer au coder]        │
-│─────────────────────────────│
-│ ▲ minor  changes.ts:88      │
-│─────────────────────────────│
-│ [Relire]                    │
-└─────────────────────────────┘
-ntfy : « Fix pagination : 2 findings confirmés (1 major) »
-```
+| Review                                                            | Finding                                                                | Notification                                                                            |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| ![Segment Review du Thread](assets/0004-agents/mobile-review.png) | ![Finding confirmé et sa repro](assets/0004-agents/mobile-finding.png) | ![Notification ntfy des findings confirmés](assets/0004-agents/mobile-notification.png) |
 
-En v1, le mobile n'affiche pas le diff complet. Il montre le finding, sa preuve et les actions (scope `operate`).
+En v1, le mobile n'affiche pas le diff complet. Il montre le finding, sa preuve et les actions (scope `operate`). La notification ntfy n'est envoyée que si au moins un finding dépasse le seuil ; elle ouvre `chef://env/<env>/thread/<id>?pane=review`.
 
 ---
 
