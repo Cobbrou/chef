@@ -557,20 +557,27 @@ Ordre et dépendances :
 **Périmètre**
 
 - `apps/daemon` (32 fichiers importent `effect`), `apps/desktop` (18 fichiers : main, renderer et tests e2e), `packages/domain`, `packages/protocol` et `packages/database`.
-- Les dépendances `@effect/sql`, `@effect/sql-sqlite-node`, `@effect/platform` et `@effect/experimental` passent sur leurs équivalents v4. En v4, une partie de ces modules est intégrée au paquet `effect` (par exemple sous `effect/unstable/*`) **(à vérifier, paquet par paquet)**.
+- Dépendances (vérifié sur npm et dans le guide officiel `MIGRATION.md` d'Effect-TS/effect, oct. 2026, mis en œuvre dans #134) :
+  - `effect` est épinglé exactement en **4.0.5**.
+  - `@effect/sql`, `@effect/platform` et `@effect/experimental` n'ont **pas** de version 4. Leurs modules sont intégrés à `effect`, sous `effect/sql`, `effect/persistence`, `effect/reactivity`, et `FileSystem` et `Path` sont des modules de premier niveau.
+  - **Il n'y a pas de chemins `effect/unstable/*` en 4.0.x final.** Ils ont existé pendant la bêta, puis ont été renommés en `effect/<module>`, sans alias de compatibilité. Le caractère instable est indiqué dans la doc (`@stability unstable`).
+  - **SQLite : on garde `better-sqlite3`, pas `node:sqlite`.** `@effect/sql-sqlite-node` 4.0.5 (le seul driver Node en v4) est passé à `node:sqlite`. Or le desktop lance le daemon avec le `node` du système. `node:sqlite` exigerait donc un Node récent : non disponible sans flag avant 22.13, et `backup` vers 22.16. Il afficherait aussi un `ExperimentalWarning`, ouvrirait les transactions en `BEGIN IMMEDIATE` au lieu de `BEGIN`, et changerait la version de SQLite (3.51 contre 3.53). Chef a donc un petit client Effect 4 local sur better-sqlite3 (`packages/database/src/sqlite-client.ts`), construit sur l'API publique `effect/sql`, et `@effect/sql-sqlite-node` est retiré.
 - Tout le monorepo bascule **en une fois**. Les schémas de `domain` et de `protocol` traversent daemon et desktop, et deux versions majeures d'Effect ne peuvent pas partager des `Schema` ni des `Context`.
 
 **Changements attendus** (observés dans le code Effect 4 de T3 Code et d'OpenCode, liste à compléter avec le guide de migration officiel) :
 
 - `Schema.Literal("a", "b")` devient `Schema.Literals(["a", "b"])`, et `Schema.Union(a, b)` devient `Schema.Union([a, b])`. C'est massif : environ 145 lignes utilisant `Schema.Literal`, `Union`, `TaggedError`, `parseJson` ou `decodeUnknownSync` dans `protocol`, 83 dans `domain` et 43 dans `database`.
 - Imports par sous-module (`effect/Schema`, `effect/Stream`…).
-- `Context.Tag` devient `Context.Service`, `Either` devient `Result`, et certains combinateurs sont renommés (`catchAll`…) **(à vérifier)**.
-- Changements de signature de `Schema.TaggedError`, `Schema.Class` et des decoders (`decodeUnknownOption`, `parseJson`) **(à vérifier)**.
+- `Context.Tag` devient `Context.Service`. Le module reste `Context` : `ServiceMap` était le nom pendant la bêta.
+- `Either` devient `Result` : `Effect.either` → `Effect.result`, `decodeUnknownEither` → `decodeUnknownResult`. `Result` et `Option` ne sont plus des Effects.
+- Combinateurs : `catchAll` → `catch`, `catchAllCause` → `catchCause`, `catchSome` → `catchFilter`, `fork` → `forkChild`, `forkDaemon` → `forkDetach`, `Stream.repeatEffectOption` → `Stream.fromEffectRepeat` (avec fin par `Cause.done()`). `andThen` n'accepte plus que des Effects.
+- Schema : `parseJson` → `fromJsonString`, `filter` → `.check(is*)`, `ParseError` → `SchemaError`. `Record({ key, value })` devient `Record(key, value)`. `Schema.UUID` disparaît : on utilise `isGUID()` pour garder le contrôle de forme de la v3, car `isUUID()` vérifie en plus les bits de version. `TaggedError` existe toujours, et `Data.TaggedError` ne change pas.
+- TypeScript ≥ 5.9 en `strict` est requis : c'est le cas du repo (5.9.3).
 
 **Risques**
 
 1. **Compatibilité des données persistées.** `conversation_events.event`, `layout_json` et les snapshots sont du JSON encodé et décodé par `Schema`. Un changement d'encodage, même subtil (champs optionnels, `NullOr`, dates), rendrait l'historique illisible.
-2. **`@effect/sql`** : changement de surface de la couche SQLite et des migrations.
+2. **SQLite** : changement de surface de la couche SQL (`effect/sql`) et changement de driver du paquet officiel (`node:sqlite`). On l'évite avec le client better-sqlite3 local, voir ci-dessus.
 3. **Bundle** : `bun build` du daemon et externals, plus le renderer Electron.
 4. **Version de TypeScript** minimale requise.
 5. **PR #70 et #71** à rebaser sur Effect 4.
