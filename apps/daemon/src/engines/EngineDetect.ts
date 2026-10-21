@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { delimiter, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
-import type { HarnessId } from "@chef/domain";
+import type { AgentAccount, AgentAccountStatus, HarnessId } from "@chef/domain";
 import { Effect, Option } from "effect";
 
 import { attempt, runPromise } from "../errors";
@@ -175,4 +175,20 @@ export async function detectUnsupportedEngine(
         message: `${detected.name} is installed, but this Chef build has no conversation adapter for it. Use Claude Code or run this CLI in a terminal.`,
       }
     : detected;
+}
+
+export function unverifiedAccountStatus(
+  account: AgentAccount,
+  detected: DetectedEngine,
+): AgentAccountStatus {
+  return {
+    agentAccountId: account.id,
+    available: detected.available,
+    authentication: "unknown",
+    authKind: "unknown",
+    identity: null,
+    subscriptionType: null,
+    version: detected.version,
+    message: detected.message ?? "This agent account is unavailable.",
+  };
 }
