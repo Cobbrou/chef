@@ -16,7 +16,7 @@ import {
 import { Effect, Result, Match, Option, Schema } from "effect";
 import { log } from "evlog";
 
-import { readClaudeModels, readClaudeUsage } from "./claude";
+import { readClaudeModels, readClaudeUsage } from "./engines/claude/ClaudeProbe";
 import { attempt, hasErrorCode, runPromise } from "./errors";
 import { discoverHarness, installationDirectories, type DiscoveredHarness } from "./harnesses";
 import { withoutGitEnvironment } from "./processes";

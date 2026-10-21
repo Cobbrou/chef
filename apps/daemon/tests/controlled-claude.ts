@@ -5,8 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
 
-import type { AgentResult } from "../src/agents";
-import { runClaude } from "../src/claude";
+import { runAgent, type AgentRequest, type AgentResult } from "../src/agents";
 import { attempt, runPromise } from "../src/errors";
 
 export type WireInput =
@@ -92,10 +91,8 @@ export interface ControlledScenario {
   result?: { readonly [key: string]: WireInput };
 }
 
-type Request = Parameters<typeof runClaude>[0];
-
 type Callbacks = Pick<
-  Request,
+  AgentRequest,
   "onToolActivity" | "onText" | "onSession" | "onApproval" | "onUsage" | "signal"
 >;
 
@@ -140,7 +137,7 @@ export function withControlledClaude<T>(
     return runPromise(
       attempt(() =>
         use((scenario, callbacks = {}) =>
-          runClaude({
+          runAgent({
             harnessId: "claude",
             executable,
             environment: process.env,
