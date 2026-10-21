@@ -32,6 +32,16 @@ export default defineConfig({
   ],
   overrides: [
     {
+      files: ["apps/mobile/**"],
+      rules: {
+        "shadcn/no-restyle": "off",
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/no-raw-colors": "off",
+        "shadcn/no-inline-styles": "off",
+        "shadcn/no-unknown-classes": "off",
+      },
+    },
+    {
       files: ["apps/desktop/src/renderer/**/index.ts"],
       rules: { "oxslop/no-reexport-only-modules": "off" },
     },
