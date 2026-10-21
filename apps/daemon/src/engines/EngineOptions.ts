@@ -3,7 +3,13 @@ import { Data } from "effect";
 
 import type { EngineDriver } from "./Engine";
 
-export type EngineOption = "effort" | "fastMode" | "planMode" | "approvalMode";
+export type EngineOption =
+  | "effort"
+  | "fastMode"
+  | "planMode"
+  | "approvalMode"
+  | "model"
+  | "structuredOutput";
 
 export class EngineOptionUnsupported extends Data.TaggedError("EngineOptionUnsupported")<{
   readonly option: EngineOption;
