@@ -164,7 +164,9 @@ async function handle(command) {
   }
 
   if (command.type === "prompt") {
-    const scenario = JSON.parse(command.message);
+    const scenario = JSON.parse(
+      command.message.split(/\n\n(?:User prompt|Delegated task):\n/).at(-1),
+    );
 
     if (scenario.promptError)
       return write({
