@@ -158,7 +158,7 @@ export function PairDeviceDialog({
     >
       <DialogContent
         className={
-          state.stage === "offer" || state.stage === "expired" ? "sm:max-w-xl" : "sm:max-w-lg"
+          state.stage === "offer" || state.stage === "expired" ? "sm:max-w-150" : "sm:max-w-135"
         }
         showCloseButton={false}
       >
@@ -397,26 +397,28 @@ function OfferView({
         <>
           <div className="flex min-w-0 flex-col gap-1.5">
             <Label>Pairing link</Label>
-            <div className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1 pr-1 pl-3">
+            <div className="flex items-stretch overflow-hidden rounded-lg border bg-muted/30">
               <code
                 id={linkId}
-                className="min-w-0 flex-1 truncate font-mono text-xs text-foreground"
+                className="min-w-0 flex-1 self-center truncate px-3 font-mono text-xs text-foreground"
                 title={started.link}
               >
                 {started.link}
               </code>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-describedby={linkId}
-                onClick={() => {
-                  void navigator.clipboard.writeText(started.link).then(() => setCopied(true));
-                }}
-              >
-                <IconSquareBehindSquare1 data-icon="inline-start" aria-hidden="true" />
-                {copied ? "Copied" : "Copy"}
-              </Button>
+              <span className="flex items-center border-l p-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-describedby={linkId}
+                  onClick={() => {
+                    void navigator.clipboard.writeText(started.link).then(() => setCopied(true));
+                  }}
+                >
+                  <IconSquareBehindSquare1 data-icon="inline-start" aria-hidden="true" />
+                  {copied ? "Copied" : "Copy"}
+                </Button>
+              </span>
             </div>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
@@ -429,7 +431,7 @@ function OfferView({
             <span className="flex items-center gap-2">
               Code
               <span
-                className="font-mono text-base font-medium tracking-widest text-foreground"
+                className="font-mono text-base font-medium text-foreground"
                 data-testid="pairing-code"
               >
                 {started.shortCode}

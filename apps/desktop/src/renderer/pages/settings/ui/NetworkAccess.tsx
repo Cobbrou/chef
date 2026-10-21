@@ -37,12 +37,28 @@ import {
 import { Mono, StatusDot, Tag } from "./device-parts";
 import { settingsCard } from "./SettingsLayout";
 
-function FieldError({ id, children }: { id: string; children: ReactNode }) {
+function FieldError({ id, children }: { id: string; children: string }) {
   return (
     <p id={id} role="alert" className="mt-1.5 flex gap-1.5 text-xs text-destructive">
       <IconExclamationCircle aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-      <span>{children}</span>
+      <span>{withCommand(children)}</span>
     </p>
+  );
+}
+
+const command = "tailscale serve";
+
+function withCommand(message: string): ReactNode {
+  const at = message.indexOf(command);
+
+  if (at < 0) return message;
+
+  return (
+    <>
+      {message.slice(0, at)}
+      <span className="font-mono">{command}</span>
+      {message.slice(at + command.length)}
+    </>
   );
 }
 
@@ -223,7 +239,7 @@ export function NetworkAccess({
         id={`${id}-port`}
         inputMode="numeric"
         autoComplete="off"
-        className="w-20"
+        className="w-18"
         value={portText}
         disabled={pending}
         aria-invalid={problem?.field === "port"}
@@ -423,7 +439,7 @@ export function NetworkAccess({
         open={confirmingStop}
         onOpenChange={(next) => !pending && setConfirmingStop(next)}
       >
-        <AlertDialogContent className="sm:max-w-md">
+        <AlertDialogContent className="data-[size=default]:sm:max-w-125">
           <AlertDialogHeader>
             <AlertDialogMedia>
               <IconSignalTower className="text-diff-modified-foreground" />

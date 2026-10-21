@@ -100,10 +100,10 @@ export function DeviceRow({
 
   return (
     <li
-      className={`flex gap-3 px-4 py-3 ${editing ? "items-start bg-muted/30" : "min-h-14 items-center"}`}
+      className={`flex items-center gap-3 px-4 py-3 ${editing ? "bg-muted/30" : "min-h-14"}`}
       data-testid="device-row"
     >
-      <span aria-hidden="true" className={`${iconTile} ${editing ? "mt-0.5" : ""}`}>
+      <span aria-hidden="true" className={iconTile}>
         <DeviceIcon device={device} />
       </span>
       {editing ? (
@@ -123,7 +123,7 @@ export function DeviceRow({
               aria-invalid={error !== null}
               autoComplete="off"
               maxLength={64}
-              className="w-72"
+              className="w-70"
               value={name}
               disabled={pending}
               onChange={(event) => setName(event.target.value)}
@@ -263,7 +263,7 @@ function RevokeDeviceDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <AlertDialogContent className="sm:max-w-md">
+      <AlertDialogContent className="data-[size=default]:sm:max-w-125">
         <AlertDialogHeader>
           <AlertDialogMedia>
             <IconShieldCrossed className="text-destructive" />
