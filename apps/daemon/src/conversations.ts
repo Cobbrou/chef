@@ -29,7 +29,6 @@ import { Effect, Schema } from "effect";
 import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts";
 import {
   agentImageMediaTypes,
-  runAgent,
   runEngineTurn,
   type AgentApprovalDecision,
   type AgentImage,
@@ -46,6 +45,7 @@ import {
   type EventBody,
   type EventProjector,
 } from "./conversations/EventProjector";
+import { makeGenerate, type Generate } from "./conversations/Generation";
 import { attempt, runPromise } from "./errors";
 import { resolveSkill, type LocatedSkill } from "./prompt-context";
 import { inspectThreadCheckout, projectBaseBranch, withWorktree } from "./threads";
@@ -196,6 +196,7 @@ export class ConversationManager {
   private readonly runs = new Map<string, LiveRun>();
   private readonly reserving = new Set<string>();
   private closing = false;
+  private readonly generate: Generate;
 
   constructor(
     private readonly database: Database,
@@ -203,7 +204,9 @@ export class ConversationManager {
     private readonly accounts: AgentAccountManager,
     private readonly callbacks: ConversationCallbacks,
     private readonly coalescing?: Coalescing,
-  ) {}
+  ) {
+    this.generate = makeGenerate(database);
+  }
 
   async start(command: StartConversationCommand): Promise<Thread> {
     const snapshot = await this.database.snapshot();
@@ -1092,28 +1095,27 @@ export class ConversationManager {
   ): Promise<string | null> {
     return runPromise(
       attempt(async () => {
-        const result = await runAgent({
-          harnessId: agent.account.harnessId,
-          executable: agent.executable,
-          environment: agent.environment,
+        const result = await this.generate({
+          kind: "title",
+          record: (progress) =>
+            this.emit(run, [
+              {
+                type: "run-usage",
+                phase: "metadata",
+                sessionId: progress.sessionId,
+                report: progress.type === "usage.reported" ? progress.report : null,
+              },
+            ]),
+          agent,
           model: agent.titleModel ?? agent.defaultModel,
           effort: null,
-          fastMode: false,
-          launchArguments: agent.launchArguments,
           autoCompactWindow: agent.autoCompactWindow,
           cwd,
-          directories: [],
-          resume: null,
           signal: run.controller.signal,
           schema: titleSchema,
           systemPrompt:
             "You name software conversations. Reply with two independent names. title: a concise title of at most six words describing the user's request, in the user's language. branch: a short Git branch slug of two to four lowercase English words in kebab-case naming the code change itself, at most 30 characters, without prefix. The branch is not the title rewritten: pick the few words a developer would use for the change (for example, title \"Utiliser le modèle des titres pour les branches\" gives branch ai-branch-names).",
-          onUsage: (report, sessionId) =>
-            this.emit(run, [{ type: "run-usage", phase: "metadata", sessionId, report }]),
-          onApproval: async () => ({
-            decision: "deny",
-            message: "Title generation cannot use tools.",
-          }),
+          toolDenial: { message: "Title generation cannot use tools." },
           prompt: `Name this conversation from the user's first message. Return only the structured result.\nCHEF_TITLE_REQUEST\n${JSON.stringify({ prompt: prompt.slice(0, 4000) })}`,
         });
 

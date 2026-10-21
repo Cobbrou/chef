@@ -6,9 +6,14 @@ import type { GenerationUsageKind } from "@chef/database";
 import type { RunUsage } from "@chef/domain";
 import { Effect } from "effect";
 
+import { commitMessageRequests } from "../src/commit-message";
 import { ConversationError } from "../src/conversations";
 import { makeGenerate, type Generation } from "../src/conversations/Generation";
-import { GenerationRequests } from "../src/conversations/GenerationRequests";
+import {
+  GenerationRequests,
+  type GenerationRequestsConfig,
+} from "../src/conversations/GenerationRequests";
+import { draftRequests } from "../src/draft-assistant";
 import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
 import {
   EngineTurnFailed,
@@ -17,6 +22,7 @@ import {
   type GenerateInput,
   type GenerationProgress,
 } from "../src/engines/Engine";
+import { rephraseRequests } from "../src/rephrase";
 
 const report: RunUsage = {
   complete: true,
@@ -253,4 +259,78 @@ describe("generation requests", () => {
     expect(outcomes[2]).toBe(own);
     expect(outcomes[0]).toBeInstanceOf(ConversationError);
   });
+});
+
+type Expected = { timeout: number } & GenerationRequestsConfig["messages"];
+
+const callers: [string, GenerationRequestsConfig, Expected][] = [
+  [
+    "rephrase",
+    rephraseRequests,
+    {
+      timeout: 90_000,
+      busy: "This prompt is already being rephrased.",
+      stopped: "Rephrasing stopped.",
+      timedOut: "Rephrasing took too long. Try again or pick a faster model.",
+      failed: "Couldn't rephrase the prompt. Try again.",
+    },
+  ],
+  [
+    "draft",
+    draftRequests,
+    {
+      timeout: 180_000,
+      busy: "This draft is already being improved.",
+      stopped: "Stopped.",
+      timedOut: "The AI took too long. Try a narrower request or a faster model.",
+      failed: "Couldn't improve the draft. Try again.",
+    },
+  ],
+  [
+    "commit-message",
+    commitMessageRequests,
+    {
+      timeout: 90_000,
+      busy: "A commit message is already being written.",
+      stopped: "Stopped.",
+      timedOut: "The AI took too long. Try again or pick a faster model.",
+      failed: "Couldn't write a commit message. Try again.",
+    },
+  ],
+];
+
+describe("each caller keeps its own messages", () => {
+  for (const [caller, config, expected] of callers)
+    test(`${caller} maps a stopped, slow, duplicate or empty-error generation to its own text`, async () => {
+      const generate = (failure?: Error) => (signal: AbortSignal) =>
+        makeGenerate(
+          usageLedger().database,
+          fakeEngines(() =>
+            failure ? Effect.fail(new EngineTurnFailed({ cause: failure })) : Effect.never,
+          ),
+        )({ ...generation(signal), kind: "rephrase" });
+
+      const requests = new GenerationRequests(config);
+      const stopped = requests.run("stopped", generate()).catch((cause) => cause);
+      const duplicate = await requests.run("stopped", generate()).catch((cause) => cause);
+      requests.cancel("stopped");
+
+      const outcomes = {
+        timeout: config.timeout,
+        busy: duplicate,
+        stopped: await stopped,
+        timedOut: await new GenerationRequests({ ...config, timeout: 1 })
+          .run("slow", generate())
+          .catch((cause) => cause),
+        failed: await requests.run("empty", generate(new Error(""))).catch((cause) => cause),
+      };
+
+      expect(outcomes).toEqual({
+        timeout: expected.timeout,
+        busy: new ConversationError(expected.busy),
+        stopped: new ConversationError(expected.stopped),
+        timedOut: new ConversationError(expected.timedOut),
+        failed: new ConversationError(expected.failed),
+      });
+    });
 });
