@@ -12,7 +12,7 @@
     "@chef/database": "workspace:*",
     "@chef/protocol": "workspace:*",
     "better-sqlite3": "^12.6.2",
-    "effect": "^3.22.2",
+    "effect": "4.0.5",
     "evlog": "^2.29.0",
     "node-pty": "^1.1.0",
     "ws": "^8.18.3",

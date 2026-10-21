@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "effect": "^3.22.2"
+    "effect": "4.0.5"
   },
   "devDependencies": {
     "typescript": "^5.9.0"
