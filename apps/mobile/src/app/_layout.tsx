@@ -29,7 +29,14 @@ export default function RootLayout() {
       >
         <Stack.Screen name="index" options={{ title: "Threads" }} />
         <Stack.Screen name="environments" options={{ title: "Environments" }} />
-        <Stack.Screen name="pair" options={{ title: "Add environment", presentation: "modal" }} />
+        <Stack.Screen
+          name="pair"
+          options={{
+            title: "Add environment",
+            headerShown: false,
+            presentation: "fullScreenModal",
+          }}
+        />
         <Stack.Screen name="env/[environmentId]/thread/[threadId]" options={{ title: "Thread" }} />
       </Stack>
     </>
