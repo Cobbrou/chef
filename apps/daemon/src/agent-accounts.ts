@@ -293,7 +293,14 @@ export class AgentAccountManager {
     if (!harness.available || !harness.executable)
       throw new AgentAccountError(harness.message ?? "This agent account is unavailable.");
 
-    return driver.accounts.loginTarget(harness.executable, environment);
+    const target = driver.accounts.loginTarget(harness.executable, environment);
+
+    if (!target)
+      throw new AgentAccountError(
+        `${driver.displayName} has no sign-in Chef can run. Sign in from its own CLI, then refresh providers.`,
+      );
+
+    return target;
   }
 
   async status(id: string): Promise<AgentAccountStatus> {
