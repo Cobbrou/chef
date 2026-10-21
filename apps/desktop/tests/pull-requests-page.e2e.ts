@@ -13,10 +13,10 @@ import type { Page } from "playwright";
 import { withDesktop } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
 
-const GraphQLRequest = Schema.parseJson(
+const GraphQLRequest = Schema.fromJsonString(
   Schema.Struct({
     query: Schema.String,
-    variables: Schema.Record({ key: Schema.String, value: Schema.String }),
+    variables: Schema.Record(Schema.String, Schema.String),
   }),
 );
 

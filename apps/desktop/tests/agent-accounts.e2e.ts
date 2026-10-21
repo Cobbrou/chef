@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { createConnection } from "node:net";
 import path from "node:path";
 
-import { ConversationEvent, ThreadLayout, type AgentAccount } from "@chef/domain";
+import { ConversationEvent, ThreadLayout, type AgentAccount, UUID } from "@chef/domain";
 import { decodeResponse, type Command, type Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Effect, Schema } from "effect";
@@ -39,9 +39,9 @@ async function chooseAccount(window: Page, name: string) {
 }
 
 const LegacySeed = Schema.Struct({
-  claudeThreadId: Schema.UUID,
-  terminalThreadId: Schema.UUID,
-  nativeSessionId: Schema.UUID,
+  claudeThreadId: UUID,
+  terminalThreadId: UUID,
+  nativeSessionId: UUID,
   cwd: Schema.String,
   historyPrompt: Schema.String,
   historyReply: Schema.String,
@@ -51,7 +51,7 @@ const LegacySeed = Schema.Struct({
 });
 
 const NativeSessions = Schema.Array(
-  Schema.Struct({ threadId: Schema.UUID, sessionId: Schema.String, cwd: Schema.String }),
+  Schema.Struct({ threadId: UUID, sessionId: Schema.String, cwd: Schema.String }),
 );
 
 const MissingFile = Schema.Struct({ code: Schema.Literal("ENOENT") });
@@ -502,7 +502,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
 
     await symlink(nodeModulesHoldingSqlite, path.join(desktop.directory, "node_modules"), "dir");
 
-    const seeded = Schema.decodeUnknownSync(Schema.parseJson(LegacySeed))(
+    const seeded = Schema.decodeUnknownSync(Schema.fromJsonString(LegacySeed))(
       execFileSync(
         process.execPath,
         [
@@ -1472,7 +1472,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     ).toBe(b.id);
 
     const nativeSessions = () =>
-      Schema.decodeUnknownSync(Schema.parseJson(NativeSessions))(
+      Schema.decodeUnknownSync(Schema.fromJsonString(NativeSessions))(
         execFileSync(
           "node",
           [
@@ -1787,7 +1787,7 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
       (await readFile(fixture.logFile, "utf8"))
         .split("\n")
         .filter(Boolean)
-        .map((line) => Schema.decodeUnknownSync(Schema.parseJson(logEntry))(line));
+        .map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(logEntry))(line));
 
     const alive = (pid: number) =>
       runEffect(
@@ -2648,7 +2648,7 @@ test("account activation persists without replacing a chosen identity or cancell
         const invocations = (await readFile(fixture.logFile, "utf8"))
           .split("\n")
           .filter(Boolean)
-          .map((line) => Schema.decodeUnknownSync(Schema.parseJson(NativeInvocation))(line));
+          .map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(NativeInvocation))(line));
 
         expect(
           new Set(

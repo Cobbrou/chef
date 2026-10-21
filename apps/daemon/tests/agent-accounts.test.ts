@@ -14,13 +14,14 @@ import {
   TerminalSession,
   Thread,
   ThreadLayout,
+  UUID,
 } from "@chef/domain";
 import { Snapshot } from "@chef/protocol";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-const StoredSnapshot = Snapshot.pipe(Schema.omit("projectsDirectory", "activity"));
+const StoredSnapshot = Snapshot.mapFields(Struct.omit(["projectsDirectory", "activity"]));
 
 const defaultSettings = (accounts: ReadonlyArray<AgentAccount>) =>
   accounts.map((account) => ({
@@ -82,10 +83,10 @@ const CrudProof = Schema.Struct({
   validationFailures: Schema.Array(
     Schema.Struct({
       operation: Schema.String,
-      status: Schema.Literal("fulfilled", "rejected"),
+      status: Schema.Literals(["fulfilled", "rejected"]),
     }),
   ),
-  storageFailure: Schema.Literal("fulfilled", "rejected"),
+  storageFailure: Schema.Literals(["fulfilled", "rejected"]),
   afterGuards: StoredSnapshot,
   unusedRemoval: Schema.Boolean,
   profileContents: Schema.String,
@@ -93,14 +94,14 @@ const CrudProof = Schema.Struct({
   afterRemoval: StoredSnapshot,
   races: Schema.Array(
     Schema.Struct({
-      order: Schema.Literal("reservation-first", "removal-first"),
+      order: Schema.Literals(["reservation-first", "removal-first"]),
       account: AgentAccount,
       thread: Thread,
-      reservation: Schema.Literal("fulfilled", "rejected"),
+      reservation: Schema.Literals(["fulfilled", "rejected"]),
       removed: Schema.Boolean,
       accountPresent: Schema.Boolean,
       storedThread: Schema.NullOr(Thread),
-      replay: Schema.Literal("fulfilled", "rejected"),
+      replay: Schema.Literals(["fulfilled", "rejected"]),
       history: Schema.NullOr(Replay),
     }),
   ),
@@ -123,14 +124,14 @@ const CrudProof = Schema.Struct({
 
 const Proof = Schema.Struct({
   seeded: Schema.Struct({
-    machineId: Schema.UUID,
-    projectId: Schema.UUID,
-    repositoryId: Schema.UUID,
-    claudeThreadId: Schema.UUID,
-    terminalThreadId: Schema.UUID,
-    nativeSessionId: Schema.UUID,
-    terminalSessionId: Schema.UUID,
-    executionId: Schema.UUID,
+    machineId: UUID,
+    projectId: UUID,
+    repositoryId: UUID,
+    claudeThreadId: UUID,
+    terminalThreadId: UUID,
+    nativeSessionId: UUID,
+    terminalSessionId: UUID,
+    executionId: UUID,
     cwd: Schema.String,
     marker: Schema.String,
     historyPrompt: Schema.String,
@@ -143,7 +144,7 @@ const Proof = Schema.Struct({
   history: Replay,
   terminal: TerminalReplay,
   afterUpdate: StoredSnapshot,
-  reservations: Schema.Array(Schema.Literal("fulfilled", "rejected")),
+  reservations: Schema.Array(Schema.Literals(["fulfilled", "rejected"])),
   afterRejected: StoredSnapshot,
   unchangedHistory: Replay,
   reopened: StoredSnapshot,
@@ -185,7 +186,7 @@ beforeAll(async () => {
             { maxBuffer: 2 * 1024 * 1024 },
           );
 
-          return Schema.decodeUnknownSync(Schema.parseJson(Proof))(stdout);
+          return Schema.decodeUnknownSync(Schema.fromJsonString(Proof))(stdout);
         }),
       (directory) =>
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

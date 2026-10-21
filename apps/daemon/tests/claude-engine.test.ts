@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { Chunk, Effect, Option, Stream } from "effect";
+import { Effect, Option, Stream } from "effect";
 
 import { runAgent, type AgentApprovalDecision, type AgentRequest } from "../src/agents";
 import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
@@ -114,7 +114,7 @@ const collect = (
           Stream.runCollect,
         );
 
-        return { events: Chunk.toArray(events), resumeToken: yield* session.resumeToken };
+        return { events, resumeToken: yield* session.resumeToken };
       }),
     ),
   );
@@ -251,7 +251,7 @@ describe("Claude Code engine driver", () => {
         ),
       );
 
-      expect(Chunk.toArray(seen).at(-1)).toBe("approval.requested");
+      expect(seen.at(-1)).toBe("approval.requested");
       expect(await cli.running()).toEqual([]);
     }));
 });

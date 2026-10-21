@@ -11,7 +11,7 @@ import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
 
 const decodeDraftRecord = Schema.decodeUnknownOption(
-  Schema.parseJson(
+  Schema.fromJsonString(
     Schema.Struct({
       kind: Schema.Literal("draft"),
       cwd: Schema.String,

@@ -204,7 +204,7 @@ function replay() {
                 do {
                   const replayPage = await database.conversationReplay(thread.id, cursor);
                   const decoded = decodeResponse(
-                    Schema.decodeUnknownSync(Schema.parseJson())(
+                    Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(
                       JSON.stringify({
                         id: "replay-request",
                         type: "conversation-state",

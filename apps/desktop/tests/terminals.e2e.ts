@@ -162,7 +162,7 @@ async function cleanupShells(pidFiles: Set<string>): Promise<void> {
   for (const pid of [...owned].reverse()) {
     runEffectSync(
       Effect.try({ try: () => process.kill(pid, "SIGKILL"), catch: (error) => error }).pipe(
-        Effect.catchAll((error) =>
+        Effect.catch((error) =>
           Schema.is(Schema.Struct({ code: Schema.Literal("ESRCH") }))(error)
             ? Effect.void
             : Effect.fail(error),
