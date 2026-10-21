@@ -2,9 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Exit, Option, Result, Stream } from "effect";
+import { Effect, Exit, Option, Stream } from "effect";
 
-import type { AcpDriver } from "../../src/engines/acp/AcpDriver";
 import { acpPresets, type AcpPresetId } from "../../src/engines/acp/AcpPresets";
 import { EngineRegistry } from "../../src/engines/EngineRegistry";
 import { attempt } from "../../src/errors";
@@ -25,9 +24,7 @@ if (!(process.env.CHEF_LIVE_ENGINES ?? "").split(",").includes(presetId)) {
 }
 
 // SAFETY: the guard above only lets preset ids through.
-const kind = presetId as AcpPresetId;
-// SAFETY: the registry maps every ACP preset kind to an AcpDriver.
-const driver = EngineRegistry.driver(kind) as AcpDriver;
+const driver = EngineRegistry.driver(presetId as AcpPresetId);
 
 const temporary = (prefix: string) =>
   Effect.acquireRelease(
@@ -43,22 +40,21 @@ const smoke = Effect.gen(function* () {
     ? process.env
     : { ...process.env, HOME: home, XDG_CONFIG_HOME: home, XDG_DATA_HOME: home };
 
-  const installation = yield* Effect.result(driver.detect({ executable, environment }));
-
-  console.log(
-    "detect",
-    JSON.stringify(
-      Result.isSuccess(installation) ? installation.success : installation.failure.message,
-    ),
+  const installation = yield* attempt(() =>
+    driver.accounts.detect(environment, executable ?? null),
   );
 
-  if (Result.isFailure(installation)) return;
+  console.log("detect", JSON.stringify(installation));
+
+  const installed = installation.available ? installation.executable : null;
+
+  if (!installed) return;
 
   const exit = yield* Effect.exit(
     Effect.scoped(
       Effect.gen(function* () {
         const session = yield* driver.openSession({
-          executable: installation.success.executable,
+          executable: installed,
           environment,
           launchArguments: [],
           workspace: { cwd: workspace, additionalDirectories: [] },

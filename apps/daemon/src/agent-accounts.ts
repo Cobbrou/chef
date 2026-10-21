@@ -282,9 +282,9 @@ export class AgentAccountManager {
   }
 
   async loginTarget(account: AgentAccount): Promise<EngineLoginTarget> {
-    const driver = EngineRegistry.find(account.harnessId);
+    const loginTarget = EngineRegistry.find(account.harnessId)?.accounts.loginTarget;
 
-    if (!driver)
+    if (!loginTarget)
       throw new AgentAccountError("Sign-in is currently available for Claude Code only.");
 
     const environment = await this.environment(account, { ...process.env });
@@ -293,7 +293,7 @@ export class AgentAccountManager {
     if (!harness.available || !harness.executable)
       throw new AgentAccountError(harness.message ?? "This agent account is unavailable.");
 
-    return driver.accounts.loginTarget(harness.executable, environment);
+    return loginTarget(harness.executable, environment);
   }
 
   async status(id: string): Promise<AgentAccountStatus> {

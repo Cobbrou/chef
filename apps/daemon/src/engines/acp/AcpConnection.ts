@@ -1,3 +1,4 @@
+import { delimiter } from "node:path";
 import { Readable, Writable } from "node:stream";
 
 import {
@@ -17,6 +18,7 @@ import { Duration, Effect, Option, Schema } from "effect";
 
 import { attempt, isSystemError } from "../../errors";
 import { EngineProtocolError, EngineUnavailable } from "../Engine";
+import { installationDirectories } from "../EngineDetect";
 import {
   EngineCrashed,
   type EngineProcess,
@@ -78,7 +80,15 @@ export function connectAgent(
   spawn: Omit<EngineSpawnOptions, "stripGitEnvironment">,
   handlers: AcpHandlers,
 ): AcpAgent {
-  const engine = processes.spawn({ ...spawn, stripGitEnvironment: true });
+  // SAFETY: detection resolves the agent through Chef's installation directories; a script agent's interpreter (`#!/usr/bin/env bun`) must resolve through the same PATH.
+  const engine = processes.spawn({
+    ...spawn,
+    environment: {
+      ...spawn.environment,
+      PATH: installationDirectories(spawn.environment.PATH).join(delimiter),
+    },
+    stripGitEnvironment: true,
+  });
   let spawnError: Error | undefined;
 
   engine.child.once("error", (error) => {

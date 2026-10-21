@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdtemp, readFile, realpath, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,8 @@ import type { ToolActivity } from "@chef/domain";
 import { Cause, Duration, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../src/agents";
-import { ompDriver } from "../src/engines/acp/AcpDriver";
+import { acpDriver, ompDriver } from "../src/engines/acp/AcpDriver";
+import { acpPresets } from "../src/engines/acp/AcpPresets";
 import { cancelGrace } from "../src/engines/acp/AcpSession";
 import {
   EngineProtocolError,
@@ -20,6 +21,7 @@ import {
   type OpenSessionInput,
   type ResumeToken,
 } from "../src/engines/Engine";
+import { clearDetectionCache } from "../src/engines/EngineDetect";
 import { EngineCrashed } from "../src/engines/EngineProcess";
 import { EngineRegistry } from "../src/engines/EngineRegistry";
 import { processTable } from "../src/processes";
@@ -471,52 +473,79 @@ describe("ACP engine", () => {
 });
 
 describe("ACP detection", () => {
-  test("accepts an agent that answers initialize and reports its capabilities", async () => {
-    const installation = await Effect.runPromise(
-      ompDriver.detect({
-        executable: agent,
-        environment: process.env,
-        launchArguments: ["--load-session", "--images"],
-      }),
+  const detecting = acpDriver(acpPresets.omp, { handshakeTimeout: Duration.millis(500) });
+
+  let installed: string;
+
+  const detect = (binaryPath: string, flags: readonly string[] = []) =>
+    detecting.accounts.detect(
+      { ...process.env, CHEF_TEST_ACP_LOG: logPath, CHEF_TEST_ACP_FLAGS: flags.join(" ") },
+      binaryPath,
     );
 
-    expect(installation.agent).toEqual({ name: "fake-acp", version: "1.0.0" });
-    expect(installation.capabilities.session.resume).toBe(true);
-    expect(installation.capabilities.tools.images).toBe(true);
-    expect(installation.capabilities.usage).toEqual({
-      tokens: false,
-      cost: "none",
-      quotaWindows: false,
+  const handshakes = async () =>
+    (await agentLog().catch(() => [])).filter((entry) => entry.method === "initialize").length;
+
+  beforeEach(async () => {
+    clearDetectionCache();
+    installed = path.join(await realpath(directory), "omp");
+    await copyFile(agent, installed);
+    await chmod(installed, 0o700);
+  });
+
+  afterEach(clearDetectionCache);
+
+  test("accepts an agent that answers initialize with ACP version 1", async () => {
+    expect(await detect(installed, ["--load-session", "--images"])).toEqual({
+      id: "omp",
+      name: "OMP",
+      available: true,
+      version: "fake-acp 1.0.0",
+      message: null,
+      executable: installed,
     });
   });
 
-  test("rejects a binary that isn't an ACP agent, a missing binary, a silent one and another ACP version", async () => {
-    const message = (input: Parameters<typeof ompDriver.detect>[0]) =>
-      Effect.runPromise(Effect.flip(ompDriver.detect(input))).then((error) => error.message);
+  test("reuses the handshake of an unchanged binary and repeats it once the binary changes", async () => {
+    await detect(installed);
+    await detect(installed);
 
-    expect(await message({ executable: "node", environment: process.env })).toMatch(
+    expect(await handshakes()).toBe(1);
+
+    const later = new Date(Date.now() + 60_000);
+    await utimes(installed, later, later);
+    await detect(installed);
+
+    expect(await handshakes()).toBe(2);
+  });
+
+  test("rejects a binary that isn't an ACP agent, a missing binary, a silent one and another ACP version", async () => {
+    const rejected = async (binaryPath: string, flags: readonly string[] = []) => {
+      const detected = await detect(binaryPath, flags);
+
+      expect(detected.available).toBe(false);
+
+      return detected.message;
+    };
+
+    expect(await rejected("node")).toMatch(
       /didn't answer the ACP handshake\. The engine process exited with code 1\. stderr: .*Cannot find module/s,
     );
 
-    expect(
-      await message({ executable: path.join(directory, "missing-omp"), environment: process.env }),
-    ).toMatch(/Chef couldn't start OMP \(ENOENT\)/);
+    expect(await rejected(path.join(directory, "missing-omp"))).toMatch(/OMP was not found at /);
 
-    expect(
-      await message({
-        executable: agent,
-        environment: process.env,
-        launchArguments: ["--silent"],
-        timeout: Duration.millis(300),
-      }),
-    ).toMatch(/didn't answer the ACP handshake within/);
+    expect(await rejected(installed, ["--silent"])).toMatch(
+      /didn't answer the ACP handshake within/,
+    );
+    expect(await rejected(installed, ["--protocol-2"])).toMatch(
+      /speaks ACP version 2; Chef supports version 1/,
+    );
+  });
 
-    expect(
-      await message({
-        executable: agent,
-        environment: process.env,
-        launchArguments: ["--protocol-2"],
-      }),
-    ).toMatch(/speaks ACP version 2; Chef supports version 1/);
+  test("a failed handshake is not cached", async () => {
+    await detect(installed, ["--protocol-2"]);
+
+    expect((await detect(installed)).available).toBe(true);
+    expect(await handshakes()).toBe(2);
   });
 });

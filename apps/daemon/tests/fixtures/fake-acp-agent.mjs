@@ -1,12 +1,19 @@
 #!/usr/bin/env node
 import { appendFileSync } from "node:fs";
 
-const [subcommand, ...flags] = process.argv.slice(2);
+const [subcommand, ...argvFlags] = process.argv.slice(2);
+
+if (subcommand === "--version") {
+  process.stdout.write("fake-acp 1.0.0\n");
+  process.exit(0);
+}
 
 if (subcommand !== "acp") {
   process.stderr.write(`fake-acp-agent: expected the acp subcommand, got ${subcommand}\n`);
   process.exit(64);
 }
+
+const flags = [...argvFlags, ...(process.env.CHEF_TEST_ACP_FLAGS ?? "").split(" ").filter(Boolean)];
 
 const flag = (name) => flags.includes(`--${name}`);
 
@@ -50,7 +57,17 @@ function ask(method, params) {
 
 async function prompt(id, { sessionId, prompt: blocks }) {
   cancelled = Promise.withResolvers();
-  const steps = JSON.parse(blocks.find((block) => block.type === "text").text);
+  const prompted = blocks.find((block) => block.type === "text").text;
+  const steps = prompted.startsWith("[")
+    ? JSON.parse(prompted)
+    : [
+        {
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "fake-acp reply" },
+          },
+        },
+      ];
   const images = blocks.filter((block) => block.type === "image").length;
 
   if (images) send(text(sessionId, `images:${images}`));
