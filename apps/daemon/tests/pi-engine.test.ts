@@ -13,7 +13,11 @@ import {
   type EngineEvent,
   type OpenSessionInput,
 } from "../src/engines/Engine";
-import { EngineOptionUnsupported } from "../src/engines/EngineOptions";
+import {
+  EngineOptionUnsupported,
+  unsupportedEngineOption,
+  type RequestedEngineOptions,
+} from "../src/engines/EngineOptions";
 import { EngineCrashed } from "../src/engines/EngineProcess";
 import { EngineRegistry } from "../src/engines/EngineRegistry";
 import { piDriver } from "../src/engines/pi/PiDriver";
@@ -310,22 +314,32 @@ describe("Pi engine session", () => {
       );
     }));
 
-  test("refuses ask approvals, plan mode and structured output before starting Pi", () =>
+  test("refuses structured output before starting Pi", () =>
     withControlledPi(async (pi) => {
-      const base = piSessionInput(pi);
-      const refusals = await Promise.all([
-        opening(piSessionInput(pi, { approvalMode: "ask" })),
-        opening({ ...base, options: { ...base.options, approvalMode: undefined } }),
-        opening(piSessionInput(pi, { planMode: true })),
-        opening({ ...base, schema: { type: "object" } }),
-      ]);
+      const refusal = await opening({ ...piSessionInput(pi), schema: { type: "object" } });
 
-      expect(
-        refusals.map((error) => error instanceof EngineOptionUnsupported && error.option),
-      ).toEqual(["approvalMode", "approvalMode", "planMode", "structuredOutput"]);
+      expect(refusal).toBeInstanceOf(EngineOptionUnsupported);
+      expect(refusal instanceof EngineOptionUnsupported && refusal.option).toBe("structuredOutput");
 
       expect(await pi.log()).toEqual([]);
     }));
+
+  test("the shared option check refuses ask approvals, plan mode and fast mode for Pi", () => {
+    const requested: RequestedEngineOptions = {
+      effort: "high",
+      fastMode: false,
+      planMode: false,
+      approvalMode: "auto",
+    };
+
+    const refused = (options: Partial<RequestedEngineOptions>) =>
+      unsupportedEngineOption(piDriver, { ...requested, ...options })?.option;
+
+    expect(refused({})).toBeUndefined();
+    expect(refused({ approvalMode: "ask" })).toBe("approvalMode");
+    expect(refused({ planMode: true })).toBe("planMode");
+    expect(refused({ fastMode: true })).toBe("fastMode");
+  });
 
   test("selects the model and thinking level, and refuses options Pi can't honour", () =>
     withControlledPi(async (pi) => {
@@ -340,8 +354,6 @@ describe("Pi engine session", () => {
               [
                 { model: "sonnet" },
                 { model: "other/missing" },
-                { approvalMode: "ask" as const },
-                { planMode: true },
                 { model: "other/plain", effort: "low" },
               ],
               (options) =>
@@ -357,8 +369,6 @@ describe("Pi engine session", () => {
       expect(outcomes).toEqual([
         'Pi selects models as provider/model, so it can\'t use "sonnet".',
         "Model not found: other/missing",
-        "Pi runs tools without asking for approval, so Chef runs it in auto mode only.",
-        "Pi has no plan mode.",
         "applied",
       ]);
 
@@ -564,7 +574,7 @@ describe("Pi driver", () => {
       expect(error.message).toBe("Pi 0.9.2 is not supported; Chef supports Pi >=1.3.0 <2.0.0.");
     }));
 
-  test("runAgent drives Pi through the registry only in auto approval mode", () =>
+  test("runAgent drives Pi through the registry without an approval mode", () =>
     withControlledPi(async (pi) => {
       const texts: string[] = [];
       const sessions: string[] = [];
@@ -591,11 +601,8 @@ describe("Pi driver", () => {
         },
       };
 
-      const refused = await runAgent(request).catch((cause: unknown) => cause);
+      await runAgent(request);
 
-      await runAgent({ ...request, approvalMode: "auto" });
-
-      expect(refused).toBeInstanceOf(EngineOptionUnsupported);
       expect(texts).toEqual(["Hello from Pi."]);
       expect(sessions).toEqual([sessionFile(pi)]);
     }));

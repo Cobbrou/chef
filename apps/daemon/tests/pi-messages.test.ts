@@ -17,7 +17,7 @@ import {
   type PiTurnState,
 } from "../src/engines/pi/PiMessages";
 import { piModels, supportedPiVersion } from "../src/engines/pi/PiProbe";
-import { piLaunchArguments, piModelSelection, refusePiOptions } from "../src/engines/pi/PiSession";
+import { piLaunchArguments, piModelSelection } from "../src/engines/pi/PiSession";
 import {
   assistantEnd,
   assistantStart,
@@ -291,12 +291,6 @@ describe("Pi usage, models and options", () => {
 
     expect(piModelSelection("sonnet")).toEqual(Option.none());
     expect(piModelSelection("anthropic/")).toEqual(Option.none());
-  });
-
-  test("an open needs auto approval explicitly; a later change only refuses ask", () => {
-    expect(Option.isSome(refusePiOptions({}, true))).toBe(true);
-    expect(Option.isNone(refusePiOptions({}, false))).toBe(true);
-    expect(Option.isNone(refusePiOptions({ approvalMode: "auto" }, true))).toBe(true);
   });
 
   test("launch arguments distrust the workspace and map tool restrictions", () => {

@@ -1,4 +1,3 @@
-import type { ApprovalMode } from "@chef/domain";
 import { Cause, Data, Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
 
 import {
@@ -41,8 +40,6 @@ const Envelope = Data.taggedEnum<Envelope>();
 export interface PiRunOptions {
   readonly model?: string | null;
   readonly effort?: string | null;
-  readonly planMode?: boolean;
-  readonly approvalMode?: ApprovalMode;
 }
 
 export interface PiSession extends EngineSession {
@@ -66,26 +63,6 @@ const decodeStats = Schema.decodeUnknownOption(PiSessionStats);
 const decodeModel = Schema.decodeUnknownOption(SelectedModel);
 const decodeCancelled = Schema.decodeUnknownOption(Schema.Struct({ cancelled: Schema.Boolean }));
 const decodeDisposition = Schema.decodeUnknownOption(Schema.Struct({ disposition: Schema.String }));
-
-export function refusePiOptions(
-  options: PiRunOptions,
-  opening: boolean,
-): Option.Option<EngineOptionUnsupported> {
-  if (options.approvalMode === "ask" || (opening && options.approvalMode !== "auto"))
-    return Option.some(
-      new EngineOptionUnsupported({
-        option: "approvalMode",
-        message: "Pi runs tools without asking for approval, so Chef runs it in auto mode only.",
-      }),
-    );
-
-  if (options.planMode)
-    return Option.some(
-      new EngineOptionUnsupported({ option: "planMode", message: "Pi has no plan mode." }),
-    );
-
-  return Option.none();
-}
 
 export function piModelSelection(
   model: string,
@@ -170,9 +147,7 @@ export const openPiSession = (
   input: OpenSessionInput,
 ): Effect.Effect<PiSession, EngineError, Scope.Scope> =>
   Effect.gen(function* () {
-    const refusal = refusePiOptions(input.options, true);
-
-    if (Option.isSome(refusal)) return yield* refusal.value;
+    // SAFETY: approval, plan and fast mode are refused upstream from the driver's capabilities; structured output has no capability check there.
     if (input.schema)
       return yield* new EngineOptionUnsupported({
         option: "structuredOutput",
@@ -449,18 +424,14 @@ export const openPiSession = (
       steer: queueMessage("steer"),
       followUp: queueMessage("follow_up"),
       setOptions: (options) =>
-        Option.match(refusePiOptions(options, false), {
-          onSome: Effect.fail,
-          onNone: () =>
-            applyOptions(connection, options).pipe(
-              Effect.tap((selected) =>
-                Effect.sync(() => {
-                  model = Option.getOrElse(selected, () => model);
-                }),
-              ),
-              Effect.asVoid,
-            ),
-        }),
+        applyOptions(connection, options).pipe(
+          Effect.tap((selected) =>
+            Effect.sync(() => {
+              model = Option.getOrElse(selected, () => model);
+            }),
+          ),
+          Effect.asVoid,
+        ),
       resumeToken: Effect.succeed(resumeToken),
     } satisfies PiSession;
   });
