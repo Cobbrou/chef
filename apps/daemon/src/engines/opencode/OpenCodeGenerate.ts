@@ -45,6 +45,7 @@ const step = (
       "message.delta": () => Effect.succeed(generated),
       "reasoning.delta": () => Effect.succeed(generated),
       "tool.updated": () => Effect.succeed(generated),
+      notice: () => Effect.succeed(generated),
     }),
   );
 };

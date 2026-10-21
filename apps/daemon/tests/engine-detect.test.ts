@@ -5,7 +5,7 @@ import { chmod, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { clearDetectionCache, detectExecutable } from "../src/engines/EngineDetect";
+import { clearDetectionCache, detectExecutable, harnessName } from "../src/engines/EngineDetect";
 
 describe("detectExecutable", () => {
   let directory: string;
@@ -72,4 +72,11 @@ describe("detectExecutable", () => {
     expect(await detect()).toMatchObject({ available: false });
     expect(await executions()).toBe(2);
   });
+});
+
+test("every engine id has its own display name for unsupported-engine messages", () => {
+  expect(harnessName("codex")).toBe("Codex");
+  expect(harnessName("pi")).toBe("Pi");
+  expect(harnessName("omp")).toBe("OMP");
+  expect(harnessName("opencode-acp")).toBe("OpenCode (ACP)");
 });

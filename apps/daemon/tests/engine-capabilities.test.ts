@@ -9,11 +9,14 @@ import { Schema } from "effect";
 import { snapshotAgentAccount } from "../src/agent-accounts";
 import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
 import { claudeModels } from "../src/engines/claude/ClaudeProbe";
+import { codexDriver } from "../src/engines/codex/CodexDriver";
 import {
   EngineOptionUnsupported,
+  effectiveApprovalMode,
   unsupportedEngineOption,
   type RequestedEngineOptions,
 } from "../src/engines/EngineOptions";
+import { piDriver } from "../src/engines/pi/PiDriver";
 
 const account = (harnessId: AgentAccount["harnessId"]): AgentAccount => ({
   id: "6f1c5d8e-6d0b-4c1a-9a51-6d1f4c2b9e10",
@@ -39,8 +42,15 @@ describe("engine capabilities", () => {
     expect(Schema.is(EngineCapabilities)(projected.capabilities)).toBe(true);
   });
 
+  test("the snapshot carries the Codex driver's capabilities", () => {
+    const projected = snapshotAgentAccount(account("codex"));
+
+    expect(projected.capabilities).toEqual(codexDriver.capabilities);
+    expect(Schema.is(SnapshotAgentAccount)(projected)).toBe(true);
+  });
+
   test("an account without a driver keeps no capabilities", () => {
-    expect(snapshotAgentAccount(account("codex"))).toEqual(account("codex"));
+    expect(snapshotAgentAccount(account("amp"))).toEqual(account("amp"));
   });
 
   test("Claude models announce their own effort levels and fast mode", () => {
@@ -105,5 +115,12 @@ describe("engine capabilities", () => {
         { effort: null, fastMode: false, planMode: true, approvalMode: "auto" },
       )?.option,
     ).toBe("planMode");
+  });
+
+  test("a missing approval mode means auto without approvals and ask with them", () => {
+    expect(effectiveApprovalMode(piDriver, undefined)).toBe("auto");
+    expect(effectiveApprovalMode(claudeCodeDriver, undefined)).toBe("ask");
+    expect(effectiveApprovalMode(piDriver, "ask")).toBe("ask");
+    expect(effectiveApprovalMode(claudeCodeDriver, "auto")).toBe("auto");
   });
 });
