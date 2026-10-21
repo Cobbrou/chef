@@ -757,7 +757,10 @@ export class ConversationManager {
         const effort =
           run.thread.effort ?? (run.thread.model === null ? agent.defaultEffort : null);
 
-        const approve = this.approvals.permission(run, approvalScope);
+        const approve = this.approvals.permission(run, {
+          scope: approvalScope,
+          protectedDirectories,
+        });
 
         const projection = makeEventProjector({
           messageId,
@@ -901,7 +904,11 @@ export class ConversationManager {
     parent.controller.signal.addEventListener("abort", stop, { once: true });
     signal?.addEventListener("abort", stop, { once: true });
     const messageId = randomUUID();
-    const approve = this.approvals.permission(child, launch.approvalScope);
+    const approve = this.approvals.permission(child, {
+      scope: launch.approvalScope,
+      protectedDirectories: launch.protectedDirectories,
+    });
+
     const projector = makeEventProjector({
       messageId,
       phase: "delegation",

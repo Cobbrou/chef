@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 
 import type { Database } from "@chef/database";
 import type { ApprovalQuestion, Thread } from "@chef/domain";
@@ -6,6 +7,7 @@ import { Effect } from "effect";
 
 import type { AgentApprovalDecision, AgentRequest } from "../agents";
 import {
+  inside,
   rememberableApproval,
   type ApprovalScope,
   type RememberableApproval,
@@ -31,6 +33,11 @@ export interface ApprovalRun<Run> {
   ended: boolean;
 }
 
+export interface ApprovalPolicy {
+  readonly scope: ApprovalScope;
+  readonly protectedDirectories: readonly string[];
+}
+
 export interface ApprovalHost<Run> {
   readonly database: Pick<Database, "approvalRules" | "addApprovalRule" | "setThreadPlanMode">;
   run(threadId: string): Run | undefined;
@@ -41,9 +48,17 @@ export interface ApprovalHost<Run> {
 export class ApprovalBroker<Run extends ApprovalRun<Run>> {
   constructor(private readonly host: ApprovalHost<Run>) {}
 
-  permission(run: Run, scope?: ApprovalScope): AgentRequest["onApproval"] {
+  permission(
+    run: Run,
+    { scope, protectedDirectories }: ApprovalPolicy,
+  ): AgentRequest["onApproval"] {
     return async ({ toolName, input, signal, callId, questions, plan, action }) => {
-      const remembered = scope && action ? await rememberableApproval(scope, action) : null;
+      const target = action?.kind === "file-edit" ? resolve(scope.cwd, action.path) : null;
+      const guarded =
+        target !== null &&
+        protectedDirectories.some((directory) => inside(resolve(directory), target));
+
+      const remembered = action && !guarded ? await rememberableApproval(scope, action) : null;
       const allowed =
         remembered !== null &&
         (await this.host.database.approvalRules(remembered.repositoryId)).some(
@@ -54,7 +69,13 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
 
       // SAFETY: auto mode approves actions, never the user's own decisions: questions and plans always ask.
-      if (!questions && plan === undefined && (run.parent ?? run).thread.approvalMode === "auto")
+      // SAFETY: a path inside a protected checkout always asks, even in auto mode or under a remembered rule.
+      if (
+        !guarded &&
+        !questions &&
+        plan === undefined &&
+        (run.parent ?? run).thread.approvalMode === "auto"
+      )
         return { decision: "allow" };
 
       if (allowed) return { decision: "allow" };

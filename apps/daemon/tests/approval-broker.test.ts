@@ -9,8 +9,11 @@ import path from "node:path";
 import { type ApprovalRule, defaultThreadLayout, type Thread } from "@chef/domain";
 
 import type { AgentApprovalRequest } from "../src/agents";
-import type { ApprovalScope } from "../src/approval-rules";
-import { ApprovalBroker, type ApprovalRun } from "../src/conversations/ApprovalBroker";
+import {
+  ApprovalBroker,
+  type ApprovalPolicy,
+  type ApprovalRun,
+} from "../src/conversations/ApprovalBroker";
 import type { EventBody } from "../src/conversations/EventProjector";
 
 interface TestRun extends ApprovalRun<TestRun> {
@@ -94,11 +97,18 @@ function harness(approvalMode: Thread["approvalMode"]) {
   return { root, broker, rules, emitted, requested };
 }
 
-function scope(): ApprovalScope {
+function policy(protectedDirectories: readonly string[] = []): ApprovalPolicy {
   return {
-    cwd: workspace,
-    workspaces: [{ repositoryId: "repo", repositoryName: "Repo", workspacePath: workspace }],
+    scope: {
+      cwd: workspace,
+      workspaces: [{ repositoryId: "repo", repositoryName: "Repo", workspacePath: workspace }],
+    },
+    protectedDirectories,
   };
+}
+
+function edit(file: string): AgentApprovalRequest {
+  return request({ toolName: "Edit", input: file, action: { kind: "file-edit", path: file } });
 }
 
 function request(overrides: Partial<AgentApprovalRequest> = {}): AgentApprovalRequest {
@@ -113,7 +123,7 @@ function request(overrides: Partial<AgentApprovalRequest> = {}): AgentApprovalRe
 
 test("auto mode allows actions without asking", async () => {
   const { root, broker, emitted } = harness("auto");
-  const approve = broker.permission(root, scope());
+  const approve = broker.permission(root, policy());
 
   expect(await approve(request())).toEqual({ decision: "allow" });
   expect(
@@ -130,7 +140,7 @@ test("auto mode allows actions without asking", async () => {
 
 test("auto mode still asks for questions and plans", async () => {
   const { root, broker, requested } = harness("auto");
-  const approve = broker.permission(root, scope());
+  const approve = broker.permission(root, policy());
   const question = { question: "Which?", header: "Pick", options: [], multiSelect: false };
 
   const asked = approve(request({ toolName: "AskUserQuestion", questions: [question] }));
@@ -149,7 +159,7 @@ test("auto mode still asks for questions and plans", async () => {
 
 test("respond resolves the pending approval and remembers an always allow", async () => {
   const { root, broker, rules, emitted, requested } = harness("ask");
-  const approve = broker.permission(root, scope());
+  const approve = broker.permission(root, policy());
 
   const first = approve(request());
   const [approvalId] = await requested();
@@ -170,7 +180,7 @@ test("respond resolves the pending approval and remembers an always allow", asyn
 
 test("an aborted run denies its pending approval", async () => {
   const { root, broker, requested } = harness("ask");
-  const pending = broker.permission(root, scope())(request());
+  const pending = broker.permission(root, policy())(request());
 
   await requested();
   root.controller.abort();
@@ -181,8 +191,64 @@ test("an aborted run denies its pending approval", async () => {
     interrupt: true,
   });
 
-  expect(await broker.permission(root, scope())(request())).toMatchObject({
+  expect(await broker.permission(root, policy())(request())).toMatchObject({
     decision: "deny",
     interrupt: true,
   });
+});
+
+test("auto mode asks before touching a protected checkout", async () => {
+  const { root, broker, emitted, requested } = harness("auto");
+  const checkout = path.join(directory, "checkout");
+  const approve = broker.permission(root, policy([`${checkout}/./`]));
+
+  expect(await approve(edit(path.join(directory, "checkout-other", "a.ts")))).toEqual({
+    decision: "allow",
+  });
+
+  expect(await approve(request())).toEqual({ decision: "allow" });
+  expect(emitted).toEqual([]);
+
+  const direct = approve(edit(path.join(checkout, "a.ts")));
+  const relative = approve(edit("../checkout-other/../checkout/b.ts"));
+  const itself = approve(edit(checkout));
+  const ids = await requested(3);
+
+  expect(emitted).toContainEqual(
+    expect.objectContaining({ type: "approval-requested", alwaysAllow: undefined }),
+  );
+
+  for (const id of ids) await broker.respond(root.thread.id, id, "deny");
+
+  expect((await direct).decision).toBe("deny");
+  expect((await relative).decision).toBe("deny");
+  expect((await itself).decision).toBe("deny");
+});
+
+test("a remembered rule allows edits outside protected directories but not inside", async () => {
+  const { root, broker, rules, emitted, requested } = harness("ask");
+  const vendored = path.join(workspace, "vendor");
+  await mkdir(vendored);
+  rules.set("repo", [{ kind: "file-edit" }]);
+  const approve = broker.permission(root, policy([vendored]));
+
+  expect(await approve(edit(path.join(workspace, "a.ts")))).toEqual({ decision: "allow" });
+  expect(await approve(edit(path.join(workspace, "vendor-other", "a.ts")))).toEqual({
+    decision: "allow",
+  });
+
+  expect(emitted).toEqual([]);
+
+  const pending = approve(edit(path.join(vendored, "a.ts")));
+  const [approvalId] = await requested();
+
+  expect(emitted[0]).toMatchObject({ type: "approval-requested", alwaysAllow: undefined });
+
+  await expect(
+    broker.respond(root.thread.id, approvalId!, "allow", undefined, "always"),
+  ).rejects.toThrow("Chef can't remember this request");
+
+  await broker.respond(root.thread.id, approvalId!, "allow");
+
+  expect((await pending).decision).toBe("allow");
 });
