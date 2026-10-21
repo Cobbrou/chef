@@ -152,6 +152,12 @@ describe("ACP engine", () => {
     expect(EngineRegistry.driver("opencode-acp").displayName).toBe("OpenCode (ACP fallback)");
   });
 
+  test("routes omp and opencode-acp accounts to the ACP drivers and leaves native OpenCode unmapped", () => {
+    expect(EngineRegistry.find("omp")).toBe(ompDriver);
+    expect(EngineRegistry.find("opencode-acp")).toBe(EngineRegistry.driver("opencode-acp"));
+    expect(EngineRegistry.find("opencode")).toBeNull();
+  });
+
   test("streams reasoning, text, a tool call and usage, then completes the turn", async () => {
     const { events, exit, resumeToken } = await run([
       { update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Hmm." } } },

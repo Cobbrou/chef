@@ -173,7 +173,8 @@ export function runEngineTurn<A, E>(
           resume: Option.fromNullishOr(request.resume).pipe(
             Option.map((value) => ({ engine: driver.kind, value, cwd: request.cwd })),
           ),
-          delegate: request.delegate,
+          // SAFETY: Chef's delegate tool is an injected MCP tool; an engine that can't inject one runs without delegation.
+          delegate: driver.capabilities.tools.mcpInjection ? request.delegate : undefined,
           systemPrompt: request.systemPrompt,
           tools: request.tools,
           schema: request.schema,
