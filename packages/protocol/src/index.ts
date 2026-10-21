@@ -467,7 +467,46 @@ export const SkillCommand = Schema.Union([
 
 export type SkillCommand = typeof SkillCommand.Type;
 
+// Major version only: bump it for breaking changes. Additive features are announced through
+// `capabilities`, never inferred from a version.
+export const protocolVersion = 1;
+
+export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
+
+export type CommandScope = typeof CommandScope.Type;
+
+export const ClientKind = Schema.Literals(["desktop", "mobile", "cli"]);
+
+export type ClientKind = typeof ClientKind.Type;
+
+export const HelloCommand = Schema.Struct({
+  type: Schema.Literal("hello"),
+  protocolVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  client: Schema.Struct({
+    kind: ClientKind,
+    version: Schema.String.check(Schema.isMaxLength(64)),
+  }),
+});
+
+export type HelloCommand = typeof HelloCommand.Type;
+
+export const EnvironmentMachine = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  platform: Schema.String,
+});
+
+export type EnvironmentMachine = typeof EnvironmentMachine.Type;
+
+export const Capabilities = Schema.Record(
+  Schema.String,
+  Schema.Union([Schema.Boolean, Schema.Number]),
+);
+
+export type Capabilities = typeof Capabilities.Type;
+
 export const Command = Schema.Union([
+  HelloCommand,
   SnapshotCommand,
   SkillCommand,
   CreateProjectCommand,
@@ -590,7 +629,22 @@ export const RequestField = Schema.Literals([
 
 export type RequestField = typeof RequestField.Type;
 
+export const HelloReply = Schema.Struct({
+  id: Schema.String,
+  type: Schema.Literal("hello"),
+  protocolVersion: Schema.Int,
+  daemonVersion: Schema.String,
+  environmentId: Schema.String,
+  machine: EnvironmentMachine,
+  capabilities: Capabilities,
+  managed: Schema.Boolean,
+  scopes: Schema.Array(CommandScope),
+});
+
+export type HelloReply = typeof HelloReply.Type;
+
 export const Response = Schema.Union([
+  HelloReply,
   Schema.Struct({ id: Schema.String, type: Schema.Literal("snapshot"), snapshot: Snapshot }),
   Schema.Struct({
     id: Schema.String,
@@ -790,3 +844,11 @@ export type Reply = Exclude<
 export const decodeRequest = Schema.decodeUnknownSync(Request);
 export const decodeResponse = Schema.decodeUnknownSync(Response);
 export const decodeCommand = Schema.decodeUnknownSync(Command);
+
+// Every major keeps `{ type: "hello", protocolVersion }` decodable so a client can refuse a
+// daemon whose full hello reply it no longer understands.
+export const decodeHelloVersion = Schema.decodeUnknownOption(
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("hello"), protocolVersion: Schema.Int }),
+);
+
+export const compatibleProtocol = (version: number): boolean => version === protocolVersion;
