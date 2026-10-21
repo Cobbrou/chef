@@ -9,6 +9,7 @@ import { projectFolderName, remoteKey, type ThreadWorkspace } from "@chef/domain
 import {
   compatibleProtocol,
   decodeRequest,
+  type Push,
   requestPayloadLimit,
   Response,
   type Snapshot,
@@ -37,7 +38,13 @@ import {
   threadPullRequests,
   updatePullRequest,
 } from "./pull-requests";
-import { commandAllowed, type ConnectionAccess, RemoteGate, remoteListenerConfig } from "./remote";
+import {
+  commandAllowed,
+  type ConnectionAccess,
+  pushAllowed,
+  RemoteGate,
+  remoteListenerConfig,
+} from "./remote";
 import { PromptRephraser } from "./rephrase";
 import {
   createSkill,
@@ -271,11 +278,14 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         ? `~${projectsDir.slice(home.length)}`
         : projectsDir;
 
-    const broadcast = (response: Response) => {
-      const message = JSON.stringify(Schema.encodeSync(Response)(response));
+    const broadcast = (push: Push) => {
+      const message = JSON.stringify(Schema.encodeSync(Response)(push));
 
       for (const client of sockets.clients) {
+        const connection = access.get(client);
+
         if (client.readyState !== client.OPEN) continue;
+        if (!connection || !pushAllowed(connection, push)) continue;
         if (client.bufferedAmount > 8 * 1024 * 1024) client.terminate();
         else client.send(message);
       }

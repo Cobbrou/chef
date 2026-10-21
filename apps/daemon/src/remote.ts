@@ -7,6 +7,8 @@ import {
   type ClientKind,
   type Command,
   commandScopes,
+  type Push,
+  pushScopes,
 } from "@chef/protocol";
 import { Option, Schema } from "effect";
 
@@ -192,6 +194,16 @@ export class RemoteGate {
   }
 }
 
+function granted(access: ConnectionAccess, scope: CommandScope): boolean {
+  return access.scopes.includes("admin") || access.scopes.includes(scope);
+}
+
 export function commandAllowed(access: ConnectionAccess, command: Command): boolean {
-  return access.scopes.includes("admin") || access.scopes.includes(commandScopes[command.type]);
+  return granted(access, commandScopes[command.type]);
+}
+
+export function pushAllowed(access: ConnectionAccess, push: Push): boolean {
+  if (access.transport === "tcp" && access.client === null) return false;
+
+  return granted(access, pushScopes[push.type]);
 }
