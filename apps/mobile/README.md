@@ -74,10 +74,12 @@ Les liens `chef://` ne s'ouvrent pas depuis Expo Go (schéma `exp://`) : il faut
 
 ### Codes, secrets et tokens
 
-Un code court ou un secret `cps_…` passe par `@chef/client-runtime/pairing` : `previewPairing`
-affiche la machine, l'adresse, le réseau et les scopes sans consommer le code, puis
-`pairWithSecret` l'échange contre un token d'appareil (`cdt_…`) en envoyant le nom choisi
-(« Shown there as ») et la plateforme du téléphone. Un code expiré, déjà utilisé, inconnu ou
+Un code court ou un secret `cps_…` ouvre une seule session `openPairing` de
+`@chef/client-runtime/pairing` dès le scan ou la saisie : son aperçu affiche la machine,
+l'adresse, le réseau et les scopes sans consommer le code, puis « Pair this phone » appelle
+`pair()` sur la même connexion pour obtenir un token d'appareil (`cdt_…`) en envoyant le nom
+choisi (« Shown there as ») et la plateforme du téléphone. Retour, Cancel ou sortie de l'écran
+ferment la session ; une session qui s'ouvre trop tard est fermée et ignorée. Un code expiré, déjà utilisé, inconnu ou
 annulé donne le même écran « This code no longer works ». Sur Environments, un appareil révoqué
 depuis le Mac affiche « Access revoked », distinct de « Token refused » (token inconnu du daemon).
 
