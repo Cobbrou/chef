@@ -44,6 +44,7 @@ export function makeOpenCodeDriver(options: OpenCodeDriverOptions = {}): EngineD
     openSession: (input) => openOpenCodeSession(servers, timing, input),
     generate: generateWithOpenCode(servers, timing),
     accounts: makeOpenCodeAccounts(servers),
+    stop: servers.stopAll,
   };
 }
 

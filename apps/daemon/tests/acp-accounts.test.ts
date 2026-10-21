@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("an OMP account is added once, reports agent-managed status and runs and resumes a conversation over ACP", async () => {
+test("an OMP account is added once, reports its own models and runs and resumes a conversation on a chosen model over ACP", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
@@ -31,6 +31,8 @@ test("an OMP account is added once, reports agent-managed status and runs and re
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(

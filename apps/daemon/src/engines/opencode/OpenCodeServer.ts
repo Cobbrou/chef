@@ -104,13 +104,38 @@ const orphanGuard = (pid: number | undefined) =>
     (stop) => Effect.sync(() => process.off("exit", stop)),
   );
 
+// SAFETY: a SIGKILLed daemon runs no exit handler, but the kernel still closes its end of the wrapper's stdin; the watcher reads that EOF and takes the server's process group down. A plain sh pipe works the same on Linux and macOS, where prctl(PR_SET_PDEATHSIG) doesn't exist.
+// SAFETY: the watcher uses only sh builtins (read, kill, wait), so a PATH without coreutils (a minimal service PATH, the e2e harness) doesn't make it see EOF at once and take the server down.
+const parentWatch = [
+  "exec 3<&0 </dev/null",
+  '"$@" 3<&- &',
+  "child=$!",
+  "{ while IFS= read -r _ <&3; do :; done; kill -TERM 0; } >/dev/null 2>&1 &",
+  'wait "$child"',
+  "status=$?",
+  "trap '' TERM",
+  "kill -TERM 0",
+  'exit "$status"',
+].join("\n");
+
+const launch = (executable: string, args: readonly string[]) =>
+  process.platform === "win32"
+    ? { command: executable, args }
+    : { command: "/bin/sh", args: ["-c", parentWatch, "opencode-serve", executable, ...args] };
+
 const startServer = (timing: OpenCodeServerTiming) => (input: OpenCodeServerInput) =>
   Effect.gen(function* () {
     const password = randomBytes(32).toString("base64url");
     const group = yield* makeEngineProcessGroup;
     const engine = group.spawn({
-      command: input.executable,
-      args: ["serve", "--hostname", "127.0.0.1", "--port", "0", ...input.launchArguments],
+      ...launch(input.executable, [
+        "serve",
+        "--hostname",
+        "127.0.0.1",
+        "--port",
+        "0",
+        ...input.launchArguments,
+      ]),
       environment: {
         ...input.environment,
         OPENCODE_SERVER_USERNAME: username,
@@ -120,7 +145,7 @@ const startServer = (timing: OpenCodeServerTiming) => (input: OpenCodeServerInpu
       noColor: true,
     });
 
-    engine.child.stdin.end();
+    if (process.platform === "win32") engine.child.stdin.end();
     yield* orphanGuard(engine.child.pid);
 
     const url = yield* listening(engine).pipe(

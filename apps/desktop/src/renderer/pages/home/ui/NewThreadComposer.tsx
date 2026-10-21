@@ -494,7 +494,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           {selectedStatus?.authKind === "api-key" && (
             <p className="text-sm text-muted-foreground">API billing applies to this account.</p>
           )}
-          {selectedStatus?.authKind === "unknown" && (
+          {selectedStatus?.authentication === "ready" && selectedStatus.authKind === "unknown" && (
             <p className="text-sm text-muted-foreground">Billing is unverified for this account.</p>
           )}
         </div>

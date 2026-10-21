@@ -80,6 +80,8 @@ test("the Claude adapter persists the golden ConversationEvents for recorded SDK
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(
