@@ -20,7 +20,7 @@ export type TranscriptItem =
       readonly id: string;
       readonly toolName: string;
       readonly input: string;
-      readonly decision: "allow" | "deny" | null;
+      readonly decision: "allow" | "deny" | "withdrawn" | null;
     }
   | {
       readonly kind: "status";

@@ -18,6 +18,8 @@ const externals = [
   "node-pty",
   "--external",
   "@anthropic-ai/claude-agent-sdk",
+  "--external",
+  "@napi-rs/keyring",
 ];
 
 export function runNodeDaemonFixture(fixture: string): Promise<void> {

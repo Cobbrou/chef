@@ -1,5 +1,3 @@
-import { IconClaudeai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClaudeai";
-import { IconOpenaiCodex } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenaiCodex";
 import { Button } from "@chef/ui/components/button";
 import {
   ModelPicker,
@@ -19,7 +17,9 @@ import {
 } from "../../../entities/agent-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
-import { harnessName, providerState, type ModelChoice } from "../model/selection";
+import { HarnessIcon } from "../../../shared/ui/harness-icon";
+import { harnessName, providerState } from "../model/provider-state";
+import type { ModelChoice } from "../model/selection";
 
 export function ModelSelector({
   value,
@@ -80,12 +80,7 @@ export function ModelSelector({
       name: accounts.some((other) => other.id !== account.id && other.name === account.name)
         ? `${account.name} · ${harnessName(account)}`
         : account.name,
-      icon:
-        account.harnessId === "claude" ? (
-          <IconClaudeai />
-        ) : account.harnessId === "codex" ? (
-          <IconOpenaiCodex />
-        ) : null,
+      icon: <HarnessIcon harnessId={account.harnessId} />,
       ...states.get(account.id),
       defaultModel: fallback?.id
         ? {

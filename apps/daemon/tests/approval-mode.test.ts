@@ -31,6 +31,8 @@ test("auto approval mode allows actions without asking while questions and ask m
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(

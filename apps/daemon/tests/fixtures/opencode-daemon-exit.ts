@@ -18,4 +18,8 @@ await Effect.runPromise(
   ),
 );
 
-process.exit(0);
+// SAFETY: "hang" keeps this daemon stand-in alive with the server idle so the test can SIGKILL it, skipping every exit handler.
+if (process.argv[3] === "hang") {
+  console.log("ready");
+  setInterval(() => undefined, 60_000);
+} else process.exit(0);
