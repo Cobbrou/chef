@@ -467,8 +467,6 @@ export const SkillCommand = Schema.Union([
 
 export type SkillCommand = typeof SkillCommand.Type;
 
-// Major version only: bump it for breaking changes. Additive features are announced through
-// `capabilities`, never inferred from a version.
 export const protocolVersion = 1;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
@@ -732,6 +730,8 @@ export const HelloReply = Schema.Struct({
 
 export type HelloReply = typeof HelloReply.Type;
 
+export type DaemonEnvironment = Omit<HelloReply, "id" | "type">;
+
 export const Response = Schema.Union([
   HelloReply,
   Schema.Struct({ id: Schema.String, type: Schema.Literal("snapshot"), snapshot: Snapshot }),
@@ -934,8 +934,6 @@ export const decodeRequest = Schema.decodeUnknownSync(Request);
 export const decodeResponse = Schema.decodeUnknownSync(Response);
 export const decodeCommand = Schema.decodeUnknownSync(Command);
 
-// Every major keeps `{ type: "hello", protocolVersion }` decodable so a client can refuse a
-// daemon whose full hello reply it no longer understands.
 export const decodeHelloVersion = Schema.decodeUnknownOption(
   Schema.Struct({ id: Schema.String, type: Schema.Literal("hello"), protocolVersion: Schema.Int }),
 );
