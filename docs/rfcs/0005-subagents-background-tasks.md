@@ -282,85 +282,104 @@ Commandes de protocole (ajoutées aux commandes du Thread) :
 
 ---
 
-## 6. UI : wireframes basse fidélité et brief pour Atelier
+## 6. UI : maquettes
 
-> Ce sont des **wireframes de structure**, pas des maquettes. Le design visuel (hiérarchie, couleurs, iconographie, animation) revient à l'agent designer **Atelier**, à partir de la liste du §6.8.
+> Maquettes haute fidélité, dans le thème sombre du desktop (tokens `.dark` de `packages/ui`, Outfit, Central Icons comme dans `apps/desktop`, lignes d'activité d'agentui) et, pour le téléphone, dans le cadre des maquettes de la RFC 0003 (Lucide). Le desktop est rendu dans une fenêtre de 1440 px, en @2x. Source unique : [`assets/0005-subagents/mockups.html`](assets/0005-subagents/mockups.html). Planche d'ensemble : [`overview.png`](assets/0005-subagents/overview.png). Les lettres renvoient à la liste du §6.8.
 
-### 6.1 Thread : bandeau « travail en cours » au-dessus du composer
+### 6.1 Thread : tâches en cours et sous-agent ouvert
 
-```
-┌ Thread : refacto auth ──────────────────────────────────────────┐
-│ … transcript …                                                  │
-│                                                                 │
-│ ┌ En cours (3) ──────────────────────────── [Tout arrêter] [^] ┐│
-│ │ ◐ Explore  « cartographier les routes »   1m12 · 18k tok  [■]││
-│ │ ◐ shell    npm run dev                    12m · fond      [■]││
-│ │ ✓ delegate « tests e2e » (Codex)          fini · 41k tok     ││
-│ └──────────────────────────────────────────────────────────────┘│
-│ ┌──────────────────────────────────────────────────────────────┐│
-│ │ Écrire un message…                         [Arrêter le tour] ││
-│ └──────────────────────────────────────────────────────────────┘│
-└─────────────────────────────────────────────────────────────────┘
-```
+![Thread « Refactor auth middleware » : transcript avec les lignes d'outil lanceuses, bandeau In progress au-dessus du composer, sous-agent Explore dans le panneau de droite](assets/0005-subagents/thread-tasks.png)
 
-### 6.2 Ligne d'outil qui lance une tâche (dans le transcript)
+- **A, bandeau « In progress »** : il remplace `RunningSubagents` au même endroit, au-dessus du composer. L'en-tête porte le nombre de tâches, les totaux (tokens, coût) et « Stop all ». Il liste toutes les tâches du Run, délégations Chef et Reviewer compris.
+- **C, lignes d'outil lanceuses** : ce sont les lignes d'activité existantes (agentui), avec un badge « Background », la durée et, à droite, uniquement les contrôles que `controls` autorise (Open, Output, Stop, Background).
+- **F, sous-thread** : « Open » ouvre la tâche comme un pane du workbench, à côté de Chat. Le pane contient le fil d'Ariane, le statut, l'usage, le modèle, le prompt, puis le transcript enfant en direct.
 
-```
-▸ Bash  npm test -- --watch          ◐ en fond · 3m   [Sortie] [■]
-▸ Task  Explore « routes API »       ◐ 2 outils · 9k  [Ouvrir] [■]
-▸ Bash  pnpm build                   ◐ 45s            [→ fond]
-```
+### 6.2 Bandeau et ligne de tâche (A, B)
 
-### 6.3 Run en attente (tour fini, travail de fond en cours)
+![Six états du bandeau : vide, une tâche, replié, beaucoup de tâches, uniquement des tâches finies, Stop all en cours](assets/0005-subagents/tray-states.png)
 
-```
- Claude : J'ai lancé le build en fond, je reviens vers toi quand il est fini.
- ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
- ⏳ En attente de 1 tâche de fond (pnpm build, 2m)        [Tout arrêter]
-```
+![Ligne de tâche : sept statuts à gauche, types, origines et moteurs à droite](assets/0005-subagents/task-states.png)
 
-### 6.4 Tour de réveil
+- **Bandeau** :
+  - au plus 4 lignes (les tâches en cours d'abord), puis « 3 more » ;
+  - replié, il tient sur une ligne et garde « Stop all » ;
+  - s'il ne reste que des tâches réussies, il se replie après 10 s et disparaît au message suivant ;
+  - après un échec, il reste affiché jusqu'à « Clear ».
+- **Ligne de tâche** :
+  - le spinner n'apparaît que pendant l'exécution ;
+  - l'état final est écrit en toutes lettres, et la couleur ne marque que `completed` (vert), `failed` (rouge) et `lost` (ambre) ;
+  - un contrôle absent n'est pas affiché, même grisé (OMP, Codex sans stop unitaire, Pi et ACP qui n'ont pas de tâches) ;
+  - « ≈ » préfixe un coût estimé ;
+  - une tâche enfant (repro du Reviewer, sous-agent de sous-agent) est indentée sous son parent.
 
-```
- ┄┄┄┄┄┄┄ ↻ Reprise : « pnpm build » terminé (✓, 3m40) ┄┄┄┄┄┄┄
- Claude : Le build est passé. 2 warnings sur…
-```
+### 6.3 Thread en attente
 
-### 6.5 Sous-thread d'un sous-agent (panneau latéral ou plein écran)
+![Thread en attente : indicateur de fin de transcript, puce dans l'en-tête du Thread, composer actif, sortie du build ouverte, toast d'échec venu d'un autre Thread](assets/0005-subagents/thread-waiting.png)
 
-```
-┌ ← Thread  /  Explore « routes API » ───────── ◐ 2m · 22k tok [■]┐
-│ Prompt : Cartographie les routes de apps/daemon/src/http…       │
-│ ▸ Grep  "router\." …                                            │
-│ ▸ Read  apps/daemon/src/http/routes.ts                          │
-│ Résumé (à la fin) : 14 routes, 3 sans auth…                     │
-└─────────────────────────────────────────────────────────────────┘
-```
+**D** apparaît à deux endroits : une ligne en fin de transcript (« Waiting on 1 background task · bun run build · 2m 10s ») et une puce dans l'en-tête du Thread. Le composer reste actif. Le badge **I** du Thread dans la sidebar passe au sablier.
 
-### 6.6 Sortie d'un shell de fond
+### 6.4 États du Run (C, D, E)
 
-```
-┌ npm run dev  ·  ◐ 12m  ·  fond ─────────────── [Rafraîchir] [■] ┐
-│ … (8 derniers Kio)                                              │
-│ ready - started server on 0.0.0.0:3000                          │
-└─────────────────────────────────────────────────────────────────┘
-```
+![Six états du Run dans le pane Chat : running, waiting, tour de réveil, completed après réveil, interrupted avec tâches perdues, message en file d'attente](assets/0005-subagents/run-states.png)
 
-### 6.7 Approbation venue d'un sous-agent, et mobile
+- Les deux stops sont séparés : le bouton rond du composer est **« Stop turn »** (`interrupt`), et une infobulle précise que les tâches de fond continuent. **« Stop all »** est dans le bandeau.
+- **E** est un séparateur, pas un message utilisateur. Il indique la tâche déclencheuse, son issue et sa durée.
+- `interrupted` affiche dans le Thread la liste des tâches perdues, avec un « Relaunch » par tâche.
+- Avant l'étape 5 de la RFC 0002, un message envoyé pendant `waiting` passe en file d'attente, et l'UI le dit.
 
-```
-┌ Approbation · demandée par Explore « routes API » ──────────────┐
-│ Bash : curl localhost:3000/health          [Refuser] [Autoriser]│
-└─────────────────────────────────────────────────────────────────┘
+### 6.5 Panneau latéral : sous-agent et sortie shell (F, G)
 
- Mobile (liste des Threads)        Mobile (Thread)
- ┌───────────────────────────┐     ┌───────────────────────────┐
- │ refacto auth   ⏳ 2 fond  │     │ ⏳ 2 tâches de fond   [v] │
- │ fix login      ✓          │     │ … transcript …            │
- └───────────────────────────┘     └───────────────────────────┘
-```
+![Panneau latéral : sous-agent de fond avec ses tâches, sous-agent imbriqué à la profondeur 2, sous-agent terminé sans transcript, sortie d'un shell en cours, sortie d'un shell en échec, sous-agent Codex sans stop](assets/0005-subagents/side-panes.png)
 
-### 6.8 Liste pour Atelier : écrans, états et données
+- **Profondeur 2** : un fil d'Ariane (Thread › general-purpose › Explore). Le prompt indique quel agent l'a écrit.
+- **Sans transcript conservé** (réglage par défaut) : le panneau garde le prompt, le résumé (`outcome`) et l'usage, et une ligne explique pourquoi le transcript n'est plus là.
+- **G** :
+  - c'est un instantané des 8 KiB de fin, lu à l'ouverture et sur « Refresh », jamais en flux (NG4) ;
+  - on affiche l'âge de la lecture, et un avis de troncature quand la sortie dépasse 8 KiB ;
+  - un shell terminé n'a ni Refresh, ni Stop.
+
+### 6.6 Approbation attribuée, quota et plafond (H, K)
+
+![Approbation demandée par le sous-agent Explore, approbation d'une 5e tâche de fond, garde quota au-dessus du composer, tour exécuté sous la garde](assets/0005-subagents/approvals-limits.png)
+
+- **H** : la carte `ApprovalRequest` existante gagne une première ligne, « Requested by Explore · Map the API routes », avec un lien « Open » vers F. La ligne du bandeau passe à « Waiting for your approval », dans la couleur déjà utilisée pour les approbations dans la sidebar.
+- **K**, deux cas :
+  - **Plafond** : la 5ᵉ tâche est une approbation (« Launch » / « Deny »), sans « Always allow ».
+  - **Garde quota** : une ligne s'affiche au-dessus du composer avant l'envoi, puis une note sur le tour concerné, dans le transcript.
+
+### 6.7 Badges, activité et réglages (I, J, L)
+
+![Badges de Thread dans la sidebar et toasts du desktop](assets/0005-subagents/activity-desktop.png)
+
+![Settings > Agents : section Sub-agents and background tasks](assets/0005-subagents/settings-tasks.png)
+
+- **I** : un seul glyphe par Thread, à l'endroit où la sidebar affiche déjà le spinner et les points d'approbation et de non-lu. Ordre de priorité : approbation, puis échec ou perte, puis attente avec le nombre de tâches de fond, puis exécution. L'attente devient ambre après le rappel de 30 min.
+- **J** sur desktop :
+  - des toasts pour les échecs (regroupés sur 10 s) et les tâches perdues (« Relaunch all ») ;
+  - la fin d'un Run, seulement si la fenêtre est inactive.
+- **L** : une section en tête de Settings > Agents, avec les valeurs par défaut de l'environnement :
+  - sous-agents natifs ;
+  - plafond de tâches de fond ;
+  - conservation des transcripts ;
+  - seuil de la garde quota ;
+  - rappels, et leur envoi sur le téléphone.
+
+  Chaque profil d'agent (RFC 0004) peut les surcharger.
+
+**Mobile (RFC 0003)**
+
+| Threads                                                                                                                    | Thread en attente                                                                     | Tâches                                                                               | Sous-agent                                                                | Notifications                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| ![Liste des Threads : approbation de sous-agent, tâches perdues, attente, échec](assets/0005-subagents/mobile-threads.png) | ![Thread en attente avec le bandeau compact](assets/0005-subagents/mobile-thread.png) | ![Feuille des tâches en cours avec Stop all](assets/0005-subagents/mobile-tasks.png) | ![Écran du sous-agent Explore](assets/0005-subagents/mobile-subagent.png) | ![Notifications ntfy : approbation de sous-agent, échec, fin de Run](assets/0005-subagents/mobile-notifications.png) |
+
+- La liste des Threads de la RFC 0003 sert de flux d'activité (**J**) :
+  - l'approbation d'un sous-agent et les tâches perdues (« Relaunch ») vont dans « Needs you » ;
+  - un Run en attente va dans « Running », avec un sablier ;
+  - un échec de tâche va dans « Finished while you were away ».
+- Dans un Thread, le bandeau compact remplace l'indicateur D. Un tap ouvre une feuille avec les lignes de tâche et « Stop all ».
+- Il y a trois notifications ntfy : l'approbation de sous-agent (nommé), l'échec de tâche et la fin de Run (une seule par Run).
+
+### 6.8 Brief : écrans, états et données
 
 **Éléments**
 
