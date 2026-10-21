@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { claudeCodeDriver } from "./claude/ClaudeCodeDriver";
 import { codexDriver } from "./codex/CodexDriver";
 import { EngineUnavailable, type EngineDriver, type EngineKind } from "./Engine";
+import { harnessName } from "./EngineDetect";
 
 const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
   claude: "claude-code",
@@ -41,4 +42,7 @@ export const EngineRegistry = {
   },
 
   find: driverOf,
+
+  displayName: (harnessId: HarnessId): string =>
+    driverOf(harnessId)?.displayName ?? harnessName(harnessId),
 };

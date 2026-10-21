@@ -32,7 +32,7 @@ const missingProfileMessage =
 const additionalAccountsMessage = "Additional accounts currently support Claude Code only.";
 
 const duplicateNameMessage = (harnessId: AgentAccount["harnessId"]) =>
-  `An account with this name already exists for ${EngineRegistry.find(harnessId)?.displayName ?? harnessName(harnessId)}.`;
+  `An account with this name already exists for ${EngineRegistry.displayName(harnessId)}.`;
 
 export class AgentAccountError extends Error {
   readonly field = "account";

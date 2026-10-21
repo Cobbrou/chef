@@ -13,6 +13,7 @@ import {
   type RememberableApproval,
 } from "../approval-rules";
 import { ConversationError } from "../conversations";
+import { EngineRegistry } from "../engines/EngineRegistry";
 import { attempt, runPromise } from "../errors";
 import type { EventBody } from "./EventProjector";
 
@@ -91,6 +92,10 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       };
 
       run.approvals.set(approvalId, approval);
+      const engine = run.thread.harnessId
+        ? EngineRegistry.displayName(run.thread.harnessId)
+        : "The agent";
+
       const abort = () =>
         pending.resolve({
           decision: "deny",
@@ -119,8 +124,8 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
               status: "awaiting-approval",
               message:
                 plan === undefined
-                  ? "Claude Code needs your decision before continuing."
-                  : "Claude Code finished planning. Review the plan before it continues.",
+                  ? `${engine} needs your decision before continuing.`
+                  : `${engine} finished planning. Review the plan before it continues.`,
             },
           ]);
 
