@@ -347,6 +347,7 @@ async function usage({
 
 export const codexAccounts: EngineAccounts = {
   supportsProfiles: true,
+  profileSubscription: "ChatGPT",
   profileDirectories: ["codex"],
   profileEnvironment,
   detect: (environment, binaryPath) =>

@@ -11,6 +11,7 @@ import { formatLaunchArguments } from "../../../entities/agent-model";
 import { harnessName } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
+import { releaseNumber } from "../lib/tools";
 import { AccountDefaultSettings } from "./AccountDefaultSettings";
 import { AccountModelsSettings } from "./AccountModelsSettings";
 import { AccountRuntimeSettings } from "./AccountRuntimeSettings";
@@ -26,6 +27,7 @@ const providerSections = [
   { harnessId: "codex", title: "Codex", always: true },
   { harnessId: "pi", title: "Pi", always: false },
   { harnessId: "omp", title: "OMP", always: false },
+  { harnessId: "opencode", title: "OpenCode", always: false },
   { harnessId: "opencode-acp", title: "OpenCode (ACP)", always: false },
   { harnessId: "custom-acp", title: "Custom ACP agents", always: false },
 ] as const;
@@ -243,12 +245,9 @@ export function AgentAccountsSettings() {
                     const rowError = error?.target === account.id;
                     const busy = pending === account.id;
                     const open = expanded === account.id;
-                    const settings =
-                      account.harnessId === "claude"
-                        ? view.snapshot.agentAccountSettings.find(
-                            (item) => item.agentAccountId === account.id,
-                          )
-                        : undefined;
+                    const settings = view.snapshot.agentAccountSettings.find(
+                      (item) => item.agentAccountId === account.id,
+                    );
 
                     const subscriptionReady =
                       status?.authentication === "ready" && status.authKind === "subscription";
@@ -473,7 +472,11 @@ export function AgentAccountsSettings() {
                                     />
                                   )}
                                 {status.version && (
-                                  <p className="text-xs text-muted-foreground">{status.version}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {releaseNumber(status.version)
+                                      ? `v${releaseNumber(status.version)}`
+                                      : status.version}
+                                  </p>
                                 )}
                               </>
                             )
@@ -521,12 +524,14 @@ export function AgentAccountsSettings() {
                           )}
                           {settings && (
                             <>
-                              <AccountRuntimeSettings
-                                agentAccountId={account.id}
-                                settings={settings}
-                              />
+                              {account.harnessId === "claude" && (
+                                <AccountRuntimeSettings
+                                  agentAccountId={account.id}
+                                  settings={settings}
+                                />
+                              )}
                               <AccountDefaultSettings
-                                agentAccountId={account.id}
+                                account={account}
                                 harness={harnessName(account)}
                                 settings={settings}
                               />

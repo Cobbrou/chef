@@ -1,9 +1,9 @@
-import type { AgentAccount, AgentHarnessId, EffortLevel } from "@chef/domain";
+import type { EffortLevel } from "@chef/domain";
 
 import { providerDefault, visibleModels, type VisibleModel } from "../../../entities/agent-model";
 import { useDesktopState } from "../../../shared/api";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
-import { useEnvironmentStore, type AgentAccountStatusLoad } from "../../../shared/model";
+import { useEnvironmentStore } from "../../../shared/model";
 
 export interface ModelTraits {
   effort: EffortLevel | null;
@@ -29,39 +29,6 @@ function withEngineOptions(account: EngineAccount | undefined, model: VisibleMod
     effortLevels: engineSupports(account, "options.effort") ? model.effortLevels : [],
     fastMode: model.fastMode && engineSupports(account, "options.fastMode"),
   };
-}
-
-const harnessNames: Readonly<Record<AgentHarnessId, string>> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-  pi: "Pi",
-  omp: "OMP",
-  "opencode-acp": "OpenCode (ACP)",
-  "custom-acp": "Custom ACP",
-};
-
-export function harnessName(account: AgentAccount) {
-  return harnessNames[account.harnessId];
-}
-
-export function providerState(
-  account: AgentAccount,
-  load: AgentAccountStatusLoad | undefined,
-  checked: boolean,
-): { status?: string; disabled: boolean } {
-  if (!account.enabled) return { status: "Disabled in Chef", disabled: true };
-  if (!checked) return { disabled: false };
-  if (!load || load.loading) return { status: "Checking", disabled: true };
-  if (load.error) return { status: "Status unavailable", disabled: true };
-  const status = load.status;
-
-  if (!status?.available) return { status: "Unavailable", disabled: true };
-  if (status.authentication === "required") return { status: "Sign-in required", disabled: false };
-  if (status.authKind === "api-key") return { status: "API billing", disabled: false };
-  if (status.authKind === "subscription") return { disabled: false };
-
-  return { status: "Billing unverified", disabled: false };
 }
 
 export function useAccountModels(agentAccountId: string | null) {

@@ -994,7 +994,7 @@ export const ConversationEvent = Schema.Union([
     ...ConversationIdentity,
     type: Schema.Literal("approval-resolved"),
     approvalId: Schema.String,
-    decision: Schema.Literals(["allow", "deny"]),
+    decision: Schema.Literals(["allow", "deny", "withdrawn"]),
   }),
   Schema.Struct({
     ...ConversationIdentity,
@@ -1099,7 +1099,19 @@ export function remoteKey(url: string): string {
 }
 
 export const LocalTool = Schema.Struct({
-  id: Schema.Literals(["git", "gh", "glab", "tea", "fj", "codex", "claude", "opencode", "amp"]),
+  id: Schema.Literals([
+    "git",
+    "gh",
+    "glab",
+    "tea",
+    "fj",
+    "codex",
+    "claude",
+    "opencode",
+    "amp",
+    "pi",
+    "omp",
+  ]),
   category: Schema.Literals(["git", "forge", "harness"]),
   status: Schema.Literals(["installed", "missing", "error"]),
   version: Schema.NullOr(Schema.String),
@@ -1107,6 +1119,10 @@ export const LocalTool = Schema.Struct({
 });
 
 export type LocalTool = typeof LocalTool.Type;
+
+export function harnessTool(harness: HarnessId): Exclude<HarnessId, "opencode-acp"> {
+  return harness === "opencode-acp" ? "opencode" : harness;
+}
 
 export const ForgeRepository = Schema.Struct({
   fullName: Schema.String,

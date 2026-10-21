@@ -121,7 +121,7 @@ await runPromise(
               accounts.loginTarget(account),
               (cause) =>
                 cause instanceof AgentAccountError &&
-                cause.message === "Sign-in is currently available for Claude Code only.",
+                cause.message === "Sign-in isn't available for Pi yet.",
             );
 
             assert.equal((await accounts.resolve(agentAccountId)).executable, executable);

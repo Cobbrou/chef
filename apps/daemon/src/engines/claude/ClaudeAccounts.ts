@@ -276,6 +276,7 @@ async function authStatus(
 
 export const claudeAccounts: EngineAccounts = {
   supportsProfiles: true,
+  profileSubscription: "Claude",
   profileDirectories: ["anthropic"],
   profileEnvironment,
   detect: (environment, binaryPath) =>

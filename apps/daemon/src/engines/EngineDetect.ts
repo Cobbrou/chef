@@ -23,6 +23,18 @@ const harnessNames: Readonly<Record<HarnessId, string>> = {
   "custom-acp": "Custom ACP agent",
 };
 
+const harnessBinaries: Readonly<Record<HarnessId, string>> = {
+  claude: "claude",
+  codex: "codex",
+  opencode: "opencode",
+  amp: "amp",
+  pi: "pi",
+  omp: "omp",
+  "opencode-acp": "opencode",
+  // SAFETY: a custom ACP agent always detects with the command from its own definition; this is only the fallback name.
+  "custom-acp": "custom-acp",
+};
+
 export interface DetectedEngine {
   id: HarnessId;
   name: string;
@@ -194,10 +206,15 @@ export function harnessName(id: HarnessId): string {
   return Object.hasOwn(harnessNames, id) ? harnessNames[id] : id;
 }
 
+export function harnessBinary(id: HarnessId): string {
+  // SAFETY: only own keys; an inherited key like `constructor` must not resolve to a binary.
+  return Object.hasOwn(harnessBinaries, id) ? harnessBinaries[id] : id;
+}
+
 export function detectExecutable({
   id,
   name,
-  command = id,
+  command = harnessBinary(id),
   environment: inheritedEnvironment,
   binaryPath,
   versionProbe = true,
@@ -277,7 +294,7 @@ export async function detectUnsupportedEngine(
     ? {
         ...detected,
         available: false,
-        message: `${detected.name} is installed, but this Chef build has no conversation adapter for it. Use Claude Code or run this CLI in a terminal.`,
+        message: `${detected.name} is installed, but this Chef build has no conversation adapter for it. Use another agent or run this CLI in a terminal.`,
       }
     : detected;
 }

@@ -14,6 +14,7 @@ import {
   GenerationRequests,
   type GenerationRequestsConfig,
 } from "./conversations/GenerationRequests";
+import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, runPromise } from "./errors";
 
 export const commitMessageRequests: GenerationRequestsConfig = {
@@ -143,15 +144,18 @@ export class CommitMessageWriter {
         signal,
       );
 
-      const claude = snapshot.agentAccounts.filter(
-        (account) => account.enabled && account.harnessId === "claude",
+      const writers = snapshot.agentAccounts.filter(
+        (account) =>
+          account.enabled &&
+          EngineRegistry.find(account.harnessId)?.capabilities.tools.structuredOutput === true,
       );
 
-      const account = claude.find((item) => item.id === thread.agentAccountId) ?? claude[0] ?? null;
+      const account =
+        writers.find((item) => item.id === thread.agentAccountId) ?? writers[0] ?? null;
 
       if (!account)
         throw new ConversationError(
-          "Add or turn on a Claude Code account in Settings to write commit messages with AI.",
+          "Add or turn on an agent account in Settings to write commit messages with AI.",
         );
 
       const agent = await this.accounts.resolve(account.id);

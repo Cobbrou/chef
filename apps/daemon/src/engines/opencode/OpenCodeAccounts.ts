@@ -140,6 +140,7 @@ export function makeOpenCodeAccounts(servers: OpenCodeServers): EngineAccounts {
 
   return {
     supportsProfiles: false,
+    profileSubscription: null,
     profileDirectories: [],
     profileEnvironment: () => Promise.resolve(null),
     detect,

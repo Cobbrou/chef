@@ -25,6 +25,7 @@ import { CommitMessageWriter } from "./commit-message";
 import { ConversationError, ConversationManager } from "./conversations";
 import { DraftAssistant } from "./draft-assistant";
 import { EngineOptionUnsupported } from "./engines/EngineOptions";
+import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { forgeItems } from "./forge-items";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
@@ -394,6 +395,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           { discard: true },
         );
       });
+
+    yield* Scope.addFinalizer(scope, EngineRegistry.stopAll);
 
     yield* Scope.addFinalizer(
       scope,

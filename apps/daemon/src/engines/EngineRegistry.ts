@@ -6,6 +6,7 @@ import { customAcpDriver } from "./acp/CustomAcpAgent";
 import { claudeCodeDriver } from "./claude/ClaudeCodeDriver";
 import { codexDriver } from "./codex/CodexDriver";
 import { EngineUnavailable, type EngineDriver, type EngineKind } from "./Engine";
+import { harnessName } from "./EngineDetect";
 import { openCodeDriver } from "./opencode/OpenCodeDriver";
 import { piDriver } from "./pi/PiDriver";
 
@@ -52,4 +53,10 @@ export const EngineRegistry = {
   },
 
   find: driverOf,
+  stopAll: Effect.forEach(Object.values(drivers), (driver) => driver.stop ?? Effect.void, {
+    discard: true,
+  }),
+
+  displayName: (harnessId: HarnessId): string =>
+    driverOf(harnessId)?.displayName ?? harnessName(harnessId),
 };

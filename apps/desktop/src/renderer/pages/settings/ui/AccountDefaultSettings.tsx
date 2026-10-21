@@ -1,4 +1,4 @@
-import type { AgentAccountSettings, EffortLevel } from "@chef/domain";
+import type { AgentAccount, AgentAccountSettings, EffortLevel } from "@chef/domain";
 import {
   Select,
   SelectContent,
@@ -10,6 +10,7 @@ import { useId, useRef, useState } from "react";
 
 import { effortLabels, providerDefault, visibleModels } from "../../../entities/agent-model";
 import { desktop, userMessage } from "../../../shared/api";
+import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { useEnvironmentStore } from "../../../shared/model";
 
 const HARNESS = "harness";
@@ -17,15 +18,16 @@ const CLI = "cli";
 const DEFAULT = "default";
 
 export function AccountDefaultSettings({
-  agentAccountId,
+  account,
   harness,
   settings,
 }: {
-  agentAccountId: string;
+  account: AgentAccount & EngineAccount;
   harness: string;
   settings: AgentAccountSettings;
 }) {
   const id = useId();
+  const agentAccountId = account.id;
   const { accountModels } = useEnvironmentStore();
   const catalog = accountModels[agentAccountId]?.models;
   const models = visibleModels(catalog, settings.models);
@@ -48,7 +50,11 @@ export function AccountDefaultSettings({
       : []),
   ];
 
-  const levels = fallback.model?.effortLevels ?? [];
+  const levels = engineSupports(account, "options.effort")
+    ? (fallback.model?.effortLevels ?? [])
+    : [];
+
+  const titles = engineSupports(account, "tools.structuredOutput");
   const effortItems = [
     { value: CLI, label: `${harness} default` },
     ...levels.map((level) => ({ value: level, label: effortLabels[level] })),
@@ -197,37 +203,39 @@ export function AccountDefaultSettings({
             </Select>
           </div>
         )}
-        <div className="flex items-center gap-3 px-3 py-2.5">
-          <div className="min-w-0 flex-1">
-            <label htmlFor={`${id}-title-model`} className="block text-sm">
-              Title model
-            </label>
-            <div id={`${id}-title-model-description`} className="text-xs text-muted-foreground">
-              Names new conversations in the background.
+        {titles && (
+          <div className="flex items-center gap-3 px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <label htmlFor={`${id}-title-model`} className="block text-sm">
+                Title model
+              </label>
+              <div id={`${id}-title-model-description`} className="text-xs text-muted-foreground">
+                Names new conversations in the background.
+              </div>
             </div>
-          </div>
-          <Select
-            items={titleItems}
-            value={settings.titleModel ?? DEFAULT}
-            disabled={saving}
-            onValueChange={changeTitleModel}
-          >
-            <SelectTrigger
-              id={`${id}-title-model`}
-              className="w-72 shrink-0"
-              aria-describedby={`${id}-title-model-description`}
+            <Select
+              items={titleItems}
+              value={settings.titleModel ?? DEFAULT}
+              disabled={saving}
+              onValueChange={changeTitleModel}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {titleItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+              <SelectTrigger
+                id={`${id}-title-model`}
+                className="w-72 shrink-0"
+                aria-describedby={`${id}-title-model-description`}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {titleItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
       </div>
       {error && (
         <p role="alert" className="text-xs text-destructive">
