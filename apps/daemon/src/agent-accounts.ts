@@ -383,7 +383,8 @@ export class AgentAccountManager {
 
         const driver = EngineRegistry.find(account.harnessId);
 
-        if (!driver) return unavailable("Codex runs are not supported yet.");
+        if (!driver)
+          return unavailable(`${harnessName(account.harnessId)} runs are not supported yet.`);
 
         const environment = await this.environment(account, { ...process.env });
         const harness = await this.discover(account, environment);
