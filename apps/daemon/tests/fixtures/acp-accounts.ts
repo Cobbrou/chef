@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
 import type { ConversationEvent } from "@chef/domain";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { AgentAccountManager, snapshotAgentAccount } from "../../src/agent-accounts";
 import { ConversationManager } from "../../src/conversations";
@@ -19,6 +19,10 @@ import { inspectRepository } from "../../src/projects";
 
 const execute = promisify(execFile);
 const fakeAgent = process.argv[2]!;
+
+const decodeLogEntry = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ method: Schema.optional(Schema.String) })),
+);
 
 type RunStatus = Extract<ConversationEvent, { type: "run-status" }>;
 
@@ -34,6 +38,7 @@ class Conversations {
     this.manager = new ConversationManager(database, dataDirectory, accounts, {
       publish: (event) => {
         this.events.push(event);
+
         for (const wake of this.waiting.splice(0)) wake();
       },
       snapshotChanged: async () => undefined,
@@ -254,7 +259,7 @@ await runPromise(
             const methods = (await readFile(log, "utf8"))
               .trim()
               .split("\n")
-              .map((line) => (JSON.parse(line) as { method?: string }).method)
+              .map((line) => decodeLogEntry(line).method)
               .filter((method) => method?.startsWith("session/"));
 
             assert.deepEqual(methods, [

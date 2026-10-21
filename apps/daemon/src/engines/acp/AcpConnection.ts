@@ -89,6 +89,7 @@ export function connectAgent(
     },
     stripGitEnvironment: true,
   });
+
   let spawnError: Error | undefined;
 
   engine.child.once("error", (error) => {

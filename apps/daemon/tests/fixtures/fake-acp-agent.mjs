@@ -68,6 +68,7 @@ async function prompt(id, { sessionId, prompt: blocks }) {
           },
         },
       ];
+
   const images = blocks.filter((block) => block.type === "image").length;
 
   if (images) send(text(sessionId, `images:${images}`));

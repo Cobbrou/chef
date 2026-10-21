@@ -543,6 +543,7 @@ describe("ACP detection", () => {
     expect(await rejected(installed, ["--silent"])).toMatch(
       /didn't answer the ACP handshake within/,
     );
+
     expect(await rejected(installed, ["--protocol-2"])).toMatch(
       /speaks ACP version 2; Chef supports version 1/,
     );
