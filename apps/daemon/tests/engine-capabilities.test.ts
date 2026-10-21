@@ -9,6 +9,7 @@ import { Schema } from "effect";
 import { snapshotAgentAccount } from "../src/agent-accounts";
 import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
 import { claudeModels } from "../src/engines/claude/ClaudeProbe";
+import { codexDriver } from "../src/engines/codex/CodexDriver";
 import {
   EngineOptionUnsupported,
   unsupportedEngineOption,
@@ -39,8 +40,15 @@ describe("engine capabilities", () => {
     expect(Schema.is(EngineCapabilities)(projected.capabilities)).toBe(true);
   });
 
+  test("the snapshot carries the Codex driver's capabilities", () => {
+    const projected = snapshotAgentAccount(account("codex"));
+
+    expect(projected.capabilities).toEqual(codexDriver.capabilities);
+    expect(Schema.is(SnapshotAgentAccount)(projected)).toBe(true);
+  });
+
   test("an account without a driver keeps no capabilities", () => {
-    expect(snapshotAgentAccount(account("codex"))).toEqual(account("codex"));
+    expect(snapshotAgentAccount(account("pi"))).toEqual(account("pi"));
   });
 
   test("Claude models announce their own effort levels and fast mode", () => {
