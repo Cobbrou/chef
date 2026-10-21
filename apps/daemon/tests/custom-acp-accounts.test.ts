@@ -31,6 +31,8 @@ test("a custom ACP agent is validated, listed without env values, detected, run 
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(

@@ -32,6 +32,8 @@ test("the daemon stores data through better-sqlite3 and never imports node:sqlit
             "node-pty",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           const outfile = path.join(directory, "sqlite-driver.mjs");
