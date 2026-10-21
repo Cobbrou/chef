@@ -1,5 +1,5 @@
 import type { AgentAccountLogin, ConversationEvent, TerminalEvent } from "@chef/domain";
-import type { Command, DaemonEnvironment, Reply, Snapshot } from "@chef/protocol";
+import type { Command, DaemonEnvironment, Push, Reply, Snapshot } from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
 type ConnectionState = {
@@ -8,6 +8,11 @@ type ConnectionState = {
   daemonOutdated: boolean;
   incompatible: string | null;
 };
+
+type RemoteAccessPush = Extract<
+  Push,
+  { type: "pairing-changed" | "devices-changed" | "remote-listener-changed" }
+>;
 
 function watchZoom(): void {
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
@@ -54,6 +59,12 @@ contextBridge.exposeInMainWorld("chef", {
     ipcRenderer.on("chef:agent-account-login", handler);
 
     return () => ipcRenderer.removeListener("chef:agent-account-login", handler);
+  },
+  onRemoteAccessChange: (listener: (push: RemoteAccessPush) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, push: RemoteAccessPush) => listener(push);
+    ipcRenderer.on("chef:remote-access-changed", handler);
+
+    return () => ipcRenderer.removeListener("chef:remote-access-changed", handler);
   },
   onConnectionChange: (listener: (state: ConnectionState) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: ConnectionState) => listener(state);

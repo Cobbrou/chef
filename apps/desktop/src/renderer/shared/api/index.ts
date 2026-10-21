@@ -29,7 +29,15 @@ import {
   isPush,
   Snapshot,
   type Command,
+  type CommandScope,
   type DaemonEnvironment,
+  type Device,
+  type ErrorCode,
+  type ErrorDetails,
+  type ListenerSettings,
+  type PairingOffer,
+  type Push,
+  type RemoteListener,
   type AgentAccountLoginCommand,
   type CreateProjectCommand,
   type GenerateCommitMessageCommand,
@@ -63,9 +71,24 @@ export class RequestError extends Error {
     message: string,
     readonly field?: RequestField,
     readonly sourceIndex?: number,
+    readonly code?: ErrorCode,
+    readonly details?: ErrorDetails,
   ) {
     super(message);
   }
+}
+
+export type RemoteAccessPush = Extract<
+  Push,
+  { type: "pairing-changed" | "devices-changed" | "remote-listener-changed" }
+>;
+
+function isRemoteAccessPush(push: Push): push is RemoteAccessPush {
+  return (
+    push.type === "pairing-changed" ||
+    push.type === "devices-changed" ||
+    push.type === "remote-listener-changed"
+  );
 }
 
 declare global {
@@ -79,6 +102,7 @@ declare global {
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
       onConversationEvent(listener: (event: ConversationEvent) => void): () => void;
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
+      onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
     };
   }
@@ -88,7 +112,13 @@ async function send(command: Command): Promise<Reply> {
   const response = decodeResponse(await window.chef.request(command));
 
   if (response.type === "error")
-    throw new RequestError(response.message, response.field, response.sourceIndex);
+    throw new RequestError(
+      response.message,
+      response.field,
+      response.sourceIndex,
+      response.code,
+      response.details,
+    );
 
   if (isPush(response)) throw new Error("Unexpected response from the local service");
 
@@ -518,6 +548,79 @@ export const desktop = {
     window.chef.onSnapshotChange((snapshot) =>
       listener(Schema.decodeUnknownSync(Snapshot)(snapshot)),
     ),
+  remoteAccess: async (): Promise<{
+    listener: RemoteListener;
+    offers: ReadonlyArray<PairingOffer>;
+    devices: ReadonlyArray<Device>;
+  }> => {
+    const response = await send({ type: "remote-access" });
+
+    if (response.type !== "remote-access")
+      throw new Error("Unexpected response from the local service");
+
+    return response;
+  },
+  remoteListener: async (): Promise<RemoteListener> => {
+    const response = await send({ type: "remote-listener" });
+
+    if (response.type !== "remote-listener")
+      throw new Error("Unexpected response from the local service");
+
+    return response.listener;
+  },
+  enableRemoteListener: async (settings: ListenerSettings): Promise<RemoteListener> => {
+    const response = await send({ type: "enable-remote-listener", ...settings });
+
+    if (response.type !== "remote-listener")
+      throw new Error("Unexpected response from the local service");
+
+    return response.listener;
+  },
+  disableRemoteListener: async (): Promise<RemoteListener> => {
+    const response = await send({ type: "disable-remote-listener" });
+
+    if (response.type !== "remote-listener")
+      throw new Error("Unexpected response from the local service");
+
+    return response.listener;
+  },
+  startPairing: async (
+    scopes: ReadonlyArray<CommandScope>,
+  ): Promise<{ offer: PairingOffer; shortCode: string; link: string }> => {
+    const response = await send({ type: "start-pairing", scopes });
+
+    if (response.type !== "pairing-started")
+      throw new Error("Unexpected response from the local service");
+
+    return { offer: response.offer, shortCode: response.shortCode, link: response.link };
+  },
+  cancelPairing: async (pairingId: string): Promise<ReadonlyArray<PairingOffer>> => {
+    const response = await send({ type: "cancel-pairing", pairingId });
+
+    if (response.type !== "pairing-offers")
+      throw new Error("Unexpected response from the local service");
+
+    return response.offers;
+  },
+  renameDevice: async (deviceId: string, name: string): Promise<ReadonlyArray<Device>> => {
+    const response = await send({ type: "rename-device", deviceId, name });
+
+    if (response.type !== "devices") throw new Error("Unexpected response from the local service");
+    return response.devices;
+  },
+  revokeDevice: async (deviceId: string): Promise<ReadonlyArray<Device>> => {
+    const response = await send({ type: "revoke-device", deviceId });
+
+    if (response.type !== "devices") throw new Error("Unexpected response from the local service");
+    return response.devices;
+  },
+  onRemoteAccessChange: (listener: (push: RemoteAccessPush) => void): (() => void) =>
+    window.chef.onRemoteAccessChange((push) => {
+      const decoded = decodeResponse(push);
+
+      if (isPush(decoded) && isRemoteAccessPush(decoded)) listener(decoded);
+    }),
+  connectionState: (): Promise<ConnectionState> => window.chef.connectionState(),
   onConnectionChange: window.chef.onConnectionChange,
 };
 
