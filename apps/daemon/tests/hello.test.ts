@@ -21,6 +21,8 @@ test("the daemon answers hello and still serves clients that never send it", asy
     "node-pty",
     "--external",
     "@anthropic-ai/claude-agent-sdk",
+    "--external",
+    "@napi-rs/keyring",
   ];
 
   await runPromise(
