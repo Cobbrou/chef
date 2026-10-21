@@ -362,12 +362,16 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "harness_session_cwd"))
               yield* sql`ALTER TABLE threads ADD COLUMN harness_session_cwd TEXT`;
 
+            if (!threadColumnsNow.some((column) => column.name === "resume_token"))
+              yield* sql`ALTER TABLE threads ADD COLUMN resume_token TEXT`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS agent_accounts (
             id TEXT PRIMARY KEY,
-            harness_id TEXT NOT NULL CHECK (harness_id IN ('claude', 'codex')),
+            harness_id TEXT NOT NULL,
             name TEXT NOT NULL,
             config_directory TEXT,
             enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+            engine_config TEXT,
             UNIQUE (harness_id, name)
           )`;
 
@@ -695,6 +699,49 @@ export async function openDatabase(filename: string): Promise<Database> {
               }
 
               yield* sql`PRAGMA user_version = 5`;
+            }
+
+            if ((version?.user_version ?? 0) < 6) {
+              const legacyAccountColumns = yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(agent_accounts)`;
+
+              const engineConfig = legacyAccountColumns.some(
+                (column) => column.name === "engine_config",
+              )
+                ? "engine_config"
+                : "NULL";
+
+              yield* sql`CREATE TABLE agent_accounts_new (
+                id TEXT PRIMARY KEY,
+                harness_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                config_directory TEXT,
+                enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+                engine_config TEXT,
+                UNIQUE (harness_id, name)
+              )`;
+
+              yield* sql`INSERT INTO agent_accounts_new
+                (id, harness_id, name, config_directory, enabled, engine_config)
+                SELECT id, harness_id, name, config_directory, enabled, ${sql.unsafe(engineConfig)}
+                FROM agent_accounts`;
+
+              yield* sql`DROP TABLE agent_accounts`;
+              yield* sql`ALTER TABLE agent_accounts_new RENAME TO agent_accounts`;
+              yield* sql`CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
+                WHERE config_directory IS NULL`;
+
+              yield* sql`UPDATE threads SET resume_token = json_object(
+                  'engine', COALESCE(harness_id, 'claude'),
+                  'value', harness_session_id,
+                  'cwd', harness_session_cwd
+                ) WHERE harness_session_id IS NOT NULL AND resume_token IS NULL`;
+
+              yield* sql`CREATE INDEX IF NOT EXISTS conversation_events_type
+                ON conversation_events(json_extract(event, '$.type'))`;
+
+              yield* sql`PRAGMA user_version = 6`;
             }
 
             const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
@@ -1764,7 +1811,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           const [thread] = yield* sql<{
             sessionId: string | null;
             cwd: string | null;
-          }>`SELECT harness_session_id AS sessionId, harness_session_cwd AS cwd FROM threads WHERE id = ${threadId}`;
+          }>`SELECT json_extract(resume_token, '$.value') AS sessionId,
+            json_extract(resume_token, '$.cwd') AS cwd
+            FROM threads WHERE id = ${threadId}`;
 
           if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
           return thread.sessionId ? { sessionId: thread.sessionId, cwd: thread.cwd } : null;
@@ -1774,7 +1823,9 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE threads SET harness_session_id = ${sessionId}, harness_session_cwd = ${cwd} WHERE id = ${threadId}`;
+          yield* sql`UPDATE threads SET resume_token = json_object(
+              'engine', COALESCE(harness_id, 'claude'), 'value', ${sessionId}, 'cwd', ${cwd}
+            ) WHERE id = ${threadId}`;
         }),
       ),
     interruptConversationRuns: () =>

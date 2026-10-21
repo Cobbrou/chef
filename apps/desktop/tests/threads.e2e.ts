@@ -27,7 +27,7 @@ import { expect, test } from "@playwright/test";
 import { Effect, Exit, Schema } from "effect";
 import type { Locator, Page } from "playwright";
 
-import { installClaudeFixture } from "./claude-fixture";
+import { forceClaudeVersionProbe, installClaudeFixture } from "./claude-fixture";
 import {
   expectNoPaneScrollAbove,
   expectReachableWithoutScrolling,
@@ -4589,6 +4589,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
     await runEffect(
       Effect.tryPromise({
         try: async () => {
+          await forceClaudeVersionProbe(fixture);
           await writeFile(`${versionGate}.armed`, "");
           await startButton.press("Enter");
 

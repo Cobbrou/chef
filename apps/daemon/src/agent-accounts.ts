@@ -1,8 +1,6 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, realpath, rm, rmdir, stat } from "node:fs/promises";
-import { delimiter, join } from "node:path";
-import { promisify } from "node:util";
+import { mkdir, realpath, rm, rmdir } from "node:fs/promises";
+import { join } from "node:path";
 
 import { AgentAccountDisabledError, type Database } from "@chef/database";
 import {
@@ -14,110 +12,27 @@ import {
   type EffortLevel,
 } from "@chef/domain";
 import type { SnapshotAgentAccount } from "@chef/protocol";
-import { Effect, Result, Match, Option, Schema } from "effect";
+import { Effect, Result, Option, Schema } from "effect";
 import { log } from "evlog";
 
-import { readClaudeModels, readClaudeUsage } from "./engines/claude/ClaudeProbe";
+import type { EngineLoginTarget } from "./engines/Engine";
+import {
+  detectUnsupportedEngine,
+  harnessName,
+  unverifiedAccountStatus,
+  type DetectedEngine,
+} from "./engines/EngineDetect";
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, hasErrorCode, runPromise } from "./errors";
-import { discoverHarness, installationDirectories, type DiscoveredHarness } from "./harnesses";
 import { withoutGitEnvironment } from "./processes";
-
-const execute = promisify(execFile);
-
-const profileSelectors = [
-  "CLAUDE_CONFIG_DIR",
-  "ANTHROPIC_CONFIG_DIR",
-  "CLAUDE_SECURESTORAGE_CONFIG_DIR",
-] as const;
-
-const providerSelectors = [
-  "CLAUDE_CODE_USE_BEDROCK",
-  "CLAUDE_CODE_USE_VERTEX",
-  "CLAUDE_CODE_USE_FOUNDRY",
-  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
-  "CLAUDE_CODE_USE_MANTLE",
-  "CLAUDE_CODE_USE_GATEWAY",
-] as const;
-
-const inheritedClaudeSources = [
-  "CLAUDE_SECURESTORAGE_CONFIG_DIR",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
-  "CLAUDE_CODE_OAUTH_SCOPES",
-  "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
-  "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-  "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
-  "CCR_OAUTH_TOKEN_FILE",
-  "CLAUDE_BG_AUTH_SNAPSHOT_PATH",
-  "CLAUDE_CODE_HOST_CREDS_FILE",
-  "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
-  "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
-  "CLAUDE_CODE_SIMPLE",
-  "ANTHROPIC_CUSTOM_HEADERS",
-  "ANTHROPIC_AWS_API_KEY",
-  "ANTHROPIC_FOUNDRY_API_KEY",
-  "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
-  "AWS_BEARER_TOKEN_BEDROCK",
-  "ANTHROPIC_BASE_URL",
-  "ANTHROPIC_UNIX_SOCKET",
-  "ANTHROPIC_AWS_BASE_URL",
-  "ANTHROPIC_BEDROCK_BASE_URL",
-  "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
-  "ANTHROPIC_VERTEX_BASE_URL",
-  "ANTHROPIC_FOUNDRY_BASE_URL",
-  "ANTHROPIC_FOUNDRY_RESOURCE",
-  "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
-  ...providerSelectors,
-  "ANTHROPIC_PROFILE",
-  "ANTHROPIC_FEDERATION_RULE_ID",
-  "ANTHROPIC_ORGANIZATION_ID",
-  "ANTHROPIC_SERVICE_ACCOUNT_ID",
-  "ANTHROPIC_WORKSPACE_ID",
-  "ANTHROPIC_IDENTITY_TOKEN",
-  "ANTHROPIC_IDENTITY_TOKEN_FILE",
-  "CLAUDE_CODE_FEDERATION_CACHE_DIR",
-] as const;
-
-const nativeSourceKeys = new Set<string>([...profileSelectors, ...inheritedClaudeSources]);
-
-function nativeSources(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  if (process.platform !== "win32") return environment;
-
-  const sources: NodeJS.ProcessEnv = {};
-
-  for (const key of Object.keys(environment).sort()) {
-    const name = key.toUpperCase();
-
-    if (nativeSourceKeys.has(name) && !Object.hasOwn(sources, name))
-      sources[name] = environment[key];
-  }
-
-  return sources;
-}
 
 const missingProfileMessage =
   "This account's configuration directory is missing or was redirected. Restore it before continuing.";
 
-const duplicateNameMessage = "An account with this name already exists for Claude Code.";
+const additionalAccountsMessage = "Additional accounts currently support Claude Code only.";
 
-const subscriptionRequiredMessage =
-  "This profile uses a different authentication method. Sign in with a Claude subscription to use it.";
-
-const Authentication = Schema.Struct({
-  loggedIn: Schema.Boolean,
-  authMethod: Schema.optional(Schema.NullOr(Schema.String)),
-  email: Schema.optional(Schema.NullOr(Schema.String)),
-  subscriptionType: Schema.optional(
-    Schema.NullOr(Schema.String).pipe(Schema.catchDecoding(() => Effect.succeedSome(null))),
-  ),
-  apiProvider: Schema.optional(Schema.String),
-});
-
-const AuthFailureOutput = Schema.Struct({ stdout: Schema.String });
+const duplicateNameMessage = (harnessId: AgentAccount["harnessId"]) =>
+  `An account with this name already exists for ${EngineRegistry.find(harnessId)?.displayName ?? harnessName(harnessId)}.`;
 
 export class AgentAccountError extends Error {
   readonly field = "account";
@@ -140,40 +55,6 @@ export interface ResolvedAgentAccount {
   titleModel: string | null;
 }
 
-function nativeBoolean(value: string | undefined): boolean {
-  const normalized = value?.trim().toLowerCase();
-
-  return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
-}
-
-function environmentAuthKind(
-  environment: Readonly<Record<string, string | undefined>>,
-): AgentAccountStatus["authKind"] | undefined {
-  if (
-    providerSelectors.some((key) => nativeBoolean(environment[key])) ||
-    nativeBoolean(environment.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST) ||
-    Boolean(environment.ANTHROPIC_AUTH_TOKEN) ||
-    Boolean(environment.ANTHROPIC_UNIX_SOCKET) ||
-    Boolean(environment.CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR) ||
-    Boolean(environment.CLAUDE_CODE_HOST_CREDS_FILE) ||
-    Boolean(environment.CLAUDE_CODE_HOST_AUTH_ENV_VAR) ||
-    (environment.ANTHROPIC_CUSTOM_HEADERS ?? "")
-      .split(/\r?\n/)
-      .some((header) =>
-        ["authorization", "x-api-key", "host", "anthropic-workspace-id"].includes(
-          header.slice(0, header.indexOf(":")).trim().toLowerCase(),
-        ),
-      )
-  )
-    return "other";
-
-  if (environment.ANTHROPIC_API_KEY || environment.CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR)
-    return "api-key";
-
-  if (environment.ANTHROPIC_CUSTOM_HEADERS) return "unknown";
-  return undefined;
-}
-
 export class AgentAccountManager {
   constructor(
     private readonly database: Database,
@@ -193,8 +74,9 @@ export class AgentAccountManager {
   }
 
   async prepare(harnessId: AgentAccount["harnessId"], name: string): Promise<AgentAccount> {
-    if (harnessId !== "claude")
-      throw new AgentAccountError("Additional accounts currently support Claude Code only.");
+    const driver = EngineRegistry.find(harnessId);
+
+    if (!driver?.accounts.supportsProfiles) throw new AgentAccountError(additionalAccountsMessage);
 
     const validatedName = Schema.decodeUnknownOption(AgentAccount.fields.name)(name.trim());
 
@@ -206,7 +88,7 @@ export class AgentAccountManager {
         (account) => account.harnessId === harnessId && account.name === validatedName.value,
       )
     )
-      throw new AgentAccountError(duplicateNameMessage);
+      throw new AgentAccountError(duplicateNameMessage(harnessId));
 
     const id = randomUUID();
     const acquired: string[] = [];
@@ -218,9 +100,12 @@ export class AgentAccountManager {
         const directory = join(yield* attempt(() => realpath(root)), id);
         yield* attempt(() => mkdir(directory, { mode: 0o700 }));
         acquired.push(directory);
-        const anthropicDirectory = join(directory, "anthropic");
-        yield* attempt(() => mkdir(anthropicDirectory, { mode: 0o700 }));
-        acquired.push(anthropicDirectory);
+
+        for (const name of driver.accounts.profileDirectories) {
+          const profileDirectory = join(directory, name);
+          yield* attempt(() => mkdir(profileDirectory, { mode: 0o700 }));
+          acquired.push(profileDirectory);
+        }
 
         return yield* Schema.decodeUnknownEffect(AgentAccount)({
           id,
@@ -255,7 +140,7 @@ export class AgentAccountManager {
 
   async register(account: AgentAccount): Promise<void> {
     if (!(await this.database.createAgentAccount(account)))
-      throw new AgentAccountError(duplicateNameMessage);
+      throw new AgentAccountError(duplicateNameMessage(account.harnessId));
   }
 
   async discard(account: AgentAccount): Promise<void> {
@@ -320,8 +205,11 @@ export class AgentAccountManager {
     const account = (await this.database.snapshot()).agentAccounts.find((item) => item.id === id);
 
     if (!account) throw new AgentAccountError("This agent account no longer exists.");
-    if (account.configDirectory !== null && account.harnessId !== "claude")
-      throw new AgentAccountError("Additional accounts currently support Claude Code only.");
+    if (
+      account.configDirectory !== null &&
+      !EngineRegistry.find(account.harnessId)?.accounts.supportsProfiles
+    )
+      throw new AgentAccountError(additionalAccountsMessage);
 
     return account;
   }
@@ -334,48 +222,31 @@ export class AgentAccountManager {
 
     if (account.configDirectory === null) return inherited;
 
-    const directory = account.configDirectory;
-    const anthropicDirectory = join(directory, "anthropic");
-    const intact = await Promise.all([
-      realpath(directory),
-      realpath(anthropicDirectory),
-      stat(directory),
-      stat(anthropicDirectory),
-    ]).catch(() => null);
+    const profile = await EngineRegistry.find(account.harnessId)?.accounts.profileEnvironment(
+      account.configDirectory,
+      inherited,
+    );
 
-    if (
-      !intact ||
-      intact[0] !== directory ||
-      intact[1] !== anthropicDirectory ||
-      !intact[2].isDirectory() ||
-      !intact[3].isDirectory()
-    )
-      throw new AgentAccountError(missingProfileMessage);
+    if (!profile) throw new AgentAccountError(missingProfileMessage);
 
-    for (const key of Object.keys(inherited)) {
-      const name = process.platform === "win32" ? key.toUpperCase() : key;
-
-      if (nativeSourceKeys.has(name)) delete inherited[key];
-    }
-
-    inherited.CLAUDE_CONFIG_DIR = directory;
-    inherited.ANTHROPIC_CONFIG_DIR = anthropicDirectory;
-
-    return inherited;
+    return profile;
   }
 
   private async discover(
     account: AgentAccount,
     environment: NodeJS.ProcessEnv,
     binaryPath?: string | null,
-  ): Promise<DiscoveredHarness> {
-    return discoverHarness(
-      account.harnessId,
-      environment,
+  ): Promise<DetectedEngine> {
+    const configured =
       binaryPath === undefined
         ? (await this.database.agentAccountSettings(account.id)).binaryPath
-        : binaryPath,
-    );
+        : binaryPath;
+
+    const driver = EngineRegistry.find(account.harnessId);
+
+    return driver
+      ? driver.accounts.detect(environment, configured)
+      : detectUnsupportedEngine(account.harnessId, environment, configured);
   }
 
   async resolve(id: string): Promise<ResolvedAgentAccount> {
@@ -395,7 +266,7 @@ export class AgentAccountManager {
       const status = await this.inspect(account, environment, harness);
 
       if (status.authentication !== "ready" || status.authKind !== "subscription")
-        throw new AgentAccountError(status.message ?? subscriptionRequiredMessage);
+        throw new AgentAccountError(status.message ?? "This agent account is unavailable.");
     }
 
     return {
@@ -410,10 +281,10 @@ export class AgentAccountManager {
     };
   }
 
-  async loginTarget(
-    account: AgentAccount,
-  ): Promise<{ executable: string; environment: NodeJS.ProcessEnv }> {
-    if (account.harnessId !== "claude")
+  async loginTarget(account: AgentAccount): Promise<EngineLoginTarget> {
+    const driver = EngineRegistry.find(account.harnessId);
+
+    if (!driver)
       throw new AgentAccountError("Sign-in is currently available for Claude Code only.");
 
     const environment = await this.environment(account, { ...process.env });
@@ -422,14 +293,7 @@ export class AgentAccountManager {
     if (!harness.available || !harness.executable)
       throw new AgentAccountError(harness.message ?? "This agent account is unavailable.");
 
-    return {
-      executable: harness.executable,
-      environment: {
-        ...environment,
-        PATH: installationDirectories(environment.PATH).join(delimiter),
-        NO_COLOR: "1",
-      },
-    };
+    return driver.accounts.loginTarget(harness.executable, environment);
   }
 
   async status(id: string): Promise<AgentAccountStatus> {
@@ -477,7 +341,9 @@ export class AgentAccountManager {
       message: "Subscription quota is not reported for this authentication method.",
     };
 
-    if (account.harnessId !== "claude") return notApplicable;
+    const driver = EngineRegistry.find(account.harnessId);
+
+    if (!driver) return notApplicable;
     const environment = await this.environment(account, { ...process.env });
     const harness = await this.discover(account, environment);
     const status = await this.inspect(account, environment, harness);
@@ -491,12 +357,12 @@ export class AgentAccountManager {
       };
 
     if (status.authKind !== "subscription") return notApplicable;
-    const usage = await readClaudeUsage(
-      harness.executable,
+    const usage = await driver.accounts.usage({
+      executable: harness.executable,
       environment,
-      this.dataDirectory,
+      cwd: this.dataDirectory,
       signal,
-    );
+    });
 
     return { agentAccountId: id, ...usage };
   }
@@ -515,25 +381,27 @@ export class AgentAccountManager {
       attempt(async (): Promise<AgentAccountModels> => {
         const account = await this.account(agentAccountId);
 
-        if (account.harnessId !== "claude") return unavailable("Codex runs are not supported yet.");
+        const driver = EngineRegistry.find(account.harnessId);
+
+        if (!driver) return unavailable("Codex runs are not supported yet.");
 
         const environment = await this.environment(account, { ...process.env });
         const harness = await this.discover(account, environment);
 
         if (!harness.available || !harness.executable)
-          return unavailable(harness.message ?? "Claude Code is unavailable.");
+          return unavailable(harness.message ?? `${driver.displayName} is unavailable.`);
 
-        const reported = await readClaudeModels(
-          harness.executable,
+        const reported = await driver.accounts.models({
+          executable: harness.executable,
           environment,
-          this.dataDirectory,
+          cwd: this.dataDirectory,
           signal,
-        );
+        });
 
         return reported
           ? { agentAccountId, status: "available", ...reported, message: null }
           : unavailable(
-              "Claude Code didn't report its models. Update it or check its sign-in, then refresh.",
+              `${driver.displayName} didn't report its models. Update it or check its sign-in, then refresh.`,
             );
       }).pipe(
         Effect.catch((cause) =>
@@ -559,102 +427,15 @@ export class AgentAccountManager {
     return catalog;
   }
 
-  private async inspect(
+  private inspect(
     account: AgentAccount,
     environment: NodeJS.ProcessEnv,
-    harness: DiscoveredHarness | undefined,
+    harness: DetectedEngine,
   ): Promise<AgentAccountStatus> {
-    const sources = nativeSources(environment);
-    let authentication: AgentAccountStatus["authentication"] = "unknown";
-    let authKind: AgentAccountStatus["authKind"] = "unknown";
-    let identity: string | null = null;
-    let subscriptionType: string | null = null;
-    let message: AgentAccountStatus["message"] =
-      harness?.message ?? "This agent account is unavailable.";
+    const driver = EngineRegistry.find(account.harnessId);
 
-    if (account.harnessId === "claude" && harness?.executable) {
-      const override = environmentAuthKind(sources);
-      const output = await runPromise(
-        attempt(() =>
-          execute(harness.executable!, ["auth", "status"], {
-            env: {
-              ...environment,
-              PATH: installationDirectories(environment.PATH).join(delimiter),
-              NO_COLOR: "1",
-            },
-            timeout: 10000,
-            maxBuffer: 64 * 1024,
-          }),
-        ).pipe(
-          Effect.map((result) => result.stdout),
-          Effect.catch((cause) => {
-            const failure = Schema.decodeUnknownOption(AuthFailureOutput)(cause);
-
-            return Effect.succeed(Option.isSome(failure) ? failure.value.stdout : "");
-          }),
-        ),
-      );
-
-      const result = Schema.decodeUnknownOption(Schema.fromJsonString(Authentication))(output);
-
-      if (Option.isSome(result)) {
-        authentication = result.value.loggedIn ? "ready" : "required";
-        authKind =
-          result.value.loggedIn && result.value.authMethod === "claude.ai"
-            ? "subscription"
-            : result.value.loggedIn && result.value.authMethod === "api_key"
-              ? "api-key"
-              : "unknown";
-      }
-
-      const otherProvider =
-        Option.isSome(result) &&
-        result.value.apiProvider !== undefined &&
-        result.value.apiProvider !== "firstParty";
-
-      authKind = otherProvider ? "other" : (override ?? authKind);
-
-      if (authentication === "ready" && authKind === "subscription" && Option.isSome(result)) {
-        identity = result.value.email ?? null;
-        subscriptionType = result.value.subscriptionType ?? null;
-      }
-
-      message = Match.value(authentication).pipe(
-        Match.when(
-          "required",
-          () =>
-            "Native authentication is required. Sign in to this profile, or check its native settings, then refresh providers.",
-        ),
-        Match.when(
-          "unknown",
-          () => "Native authentication could not be verified. Billing unverified.",
-        ),
-        Match.orElse(() =>
-          Match.value(authKind).pipe(
-            Match.when("api-key", () => "API key authentication; API billing applies."),
-            Match.when("subscription", () => null),
-            Match.orElse(() => "Billing unverified."),
-          ),
-        ),
-      );
-
-      if (
-        account.configDirectory !== null &&
-        authentication === "ready" &&
-        authKind !== "subscription"
-      )
-        message = subscriptionRequiredMessage;
-    }
-
-    return {
-      agentAccountId: account.id,
-      available: harness?.available ?? false,
-      authentication,
-      authKind,
-      identity,
-      subscriptionType,
-      version: harness?.version ?? null,
-      message,
-    };
+    return driver
+      ? driver.accounts.authStatus(account, environment, harness)
+      : Promise.resolve(unverifiedAccountStatus(account, harness));
   }
 }

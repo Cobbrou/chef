@@ -80,7 +80,12 @@ export function ModelSelector({
       name: accounts.some((other) => other.id !== account.id && other.name === account.name)
         ? `${account.name} · ${harnessName(account)}`
         : account.name,
-      icon: account.harnessId === "claude" ? <IconClaudeai /> : <IconOpenaiCodex />,
+      icon:
+        account.harnessId === "claude" ? (
+          <IconClaudeai />
+        ) : account.harnessId === "codex" ? (
+          <IconOpenaiCodex />
+        ) : null,
       ...states.get(account.id),
       defaultModel: fallback?.id
         ? {

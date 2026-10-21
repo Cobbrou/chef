@@ -98,12 +98,10 @@ export class AgentAccountLogins {
   }
 
   private async spawn(id: string, draft: AgentAccount | null): Promise<AgentAccountLogin> {
-    const { executable, environment } = await this.accounts.loginTarget(
-      draft ?? (await this.accounts.account(id)),
-    );
+    const target = await this.accounts.loginTarget(draft ?? (await this.accounts.account(id)));
 
-    const child = spawn(executable, ["auth", "login", "--claudeai"], {
-      env: environment,
+    const child = spawn(target.executable, target.arguments, {
+      env: target.environment,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });

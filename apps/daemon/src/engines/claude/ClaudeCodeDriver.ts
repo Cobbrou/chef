@@ -1,4 +1,5 @@
 import type { EngineDriver } from "../Engine";
+import { claudeAccounts } from "./ClaudeAccounts";
 import { generateWithClaude } from "./ClaudeGenerate";
 import { openClaudeSession } from "./ClaudeSession";
 
@@ -28,4 +29,5 @@ export const claudeCodeDriver: EngineDriver = {
   },
   openSession: openClaudeSession,
   generate: generateWithClaude,
+  accounts: claudeAccounts,
 };

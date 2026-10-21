@@ -1,4 +1,12 @@
-import type { EngineCapabilities, RunUsage, ToolActivity } from "@chef/domain";
+import type {
+  AgentAccount,
+  AgentAccountStatus,
+  AgentAccountUsage,
+  AgentModel,
+  EngineCapabilities,
+  RunUsage,
+  ToolActivity,
+} from "@chef/domain";
 import { Data, type Effect, type Option, type Scope, type Stream } from "effect";
 
 import type {
@@ -8,6 +16,7 @@ import type {
   AgentImage,
   AgentRequest,
 } from "../agents";
+import type { DetectedEngine } from "./EngineDetect";
 
 export type { EngineCapabilities };
 
@@ -128,6 +137,42 @@ export interface GenerateResult {
   readonly sessionId: string | null;
 }
 
+export interface EngineProbeInput {
+  readonly executable: string;
+  readonly environment: NodeJS.ProcessEnv;
+  readonly cwd: string;
+  readonly signal: AbortSignal;
+}
+
+export interface EngineLoginTarget {
+  readonly executable: string;
+  readonly arguments: readonly string[];
+  readonly environment: NodeJS.ProcessEnv;
+}
+
+export interface EngineAccounts {
+  readonly supportsProfiles: boolean;
+  readonly profileDirectories: readonly string[];
+  readonly profileEnvironment: (
+    directory: string,
+    inherited: NodeJS.ProcessEnv,
+  ) => Promise<NodeJS.ProcessEnv | null>;
+  readonly detect: (
+    environment: NodeJS.ProcessEnv,
+    binaryPath: string | null,
+  ) => Promise<DetectedEngine>;
+  readonly authStatus: (
+    account: AgentAccount,
+    environment: NodeJS.ProcessEnv,
+    detected: DetectedEngine,
+  ) => Promise<AgentAccountStatus>;
+  readonly models: (
+    input: EngineProbeInput,
+  ) => Promise<{ models: AgentModel[]; defaultModel: string | null } | null>;
+  readonly usage: (input: EngineProbeInput) => Promise<Omit<AgentAccountUsage, "agentAccountId">>;
+  readonly loginTarget: (executable: string, environment: NodeJS.ProcessEnv) => EngineLoginTarget;
+}
+
 export interface EngineDriver {
   readonly kind: EngineKind;
   readonly displayName: string;
@@ -136,4 +181,5 @@ export interface EngineDriver {
     input: OpenSessionInput,
   ) => Effect.Effect<EngineSession, EngineError, Scope.Scope>;
   readonly generate: (input: GenerateInput) => Effect.Effect<GenerateResult, EngineError>;
+  readonly accounts: EngineAccounts;
 }

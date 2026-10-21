@@ -9,6 +9,9 @@ const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
   codex: null,
   opencode: null,
   amp: null,
+  pi: null,
+  omp: null,
+  "opencode-acp": null,
 };
 
 const drivers: Readonly<Record<EngineKind, EngineDriver>> = {

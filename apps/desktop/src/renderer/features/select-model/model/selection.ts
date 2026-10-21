@@ -1,4 +1,4 @@
-import type { AgentAccount, EffortLevel } from "@chef/domain";
+import type { AgentAccount, AgentHarnessId, EffortLevel } from "@chef/domain";
 
 import { providerDefault, visibleModels, type VisibleModel } from "../../../entities/agent-model";
 import { useDesktopState } from "../../../shared/api";
@@ -31,8 +31,16 @@ function withEngineOptions(account: EngineAccount | undefined, model: VisibleMod
   };
 }
 
+const harnessNames: Readonly<Record<AgentHarnessId, string>> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  pi: "Pi",
+  omp: "OMP",
+  "opencode-acp": "OpenCode (ACP)",
+};
+
 export function harnessName(account: AgentAccount) {
-  return account.harnessId === "claude" ? "Claude Code" : "Codex";
+  return harnessNames[account.harnessId];
 }
 
 export function providerState(
