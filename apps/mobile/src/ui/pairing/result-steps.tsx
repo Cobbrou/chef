@@ -3,12 +3,8 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { colors, fonts } from "../../lib/theme";
 import type { EnvironmentView } from "../../model/environments";
-import {
-  overlayDomains,
-  type PairedEnvironment,
-  type PairingFailure,
-  reachTimeoutSeconds,
-} from "../../model/pairing";
+import { overlayDomains, type PairedEnvironment, reachTimeoutSeconds } from "../../model/pairing";
+import type { PairingFailure } from "../../model/pairing-failure";
 import {
   displayAddress,
   hostAndPort,
@@ -55,6 +51,7 @@ const statePills: Record<TransportState, { label: string; tone: "ok" | "bad" | "
   offline: { label: "Offline", tone: "neutral" },
   incompatible: { label: "Update needed", tone: "bad" },
   unauthorized: { label: "Token refused", tone: "bad" },
+  revoked: { label: "Access revoked", tone: "bad" },
 };
 
 export function SuccessStep({
@@ -241,28 +238,6 @@ export function FailureStep({
           mark={<Mark icon="lock" tone="bad" />}
           title="Token refused"
           lead={`${host} answered but didn't accept this token. Check CHEF_DAEMON_TOKEN on the daemon, or make a new code on the Mac.`}
-        />
-      </StepScreen>
-    );
-  }
-
-  if (failure.kind === "codes-unsupported") {
-    const { host } = hostAndPort(failure.target.url);
-
-    return (
-      <StepScreen
-        back={back}
-        footer={
-          <>
-            <ActionButton label="Enter by hand" icon="keyboard" onPress={onEdit} />
-            {scanAgain("ghost")}
-          </>
-        }
-      >
-        <Heading
-          mark={<Mark icon="circle-alert" />}
-          title="This computer can't take codes yet"
-          lead={`Pairing codes need a newer Chef on ${host}. Enter its address and the daemon's CHEF_DAEMON_TOKEN instead.`}
         />
       </StepScreen>
     );

@@ -3,8 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { colors, space, text } from "../lib/theme";
 import { environments, type EnvironmentView } from "../model/environments";
-import type { EnvironmentAccess } from "../model/pairing";
-import { pairingApi } from "../model/pairing-api";
+import { pairingApi } from "../model/pairing";
+import type { EnvironmentAccess } from "../model/pairing-failure";
 import { platformLabel } from "../model/pairing-input";
 import { useEnvironments } from "../model/use-environments";
 import { Icon } from "../ui/icons";

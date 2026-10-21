@@ -72,24 +72,16 @@ s'affiche à la place du viseur.
 Les liens `chef://` ne s'ouvrent pas depuis Expo Go (schéma `exp://`) : il faut un dev build
 (`npx expo run:ios` / `run:android`) pour tester l'ouverture directe d'un lien.
 
-### Ce qui dépend de la branche daemon (remote-04)
+### Codes, secrets et tokens
 
-Aujourd'hui, seul le token long fonctionne de bout en bout : aperçu réel (`hello` du daemon :
-nom, plateforme, scopes), stockage, connexion. Le reste passe par l'adaptateur
-`src/model/pairing.ts`, dont les fonctions `todoRemote04*` attendent la branche
-`feat/remote-04-qr-pairing` :
+Un code court ou un secret `cps_…` passe par `@chef/client-runtime/pairing` : `previewPairing`
+affiche la machine, l'adresse, le réseau et les scopes sans consommer le code, puis
+`pairWithSecret` l'échange contre un token d'appareil (`cdt_…`) en envoyant le nom choisi
+(« Shown there as ») et la plateforme du téléphone. Un code expiré, déjà utilisé, inconnu ou
+annulé donne le même écran « This code no longer works ». Sur Environments, un appareil révoqué
+depuis le Mac affiche « Access revoked », distinct de « Token refused » (token inconnu du daemon).
 
-- code court et secret à usage unique `cps_…` : aperçu sans consommer le code et échange contre
-  un token d'appareil (« Shown there as » est le nom envoyé au daemon) ; en attendant, l'app
-  répond « This computer can't take codes yet » ;
-- message unique pour un code expiré ou déjà utilisé ;
-- « Access revoked » distinct de « Token refused » sur l'écran Environments.
-
-Pour voir ces écrans sans le daemon, en dev uniquement :
-`EXPO_PUBLIC_CHEF_PAIRING_FIXTURES=1 bun run --cwd apps/mobile web`, puis « Enter by hand » avec
-`7KQM-4XPD` (confirmation), `7KQM-7ERM` (scope terminal), `7KQM-0000` (code expiré) ou
-`DEAD-0000` (injoignable) ; un token refusé s'y affiche comme révoqué. Ces données ne sont jamais
-incluses dans un bundle de production (`__DEV__`).
+Le token long `CHEF_DAEMON_TOKEN` reste accepté : aperçu par `hello`, puis stockage direct.
 
 ## Sur le web (pour développer)
 
@@ -99,10 +91,12 @@ bun run --cwd apps/mobile web
 ```
 
 Le web lit la caméra si le navigateur en a une ; sinon « Paste link » et « Enter by hand » suffisent.
+Pour un code court, activer l'écoute depuis Chef (Settings › Devices) ou un daemon lancé avec
+`CHEF_DAEMON_TCP`, puis `bun run --cwd apps/daemon pair-link --offer` affiche le lien et le code.
 
 ## Vérifier
 
 ```sh
 bun run --cwd apps/mobile typecheck
-bun run --cwd apps/mobile test   # saisie du code, liens scannés, réseau
+bun run --cwd apps/mobile test   # saisie du code, liens scannés, réseau, erreurs d'appairage
 ```

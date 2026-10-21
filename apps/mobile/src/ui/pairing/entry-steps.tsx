@@ -75,7 +75,7 @@ export function ManualStep({
   const [code, setCode] = useState(initialCode);
   const [problem, setProblem] = useState<"address" | "code" | null>(null);
   const url = readAddress(address);
-  const unsafe = url !== null && routeSendsTokenInClear({ url, token: "" }, overlayDomains);
+  const unsafe = url !== null && routeSendsTokenInClear({ url }, overlayDomains);
 
   const submit = () => {
     const credential = readCredential(code);

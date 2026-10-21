@@ -1,9 +1,11 @@
+import { normalizeEnvironmentUrl, parsePairLink } from "@chef/client-runtime/links";
 import {
+  type CommandScope,
   isPrivateOverlayHost,
-  normalizeEnvironmentUrl,
-  parsePairingLink,
-} from "@chef/client-runtime/links";
-import type { CommandScope } from "@chef/protocol";
+  normalizeShortCode,
+  type PairingNetwork,
+  pairingSecretPrefix,
+} from "@chef/protocol";
 
 export type PairingCredential =
   | { readonly kind: "token"; readonly token: string }
@@ -12,31 +14,7 @@ export type PairingCredential =
 
 export type PairingTarget = { readonly url: string; readonly credential: PairingCredential };
 
-export type PairingNetwork =
-  | "overlay-tailscale"
-  | "overlay-netbird"
-  | "overlay"
-  | "loopback-proxy"
-  | "localhost"
-  | "other";
-
-export const pairingSecretPrefix = "cps_";
-const shortCodeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const shortCodeAliases: Readonly<Record<string, string>> = { I: "1", L: "1", O: "0" };
 const minimumTokenLength = 32;
-
-export function normalizeShortCode(value: string): string | null {
-  const compact = value
-    .trim()
-    .toUpperCase()
-    .replace(/[\s-]/g, "")
-    .replace(/[ILO]/g, (letter) => shortCodeAliases[letter] ?? letter);
-
-  if (compact.length !== 8 || [...compact].some((char) => !shortCodeAlphabet.includes(char)))
-    return null;
-
-  return `${compact.slice(0, 4)}-${compact.slice(4)}`;
-}
 
 export function readCredential(value: string): PairingCredential | null {
   const trimmed = value.trim();
@@ -64,10 +42,15 @@ export type ScannedCode =
   | { readonly kind: "foreign"; readonly data: string };
 
 export function readPairingLink(value: string): PairingTarget | null {
-  const route = parsePairingLink(value);
-  const credential = route ? readCredential(route.token) : null;
+  const link = parsePairLink(value);
 
-  return route && credential ? { url: route.url, credential } : null;
+  if (!link) return null;
+  if (link.kind === "secret")
+    return { url: link.url, credential: { kind: "secret", secret: link.secret } };
+
+  const credential = readCredential(link.token);
+
+  return credential ? { url: link.url, credential } : null;
 }
 
 export function readScannedCode(data: string): ScannedCode {

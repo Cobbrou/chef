@@ -21,6 +21,7 @@ type SavedEnvironment = {
 
 export type EnvironmentView = SavedEnvironment & {
   readonly state: TransportState;
+  readonly stateSince: string | null;
   readonly detail: string | null;
   readonly hello: HelloReply | null;
   readonly snapshot: Snapshot | null;
@@ -31,6 +32,7 @@ type Live = {
   saved: SavedEnvironment;
   connection: EnvironmentConnection;
   state: TransportState;
+  stateSince: string | null;
   detail: string | null;
   snapshot: Snapshot | null;
 };
@@ -164,7 +166,15 @@ class EnvironmentStore {
       },
     });
 
-    this.live.set(saved.key, { saved, connection, state: "idle", detail: null, snapshot: null });
+    this.live.set(saved.key, {
+      saved,
+      connection,
+      state: "idle",
+      stateSince: null,
+      detail: null,
+      snapshot: null,
+    });
+
     connection.start();
   }
 
@@ -172,6 +182,7 @@ class EnvironmentStore {
     const entry = this.live.get(key);
 
     if (!entry) return;
+    if (entry.state !== state) entry.stateSince = new Date().toISOString();
     entry.state = state;
     entry.detail = detail;
     this.publish();
@@ -207,6 +218,7 @@ class EnvironmentStore {
       ...entry.saved,
       label: entry.connection.hello?.machine.name ?? entry.saved.label,
       state: entry.state,
+      stateSince: entry.stateSince,
       detail: entry.detail,
       hello: entry.connection.hello,
       snapshot: entry.snapshot,

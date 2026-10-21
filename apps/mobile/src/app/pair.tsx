@@ -14,11 +14,10 @@ import { colors } from "../lib/theme";
 import {
   defaultDeviceName,
   type PairedEnvironment,
-  type PairingFailure,
-  pairingFailure,
+  pairingApi,
   type PairingPreview,
 } from "../model/pairing";
-import { pairingApi } from "../model/pairing-api";
+import { type PairingFailure, pairingFailure } from "../model/pairing-failure";
 import {
   credentialText,
   hostAndPort,
