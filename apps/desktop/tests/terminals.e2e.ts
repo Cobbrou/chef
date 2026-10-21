@@ -6,7 +6,13 @@ import { createConnection } from "node:net";
 import path from "node:path";
 
 import type { TerminalEvent, TerminalSession, Thread } from "@chef/domain";
-import { decodeResponse, type Command, type Reply, type TerminalReplay } from "@chef/protocol";
+import {
+  decodeResponse,
+  isPush,
+  type Command,
+  type Reply,
+  type TerminalReplay,
+} from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Effect, Schema } from "effect";
 import type { Page } from "playwright";
@@ -383,13 +389,7 @@ async function socketRequest(dataDirectory: string, command: Command): Promise<R
               Effect.match({
                 onFailure: reject,
                 onSuccess: (reply) => {
-                  if (
-                    reply.type !== "terminal-event" &&
-                    reply.type !== "snapshot-changed" &&
-                    reply.type !== "conversation-event" &&
-                    reply.type !== "agent-account-login-changed" &&
-                    reply.id === id
-                  ) {
+                  if (!isPush(reply) && reply.id === id) {
                     deadline.removeEventListener("abort", abort);
                     resolve(reply);
                   }

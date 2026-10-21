@@ -15,7 +15,7 @@ import { createConnection } from "node:net";
 import path from "node:path";
 
 import { ConversationEvent, ThreadLayout, type AgentAccount, UUID } from "@chef/domain";
-import { decodeResponse, type Command, type Reply } from "@chef/protocol";
+import { decodeResponse, isPush, type Command, type Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Effect, Schema } from "effect";
 import type { Locator, Page } from "playwright";
@@ -107,13 +107,7 @@ async function otherClientRequest(dataDirectory: string, command: Command): Prom
             Effect.match({
               onFailure: reject,
               onSuccess: (reply) => {
-                if (
-                  reply.type !== "terminal-event" &&
-                  reply.type !== "snapshot-changed" &&
-                  reply.type !== "conversation-event" &&
-                  reply.type !== "agent-account-login-changed" &&
-                  reply.id === id
-                ) {
+                if (!isPush(reply) && reply.id === id) {
                   deadline.removeEventListener("abort", abort);
                   resolve(reply);
                 }
