@@ -105,11 +105,12 @@ const orphanGuard = (pid: number | undefined) =>
   );
 
 // SAFETY: a SIGKILLed daemon runs no exit handler, but the kernel still closes its end of the wrapper's stdin; the watcher reads that EOF and takes the server's process group down. A plain sh pipe works the same on Linux and macOS, where prctl(PR_SET_PDEATHSIG) doesn't exist.
+// SAFETY: the watcher uses only sh builtins (read, kill, wait), so a PATH without coreutils (a minimal service PATH, the e2e harness) doesn't make it see EOF at once and take the server down.
 const parentWatch = [
   "exec 3<&0 </dev/null",
   '"$@" 3<&- &',
   "child=$!",
-  "{ cat <&3 >/dev/null 2>&1; kill -TERM 0; } >/dev/null 2>&1 &",
+  "{ while IFS= read -r _ <&3; do :; done; kill -TERM 0; } >/dev/null 2>&1 &",
   'wait "$child"',
   "status=$?",
   "trap '' TERM",
