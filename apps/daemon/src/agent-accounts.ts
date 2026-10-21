@@ -19,6 +19,7 @@ import { log } from "evlog";
 import { readClaudeModels, readClaudeUsage } from "./claude";
 import { attempt, hasErrorCode, runPromise } from "./errors";
 import { discoverHarness, installationDirectories, type DiscoveredHarness } from "./harnesses";
+import { withoutGitEnvironment } from "./processes";
 
 const execute = promisify(execFile);
 
@@ -319,11 +320,9 @@ export class AgentAccountManager {
 
   private async environment(
     account: AgentAccount,
-    inherited: NodeJS.ProcessEnv,
+    source: NodeJS.ProcessEnv,
   ): Promise<NodeJS.ProcessEnv> {
-    for (const key of Object.keys(inherited))
-      if ((process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"))
-        delete inherited[key];
+    const inherited = withoutGitEnvironment(source);
 
     if (account.configDirectory === null) return inherited;
 

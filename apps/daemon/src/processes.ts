@@ -11,6 +11,17 @@ const execute = promisify(execFile);
 
 export class ProcessTreeError extends Error {}
 
+// SAFETY: an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would point child Git commands at another repository.
+export function withoutGitEnvironment(
+  environment: Readonly<Record<string, string | undefined>>,
+): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
+    ),
+  );
+}
+
 export interface ProcessIdentity {
   pid: number;
   parent: number;

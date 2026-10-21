@@ -23,7 +23,12 @@ import { z } from "zod";
 
 import type { AgentApprovalAction, AgentImage, AgentRequest, AgentResult } from "./agents";
 import { attempt, runPromise } from "./errors";
-import { processTable, terminateTree, type ProcessIdentity } from "./processes";
+import {
+  processTable,
+  terminateTree,
+  withoutGitEnvironment,
+  type ProcessIdentity,
+} from "./processes";
 
 const ActivityInput = Schema.Struct({
   command: Schema.optional(Schema.Unknown),
@@ -331,12 +336,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
         includePartialMessages: true,
         systemPrompt: request.systemPrompt ?? { type: "preset", preset: "claude_code" },
         spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
-          const environment = Object.fromEntries(
-            Object.entries(env).filter(
-              ([key]) =>
-                !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
-            ),
-          );
+          const environment = withoutGitEnvironment(env);
 
           if (request.delegate) environment.MCP_TOOL_TIMEOUT ??= String(6 * 60 * 60 * 1000);
 

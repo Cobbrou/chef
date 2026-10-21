@@ -6,6 +6,7 @@ import { type Skill, SkillName, type WorkspaceEntry } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import { attempt, noneOnErrorCode, runPromise } from "./errors";
+import { withoutGitEnvironment } from "./processes";
 import { execute } from "./tools";
 
 const fileCacheMilliseconds = 5000;
@@ -45,11 +46,7 @@ async function listFiles(root: string): Promise<WorkspaceFile[]> {
       maxBuffer: maxListingBytes,
       killSignal: "SIGKILL",
       env: {
-        ...Object.fromEntries(
-          Object.entries(process.env).filter(
-            ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
-          ),
-        ),
+        ...withoutGitEnvironment(process.env),
         GIT_OPTIONAL_LOCKS: "0",
         GIT_TERMINAL_PROMPT: "0",
       },
