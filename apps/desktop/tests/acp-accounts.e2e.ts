@@ -58,8 +58,10 @@ test("OMP is added once from Add Provider, runs on its own sign-in and answers a
     await expect(window.getByRole("button", { name: "Sign in with Claude" })).toHaveCount(0);
 
     await window.getByRole("button", { name: "Add Provider", exact: true }).click();
+
     await expect(dialog.getByRole("radio", { name: /^OMP/ })).toBeDisabled();
     await expect(dialog.getByText("Already added.", { exact: true })).toBeVisible();
+
     await desktop.screenshot(test.info().outputPath("add-provider.png"));
     await window.keyboard.press("Escape");
 
