@@ -106,7 +106,6 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
             onText: (text) => runPromise(deliver({ type: "message.delta", text })),
             onThinking: (text) => runPromise(deliver({ type: "reasoning.delta", text })),
             onToolActivity: (activity) => runPromise(deliver({ type: "tool.updated", activity })),
-            // runClaude reports a null usage right before it starts the query: that is the start of the generation.
             onUsage: (report, sessionId) =>
               runPromise(
                 deliver(
