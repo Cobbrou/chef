@@ -140,6 +140,31 @@ try {
   await mkdir(nativeDir, { recursive: true });
   await cp(nativeBinding.path, path.join(nativeDir, "better_sqlite3.node"), { dereference: true });
 
+  // SAFETY: the keychain binding ships as one N-API package per platform; the daemon loads it lazily and falls back to its key file without it.
+  const keyring = await copyRuntimePackage(daemonRequire, "@napi-rs/keyring", [
+    "index.js",
+    "LICENSE",
+  ]);
+
+  const keyringBindings = Object.keys(
+    JSON.parse(await readFile(path.join(keyring.sourceDir, "package.json"), "utf8"))
+      .optionalDependencies,
+  ).filter((name) => name.startsWith(`@napi-rs/keyring-${process.platform}-${process.arch}`));
+
+  for (const name of keyringBindings) {
+    const manifestPath = (() => {
+      try {
+        return keyring.require.resolve(`${name}/package.json`);
+      } catch {
+        return null;
+      }
+    })();
+
+    if (!manifestPath) continue;
+    const sourceDir = path.dirname(manifestPath);
+    await cp(sourceDir, path.join(modulesDir, name), { recursive: true, dereference: true });
+  }
+
   const pty = await copyRuntimePackage(daemonRequire, "node-pty", ["lib", "LICENSE"]);
   const ptyLoader = pty.require("./lib/utils.js");
   const nativeNames =

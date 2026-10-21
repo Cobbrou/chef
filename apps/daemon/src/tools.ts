@@ -25,7 +25,10 @@ export class ToolError extends Error {}
 
 // SAFETY: each entry is the CLI's own updater and the npm package that updater installs, so "update available" means the button will really install something. Pi's updater installs `@earendil-works/pi-coding-agent` (pi.dev reports the same package), OMP's updater installs the `latest` dist-tag of `@oh-my-pi/pi-coding-agent`, and `opencode upgrade` stays on the `opencode-ai` 1.x line unless `--major` is passed.
 const harnessReleases: Partial<
-  Record<LocalTool["id"], { readonly packageName: string; readonly update: readonly string[] }>
+  Record<
+    LocalTool["id"] | HarnessId,
+    { readonly packageName: string; readonly update: readonly string[] }
+  >
 > = {
   codex: { packageName: "@openai/codex", update: ["update"] },
   claude: { packageName: "@anthropic-ai/claude-code", update: ["update"] },

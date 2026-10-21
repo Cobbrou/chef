@@ -63,6 +63,27 @@ const decodeSessionUpdate = Schema.decodeUnknownOption(
   Schema.Struct({ params: SessionNotification }),
 );
 
+const redactedLength = 4;
+
+// SAFETY: values Chef adds to the agent's environment (a custom agent's env) may be secrets; whatever the agent echoes back in errors or stderr is masked before it reaches events, statuses or logs.
+export function environmentRedactor(
+  environment: Readonly<Record<string, string | undefined>>,
+): (text: string) => string {
+  const secrets = Object.entries(environment)
+    .flatMap(([key, value]) =>
+      key !== "PATH" &&
+      value !== undefined &&
+      value.length >= redactedLength &&
+      process.env[key] !== value
+        ? [value]
+        : [],
+    )
+    .toSorted((left, right) => right.length - left.length);
+
+  return (text) =>
+    secrets.reduce((masked, secret) => masked.replaceAll(secret, "[redacted]"), text);
+}
+
 const agentMessage = (error: RequestError) =>
   Option.match(
     Option.orElse(decodeText(error.data), () =>
@@ -80,6 +101,7 @@ export function connectAgent(
   spawn: Omit<EngineSpawnOptions, "stripGitEnvironment">,
   handlers: AcpHandlers,
 ): AcpAgent {
+  const redact = environmentRedactor(spawn.environment);
   // SAFETY: detection resolves the agent through Chef's installation directories; a script agent's interpreter (`#!/usr/bin/env bun`) must resolve through the same PATH.
   const engine = processes.spawn({
     ...spawn,
@@ -121,14 +143,14 @@ export function connectAgent(
   const failure = (cause: unknown): Effect.Effect<Error> =>
     Effect.gen(function* () {
       if (!connection.signal.aborted && cause instanceof RequestError)
-        return new Error(`${preset.displayName}: ${agentMessage(cause)}`);
+        return new Error(`${preset.displayName}: ${redact(agentMessage(cause))}`);
 
       const exit = yield* Effect.timeoutOption(engine.exit, exitGrace);
 
       // SAFETY: a spawn error can reach Chef after the closed pipes, so it is read only once the process has ended.
       if (spawnError)
         return new Error(
-          `Chef couldn't start ${preset.displayName} (${isSystemError(spawnError) ? spawnError.code : spawnError.message}).`,
+          `Chef couldn't start ${preset.displayName} (${isSystemError(spawnError) ? spawnError.code : redact(spawnError.message)}).`,
         );
 
       if (Option.isNone(exit))
@@ -137,7 +159,7 @@ export function connectAgent(
       if (exit.value.exitCode === 0)
         return new Error(`${preset.displayName} exited before answering Chef.`);
 
-      return new EngineCrashed({ ...exit.value, stderrTail: engine.stderrTail() });
+      return new EngineCrashed({ ...exit.value, stderrTail: redact(engine.stderrTail()) });
     });
 
   return { preset, engine, connection, failure };

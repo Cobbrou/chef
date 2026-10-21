@@ -39,6 +39,8 @@ test("a reply streamed as 200 token deltas persists in a handful of rows instead
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(

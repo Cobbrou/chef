@@ -2,6 +2,7 @@ import type { HarnessId } from "@chef/domain";
 import { Effect } from "effect";
 
 import { ompDriver, opencodeAcpDriver } from "./acp/AcpDriver";
+import { customAcpDriver } from "./acp/CustomAcpAgent";
 import { claudeCodeDriver } from "./claude/ClaudeCodeDriver";
 import { codexDriver } from "./codex/CodexDriver";
 import { EngineUnavailable, type EngineDriver, type EngineKind } from "./Engine";
@@ -17,6 +18,7 @@ const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
   pi: "pi",
   omp: "omp",
   "opencode-acp": "opencode-acp",
+  "custom-acp": "custom-acp",
 };
 
 const drivers: Readonly<Record<EngineKind, EngineDriver>> = {
@@ -26,6 +28,7 @@ const drivers: Readonly<Record<EngineKind, EngineDriver>> = {
   pi: piDriver,
   omp: ompDriver,
   "opencode-acp": opencodeAcpDriver,
+  "custom-acp": customAcpDriver,
 };
 
 const driverOf = (harnessId: HarnessId): EngineDriver | null => {

@@ -47,6 +47,7 @@ import {
   remoteListenerConfig,
 } from "./remote";
 import { PromptRephraser } from "./rephrase";
+import { secretStoreBackend } from "./secrets";
 import {
   createSkill,
   deleteSkill,
@@ -296,7 +297,23 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       reportError: (cause) => reportError("terminal_failed", cause),
     });
 
-    const accounts = new AgentAccountManager(store, dataDir);
+    const accounts = new AgentAccountManager(
+      store,
+      dataDir,
+      secretStoreBackend(process.env.CHEF_SECRET_STORE),
+    );
+
+    yield* attempt(() => accounts.sealPlaintextCustomAgents()).pipe(
+      Effect.tap((sealed) =>
+        sealed > 0
+          ? Effect.sync(() => log.info({ action: "custom_acp_agents_sealed", agents: sealed }))
+          : Effect.void,
+      ),
+      Effect.catch((cause) =>
+        Effect.sync(() => reportError("custom_acp_agents_seal_failed", cause)),
+      ),
+    );
+
     const logins = new AgentAccountLogins(
       accounts,
       (login) => broadcast({ type: "agent-account-login-changed", login }),
@@ -317,10 +334,13 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
+      const customAgents = await store.customAcpAgents();
 
       return {
         ...snapshot,
-        agentAccounts: snapshot.agentAccounts.map(snapshotAgentAccount),
+        agentAccounts: snapshot.agentAccounts.map((account) =>
+          snapshotAgentAccount(account, customAgents),
+        ),
         sessions: snapshot.sessions.map((session) =>
           session.kind === "terminal" ? terminals.projectSession(session) : session,
         ),
@@ -1014,6 +1034,14 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           if (command.type === "create-agent-account") {
             createdAgentAccountId = yield* attempt(() =>
               accounts.create(command.harnessId, command.name),
+            );
+          } else if (command.type === "create-custom-acp-agent") {
+            createdAgentAccountId = yield* attempt(() =>
+              accounts.createCustom(command.name, command),
+            );
+          } else if (command.type === "update-custom-acp-agent") {
+            yield* attempt(() =>
+              accounts.updateCustom(command.agentAccountId, command.name, command),
             );
           } else if (command.type === "rename-agent-account") {
             yield* attempt(() => accounts.rename(command.agentAccountId, command.name));

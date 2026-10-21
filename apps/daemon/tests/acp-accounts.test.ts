@@ -31,6 +31,8 @@ test("an OMP account is added once, reports its own models and runs and resumes 
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(

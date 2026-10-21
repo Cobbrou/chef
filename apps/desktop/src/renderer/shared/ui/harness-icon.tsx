@@ -1,4 +1,5 @@
 import { IconClaudeai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClaudeai";
+import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
 import { IconOpenaiCodex } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenaiCodex";
 import type { AgentHarnessId } from "@chef/domain";
 import type { SVGProps } from "react";
@@ -55,5 +56,7 @@ export function HarnessIcon({ harnessId, ...props }: IconProps & { harnessId: Ag
       return <IconPi {...props} />;
     case "omp":
       return <IconOmp {...props} />;
+    case "custom-acp":
+      return <IconConsole {...props} />;
   }
 }

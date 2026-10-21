@@ -7,6 +7,7 @@ import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useRef, useState } from "react";
 
+import { formatLaunchArguments } from "../../../entities/agent-model";
 import { harnessName } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
@@ -15,6 +16,7 @@ import { AccountDefaultSettings } from "./AccountDefaultSettings";
 import { AccountModelsSettings } from "./AccountModelsSettings";
 import { AccountRuntimeSettings } from "./AccountRuntimeSettings";
 import { AddProviderDialog } from "./AddProviderDialog";
+import { CustomAcpAgentForm, type CustomAcpAgentValues } from "./CustomAcpAgentForm";
 import { HarnessVersion } from "./HarnessVersion";
 import { ProviderAccount } from "./ProviderAccount";
 import { ProviderSignIn } from "./ProviderSignIn";
@@ -27,6 +29,7 @@ const providerSections = [
   { harnessId: "omp", title: "OMP", always: false },
   { harnessId: "opencode", title: "OpenCode", always: false },
   { harnessId: "opencode-acp", title: "OpenCode (ACP)", always: false },
+  { harnessId: "custom-acp", title: "Custom ACP agents", always: false },
 ] as const;
 
 const sectionHints: Partial<Record<AgentHarnessId, string>> = {
@@ -55,6 +58,7 @@ export function AgentAccountsSettings() {
 
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [editingAgent, setEditingAgent] = useState<string | null>(null);
   const [rename, setRename] = useState("");
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -97,6 +101,13 @@ export function AgentAccountsSettings() {
     } finally {
       setPending(null);
     }
+  };
+
+  const saveAgent = async (agentAccountId: string, values: CustomAcpAgentValues) => {
+    await desktop.request({ type: "update-custom-acp-agent", agentAccountId, ...values });
+    setEditingAgent(null);
+    setAnnouncement(`Saved ${values.name}.`);
+    restoreField.current = () => renameButtons.current.get(agentAccountId)?.focus();
   };
 
   const removeAccount = async (agentAccountId: string) => {
@@ -214,6 +225,7 @@ export function AgentAccountsSettings() {
                 onValueChange={(values: string[]) => {
                   setExpanded(values[0] ?? null);
                   setEditing(null);
+                  setEditingAgent(null);
                   setConfirmRemove(null);
                   setError(null);
                 }}
@@ -224,6 +236,8 @@ export function AgentAccountsSettings() {
                     const load = accountStatuses[account.id];
                     const status = load?.status;
                     const isDefault = account.configDirectory === null;
+                    const { customAgent } = account;
+                    const removable = !isDefault || customAgent !== undefined;
                     const inUse = view.snapshot.threads.some(
                       (thread) => thread.agentAccountId === account.id,
                     );
@@ -240,7 +254,9 @@ export function AgentAccountsSettings() {
 
                     const removalReason = inUse
                       ? "A saved Thread uses this account. It cannot be removed."
-                      : "Removing this account keeps its native files and sign-in.";
+                      : customAgent
+                        ? "Removing this agent deletes its command and environment from Chef."
+                        : "Removing this account keeps its native files and sign-in.";
 
                     return (
                       <ProviderAccount
@@ -262,7 +278,29 @@ export function AgentAccountsSettings() {
                           className="space-y-4 border-t px-4 py-4"
                           aria-busy={busy || (load?.loading ?? true)}
                         >
-                          {editing === account.id ? (
+                          {customAgent && editingAgent === account.id ? (
+                            <CustomAcpAgentForm
+                              initial={{ name: account.name, customAgent }}
+                              submitLabel="Save agent"
+                              onSubmit={(values) => saveAgent(account.id, values)}
+                              footer={(submit) => (
+                                <div className="flex flex-wrap gap-2">
+                                  {submit}
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => {
+                                      setEditingAgent(null);
+                                      restoreField.current = () =>
+                                        renameButtons.current.get(account.id)?.focus();
+                                    }}
+                                  >
+                                    Cancel editing
+                                  </Button>
+                                </div>
+                              )}
+                            />
+                          ) : editing === account.id ? (
                             <form
                               className="space-y-3"
                               onSubmit={(event) => {
@@ -329,17 +367,21 @@ export function AgentAccountsSettings() {
                                   if (node) renameButtons.current.set(account.id, node);
                                   else renameButtons.current.delete(account.id);
                                 }}
-                                aria-label={`Rename ${account.name}`}
+                                aria-label={`${customAgent ? "Edit" : "Rename"} ${account.name}`}
                                 onClick={() => {
-                                  setEditing(account.id);
-                                  setRename(account.name);
+                                  if (customAgent) setEditingAgent(account.id);
+                                  else {
+                                    setEditing(account.id);
+                                    setRename(account.name);
+                                  }
+
                                   setConfirmRemove(null);
                                   setError(null);
                                 }}
                               >
-                                Rename
+                                {customAgent ? "Edit" : "Rename"}
                               </Button>
-                              {!isDefault && (
+                              {removable && (
                                 <Button
                                   type="button"
                                   variant="outline"
@@ -362,7 +404,25 @@ export function AgentAccountsSettings() {
                               )}
                             </div>
                           )}
-                          {!isDefault && (
+                          {customAgent && editingAgent !== account.id && (
+                            <div className="space-y-1 text-sm">
+                              <p className="wrap-anywhere">
+                                <span className="text-muted-foreground">Command: </span>
+                                <code className="font-mono text-xs">
+                                  {[customAgent.command, formatLaunchArguments(customAgent.args)]
+                                    .filter(Boolean)
+                                    .join(" ")}
+                                </code>
+                              </p>
+                              <p className="wrap-anywhere">
+                                <span className="text-muted-foreground">Environment: </span>
+                                {customAgent.envKeys.length > 0
+                                  ? `${customAgent.envKeys.join(", ")} (values hidden)`
+                                  : "None"}
+                              </p>
+                            </div>
+                          )}
+                          {removable && (
                             <p
                               id={`account-removal-${account.id}`}
                               className="text-xs text-muted-foreground"
@@ -424,8 +484,9 @@ export function AgentAccountsSettings() {
                           {confirmRemove === account.id && (
                             <div className="space-y-3">
                               <p className="text-sm">
-                                Remove {account.name} from Chef? Native profile files and sign-in
-                                will be kept.
+                                {customAgent
+                                  ? `Remove ${account.name} from Chef? Its command and environment will be deleted.`
+                                  : `Remove ${account.name} from Chef? Native profile files and sign-in will be kept.`}
                               </p>
                               <div className="flex flex-wrap gap-2">
                                 <Button
@@ -495,7 +556,8 @@ export function AgentAccountsSettings() {
           </SettingsSection>
         ))}
       <p className="text-xs text-muted-foreground">
-        Chef never stores or copies credentials.
+        Chef never copies provider sign-in. Custom agent environment values stay in Chef's local
+        data.
         <span role="status" className="sr-only">
           {announcement}
         </span>

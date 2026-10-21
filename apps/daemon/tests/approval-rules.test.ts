@@ -32,6 +32,8 @@ test("always-allowed requests stay remembered per Repository while unsafe or unm
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(

@@ -20,6 +20,7 @@ const harnessNames: Readonly<Record<HarnessId, string>> = {
   pi: "Pi",
   omp: "OMP",
   "opencode-acp": "OpenCode (ACP)",
+  "custom-acp": "Custom ACP agent",
 };
 
 const harnessBinaries: Readonly<Record<HarnessId, string>> = {
@@ -30,6 +31,8 @@ const harnessBinaries: Readonly<Record<HarnessId, string>> = {
   pi: "pi",
   omp: "omp",
   "opencode-acp": "opencode",
+  // SAFETY: a custom ACP agent always detects with the command from its own definition; this is only the fallback name.
+  "custom-acp": "custom-acp",
 };
 
 export interface DetectedEngine {
@@ -129,24 +132,26 @@ export async function verifyContract(
   verifiedContractsByRealpath.set(executable, { mtimeMs, size });
 }
 
-// SAFETY: a probe result is reused only while the binary keeps its mtime and size; a failed probe (null or thrown) is never cached.
+// SAFETY: a probe result is reused only while the binary keeps its mtime and size, and only for the same variant (how it was launched); a failed probe (null or thrown) is never cached.
 export function binaryProbeCache<A>(): (
   candidate: string,
   probe: () => Promise<A | null>,
+  variant?: string,
 ) => Promise<A | null> {
   const cache = new Map<string, BinaryProbe<A>>();
   probeCaches.push(() => cache.clear());
 
-  return async (candidate, probe) => {
+  return async (candidate, probe, variant = "") => {
     const { mtimeMs, size } = await stat(candidate);
-    const cached = cache.get(candidate);
+    const key = `${candidate}\0${variant}`;
+    const cached = cache.get(key);
 
     if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.value;
 
     const value = await probe();
 
-    if (value === null) cache.delete(candidate);
-    else cache.set(candidate, { mtimeMs, size, value });
+    if (value === null) cache.delete(key);
+    else cache.set(key, { mtimeMs, size, value });
 
     return value;
   };
@@ -212,11 +217,14 @@ export function detectExecutable({
   command = harnessBinary(id),
   environment: inheritedEnvironment,
   binaryPath,
+  versionProbe = true,
   contract,
 }: {
   readonly id: HarnessId;
   readonly name: string;
   readonly command?: string;
+  // SAFETY: off only for an engine whose contract check proves the binary instead; a custom agent may not answer --version.
+  readonly versionProbe?: boolean;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly binaryPath: string | null;
   readonly contract?: EngineContract;
@@ -239,10 +247,13 @@ export function detectExecutable({
 
           await access(candidate, constants.X_OK);
 
-          return { candidate, version: await probeVersion(candidate, environment) };
+          return {
+            candidate,
+            version: versionProbe ? await probeVersion(candidate, environment) : null,
+          };
         }).pipe(Effect.option);
 
-        if (Option.isNone(installation) || !installation.value.version) continue;
+        if (Option.isNone(installation) || (versionProbe && !installation.value.version)) continue;
         executable = installation.value.candidate;
         version = installation.value.version;
 
