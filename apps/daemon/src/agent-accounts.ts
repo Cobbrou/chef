@@ -29,7 +29,8 @@ import { withoutGitEnvironment } from "./processes";
 const missingProfileMessage =
   "This account's configuration directory is missing or was redirected. Restore it before continuing.";
 
-const additionalAccountsMessage = "Additional accounts currently support Claude Code only.";
+const additionalAccountsMessage = (harnessId: AgentAccount["harnessId"]) =>
+  `${EngineRegistry.displayName(harnessId)} doesn't support additional accounts yet.`;
 
 const duplicateNameMessage = (harnessId: AgentAccount["harnessId"]) =>
   `An account with this name already exists for ${EngineRegistry.displayName(harnessId)}.`;
@@ -76,7 +77,8 @@ export class AgentAccountManager {
   async prepare(harnessId: AgentAccount["harnessId"], name: string): Promise<AgentAccount> {
     const driver = EngineRegistry.find(harnessId);
 
-    if (!driver?.accounts.supportsProfiles) throw new AgentAccountError(additionalAccountsMessage);
+    if (!driver?.accounts.supportsProfiles)
+      throw new AgentAccountError(additionalAccountsMessage(harnessId));
 
     const validatedName = Schema.decodeUnknownOption(AgentAccount.fields.name)(name.trim());
 
@@ -209,7 +211,7 @@ export class AgentAccountManager {
       account.configDirectory !== null &&
       !EngineRegistry.find(account.harnessId)?.accounts.supportsProfiles
     )
-      throw new AgentAccountError(additionalAccountsMessage);
+      throw new AgentAccountError(additionalAccountsMessage(account.harnessId));
 
     return account;
   }
@@ -285,7 +287,9 @@ export class AgentAccountManager {
     const driver = EngineRegistry.find(account.harnessId);
 
     if (!driver)
-      throw new AgentAccountError("Sign-in is currently available for Claude Code only.");
+      throw new AgentAccountError(
+        `Sign-in isn't available for ${EngineRegistry.displayName(account.harnessId)} yet.`,
+      );
 
     const environment = await this.environment(account, { ...process.env });
     const harness = await this.discover(account, environment);

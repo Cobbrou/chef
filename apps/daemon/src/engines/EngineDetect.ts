@@ -231,7 +231,7 @@ export async function detectUnsupportedEngine(
     ? {
         ...detected,
         available: false,
-        message: `${detected.name} is installed, but this Chef build has no conversation adapter for it. Use Claude Code or run this CLI in a terminal.`,
+        message: `${detected.name} is installed, but this Chef build has no conversation adapter for it. Use another agent or run this CLI in a terminal.`,
       }
     : detected;
 }

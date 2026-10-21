@@ -13,6 +13,7 @@ import {
   GenerationRequests,
   type GenerationRequestsConfig,
 } from "./conversations/GenerationRequests";
+import { EngineRegistry } from "./engines/EngineRegistry";
 
 const promptLimit = 16384;
 
@@ -191,13 +192,18 @@ export class PromptRephraser {
       const decoded = Schema.decodeUnknownOption(Rephrased)(result.structuredOutput);
 
       if (Option.isNone(decoded))
-        throw new ConversationError("Claude Code returned an unexpected result. Try again.");
+        throw new ConversationError(
+          `${EngineRegistry.displayName(agent.account.harnessId)} returned an unexpected result. Try again.`,
+        );
 
       const rewritten = decoded.value.prompt;
       const restored = unmaskMentions(rewritten.trim(), command.prompt, mentions);
 
       if (!restored.prompt.trim())
-        throw new ConversationError("Claude Code returned an empty prompt. Try again.", "prompt");
+        throw new ConversationError(
+          `${EngineRegistry.displayName(agent.account.harnessId)} returned an empty prompt. Try again.`,
+          "prompt",
+        );
 
       if (restored.prompt.length > promptLimit)
         throw new ConversationError(

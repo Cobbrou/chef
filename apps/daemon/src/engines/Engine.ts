@@ -159,6 +159,7 @@ export interface EngineLoginTarget {
 
 export interface EngineAccounts {
   readonly supportsProfiles: boolean;
+  readonly profileSubscription: string | null;
   readonly profileDirectories: readonly string[];
   readonly profileEnvironment: (
     directory: string,
