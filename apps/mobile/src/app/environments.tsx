@@ -1,5 +1,5 @@
-import { router } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { router, Stack } from "expo-router";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { colors, space, text } from "../lib/theme";
 import { environments, type EnvironmentView } from "../model/environments";
@@ -13,7 +13,7 @@ import { Button, Card, TransportBadge } from "../ui/primitives";
 
 function when(iso: string): string {
   const date = new Date(iso);
-  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
   return date.toDateString() === new Date().toDateString()
     ? `today at ${time}`
@@ -72,11 +72,31 @@ function LostAccess({
   );
 }
 
+function AddButton() {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Add environment"
+      onPress={() => router.push("/pair")}
+      style={({ pressed }) => [styles.add, pressed && styles.addPressed]}
+    >
+      <View style={styles.addFill}>
+        <Icon name="plus" size={20} color={colors.foreground} />
+      </View>
+    </Pressable>
+  );
+}
+
 export default function EnvironmentsScreen() {
   const all = useEnvironments();
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      contentInsetAdjustmentBehavior="automatic"
+    >
+      <Stack.Screen options={{ headerLargeTitle: true, headerRight: () => <AddButton /> }} />
       {all.map((environment) => {
         const access = pairingApi.access(environment);
 
@@ -114,7 +134,9 @@ export default function EnvironmentsScreen() {
           </Card>
         );
       })}
-      <Button label="Add environment" onPress={() => router.push("/pair")} />
+      {all.length === 0 ? (
+        <Button label="Add environment" onPress={() => router.push("/pair")} />
+      ) : null}
     </ScrollView>
   );
 }
@@ -127,6 +149,22 @@ const styles = StyleSheet.create({
   detail: { color: colors.warning },
   flex: { flex: 1 },
   pressed: { backgroundColor: colors.muted },
+  add: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: Platform.OS === "web" ? space.sm : 0,
+  },
+  addPressed: { opacity: 0.7 },
+  addFill: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.muted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   lost: { marginHorizontal: -16, marginTop: -8 },
   lostHeader: {
     flexDirection: "row",

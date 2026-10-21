@@ -3,6 +3,7 @@ import { StyleSheet, View, type ViewStyle } from "react-native";
 
 export type IconName =
   | "x"
+  | "plus"
   | "check"
   | "chevron-left"
   | "chevron-right"
@@ -128,6 +129,11 @@ const shapes: Record<IconName, (pen: Pen) => ReactNode> = {
     lines(pen, [
       [18, 6, 6, 18],
       [6, 6, 18, 18],
+    ]),
+  plus: (pen) =>
+    lines(pen, [
+      [12, 5, 12, 19],
+      [5, 12, 19, 12],
     ]),
   check: (pen) =>
     lines(pen, [

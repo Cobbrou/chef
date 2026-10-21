@@ -194,7 +194,7 @@ export function ScanStep({
         ) : (
           <View style={styles.finderArea}>
             <Viewfinder />
-            {camera === "ready" ? (
+            {camera === "ready" && !foreign ? (
               <View style={styles.hint}>
                 <Text style={styles.hintLabel}>Point at the QR code</Text>
               </View>

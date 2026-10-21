@@ -1,6 +1,6 @@
 import { routeSendsTokenInClear } from "@chef/client-runtime/links";
 import { type ReactNode, useState } from "react";
-import { StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
+import { Platform, StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
 
 import { colors, fonts, radius } from "../../lib/theme";
 import { overlayDomains } from "../../model/pairing";
@@ -37,9 +37,20 @@ function Field({
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={[styles.input, focused && styles.inputFocused, error && styles.inputError]}
+        onFocus={(event) => {
+          setFocused(true);
+          input.onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          input.onBlur?.(event);
+        }}
+        style={[
+          styles.input,
+          input.style,
+          focused && styles.inputFocused,
+          error && styles.inputError,
+        ]}
       />
       {error ? (
         <View style={styles.errorRow} accessibilityLiveRegion="polite">
@@ -122,6 +133,12 @@ export function ManualStep({
           }}
           placeholder="7KQM-4XPD"
           textContentType="oneTimeCode"
+          style={readCredential(code)?.kind === "token" ? null : styles.code}
+          onBlur={() => {
+            const credential = readCredential(code);
+
+            if (credential?.kind === "code") setCode(credential.code);
+          }}
           returnKeyType="go"
           onSubmitEditing={() => !unsafe && submit()}
           error={
@@ -130,10 +147,12 @@ export function ManualStep({
               : null
           }
           help={
-            <>
-              The 8-character code from the Mac, or the daemon's{" "}
-              <Text style={styles.mono}>CHEF_DAEMON_TOKEN</Text>.
-            </>
+            unsafe ? null : (
+              <>
+                The 8-character code from the Mac, or the daemon's{" "}
+                <Text style={styles.mono}>CHEF_DAEMON_TOKEN</Text>.
+              </>
+            )
           }
         />
       </View>
@@ -211,7 +230,9 @@ const styles = StyleSheet.create({
     color: colors.foreground,
     fontFamily: fonts.mono,
     fontSize: 15,
+    ...Platform.select({ web: { outlineStyle: "solid", outlineWidth: 0 } }),
   },
+  code: { letterSpacing: 0.9 },
   inputFocused: { borderColor: "#8a8a8a" },
   inputError: { borderColor: "rgba(255,100,103,0.75)" },
   help: {
