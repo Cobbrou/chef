@@ -152,10 +152,10 @@ describe("ACP engine", () => {
     expect(EngineRegistry.driver("opencode-acp").displayName).toBe("OpenCode (ACP fallback)");
   });
 
-  test("routes omp and opencode-acp accounts to the ACP drivers and leaves native OpenCode unmapped", () => {
+  test("routes omp and opencode-acp accounts to the ACP drivers and native OpenCode to its own driver", () => {
     expect(EngineRegistry.find("omp")).toBe(ompDriver);
     expect(EngineRegistry.find("opencode-acp")).toBe(EngineRegistry.driver("opencode-acp"));
-    expect(EngineRegistry.find("opencode")).toBeNull();
+    expect(EngineRegistry.find("opencode")).toBe(EngineRegistry.driver("opencode"));
   });
 
   test("streams reasoning, text, a tool call and usage, then completes the turn", async () => {

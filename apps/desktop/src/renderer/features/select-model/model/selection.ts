@@ -34,6 +34,7 @@ function withEngineOptions(account: EngineAccount | undefined, model: VisibleMod
 const harnessNames: Readonly<Record<AgentHarnessId, string>> = {
   claude: "Claude Code",
   codex: "Codex",
+  opencode: "OpenCode",
   pi: "Pi",
   omp: "OMP",
   "opencode-acp": "OpenCode (ACP)",

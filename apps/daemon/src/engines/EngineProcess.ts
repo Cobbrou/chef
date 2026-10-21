@@ -203,20 +203,29 @@ export const spawnEngineProcess = (
 const unreadable = () =>
   new EngineProtocolError({ message: "Chef couldn't read the engine process output." });
 
+const oversized = () =>
+  new EngineProtocolError({ message: "The engine wrote a line larger than Chef accepts." });
+
 // SAFETY: frames on LF only; readline would also split inside JSON strings carrying U+2028 or U+2029.
-export const lines = (readable: Readable): Stream.Stream<string, EngineProtocolError> =>
+export const lines = (
+  readable: Readable,
+  limit = Number.POSITIVE_INFINITY,
+): Stream.Stream<string, EngineProtocolError> =>
   Stream.fromAsyncIterable<Buffer | string, EngineProtocolError>(readable, unreadable).pipe(
     Stream.mapAccum(
       () => ({ decoder: new StringDecoder("utf8"), rest: "" }),
       (state, chunk) => {
         const parts = state.decoder.write(Buffer.from(chunk)).split("\n");
-
-        if (parts.length === 1) return [{ ...state, rest: state.rest + parts[0] }, []];
-
         const rest = parts.pop()!;
-        parts[0] = state.rest + parts[0];
 
-        return [{ ...state, rest }, parts];
+        if (parts.length > 0) parts[0] = state.rest + parts[0];
+
+        const pending = parts.length > 0 ? rest : state.rest + rest;
+
+        // SAFETY: an unterminated line past the limit is emitted as is, so the limit check fails before it grows without bound.
+        return pending.length > limit
+          ? [{ ...state, rest: "" }, [...parts, pending]]
+          : [{ ...state, rest: pending }, parts];
       },
       {
         onHalt: (state) => {
@@ -225,6 +234,9 @@ export const lines = (readable: Readable): Stream.Stream<string, EngineProtocolE
           return last ? [last] : [];
         },
       },
+    ),
+    Stream.mapEffect((line) =>
+      line.length > limit ? Effect.fail(oversized()) : Effect.succeed(line),
     ),
   );
 

@@ -146,8 +146,7 @@ await runPromise(
 
             assert.deepEqual(snapshotAgentAccount(account).capabilities, ompDriver.capabilities);
             await assert.rejects(accounts.create("omp", "Second OMP"), /already added/);
-            await assert.rejects(accounts.create("opencode", "OpenCode"), /Claude Code only/);
-            await assert.rejects(accounts.create("codex", "Codex"), /Claude Code only/);
+            await assert.rejects(accounts.create("amp", "Amp"), /Claude Code only/);
             assert.equal(
               await database.createAgentAccount({ ...account, id: crypto.randomUUID() }),
               false,

@@ -486,7 +486,44 @@ export const SkillCommand = Schema.Union([
 
 export type SkillCommand = typeof SkillCommand.Type;
 
+export const protocolVersion = 1;
+
+export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
+
+export type CommandScope = typeof CommandScope.Type;
+
+export const ClientKind = Schema.Literals(["desktop", "mobile", "cli"]);
+
+export type ClientKind = typeof ClientKind.Type;
+
+export const HelloCommand = Schema.Struct({
+  type: Schema.Literal("hello"),
+  protocolVersion: Schema.Int.check(Schema.isGreaterThan(0)),
+  client: Schema.Struct({
+    kind: ClientKind,
+    version: Schema.String.check(Schema.isMaxLength(64)),
+  }),
+});
+
+export type HelloCommand = typeof HelloCommand.Type;
+
+export const EnvironmentMachine = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  platform: Schema.String,
+});
+
+export type EnvironmentMachine = typeof EnvironmentMachine.Type;
+
+export const Capabilities = Schema.Record(
+  Schema.String,
+  Schema.Union([Schema.Boolean, Schema.Number]),
+);
+
+export type Capabilities = typeof Capabilities.Type;
+
 export const Command = Schema.Union([
+  HelloCommand,
   SnapshotCommand,
   SkillCommand,
   CreateProjectCommand,
@@ -591,6 +628,97 @@ export type Command = typeof Command.Type;
 
 export const Request = Schema.Struct({ id: Schema.String, command: Command });
 
+export const commandScopes: { readonly [Type in Command["type"]]: CommandScope } = {
+  hello: "read",
+  snapshot: "read",
+  conversation: "read",
+  "agent-account-status": "read",
+  "agent-account-usage": "read",
+  "agent-account-models": "read",
+  "thread-pull-requests": "read",
+  "pull-request-branches": "read",
+  "workspace-changes": "read",
+  "workspace-file-diff": "read",
+  "repository-branches": "read",
+  "attachment-content": "read",
+  "search-files": "read",
+  "list-skills": "read",
+  "skill-catalog": "read",
+  "read-skill": "read",
+  tools: "read",
+  "forge-status": "read",
+  "forge-repositories": "read",
+  "forge-items": "read",
+  activity: "read",
+  spending: "read",
+  "start-conversation": "operate",
+  "send-message": "operate",
+  "cancel-run": "operate",
+  "respond-approval": "operate",
+  "stage-attachment": "operate",
+  "refresh-thread": "operate",
+  "rename-thread": "operate",
+  "set-thread-archived": "operate",
+  "set-thread-read": "operate",
+  "set-thread-layout": "operate",
+  "open-diff": "operate",
+  "select-diff-file": "operate",
+  "select-project": "operate",
+  "select-thread": "operate",
+  "create-draft": "operate",
+  "update-draft": "operate",
+  "delete-draft": "operate",
+  "rephrase-prompt": "operate",
+  "cancel-rephrase": "operate",
+  "improve-draft": "operate",
+  "cancel-draft-improvement": "operate",
+  "generate-commit-message": "operate",
+  "cancel-commit-message": "operate",
+  "workspace-git": "git",
+  "create-pull-request": "git",
+  "update-pull-request": "git",
+  "merge-pull-request": "git",
+  "open-terminal": "terminal",
+  "attach-terminal": "terminal",
+  "terminal-input": "terminal",
+  "terminal-resize": "terminal",
+  "terminate-terminal": "terminal",
+  "create-project": "admin",
+  "rename-project": "admin",
+  "attach-repositories": "admin",
+  "relocate-repository": "admin",
+  "set-repository-base-branch": "admin",
+  "set-project-image": "admin",
+  "set-project-archived": "admin",
+  "delete-project": "admin",
+  "prune-archived-threads": "admin",
+  "set-forge-host-enabled": "admin",
+  "create-agent-account": "admin",
+  "create-custom-acp-agent": "admin",
+  "update-custom-acp-agent": "admin",
+  "rename-agent-account": "admin",
+  "set-agent-account-enabled": "admin",
+  "remove-agent-account": "admin",
+  "set-agent-account-runtime": "admin",
+  "set-agent-account-models": "admin",
+  "set-agent-account-default": "admin",
+  "set-agent-account-title-model": "admin",
+  "set-rephrase-settings": "admin",
+  "start-agent-account-login": "admin",
+  "start-new-agent-account-login": "admin",
+  "submit-agent-account-login-code": "admin",
+  "cancel-agent-account-login": "admin",
+  "create-skill": "admin",
+  "update-skill": "admin",
+  "delete-skill": "admin",
+  "install-skill": "admin",
+  "update-skills": "admin",
+  "remove-skill": "admin",
+  "update-harness": "admin",
+};
+
+export const allCommandScopes: ReadonlyArray<CommandScope> = CommandScope.literals;
+
 export type Request = typeof Request.Type;
 
 export const RequestField = Schema.Literals([
@@ -610,6 +738,16 @@ export const RequestField = Schema.Literals([
 export type RequestField = typeof RequestField.Type;
 
 export const Response = Schema.Union([
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("hello"),
+    protocolVersion: Schema.Int,
+    daemonVersion: Schema.String,
+    environmentId: Schema.String,
+    machine: EnvironmentMachine,
+    capabilities: Capabilities,
+    scopes: Schema.Array(CommandScope),
+  }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("snapshot"), snapshot: Snapshot }),
   Schema.Struct({
     id: Schema.String,

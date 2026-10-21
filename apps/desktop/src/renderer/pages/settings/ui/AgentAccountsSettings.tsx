@@ -1,4 +1,5 @@
 import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
+import type { AgentHarnessId } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Accordion } from "@chef/ui/components/accordion";
 import { Button } from "@chef/ui/components/button";
@@ -23,10 +24,15 @@ import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./Sett
 const providerSections = [
   { harnessId: "claude", title: "Claude Code", always: true },
   { harnessId: "codex", title: "Codex", always: true },
+  { harnessId: "pi", title: "Pi", always: false },
   { harnessId: "omp", title: "OMP", always: false },
   { harnessId: "opencode-acp", title: "OpenCode (ACP)", always: false },
   { harnessId: "custom-acp", title: "Custom ACP agents", always: false },
 ] as const;
+
+const sectionHints: Partial<Record<AgentHarnessId, string>> = {
+  pi: "Pi signs in to its own providers. Configure them by running pi in a terminal, then /login, and refresh providers.",
+};
 
 export function AgentAccountsSettings() {
   const { view } = useDesktopState();
@@ -203,6 +209,7 @@ export function AgentAccountsSettings() {
           <SettingsSection
             key={harnessId}
             title={title}
+            description={sectionHints[harnessId]}
             action={
               <div className="shrink-0 self-start">
                 <HarnessVersion harness={harnessId} title={title} />
