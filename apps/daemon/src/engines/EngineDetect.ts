@@ -12,12 +12,15 @@ import { attempt, runPromise } from "../errors";
 
 const execute = promisify(execFile);
 
-const harnesses = [
-  { id: "claude", name: "Claude Code" },
-  { id: "codex", name: "Codex" },
-  { id: "opencode", name: "OpenCode" },
-  { id: "amp", name: "Amp" },
-] as const;
+const harnessNames: Readonly<Record<HarnessId, string>> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+  amp: "Amp",
+  pi: "Pi",
+  omp: "OMP",
+  "opencode-acp": "OpenCode (ACP)",
+};
 
 export interface DetectedEngine {
   id: HarnessId;
@@ -107,7 +110,8 @@ async function probeVersion(
 }
 
 export function harnessName(id: HarnessId): string {
-  return harnesses.find((harness) => harness.id === id)?.name ?? id;
+  // SAFETY: only own keys; an inherited key like `constructor` must not resolve to a name.
+  return Object.hasOwn(harnessNames, id) ? harnessNames[id] : id;
 }
 
 export function detectExecutable({
