@@ -795,6 +795,32 @@ describe("Codex engine driver", () => {
       ).toBeNull();
     }));
 
+  test("runAgent stops a Codex turn when its signal aborts", () =>
+    withControlledCodex(async (codex) => {
+      const controller = new AbortController();
+      const reason = new Error("The run was stopped.");
+      const outcome = await runAgent({
+        harnessId: "codex",
+        executable: codex.executable,
+        environment: codex.environment("hang"),
+        model: null,
+        effort: null,
+        fastMode: false,
+        launchArguments: [],
+        autoCompactWindow: null,
+        prompt: "Go",
+        cwd: codex.workspace,
+        directories: [],
+        resume: null,
+        signal: controller.signal,
+        onText: async () => controller.abort(reason),
+        onApproval: async () => ({ decision: "deny" }),
+      }).catch((cause: unknown) => cause);
+
+      expect(outcome).toBe(reason);
+      expect((await codex.log()).some((entry) => entry.method === "turn/interrupt")).toBe(true);
+    }));
+
   test("runAgent drives a Codex thread through the registry", () =>
     withControlledCodex(async (codex) => {
       const sessions: string[] = [];
