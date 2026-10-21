@@ -99,13 +99,20 @@ Les maquettes sont des pages HTML/CSS statiques qui reprennent les tokens de `pa
 indigo, police Outfit, thème sombre). La source est [`mockups.html`](./assets/0003-mobile/mockups.html), et
 l'[aperçu complet](./assets/0003-mobile/overview.png) montre les sept écrans côte à côte.
 
-| 1. Threads                                      | 2. Thread en direct                           | 3. Revue du diff                          |
-| ----------------------------------------------- | --------------------------------------------- | ----------------------------------------- |
-| ![Threads](./assets/0003-mobile/s1-threads.png) | ![Thread](./assets/0003-mobile/s2-thread.png) | ![Diff](./assets/0003-mobile/s3-diff.png) |
+| 1. Threads                                      | 2. Thread en direct                           | 3. Revue du diff                          | 4. Approbation                                       |
+| ----------------------------------------------- | --------------------------------------------- | ----------------------------------------- | ---------------------------------------------------- |
+| ![Threads](./assets/0003-mobile/s1-threads.png) | ![Thread](./assets/0003-mobile/s2-thread.png) | ![Diff](./assets/0003-mobile/s3-diff.png) | ![Approbation](./assets/0003-mobile/s4-approval.png) |
 
-| 4. Approbation                                       | 5. Nouveau thread                                         | 6. Environnements et appairage                    | 7. Notifications                                            |
-| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------- |
-| ![Approbation](./assets/0003-mobile/s4-approval.png) | ![Nouveau thread](./assets/0003-mobile/s5-new-thread.png) | ![Appairage](./assets/0003-mobile/s6-pairing.png) | ![Notifications](./assets/0003-mobile/s7-notifications.png) |
+| 5. Nouveau thread                                         | 7. Notifications                                            |
+| --------------------------------------------------------- | ----------------------------------------------------------- |
+| ![Nouveau thread](./assets/0003-mobile/s5-new-thread.png) | ![Notifications](./assets/0003-mobile/s7-notifications.png) |
+
+**6. Environnements et appairage** (liste, scan du QR, confirmation) :
+
+![Environnements et appairage](./assets/0003-mobile/s6-pairing.png)
+
+Les [états](./assets/0003-mobile/states.png) (vide, chargement, hors ligne, token refusé, run terminé, approbation
+en attente, question) sont sur une planche à part. Le streaming est l'écran 2.
 
 **1. Threads (inbox).** C'est l'écran d'accueil. Les filtres par environnement sont des puces avec un point d'état.
 Les Threads sont groupés par **ce qu'ils demandent** plutôt que par Project :
