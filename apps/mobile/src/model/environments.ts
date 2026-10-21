@@ -10,7 +10,7 @@ import type { Snapshot } from "@chef/protocol";
 import { deleteSecret, readSecret, writeSecret } from "../lib/secure-storage";
 
 const registryKey = "chef.environments.v1";
-const clientVersion = "0.0.0-poc";
+export const clientVersion = "0.0.0-poc";
 
 type SavedEnvironment = {
   readonly key: string;
