@@ -34,6 +34,7 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@chef/client-runtime": "workspace:*",
     "@electron/packager": "^20.3.0",
     "@playwright/test": "^1.55.0",
     "@tailwindcss/vite": "^4.1.12",
