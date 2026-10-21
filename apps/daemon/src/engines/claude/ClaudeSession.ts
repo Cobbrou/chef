@@ -49,6 +49,8 @@ type Envelope = Data.TaggedEnum<{
 
 const Envelope = Data.taggedEnum<Envelope>();
 
+export const stoppedCliMessage = "Claude Code process terminated by signal SIGKILL";
+
 const closedApproval: AgentApprovalDecision = {
   decision: "deny",
   message: "This request was interrupted.",
@@ -161,6 +163,7 @@ export const openClaudeSession = (
         const inputOpen = Promise.withResolvers<void>();
         let activeQuery: Query | undefined;
         let stderrTail = () => "";
+        let spawned = false;
         let cleanup: Promise<void> | undefined;
         let state = initialTurnState({ cwd: input.workspace.cwd, resume });
 
@@ -239,6 +242,7 @@ export const openClaudeSession = (
             });
 
             stderrTail = engine.stderrTail;
+            spawned = true;
 
             if (signal.aborted) abort();
 
@@ -281,6 +285,10 @@ export const openClaudeSession = (
 
           return outcome;
         }).pipe(
+          // SAFETY: stop() kills the CLI before aborting the SDK, so the SDK reports either the SIGKILL exit or a quiet end depending on which it notices first; once Chef interrupted, the outcome no longer depends on that race.
+          Effect.mapError((cause) =>
+            signal.aborted ? (spawned ? new Error(stoppedCliMessage) : signal.reason) : cause,
+          ),
           Effect.ensuring(
             Effect.gen(function* () {
               signal.removeEventListener("abort", abort);

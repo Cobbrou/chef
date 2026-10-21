@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ToolActivity } from "@chef/domain";
 
+import { stoppedCliMessage } from "../src/engines/claude/ClaudeSession";
 import {
   assistant,
   startMessage,
@@ -152,6 +153,43 @@ describe("Claude background tasks through the official SDK and controlled CLI", 
       ),
     );
 
-    await expect(outcome).rejects.toThrow("Stopped by the user.");
+    await expect(outcome).rejects.toThrow(stoppedCliMessage);
   });
+
+  test("ends every stop with the same stopped-CLI message, whichever the SDK notices first", async () => {
+    const stops = await withControlledClaude(async (run) => {
+      const messages: string[] = [];
+
+      for (let attempt = 0; attempt < 12; attempt++)
+        for (const stopOn of ["text", "result"] as const) {
+          const controller = new AbortController();
+          const stop = () => controller.abort(new Error("Stopped by the user."));
+
+          messages.push(
+            await run(
+              stopOn === "text"
+                ? { holdOpen: true, steps: [startMessage("msg-held"), text("held")] }
+                : { steps: firstTurnStartsBackgroundTask },
+              {
+                signal: controller.signal,
+                onText: async () => {
+                  if (stopOn === "text") stop();
+                },
+                onUsage: async (report) => {
+                  if (report && stopOn === "result") stop();
+                },
+              },
+            ).then(
+              () => "completed",
+              (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+            ),
+          );
+        }
+
+      return messages;
+    });
+
+    expect(new Set(stops)).toEqual(new Set([stoppedCliMessage]));
+    expect(stops).toHaveLength(24);
+  }, 60_000);
 });
