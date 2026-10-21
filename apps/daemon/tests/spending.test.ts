@@ -69,6 +69,9 @@ test("splits cost by generation kind, counting resumed sessions once", () => {
           createdAt: "2026-10-02T09:00:00.000Z",
           report: report(0.02, "claude-haiku-4-5"),
         },
+        { kind: "draft", createdAt: "2026-10-02T10:00:00.000Z", report: report(0.04) },
+        { kind: "draft", createdAt: "2026-10-02T11:00:00.000Z", report: report(0.06) },
+        { kind: "commit-message", createdAt: "2026-10-02T12:00:00.000Z", report: report(0.01) },
       ],
     },
     new Map([
@@ -77,16 +80,20 @@ test("splits cost by generation kind, counting resumed sessions once", () => {
     ]),
   );
 
-  expect(result.costUsd).toBeCloseTo(2.28);
+  expect(result.costUsd).toBeCloseTo(2.39);
   expect(result.since).toBe("2026-09-30T08:00:00.000Z");
   expect(result.generations.map(({ kind, count }) => [kind, count])).toEqual([
     ["reply", 3],
     ["title", 1],
     ["delegation", 1],
     ["rephrase", 1],
+    ["draft", 2],
+    ["commit-message", 1],
   ]);
 
-  expect(result.generations.map((generation) => generation.costUsd)).toEqual([2, 0.01, 0.25, 0.02]);
+  expect(result.generations.map((generation) => generation.costUsd)).toEqual([
+    2, 0.01, 0.25, 0.02, 0.1, 0.01,
+  ]);
 
   expect(result.threads).toEqual({
     count: 2,
@@ -98,7 +105,7 @@ test("splits cost by generation kind, counting resumed sessions once", () => {
     "claude-haiku-4-5",
   ]);
 
-  expect(result.tokens.outputTokens).toBe(25 + 10 + 10 + 10 + 10);
+  expect(result.tokens.outputTokens).toBe(25 + 10 + 10 + 10 + 10 + 10 + 10 + 10);
 });
 
 test("reports an empty history as zero spend", () => {

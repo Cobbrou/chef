@@ -619,7 +619,14 @@ export const RunUsage = Schema.Struct({
 
 export type RunUsage = typeof RunUsage.Type;
 
-export const GenerationKind = Schema.Literals(["reply", "title", "delegation", "rephrase"]);
+export const GenerationKind = Schema.Literals([
+  "reply",
+  "title",
+  "delegation",
+  "rephrase",
+  "draft",
+  "commit-message",
+]);
 
 export type GenerationKind = typeof GenerationKind.Type;
 

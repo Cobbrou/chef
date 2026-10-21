@@ -1,5 +1,5 @@
 import type { GenerationUsage, GenerationUsageKind } from "@chef/database";
-import type { GenerationKind, RunUsage, Spending } from "@chef/domain";
+import { GenerationKind, type RunUsage, type Spending } from "@chef/domain";
 
 const kinds = {
   response: "reply",
@@ -9,8 +9,8 @@ const kinds = {
 
 const standaloneKinds = {
   rephrase: "rephrase",
-  draft: "rephrase",
-  "commit-message": "rephrase",
+  draft: "draft",
+  "commit-message": "commit-message",
 } as const satisfies Record<GenerationUsageKind, GenerationKind>;
 
 const tokenFields = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
@@ -120,7 +120,7 @@ export function spending(
   return {
     costUsd,
     since,
-    generations: (["reply", "title", "delegation", "rephrase"] as const).map((kind) => ({
+    generations: GenerationKind.literals.map((kind) => ({
       kind,
       costUsd: kindCosts.get(kind) ?? 0,
       count: generations.get(kind)?.size ?? 0,
