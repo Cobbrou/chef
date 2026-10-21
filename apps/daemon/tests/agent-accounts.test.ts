@@ -14,13 +14,14 @@ import {
   TerminalSession,
   Thread,
   ThreadLayout,
+  UUID,
 } from "@chef/domain";
 import { Snapshot } from "@chef/protocol";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-const StoredSnapshot = Snapshot.pipe(Schema.omit("projectsDirectory", "activity"));
+const StoredSnapshot = Snapshot.mapFields(Struct.omit(["projectsDirectory", "activity"]));
 
 const defaultSettings = (accounts: ReadonlyArray<AgentAccount>) =>
   accounts.map((account) => ({
@@ -29,6 +30,9 @@ const defaultSettings = (accounts: ReadonlyArray<AgentAccount>) =>
     launchArguments: [],
     autoCompactWindow: null,
     models: [],
+    defaultModel: null,
+    defaultEffort: null,
+    titleModel: null,
   }));
 
 const Replay = Schema.Struct({
@@ -79,10 +83,10 @@ const CrudProof = Schema.Struct({
   validationFailures: Schema.Array(
     Schema.Struct({
       operation: Schema.String,
-      status: Schema.Literal("fulfilled", "rejected"),
+      status: Schema.Literals(["fulfilled", "rejected"]),
     }),
   ),
-  storageFailure: Schema.Literal("fulfilled", "rejected"),
+  storageFailure: Schema.Literals(["fulfilled", "rejected"]),
   afterGuards: StoredSnapshot,
   unusedRemoval: Schema.Boolean,
   profileContents: Schema.String,
@@ -90,14 +94,14 @@ const CrudProof = Schema.Struct({
   afterRemoval: StoredSnapshot,
   races: Schema.Array(
     Schema.Struct({
-      order: Schema.Literal("reservation-first", "removal-first"),
+      order: Schema.Literals(["reservation-first", "removal-first"]),
       account: AgentAccount,
       thread: Thread,
-      reservation: Schema.Literal("fulfilled", "rejected"),
+      reservation: Schema.Literals(["fulfilled", "rejected"]),
       removed: Schema.Boolean,
       accountPresent: Schema.Boolean,
       storedThread: Schema.NullOr(Thread),
-      replay: Schema.Literal("fulfilled", "rejected"),
+      replay: Schema.Literals(["fulfilled", "rejected"]),
       history: Schema.NullOr(Replay),
     }),
   ),
@@ -120,14 +124,14 @@ const CrudProof = Schema.Struct({
 
 const Proof = Schema.Struct({
   seeded: Schema.Struct({
-    machineId: Schema.UUID,
-    projectId: Schema.UUID,
-    repositoryId: Schema.UUID,
-    claudeThreadId: Schema.UUID,
-    terminalThreadId: Schema.UUID,
-    nativeSessionId: Schema.UUID,
-    terminalSessionId: Schema.UUID,
-    executionId: Schema.UUID,
+    machineId: UUID,
+    projectId: UUID,
+    repositoryId: UUID,
+    claudeThreadId: UUID,
+    terminalThreadId: UUID,
+    nativeSessionId: UUID,
+    terminalSessionId: UUID,
+    executionId: UUID,
     cwd: Schema.String,
     marker: Schema.String,
     historyPrompt: Schema.String,
@@ -140,7 +144,7 @@ const Proof = Schema.Struct({
   history: Replay,
   terminal: TerminalReplay,
   afterUpdate: StoredSnapshot,
-  reservations: Schema.Array(Schema.Literal("fulfilled", "rejected")),
+  reservations: Schema.Array(Schema.Literals(["fulfilled", "rejected"])),
   afterRejected: StoredSnapshot,
   unchangedHistory: Replay,
   reopened: StoredSnapshot,
@@ -182,7 +186,7 @@ beforeAll(async () => {
             { maxBuffer: 2 * 1024 * 1024 },
           );
 
-          return Schema.decodeUnknownSync(Schema.parseJson(Proof))(stdout);
+          return Schema.decodeUnknownSync(Schema.fromJsonString(Proof))(stdout);
         }),
       (directory) =>
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
@@ -195,7 +199,7 @@ describe("persisted native default agent accounts", () => {
     const { seeded, initial } = proof;
     const claude = initial.agentAccounts.find((account) => account.harnessId === "claude")!;
 
-    expect(proof.userVersion).toBe(3);
+    expect(proof.userVersion).toBe(6);
     expect(
       initial.agentAccounts.map((account) => [account.harnessId, account.configDirectory]),
     ).toEqual([
@@ -255,10 +259,7 @@ describe("persisted native default agent accounts", () => {
       (thread) => thread.id === proof.seeded.claudeThreadId,
     )!;
 
-    expect(proof.afterUpdate.threads.find((thread) => thread.id === original.id)).toEqual({
-      ...original,
-      name: "Renamed native Thread",
-    });
+    expect(proof.afterUpdate.threads.find((thread) => thread.id === original.id)).toEqual(original);
 
     expect(
       proof.afterUpdate.threads.find((thread) => thread.id === proof.seeded.terminalThreadId),
@@ -377,9 +378,10 @@ describe("additional isolated Claude account persistence", () => {
     expect(crud.unchangedTerminal).toEqual(crud.terminal);
     expect(crud.unchangedAssociatedSession).toEqual(crud.associatedSession);
     expect(crud.unchangedAssociatedHistory).toEqual(crud.associatedHistory);
-    expect(crud.final.threads.find((thread) => thread.id === crud.associatedThread.id)).toEqual(
-      crud.associatedThread,
-    );
+    expect(crud.final.threads.find((thread) => thread.id === crud.associatedThread.id)).toEqual({
+      ...crud.associatedThread,
+      lastActivityAt: crud.associatedHistory.events.at(-1)?.createdAt,
+    });
   });
 
   test("concurrent run reservation and guarded removal cannot leave an orphan account association or partial history", () => {
@@ -387,7 +389,11 @@ describe("additional isolated Claude account persistence", () => {
       if (race.reservation === "fulfilled") {
         expect(race.removed).toBe(false);
         expect(race.accountPresent).toBe(true);
-        expect(race.storedThread).toEqual(race.thread);
+        expect(race.storedThread).toEqual({
+          ...race.thread,
+          lastActivityAt: race.history?.events.at(-1)?.createdAt,
+        });
+
         expect(race.replay).toBe("fulfilled");
         expect(race.history?.events.map(({ type }) => type)).toEqual([
           "message-start",
@@ -413,7 +419,7 @@ describe("additional isolated Claude account persistence", () => {
   test("reopening preserves CRUD rows and immutable associations without changing schema version or native history", () => {
     const crud = proof.crud;
 
-    expect(crud.userVersion).toBe(3);
+    expect(crud.userVersion).toBe(6);
     expect(crud.reopened).toEqual(crud.final);
     expect(crud.reopenedNativeSession).toEqual(crud.nativeSession);
     expect(crud.reopenedHistory).toEqual(crud.history);

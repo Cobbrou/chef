@@ -9,9 +9,10 @@ import type {
   WorkspaceChanges,
   WorkspaceFileDiff,
 } from "@chef/domain";
-import { Effect, Either } from "effect";
+import { Effect, Result } from "effect";
 
 import { attempt, hasErrorCode, runPromise } from "./errors";
+import { withoutGitEnvironment } from "./processes";
 import { RepositoryError } from "./projects";
 import { execute } from "./tools";
 
@@ -35,11 +36,7 @@ export async function git(
       signal,
       killSignal: "SIGKILL",
       env: {
-        ...Object.fromEntries(
-          Object.entries(process.env).filter(
-            ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
-          ),
-        ),
+        ...withoutGitEnvironment(process.env),
         GIT_OPTIONAL_LOCKS: "0",
         GIT_TERMINAL_PROMPT: "0",
         GCM_INTERACTIVE: "never",
@@ -100,14 +97,14 @@ export async function changedFiles(
     ),
   );
 
-  const decoded = Either.try(() => new TextDecoder("utf-8", { fatal: true }).decode(output));
+  const decoded = Result.try(() => new TextDecoder("utf-8", { fatal: true }).decode(output));
 
-  if (Either.isLeft(decoded))
+  if (Result.isFailure(decoded))
     throw new RepositoryError(
       "Some changed filenames use an unsupported encoding. Rename them with your local Git tools, then refresh changes.",
     );
 
-  const records = decoded.right.split("\0");
+  const records = decoded.success.split("\0");
   const files: ChangedFile[] = [];
 
   for (let index = 0; index < records.length; index += 1) {
@@ -212,10 +209,10 @@ async function assertWorkingParent(workspacePath: string, filename: string): Pro
   let directory = dirname(filename);
 
   while (true) {
-    const canonical = await runPromise(attempt(() => realpath(directory)).pipe(Effect.either));
+    const canonical = await runPromise(attempt(() => realpath(directory)).pipe(Effect.result));
 
-    if (Either.isRight(canonical)) {
-      if (canonical.right !== directory)
+    if (Result.isSuccess(canonical)) {
+      if (canonical.success !== directory)
         throw new RepositoryError(
           "This file's directory was redirected. Restore it, then refresh.",
         );
@@ -223,12 +220,12 @@ async function assertWorkingParent(workspacePath: string, filename: string): Pro
       return;
     }
 
-    if (!hasErrorCode(canonical.left, "ENOENT") || directory === workspacePath)
-      throw canonical.left;
+    if (!hasErrorCode(canonical.failure, "ENOENT") || directory === workspacePath)
+      throw canonical.failure;
 
-    const inspected = await runPromise(attempt(() => lstat(directory)).pipe(Effect.either));
+    const inspected = await runPromise(attempt(() => lstat(directory)).pipe(Effect.result));
 
-    if (Either.isRight(inspected) || !hasErrorCode(inspected.left, "ENOENT"))
+    if (Result.isSuccess(inspected) || !hasErrorCode(inspected.failure, "ENOENT"))
       throw new RepositoryError("This file's directory is unavailable. Restore it, then refresh.");
 
     directory = dirname(directory);
@@ -294,7 +291,7 @@ async function workspaceLineChanges(
             maxStatusBytes,
           ),
         ),
-      ).pipe(Effect.catchAll(() => Effect.succeed(new Map<string, NumstatEntry>()))),
+      ).pipe(Effect.catch(() => Effect.succeed(new Map<string, NumstatEntry>()))),
     );
   };
 
@@ -316,10 +313,10 @@ async function workspaceLineChanges(
           if (content.length && content[content.length - 1] !== 10) additions += 1;
 
           return { additions, deletions: 0 };
-        }).pipe(Effect.either),
+        }).pipe(Effect.result),
       );
 
-      lineChanges = Either.isRight(counted) ? counted.right : null;
+      lineChanges = Result.isSuccess(counted) ? counted.success : null;
     } else if (
       file.status !== "conflicted" &&
       (file.staged ||
@@ -433,16 +430,16 @@ async function workingContent(workspacePath: string, file: ChangedFile): Promise
 
   await assertWorkingParent(workspacePath, filename);
 
-  const inspected = await runPromise(attempt(() => lstat(filename)).pipe(Effect.either));
+  const inspected = await runPromise(attempt(() => lstat(filename)).pipe(Effect.result));
 
-  if (Either.isLeft(inspected)) {
-    if (file.status === "conflicted" && hasErrorCode(inspected.left, "ENOENT"))
+  if (Result.isFailure(inspected)) {
+    if (file.status === "conflicted" && hasErrorCode(inspected.failure, "ENOENT"))
       return Buffer.alloc(0);
 
-    throw inspected.left;
+    throw inspected.failure;
   }
 
-  const info = inspected.right;
+  const info = inspected.success;
 
   if (info.isSymbolicLink()) {
     const content = await readlink(filename, { encoding: "buffer" });
@@ -512,9 +509,9 @@ async function conflictOriginal(
 function textContent(content: Buffer): string | null {
   if (content.includes(0)) return null;
 
-  const decoded = Either.try(() => new TextDecoder("utf-8", { fatal: true }).decode(content));
+  const decoded = Result.try(() => new TextDecoder("utf-8", { fatal: true }).decode(content));
 
-  return Either.isRight(decoded) ? decoded.right : null;
+  return Result.isSuccess(decoded) ? decoded.success : null;
 }
 
 export function workingText(workspacePath: string, file: ChangedFile): Promise<string | null> {

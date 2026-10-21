@@ -20,6 +20,7 @@ import {
   AgentAccountStatus,
   AgentAccountUsage,
   EffortLevel,
+  EngineCapabilities,
   ApprovalMode,
   ForgeHost,
   ForgeHostname,
@@ -44,6 +45,7 @@ import {
   TerminalEvent,
   TerminalSession,
   Thread,
+  UUID,
   ThreadActivity,
   ThreadId,
   ThreadLayout,
@@ -55,12 +57,19 @@ import {
   WorkspaceFileDiff,
   WorkspaceGitAction,
 } from "@chef/domain";
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
+
+export const SnapshotAgentAccount = Schema.Struct({
+  ...AgentAccount.fields,
+  capabilities: Schema.optional(EngineCapabilities),
+});
+
+export type SnapshotAgentAccount = typeof SnapshotAgentAccount.Type;
 
 export const Snapshot = Schema.Struct({
   machine: Machine,
   projects: Schema.Array(Project),
-  agentAccounts: Schema.Array(AgentAccount),
+  agentAccounts: Schema.Array(SnapshotAgentAccount),
   threads: Schema.Array(Thread),
   sessions: Schema.Array(Session),
   drafts: Schema.Array(Draft),
@@ -75,20 +84,20 @@ export const Snapshot = Schema.Struct({
 
 export type Snapshot = typeof Snapshot.Type;
 
-export const RepositorySource = Schema.Union(
+export const RepositorySource = Schema.Union([
   Schema.Struct({ type: Schema.Literal("local"), path: Schema.NonEmptyString }),
   Schema.Struct({
     type: Schema.Literal("clone"),
-    provider: Schema.Union(Schema.Literal("git"), ForgeProvider),
+    provider: Schema.Union([Schema.Literal("git"), ForgeProvider]),
     url: Schema.NonEmptyString,
   }),
-);
+]);
 
 export type RepositorySource = typeof RepositorySource.Type;
 
-const RepositorySources = Schema.Array(RepositorySource).pipe(Schema.maxItems(20));
+const RepositorySources = Schema.Array(RepositorySource).check(Schema.isMaxLength(20));
 
-export const SnapshotCommand = Schema.Union(
+export const SnapshotCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("snapshot") }),
   Schema.Struct({
     type: Schema.Literal("create-agent-account"),
@@ -97,17 +106,17 @@ export const SnapshotCommand = Schema.Union(
   }),
   Schema.Struct({
     type: Schema.Literal("rename-agent-account"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
     name: AgentAccount.fields.name,
   }),
   Schema.Struct({
     type: Schema.Literal("set-agent-account-enabled"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
     enabled: AgentAccount.fields.enabled,
   }),
   Schema.Struct({
     type: Schema.Literal("remove-agent-account"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
   }),
   Schema.Struct({
     type: Schema.Literal("rename-project"),
@@ -117,18 +126,18 @@ export const SnapshotCommand = Schema.Union(
   Schema.Struct({
     type: Schema.Literal("attach-repositories"),
     projectId: ProjectId,
-    sources: RepositorySources.pipe(Schema.minItems(1)),
+    sources: RepositorySources.check(Schema.isMinLength(1)),
   }),
   Schema.Struct({
     type: Schema.Literal("relocate-repository"),
     projectId: ProjectId,
-    repositoryId: Schema.UUID,
+    repositoryId: UUID,
     path: Schema.NonEmptyString,
   }),
   Schema.Struct({
     type: Schema.Literal("set-repository-base-branch"),
     projectId: ProjectId,
-    repositoryId: Schema.UUID,
+    repositoryId: UUID,
     branch: Schema.NullOr(Schema.NonEmptyString),
   }),
   Schema.Struct({
@@ -156,7 +165,7 @@ export const SnapshotCommand = Schema.Union(
   }),
   Schema.Struct({
     type: Schema.Literal("prune-archived-threads"),
-    olderThanHours: Schema.NonNegative,
+    olderThanHours: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
   }),
   Schema.Struct({
     type: Schema.Literal("set-thread-read"),
@@ -171,11 +180,11 @@ export const SnapshotCommand = Schema.Union(
   Schema.Struct({
     type: Schema.Literal("open-diff"),
     threadId: ThreadId,
-    repositoryId: Schema.UUID,
+    repositoryId: UUID,
   }),
   Schema.Struct({
     type: Schema.Literal("select-diff-file"),
-    sessionId: Schema.UUID,
+    sessionId: UUID,
     file: DiffSession.fields.file,
   }),
   Schema.Struct({
@@ -185,19 +194,19 @@ export const SnapshotCommand = Schema.Union(
   }),
   Schema.Struct({
     type: Schema.Literal("set-agent-account-runtime"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
     binaryPath: AgentAccountSettings.fields.binaryPath,
     launchArguments: AgentAccountSettings.fields.launchArguments,
     autoCompactWindow: AgentAccountSettings.fields.autoCompactWindow,
   }),
   Schema.Struct({
     type: Schema.Literal("set-agent-account-models"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
     models: AgentAccountSettings.fields.models,
   }),
   Schema.Struct({
     type: Schema.Literal("set-agent-account-default"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
     model: AgentAccountSettings.fields.defaultModel,
     effort: AgentAccountSettings.fields.defaultEffort,
   }),
@@ -205,20 +214,20 @@ export const SnapshotCommand = Schema.Union(
   Schema.Struct({
     type: Schema.Literal("create-draft"),
     projectId: ProjectId,
-    ...Draft.pick("title", "body").fields,
+    ...Struct.pick(Draft.fields, ["title", "body"]),
   }),
   Schema.Struct({
     type: Schema.Literal("update-draft"),
     draftId: DraftId,
-    ...Draft.pick("title", "body").fields,
+    ...Struct.pick(Draft.fields, ["title", "body"]),
   }),
   Schema.Struct({ type: Schema.Literal("delete-draft"), draftId: DraftId }),
   Schema.Struct({
     type: Schema.Literal("set-agent-account-title-model"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
     model: AgentAccountSettings.fields.titleModel,
   }),
-);
+]);
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
 
@@ -230,11 +239,11 @@ export const CreateProjectCommand = Schema.Struct({
 
 export type CreateProjectCommand = typeof CreateProjectCommand.Type;
 
-const ConversationPrompt = Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(16384));
+const ConversationPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(16384));
 
 export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
-  attachmentIds: Schema.Array(Schema.UUID).pipe(Schema.maxItems(attachmentCountLimit)),
+  attachmentIds: Schema.Array(UUID).check(Schema.isMaxLength(attachmentCountLimit)),
 });
 
 export type PromptContext = typeof PromptContext.Type;
@@ -244,18 +253,18 @@ export const requestPayloadLimit = Math.ceil((attachmentByteLimit * 4) / 3) + 64
 export const StartConversationCommand = Schema.Struct({
   type: Schema.Literal("start-conversation"),
   projectId: ProjectId,
-  agentAccountId: Schema.UUID,
+  agentAccountId: UUID,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
   planMode: Schema.optional(Schema.Boolean),
-  mode: Schema.Literal("worktree", "checkout"),
+  mode: Schema.Literals(["worktree", "checkout"]),
   prompt: ConversationPrompt,
   context: PromptContext,
   draftId: Schema.optional(DraftId),
   baseBranches: Schema.optional(
-    Schema.Array(Schema.Struct({ repositoryId: Schema.UUID, branch: Schema.NonEmptyString })),
+    Schema.Array(Schema.Struct({ repositoryId: UUID, branch: Schema.NonEmptyString })),
   ),
 });
 
@@ -263,7 +272,7 @@ export type StartConversationCommand = typeof StartConversationCommand.Type;
 
 export const SendMessageCommand = Schema.Struct({
   type: Schema.Literal("send-message"),
-  threadId: Schema.UUID,
+  threadId: UUID,
   prompt: ConversationPrompt,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
@@ -275,33 +284,33 @@ export const SendMessageCommand = Schema.Struct({
 
 export type SendMessageCommand = typeof SendMessageCommand.Type;
 
-export const ConversationCommand = Schema.Union(
+export const ConversationCommand = Schema.Union([
   StartConversationCommand,
   SendMessageCommand,
   Schema.Struct({
     type: Schema.Literal("conversation"),
-    threadId: Schema.UUID,
-    after: Schema.optional(Schema.Int.pipe(Schema.greaterThanOrEqualTo(0))),
+    threadId: UUID,
+    after: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
-  Schema.Struct({ type: Schema.Literal("cancel-run"), threadId: Schema.UUID }),
+  Schema.Struct({ type: Schema.Literal("cancel-run"), threadId: UUID }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
-    threadId: Schema.UUID,
+    threadId: UUID,
     approvalId: Schema.String,
-    decision: Schema.Literal("allow", "deny"),
-    answers: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
-    scope: Schema.optional(Schema.Literal("once", "always")),
+    decision: Schema.Literals(["allow", "deny"]),
+    answers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+    scope: Schema.optional(Schema.Literals(["once", "always"])),
   }),
-  Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: Schema.UUID }),
-  Schema.Struct({ type: Schema.Literal("agent-account-usage"), agentAccountId: Schema.UUID }),
-);
+  Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: UUID }),
+  Schema.Struct({ type: Schema.Literal("agent-account-usage"), agentAccountId: UUID }),
+]);
 
 export type ConversationCommand = typeof ConversationCommand.Type;
 
 export const RephrasePromptCommand = Schema.Struct({
   type: Schema.Literal("rephrase-prompt"),
-  rephraseId: Schema.UUID,
-  agentAccountId: Schema.UUID,
+  rephraseId: UUID,
+  agentAccountId: UUID,
   prompt: ConversationPrompt,
   context: PromptContext,
 });
@@ -310,41 +319,41 @@ export type RephrasePromptCommand = typeof RephrasePromptCommand.Type;
 
 export const ImproveDraftCommand = Schema.Struct({
   type: Schema.Literal("improve-draft"),
-  requestId: Schema.UUID,
+  requestId: UUID,
   projectId: ProjectId,
-  agentAccountId: Schema.UUID,
+  agentAccountId: UUID,
   body: Draft.fields.body,
   selection: Schema.NullOr(Draft.fields.body),
-  instruction: Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(2000)),
+  instruction: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(2000)),
 });
 
 export type ImproveDraftCommand = typeof ImproveDraftCommand.Type;
 
 export const GenerateCommitMessageCommand = Schema.Struct({
   type: Schema.Literal("generate-commit-message"),
-  requestId: Schema.UUID,
-  threadId: Schema.UUID,
-  repositoryId: Schema.UUID,
-  draft: Schema.String.pipe(Schema.maxLength(65_536)),
+  requestId: UUID,
+  threadId: UUID,
+  repositoryId: UUID,
+  draft: Schema.String.check(Schema.isMaxLength(65_536)),
 });
 
 export type GenerateCommitMessageCommand = typeof GenerateCommitMessageCommand.Type;
 
 export const RephrasedMention = Schema.Struct({
-  start: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
-  end: Schema.Int.pipe(Schema.greaterThan(0)),
-  source: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
+  start: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  end: Schema.Int.check(Schema.isGreaterThan(0)),
+  source: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 });
 
 export type RephrasedMention = typeof RephrasedMention.Type;
 
-export const AgentAccountLoginCode = Schema.String.pipe(
-  Schema.pattern(/^[^\r\n]*\S[^\r\n]*$/),
-  Schema.maxLength(4096),
+export const AgentAccountLoginCode = Schema.String.check(
+  Schema.isPattern(/^[^\r\n]*\S[^\r\n]*$/),
+  Schema.isMaxLength(4096),
 );
 
-export const AgentAccountLoginCommand = Schema.Union(
-  Schema.Struct({ type: Schema.Literal("start-agent-account-login"), agentAccountId: Schema.UUID }),
+export const AgentAccountLoginCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("start-agent-account-login"), agentAccountId: UUID }),
   Schema.Struct({
     type: Schema.Literal("start-new-agent-account-login"),
     harnessId: AgentAccount.fields.harnessId,
@@ -352,21 +361,21 @@ export const AgentAccountLoginCommand = Schema.Union(
   }),
   Schema.Struct({
     type: Schema.Literal("submit-agent-account-login-code"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
     code: AgentAccountLoginCode,
   }),
   Schema.Struct({
     type: Schema.Literal("cancel-agent-account-login"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
   }),
-);
+]);
 
 export type AgentAccountLoginCommand = typeof AgentAccountLoginCommand.Type;
 
 export const ForgeQuery = Schema.Struct({
   provider: ForgeProvider,
   hostname: ForgeHostname,
-  page: Schema.Int.pipe(Schema.greaterThanOrEqualTo(1)),
+  page: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 });
 
 export type ForgeQuery = typeof ForgeQuery.Type;
@@ -383,38 +392,38 @@ export const terminalInputLimit = 8192;
 
 export const pullRequestDescriptionLimit = 8000;
 
-const TerminalCursor = Schema.Int.pipe(Schema.greaterThanOrEqualTo(0));
+const TerminalCursor = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 const TerminalSize = {
-  cols: Schema.Int.pipe(Schema.between(2, 500)),
-  rows: Schema.Int.pipe(Schema.between(1, 300)),
+  cols: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 500 })),
+  rows: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 300 })),
 };
 
-export const TerminalCommand = Schema.Union(
+export const TerminalCommand = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("open-terminal"),
-    threadId: Schema.UUID,
-    repositoryId: Schema.optional(Schema.UUID),
+    threadId: UUID,
+    repositoryId: Schema.optional(UUID),
     ...TerminalSize,
   }),
   Schema.Struct({
     type: Schema.Literal("attach-terminal"),
-    sessionId: Schema.UUID,
+    sessionId: UUID,
     after: TerminalCursor,
     through: Schema.optional(TerminalCursor),
   }),
   Schema.Struct({
     type: Schema.Literal("terminal-input"),
-    sessionId: Schema.UUID,
-    data: Schema.String.pipe(Schema.maxLength(terminalInputLimit)),
+    sessionId: UUID,
+    data: Schema.String.check(Schema.isMaxLength(terminalInputLimit)),
   }),
   Schema.Struct({
     type: Schema.Literal("terminal-resize"),
-    sessionId: Schema.UUID,
+    sessionId: UUID,
     ...TerminalSize,
   }),
-  Schema.Struct({ type: Schema.Literal("terminate-terminal"), sessionId: Schema.UUID }),
-);
+  Schema.Struct({ type: Schema.Literal("terminate-terminal"), sessionId: UUID }),
+]);
 
 export type TerminalCommand = typeof TerminalCommand.Type;
 
@@ -427,10 +436,10 @@ export const TerminalReplay = Schema.Struct({
 
 export type TerminalReplay = typeof TerminalReplay.Type;
 
-const SkillRequest = { agentAccountId: Schema.UUID, target: SkillTarget };
+const SkillRequest = { agentAccountId: UUID, target: SkillTarget };
 
-export const SkillCommand = Schema.Union(
-  Schema.Struct({ type: Schema.Literal("skill-catalog"), agentAccountId: Schema.UUID }),
+export const SkillCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("skill-catalog"), agentAccountId: UUID }),
   Schema.Struct({ type: Schema.Literal("read-skill"), ...SkillRequest, name: SkillName }),
   Schema.Struct({
     type: Schema.Literal("create-skill"),
@@ -451,29 +460,29 @@ export const SkillCommand = Schema.Union(
   Schema.Struct({
     type: Schema.Literal("update-skills"),
     ...SkillRequest,
-    names: Schema.Array(SkillName).pipe(Schema.maxItems(200)),
+    names: Schema.Array(SkillName).check(Schema.isMaxLength(200)),
   }),
   Schema.Struct({ type: Schema.Literal("remove-skill"), ...SkillRequest, name: SkillName }),
-);
+]);
 
 export type SkillCommand = typeof SkillCommand.Type;
 
 export const protocolVersion = 1;
 
-export const CommandScope = Schema.Literal("read", "operate", "git", "terminal", "admin");
+export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
 export type CommandScope = typeof CommandScope.Type;
 
-export const ClientKind = Schema.Literal("desktop", "mobile", "cli");
+export const ClientKind = Schema.Literals(["desktop", "mobile", "cli"]);
 
 export type ClientKind = typeof ClientKind.Type;
 
 export const HelloCommand = Schema.Struct({
   type: Schema.Literal("hello"),
-  protocolVersion: Schema.Int.pipe(Schema.positive()),
+  protocolVersion: Schema.Int.check(Schema.isGreaterThan(0)),
   client: Schema.Struct({
     kind: ClientKind,
-    version: Schema.String.pipe(Schema.maxLength(64)),
+    version: Schema.String.check(Schema.isMaxLength(64)),
   }),
 });
 
@@ -487,33 +496,33 @@ export const EnvironmentMachine = Schema.Struct({
 
 export type EnvironmentMachine = typeof EnvironmentMachine.Type;
 
-export const Capabilities = Schema.Record({
-  key: Schema.String,
-  value: Schema.Union(Schema.Boolean, Schema.Number),
-});
+export const Capabilities = Schema.Record(
+  Schema.String,
+  Schema.Union([Schema.Boolean, Schema.Number]),
+);
 
 export type Capabilities = typeof Capabilities.Type;
 
-export const Command = Schema.Union(
+export const Command = Schema.Union([
   HelloCommand,
   SnapshotCommand,
   SkillCommand,
   CreateProjectCommand,
   ConversationCommand,
   AgentAccountLoginCommand,
-  Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: Schema.UUID }),
-  Schema.Struct({ type: Schema.Literal("thread-pull-requests"), threadId: Schema.UUID }),
+  Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: UUID }),
+  Schema.Struct({ type: Schema.Literal("thread-pull-requests"), threadId: UUID }),
   Schema.Struct({
     type: Schema.Literal("create-pull-request"),
-    threadId: Schema.UUID,
-    repositoryId: Schema.UUID,
+    threadId: UUID,
+    repositoryId: UUID,
     title: Schema.String,
     body: Schema.String,
   }),
   Schema.Struct({
     type: Schema.Literal("update-pull-request"),
-    threadId: Schema.UUID,
-    repositoryId: Schema.UUID,
+    threadId: UUID,
+    repositoryId: UUID,
     number: Schema.Int,
     title: Schema.String,
     body: Schema.String,
@@ -521,38 +530,38 @@ export const Command = Schema.Union(
   }),
   Schema.Struct({
     type: Schema.Literal("merge-pull-request"),
-    threadId: Schema.UUID,
-    repositoryId: Schema.UUID,
+    threadId: UUID,
+    repositoryId: UUID,
     number: Schema.Int,
     headCommit: Schema.NonEmptyString,
     method: PullRequestMergeMethod,
   }),
   Schema.Struct({
     type: Schema.Literal("pull-request-branches"),
-    threadId: Schema.UUID,
-    repositoryId: Schema.UUID,
+    threadId: UUID,
+    repositoryId: UUID,
     number: Schema.Int,
   }),
   Schema.Struct({
     type: Schema.Literal("workspace-changes"),
-    threadId: Schema.UUID,
-    repositoryId: Schema.UUID,
+    threadId: UUID,
+    repositoryId: UUID,
   }),
   Schema.Struct({
     type: Schema.Literal("workspace-git"),
-    threadId: Schema.UUID,
-    repositoryId: Schema.UUID,
+    threadId: UUID,
+    repositoryId: UUID,
     action: WorkspaceGitAction,
   }),
   Schema.Struct({
     type: Schema.Literal("repository-branches"),
     projectId: ProjectId,
-    repositoryId: Schema.UUID,
+    repositoryId: UUID,
   }),
   Schema.Struct({
     type: Schema.Literal("workspace-file-diff"),
-    threadId: Schema.UUID,
-    repositoryId: Schema.UUID,
+    threadId: UUID,
+    repositoryId: UUID,
     path: Schema.NonEmptyString,
     staged: Schema.Boolean,
   }),
@@ -561,40 +570,40 @@ export const Command = Schema.Union(
     type: Schema.Literal("stage-attachment"),
     name: MessageAttachment.fields.name,
     mediaType: MessageAttachment.fields.mediaType,
-    data: Schema.String.pipe(Schema.maxLength(Math.ceil((attachmentByteLimit * 4) / 3) + 4)),
+    data: Schema.String.check(Schema.isMaxLength(Math.ceil((attachmentByteLimit * 4) / 3) + 4)),
   }),
   Schema.Struct({
     type: Schema.Literal("attachment-content"),
-    threadId: Schema.UUID,
-    attachmentId: Schema.UUID,
+    threadId: UUID,
+    attachmentId: UUID,
   }),
   Schema.Struct({
     type: Schema.Literal("search-files"),
     projectId: ProjectId,
-    threadId: Schema.NullOr(Schema.UUID),
-    query: Schema.String.pipe(Schema.maxLength(256)),
+    threadId: Schema.NullOr(UUID),
+    query: Schema.String.check(Schema.isMaxLength(256)),
   }),
   Schema.Struct({
     type: Schema.Literal("list-skills"),
     projectId: ProjectId,
-    threadId: Schema.NullOr(Schema.UUID),
-    agentAccountId: Schema.UUID,
+    threadId: Schema.NullOr(UUID),
+    agentAccountId: UUID,
   }),
   RephrasePromptCommand,
-  Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: Schema.UUID }),
+  Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: UUID }),
   ImproveDraftCommand,
-  Schema.Struct({ type: Schema.Literal("cancel-draft-improvement"), requestId: Schema.UUID }),
+  Schema.Struct({ type: Schema.Literal("cancel-draft-improvement"), requestId: UUID }),
   GenerateCommitMessageCommand,
-  Schema.Struct({ type: Schema.Literal("cancel-commit-message"), requestId: Schema.UUID }),
+  Schema.Struct({ type: Schema.Literal("cancel-commit-message"), requestId: UUID }),
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("update-harness"), harness: HarnessId }),
-  Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: Schema.UUID }),
+  Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: UUID }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
   Schema.Struct({ type: Schema.Literal("activity"), projectId: Schema.NullOr(ProjectId) }),
   Schema.Struct({ type: Schema.Literal("spending") }),
   Schema.Struct({ type: Schema.Literal("forge-items") }),
-);
+]);
 
 export type Command = typeof Command.Type;
 
@@ -691,7 +700,7 @@ export const allCommandScopes: ReadonlyArray<CommandScope> = CommandScope.litera
 
 export type Request = typeof Request.Type;
 
-export const RequestField = Schema.Literal(
+export const RequestField = Schema.Literals([
   "name",
   "source",
   "branch",
@@ -703,11 +712,11 @@ export const RequestField = Schema.Literal(
   "body",
   "attachment",
   "context",
-);
+]);
 
 export type RequestField = typeof RequestField.Type;
 
-export const Response = Schema.Union(
+export const Response = Schema.Union([
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("hello"),
@@ -722,7 +731,7 @@ export const Response = Schema.Union(
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("agent-account-created"),
-    agentAccountId: Schema.UUID,
+    agentAccountId: UUID,
     snapshot: Snapshot,
   }),
   Schema.Struct({
@@ -741,7 +750,7 @@ export const Response = Schema.Union(
     id: Schema.String,
     type: Schema.Literal("conversation-started"),
     snapshot: Snapshot,
-    threadId: Schema.UUID,
+    threadId: UUID,
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("conversation-ack") }),
   Schema.Struct({
@@ -784,19 +793,19 @@ export const Response = Schema.Union(
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("thread-pull-requests"),
-    threadId: Schema.UUID,
+    threadId: UUID,
     pullRequests: Schema.Array(WorkspacePullRequest),
   }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("pull-request-created"),
-    repositoryId: Schema.UUID,
+    repositoryId: UUID,
     pullRequest: PullRequest,
   }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("pull-request-updated"),
-    repositoryId: Schema.UUID,
+    repositoryId: UUID,
     pullRequest: PullRequest,
   }),
   Schema.Struct({
@@ -819,7 +828,7 @@ export const Response = Schema.Union(
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("repository-branches"),
-    repositoryId: Schema.UUID,
+    repositoryId: UUID,
     current: Schema.NullOr(Schema.String),
     defaultBranch: Schema.NullOr(Schema.String),
     branches: Schema.Array(Schema.String),
@@ -843,7 +852,7 @@ export const Response = Schema.Union(
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("files"),
-    files: Schema.Array(WorkspaceEntry).pipe(Schema.maxItems(50)),
+    files: Schema.Array(WorkspaceEntry).check(Schema.isMaxLength(50)),
   }),
   Schema.Struct({
     id: Schema.String,
@@ -876,7 +885,7 @@ export const Response = Schema.Union(
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("commit-message-generated"),
-    message: Schema.String.pipe(Schema.maxLength(65_536)),
+    message: Schema.String.check(Schema.isMaxLength(65_536)),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("commit-message-cancelled") }),
   Schema.Struct({
@@ -899,7 +908,7 @@ export const Response = Schema.Union(
   Schema.Struct({ id: Schema.String, type: Schema.Literal("terminal-ack") }),
   Schema.Struct({ type: Schema.Literal("terminal-event"), event: TerminalEvent }),
   Schema.Struct({ type: Schema.Literal("snapshot-changed"), snapshot: Snapshot }),
-);
+]);
 
 export type Response = typeof Response.Type;
 

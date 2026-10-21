@@ -26,6 +26,7 @@ import {
 } from "../../../features/select-model";
 import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { engineEnforcesApprovals, engineSupports } from "../../../shared/lib/engine-capabilities";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -619,7 +620,7 @@ export function ThreadConversation({
         try: () => desktop.cancelRun(thread.id),
         catch: (failure) => failure,
       }).pipe(
-        Effect.catchAll((failure) =>
+        Effect.catch((failure) =>
           Effect.sync(() => {
             if (mounted.current) setStopError(userMessage(failure));
           }),
@@ -650,7 +651,7 @@ export function ThreadConversation({
           }),
         catch: (cause) => cause,
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.sync(() => {
             if (mounted.current) setEnableError(userMessage(cause));
           }),
@@ -706,18 +707,18 @@ export function ThreadConversation({
             model: selection.model,
             effort: selection.traits.effort,
             fastMode: selection.traits.fastMode,
-            approvalMode,
-            planMode,
+            approvalMode: engineEnforcesApprovals(account) ? approvalMode : "auto",
+            planMode: planMode && engineSupports(account, "approvals.planMode"),
           }),
         catch: (failure) => failure,
       }).pipe(
-        Effect.andThen(() => {
+        Effect.map(() => {
           if (mounted.current) {
             setPrompt(emptyComposerValue);
             setAttachments([]);
           }
         }),
-        Effect.catchAll((failure) =>
+        Effect.catch((failure) =>
           Effect.sync(() => {
             if (mounted.current) setError(userMessage(failure));
           }),
@@ -854,12 +855,20 @@ export function ThreadConversation({
                     />
                   </>
                 )}
-                <ApprovalModeControl
-                  value={approvalMode}
-                  onValueChange={setApprovalMode}
-                  disabled={sending}
-                />
-                <PlanModeControl value={planMode} onValueChange={setPlanMode} disabled={sending} />
+                {engineEnforcesApprovals(account) && (
+                  <ApprovalModeControl
+                    value={approvalMode}
+                    onValueChange={setApprovalMode}
+                    disabled={sending}
+                  />
+                )}
+                {engineSupports(account, "approvals.planMode") && (
+                  <PlanModeControl
+                    value={planMode}
+                    onValueChange={setPlanMode}
+                    disabled={sending}
+                  />
+                )}
               </>
             }
             submit={

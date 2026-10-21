@@ -7,7 +7,7 @@ import {
   type Reply,
   type Response,
 } from "@chef/protocol";
-import { Either, Option, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 
 import { type EnvironmentRoute, webSocketUrl } from "./links";
 
@@ -213,10 +213,10 @@ export class EnvironmentConnection {
   }
 
   private receive(data: string): void {
-    const decoded = Either.try(() => decodeResponse(JSON.parse(data)));
+    const decoded = Result.try(() => decodeResponse(JSON.parse(data)));
 
-    if (Either.isLeft(decoded)) return;
-    const response = decoded.right;
+    if (Result.isFailure(decoded)) return;
+    const response = decoded.success;
 
     if (isPush(response)) {
       this.options.onPush?.(response);

@@ -30,9 +30,10 @@ import {
   ThreadSplit,
   ThreadWorkspace,
 } from "@chef/domain";
-import { SqlClient } from "@effect/sql";
-import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Cause, Effect, Exit, ManagedRuntime, Option, Runtime, Schema } from "effect";
+import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
+import { SqlClient } from "effect/sql";
+
+import * as SqliteClient from "./sqlite-client";
 
 type RunUsageEvent = Extract<ConversationEvent, { type: "run-usage" }>;
 
@@ -42,9 +43,13 @@ export type ActivityEvents = {
   cumulativeUsage: ReadonlyArray<RunUsageEvent>;
 };
 
+export const GenerationUsageKind = Schema.Literals(["rephrase", "draft", "commit-message"]);
+
+export type GenerationUsageKind = typeof GenerationUsageKind.Type;
+
 export type GenerationUsage = {
   threadUsage: ReadonlyArray<RunUsageEvent>;
-  rephrases: ReadonlyArray<{ createdAt: string; report: RunUsage }>;
+  standalone: ReadonlyArray<{ kind: GenerationUsageKind; createdAt: string; report: RunUsage }>;
 };
 
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
@@ -196,7 +201,7 @@ export interface Database {
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   approvalRules(repositoryId: string): Promise<ReadonlyArray<ApprovalRule>>;
   activityEvents(projectId: string | null, since: string): Promise<ActivityEvents>;
-  recordRephraseUsage(report: RunUsage): Promise<void>;
+  recordGenerationUsage(kind: GenerationUsageKind, report: RunUsage): Promise<void>;
   generationUsage(): Promise<GenerationUsage>;
   addApprovalRule(repositoryId: string, rule: ApprovalRule): Promise<void>;
   close(): Promise<void>;
@@ -204,14 +209,14 @@ export interface Database {
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
 
-const DraftContent = Draft.pick("title", "body");
+const DraftContent = Draft.mapFields(Struct.pick(["title", "body"]));
 
 function decodeDraftContent(input: DraftContent): DraftContent {
   return Schema.decodeUnknownSync(DraftContent)({ ...input, title: input.title.trim() });
 }
 
 export async function openDatabase(filename: string): Promise<Database> {
-  const runtime = ManagedRuntime.make(SqliteClient.layer({ filename }));
+  const runtime = ManagedRuntime.make(SqliteClient.layer(filename));
 
   const migration = await runtime.runPromiseExit(
     Effect.gen(function* () {
@@ -357,12 +362,16 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "harness_session_cwd"))
               yield* sql`ALTER TABLE threads ADD COLUMN harness_session_cwd TEXT`;
 
+            if (!threadColumnsNow.some((column) => column.name === "resume_token"))
+              yield* sql`ALTER TABLE threads ADD COLUMN resume_token TEXT`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS agent_accounts (
             id TEXT PRIMARY KEY,
-            harness_id TEXT NOT NULL CHECK (harness_id IN ('claude', 'codex')),
+            harness_id TEXT NOT NULL,
             name TEXT NOT NULL,
             config_directory TEXT,
             enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+            engine_config TEXT,
             UNIQUE (harness_id, name)
           )`;
 
@@ -564,7 +573,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             for (const row of ungrouped) {
               const previous = Schema.decodeUnknownSync(
-                Schema.parseJson(
+                Schema.fromJsonString(
                   Schema.Struct({
                     rootId: Schema.NullOr(Schema.String),
                     panes: Schema.Array(ThreadPane),
@@ -611,8 +620,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           settings TEXT NOT NULL
         )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS rephrase_usage (
+            yield* sql`CREATE TABLE IF NOT EXISTS generation_usage (
           id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
           created_at TEXT NOT NULL,
           report TEXT NOT NULL
         )`;
@@ -677,6 +687,63 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 4`;
             }
 
+            if ((version?.user_version ?? 0) < 5) {
+              const [rephraseUsage] = yield* sql`SELECT name FROM sqlite_master
+                WHERE type = 'table' AND name = 'rephrase_usage'`;
+
+              if (rephraseUsage) {
+                yield* sql`INSERT INTO generation_usage (id, kind, created_at, report)
+                  SELECT id, 'rephrase', created_at, report FROM rephrase_usage`;
+
+                yield* sql`DROP TABLE rephrase_usage`;
+              }
+
+              yield* sql`PRAGMA user_version = 5`;
+            }
+
+            if ((version?.user_version ?? 0) < 6) {
+              const legacyAccountColumns = yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(agent_accounts)`;
+
+              const engineConfig = legacyAccountColumns.some(
+                (column) => column.name === "engine_config",
+              )
+                ? "engine_config"
+                : "NULL";
+
+              yield* sql`CREATE TABLE agent_accounts_new (
+                id TEXT PRIMARY KEY,
+                harness_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                config_directory TEXT,
+                enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+                engine_config TEXT,
+                UNIQUE (harness_id, name)
+              )`;
+
+              yield* sql`INSERT INTO agent_accounts_new
+                (id, harness_id, name, config_directory, enabled, engine_config)
+                SELECT id, harness_id, name, config_directory, enabled, ${sql.unsafe(engineConfig)}
+                FROM agent_accounts`;
+
+              yield* sql`DROP TABLE agent_accounts`;
+              yield* sql`ALTER TABLE agent_accounts_new RENAME TO agent_accounts`;
+              yield* sql`CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
+                WHERE config_directory IS NULL`;
+
+              yield* sql`UPDATE threads SET resume_token = json_object(
+                  'engine', COALESCE(harness_id, 'claude'),
+                  'value', harness_session_id,
+                  'cwd', harness_session_cwd
+                ) WHERE harness_session_id IS NOT NULL AND resume_token IS NULL`;
+
+              yield* sql`CREATE INDEX IF NOT EXISTS conversation_events_type
+                ON conversation_events(json_extract(event, '$.type'))`;
+
+              yield* sql`PRAGMA user_version = 6`;
+            }
+
             const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('harness_settings', 'harness_models')`).map(
               (table) => table.name,
@@ -717,7 +784,7 @@ export async function openDatabase(filename: string): Promise<Database> {
   if (Exit.isFailure(migration)) {
     await runtime.dispose();
 
-    throw Runtime.makeFiberFailure(migration.cause);
+    throw Cause.squash(migration.cause);
   }
 
   const insertRepository = (projectId: string, repository: RepositoryLocation) =>
@@ -956,7 +1023,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 fastMode: fastMode === 1,
                 planMode: planMode === 1,
                 workspaces: byThread.get(thread.id) ?? [],
-                layout: Schema.decodeUnknownSync(Schema.parseJson(ThreadLayout))(layout),
+                layout: Schema.decodeUnknownSync(Schema.fromJsonString(ThreadLayout))(layout),
               })),
             ),
             sessions: Schema.decodeUnknownSync(Schema.Array(Session))([
@@ -986,7 +1053,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               agentAccounts.map((account) => account.id),
             ),
             rephraseSettings: rephrase
-              ? Schema.decodeUnknownOption(Schema.parseJson(RephraseSettings))(
+              ? Schema.decodeUnknownOption(Schema.fromJsonString(RephraseSettings))(
                   rephrase.settings,
                 ).pipe(Option.getOrElse(() => defaultRephraseSettings))
               : defaultRephraseSettings,
@@ -1025,7 +1092,7 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const settings = Schema.encodeSync(Schema.parseJson(RephraseSettings))(
+          const settings = Schema.encodeSync(Schema.fromJsonString(RephraseSettings))(
             Schema.decodeUnknownSync(RephraseSettings)(input),
           );
 
@@ -1110,17 +1177,23 @@ export async function openDatabase(filename: string): Promise<Database> {
               ),
           });
 
-          if (account.harnessId !== "claude" || account.configDirectory === null)
+          // SAFETY: Claude and Codex defaults are seeded by migrations; other engines get their one native account on request.
+          const seededDefault = account.harnessId === "claude" || account.harnessId === "codex";
+
+          if (account.configDirectory === null ? seededDefault : account.harnessId !== "claude")
             return yield* Effect.fail(
               new Error(
-                "Only additional Claude accounts with a private configuration directory can be created",
+                "Only additional Claude accounts with a private configuration directory, or one native account per other engine, can be created",
               ),
             );
 
           const sql = yield* SqlClient.SqlClient;
           const rows =
             yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled)
-            VALUES (${account.id}, ${account.harnessId}, ${account.name}, ${account.configDirectory}, ${account.enabled ? 1 : 0})
+            SELECT ${account.id}, ${account.harnessId}, ${account.name}, ${account.configDirectory}, ${account.enabled ? 1 : 0}
+            WHERE ${account.configDirectory} IS NOT NULL OR NOT EXISTS (
+              SELECT 1 FROM agent_accounts WHERE harness_id = ${account.harnessId} AND config_directory IS NULL
+            )
             ON CONFLICT(harness_id, name) DO NOTHING RETURNING id`;
 
           return rows.length !== 0;
@@ -1729,7 +1802,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           WHERE thread_id = ${threadId} AND sequence > ${after} ORDER BY sequence LIMIT 128`;
 
               const events = rows.map((row) =>
-                Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(row.event),
+                Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(row.event),
               );
 
               return { events, cursor: events.at(-1)?.sequence ?? after, watermark };
@@ -1744,7 +1817,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           const [thread] = yield* sql<{
             sessionId: string | null;
             cwd: string | null;
-          }>`SELECT harness_session_id AS sessionId, harness_session_cwd AS cwd FROM threads WHERE id = ${threadId}`;
+          }>`SELECT json_extract(resume_token, '$.value') AS sessionId,
+            json_extract(resume_token, '$.cwd') AS cwd
+            FROM threads WHERE id = ${threadId}`;
 
           if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
           return thread.sessionId ? { sessionId: thread.sessionId, cwd: thread.cwd } : null;
@@ -1754,7 +1829,9 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE threads SET harness_session_id = ${sessionId}, harness_session_cwd = ${cwd} WHERE id = ${threadId}`;
+          yield* sql`UPDATE threads SET resume_token = json_object(
+              'engine', COALESCE(harness_id, 'claude'), 'value', ${sessionId}, 'cwd', ${cwd}
+            ) WHERE id = ${threadId}`;
         }),
       ),
     interruptConversationRuns: () =>
@@ -1910,7 +1987,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 ORDER BY sequence LIMIT 256`;
 
               const events = rows.map((item) =>
-                Schema.decodeUnknownSync(Schema.parseJson(TerminalEvent))(item.event),
+                Schema.decodeUnknownSync(Schema.fromJsonString(TerminalEvent))(item.event),
               );
 
               return { session, events, cursor: events.at(-1)?.sequence ?? after, watermark };
@@ -2042,7 +2119,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           // SAFETY: skip rows this build cannot read; an unknown rule must never grant anything.
           return rows.flatMap((row) =>
-            Option.toArray(Schema.decodeUnknownOption(Schema.parseJson(ApprovalRule))(row.rule)),
+            Option.toArray(
+              Schema.decodeUnknownOption(Schema.fromJsonString(ApprovalRule))(row.rule),
+            ),
           );
         }),
       ),
@@ -2080,7 +2159,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 threadStarts: starts.map((row) => row.createdAt),
                 prompts: prompts.map((row) => row.createdAt),
                 cumulativeUsage: usage.flatMap((row) => {
-                  const event = Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(
+                  const event = Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(
                     row.event,
                   );
 
@@ -2091,14 +2170,14 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    recordRephraseUsage: (report) =>
+    recordGenerationUsage: (kind, report) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const encoded = Schema.encodeSync(Schema.parseJson(RunUsage))(report);
+          const encoded = Schema.encodeSync(Schema.fromJsonString(RunUsage))(report);
 
-          yield* sql`INSERT INTO rephrase_usage (id, created_at, report)
-            VALUES (${randomUUID()}, ${new Date().toISOString()}, ${encoded})`;
+          yield* sql`INSERT INTO generation_usage (id, kind, created_at, report)
+            VALUES (${randomUUID()}, ${kind}, ${new Date().toISOString()}, ${encoded})`;
         }),
       ),
     generationUsage: () =>
@@ -2112,23 +2191,31 @@ export async function openDatabase(filename: string): Promise<Database> {
               WHERE json_extract(event, '$.type') = 'run-usage'
               ORDER BY thread_id, sequence`;
 
-              const rephrases = yield* sql<{ createdAt: string; report: string }>`SELECT
-                created_at AS createdAt, report FROM rephrase_usage ORDER BY created_at`;
+              const standalone = yield* sql<{
+                kind: string;
+                createdAt: string;
+                report: string;
+              }>`SELECT
+                kind, created_at AS createdAt, report FROM generation_usage ORDER BY created_at`;
 
               return {
                 threadUsage: usage.flatMap((row) => {
-                  const event = Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(
+                  const event = Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(
                     row.event,
                   );
 
                   return event.type === "run-usage" ? [event] : [];
                 }),
-                // SAFETY: skip reports this build cannot read; they only feed estimates.
-                rephrases: rephrases.flatMap((row) =>
+                // SAFETY: skip rows this build cannot read; they only feed estimates.
+                standalone: standalone.flatMap((row) =>
                   Option.toArray(
-                    Schema.decodeUnknownOption(Schema.parseJson(RunUsage))(row.report).pipe(
-                      Option.map((report) => ({ createdAt: row.createdAt, report })),
-                    ),
+                    Option.all({
+                      kind: Schema.decodeUnknownOption(GenerationUsageKind)(row.kind),
+                      createdAt: Option.some(row.createdAt),
+                      report: Schema.decodeUnknownOption(Schema.fromJsonString(RunUsage))(
+                        row.report,
+                      ),
+                    }),
                   ),
                 ),
               };

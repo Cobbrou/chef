@@ -80,7 +80,11 @@ export function ProviderAccount({
                 aria-hidden="true"
                 className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/40 text-muted-foreground [&_svg]:size-4"
               >
-                {account.harnessId === "claude" ? <IconClaudeai /> : <IconOpenaiCodex />}
+                {account.harnessId === "claude" ? (
+                  <IconClaudeai />
+                ) : account.harnessId === "codex" ? (
+                  <IconOpenaiCodex />
+                ) : null}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium wrap-anywhere">{account.name}</span>

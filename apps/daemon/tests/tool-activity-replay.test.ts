@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { ConversationEvent, Thread, type ToolActivity } from "@chef/domain";
+import { ConversationEvent, Thread, type ToolActivity, UUID } from "@chef/domain";
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
@@ -16,9 +16,9 @@ import { attempt, runPromise } from "../src/errors";
 
 const ReplayProof = Schema.Struct({
   thread: Thread,
-  oldRunId: Schema.UUID,
-  parentRunId: Schema.UUID,
-  childRunId: Schema.UUID,
+  oldRunId: UUID,
+  parentRunId: UUID,
+  childRunId: UUID,
   pages: Schema.Array(Schema.Array(ConversationEvent)),
   cursor: Schema.Number,
   watermark: Schema.Number,
@@ -69,7 +69,7 @@ function readNodeReplay(): Promise<typeof ReplayProof.Type> {
             { maxBuffer: 2 * 1024 * 1024 },
           );
 
-          return Schema.decodeUnknownSync(Schema.parseJson(ReplayProof))(stdout);
+          return Schema.decodeUnknownSync(Schema.fromJsonString(ReplayProof))(stdout);
         }),
       (directory) =>
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
@@ -248,7 +248,9 @@ describe("durable tool activity at the database and protocol boundary", () => {
 
       expect(
         decodeResponse(
-          Schema.decodeUnknownSync(Schema.parseJson())(JSON.stringify(wireActivity(atLimit))),
+          Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(
+            JSON.stringify(wireActivity(atLimit)),
+          ),
         ),
       ).toEqual(wireActivity(atLimit));
 

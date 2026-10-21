@@ -3,13 +3,24 @@ import { readFile, readdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
-import { Effect, Either, Option } from "effect";
+import { Effect, Result, Option } from "effect";
 
 import { attempt, hasErrorCode, noneOnErrorCode, runPromise } from "./errors";
 
 const execute = promisify(execFile);
 
 export class ProcessTreeError extends Error {}
+
+// SAFETY: an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would point child Git commands at another repository.
+export function withoutGitEnvironment(
+  environment: Readonly<Record<string, string | undefined>>,
+): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
+    ),
+  );
+}
 
 export interface ProcessIdentity {
   pid: number;
@@ -109,10 +120,10 @@ export async function terminateTree(
       attempt(() =>
         execute("taskkill.exe", ["/pid", String(pty.pid), "/T", "/F"], { timeout: 10_000 }),
       ).pipe(
-        Effect.catchAll((cause) => {
-          const exists = Either.try(() => process.kill(pty.pid, 0));
+        Effect.catch((cause) => {
+          const exists = Result.try(() => process.kill(pty.pid, 0));
 
-          return Either.isLeft(exists) && hasErrorCode(exists.left, "ESRCH")
+          return Result.isFailure(exists) && hasErrorCode(exists.failure, "ESRCH")
             ? Effect.void
             : Effect.fail(cause);
         }),

@@ -332,7 +332,7 @@ await runPromise(
           ["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "fixture-oauth-token", "oauth_token"],
           ["CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR", "fixture-host-token", "third_party"],
         ] as const) {
-          const direct = Schema.decodeUnknownSync(Schema.parseJson(NativeAuthentication))(
+          const direct = Schema.decodeUnknownSync(Schema.fromJsonString(NativeAuthentication))(
             execFileSync(executable, ["auth", "status"], {
               env: { ...process.env, [key]: "0", CHEF_FIXTURE_AUTH_FD: "0" },
               input: `${token}\n`,
@@ -386,7 +386,7 @@ await runPromise(
         await symlink(deniedTokenFile, redirectedTokenFile);
 
         for (const source of [deniedTokenFile, redirectedTokenFile]) {
-          const denied = Schema.decodeUnknownSync(Schema.parseJson(NativeAuthentication))(
+          const denied = Schema.decodeUnknownSync(Schema.fromJsonString(NativeAuthentication))(
             execFileSync(executable, ["auth", "status"], {
               env: { ...process.env, CCR_OAUTH_TOKEN_FILE: source },
               encoding: "utf8",
@@ -397,7 +397,9 @@ await runPromise(
           assert.equal(denied.loggedIn, false);
         }
 
-        const deniedDescriptor = Schema.decodeUnknownSync(Schema.parseJson(NativeAuthentication))(
+        const deniedDescriptor = Schema.decodeUnknownSync(
+          Schema.fromJsonString(NativeAuthentication),
+        )(
           execFileSync(executable, ["auth", "status"], {
             env: {
               ...process.env,

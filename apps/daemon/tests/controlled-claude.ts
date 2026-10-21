@@ -5,8 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
 
-import type { AgentResult } from "../src/agents";
-import { runClaude } from "../src/claude";
+import { runAgent, type AgentRequest, type AgentResult } from "../src/agents";
 import { attempt, runPromise } from "../src/errors";
 
 export type WireInput =
@@ -49,6 +48,7 @@ type WireEvent =
 
 export type WireMessage =
   | { type: "stream_event"; parent_tool_use_id: string | null; event: WireEvent }
+  | { type: "system"; subtype: string; [key: string]: WireInput }
   | { type: "assistant"; parent_tool_use_id: string | null; message: AssistantPayload }
   | {
       type: "user";
@@ -75,32 +75,36 @@ export type WireMessage =
         permission_suggestions: WireInput[];
         matched_ask_rule?: { source: string; tool_name: string; rule_content?: string };
       };
+    }
+  | {
+      type: "control_request";
+      request_id: string;
+      request: { subtype: "mcp_message"; server_name: string; message: WireInput };
     };
 
 export interface ControlledScenario {
   steps: WireMessage[];
+  later?: WireMessage[];
   holdOpen?: boolean;
   decision?: "allow" | "deny";
   concurrent?: boolean;
+  result?: { readonly [key: string]: WireInput };
 }
 
-type Request = Parameters<typeof runClaude>[0];
+type Callbacks = Pick<
+  AgentRequest,
+  "onToolActivity" | "onText" | "onSession" | "onApproval" | "onUsage" | "signal"
+>;
 
-type Callbacks = Pick<Request, "onToolActivity" | "onText" | "onSession" | "onApproval" | "signal">;
-
-export function withControlledClaude<T>(
-  use: (
-    run: (scenario: ControlledScenario, callbacks?: Partial<Callbacks>) => Promise<AgentResult>,
-  ) => Promise<T>,
+export function withControlledExecutable<T>(
+  use: (executable: string, directory: string) => Promise<T>,
 ): Promise<T> {
   return runPromise(
     Effect.acquireUseRelease(
       attempt(() => mkdtemp(path.join(tmpdir(), "chef-tool-activity-"))),
-      (directory) => {
-        const executable = path.join(directory, "claude");
-        const controller = new AbortController();
-
-        return attempt(async () => {
+      (directory) =>
+        attempt(async () => {
+          const executable = path.join(directory, "claude");
           await copyFile(
             fileURLToPath(new URL("./fixtures/controlled-claude.mjs", import.meta.url)),
             executable,
@@ -114,32 +118,47 @@ export function withControlledClaude<T>(
             "dir",
           );
 
-          return use((scenario, callbacks = {}) =>
-            runClaude({
-              harnessId: "claude",
-              executable,
-              environment: process.env,
-              model: null,
-              launchArguments: [],
-              autoCompactWindow: null,
-              prompt: JSON.stringify(scenario),
-              cwd: directory,
-              directories: [],
-              resume: null,
-              signal: controller.signal,
-              onApproval: async () => ({
-                decision: "deny",
-                message: "Unexpected permission request.",
-              }),
-              ...callbacks,
-            }),
-          );
-        }).pipe(Effect.ensuring(Effect.sync(() => controller.abort())));
-      },
+          return use(executable, directory);
+        }),
       (directory) =>
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
     ),
   );
+}
+
+export function withControlledClaude<T>(
+  use: (
+    run: (scenario: ControlledScenario, callbacks?: Partial<Callbacks>) => Promise<AgentResult>,
+  ) => Promise<T>,
+): Promise<T> {
+  return withControlledExecutable((executable, directory) => {
+    const controller = new AbortController();
+
+    return runPromise(
+      attempt(() =>
+        use((scenario, callbacks = {}) =>
+          runAgent({
+            harnessId: "claude",
+            executable,
+            environment: process.env,
+            model: null,
+            launchArguments: [],
+            autoCompactWindow: null,
+            prompt: JSON.stringify(scenario),
+            cwd: directory,
+            directories: [],
+            resume: null,
+            signal: controller.signal,
+            onApproval: async () => ({
+              decision: "deny",
+              message: "Unexpected permission request.",
+            }),
+            ...callbacks,
+          }),
+        ),
+      ).pipe(Effect.ensuring(Effect.sync(() => controller.abort()))),
+    );
+  });
 }
 
 export function stream(event: WireEvent, parent_tool_use_id: string | null = null) {

@@ -21,7 +21,7 @@ async function planModeOf(window: Page, projectId: string) {
   return reply.snapshot.threads.find((thread) => thread.projectId === projectId)?.planMode;
 }
 
-const LogRecord = Schema.Union(
+const LogRecord = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("spawn"),
     pid: Schema.Number,
@@ -36,9 +36,9 @@ const LogRecord = Schema.Union(
       updatedPermissions: Schema.optional(Schema.Unknown),
     }),
   }),
-);
+]);
 
-const decodeRecord = Schema.decodeUnknownOption(Schema.parseJson(LogRecord));
+const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(LogRecord));
 
 async function records(logFile: string) {
   return (await readFile(logFile, "utf8"))

@@ -1,8 +1,9 @@
-import type { Spending } from "@chef/domain";
+import type { GenerationKind, Spending } from "@chef/domain";
 
 const families = ["opus", "sonnet", "haiku", "fable"] as const;
 const lattePriceUsd = 4.5;
 const tokensPerPage = 650;
+const threadKinds: ReadonlySet<GenerationKind> = new Set(["reply", "title", "delegation"]);
 
 export function modelName(model: string): string {
   const id = model.toLowerCase().replace(/\[.*\]$/, "");
@@ -36,7 +37,7 @@ export type Facts = {
 export function facts(spending: Spending): Facts {
   const { tokens, threads, models } = spending;
   const threadCost = spending.generations
-    .filter((generation) => generation.kind !== "rephrase")
+    .filter((generation) => threadKinds.has(generation.kind))
     .reduce((sum, generation) => sum + generation.costUsd, 0);
 
   const input = tokens.inputTokens + tokens.cacheReadTokens + tokens.cacheWriteTokens;

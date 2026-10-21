@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@chef/domain": "workspace:*",
-    "effect": "^3.22.2"
+    "effect": "4.0.5"
   },
   "devDependencies": {
     "typescript": "^5.9.0"

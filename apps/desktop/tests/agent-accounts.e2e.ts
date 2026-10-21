@@ -14,14 +14,14 @@ import { createRequire } from "node:module";
 import { createConnection } from "node:net";
 import path from "node:path";
 
-import { ConversationEvent, ThreadLayout, type AgentAccount } from "@chef/domain";
+import { ConversationEvent, ThreadLayout, type AgentAccount, UUID } from "@chef/domain";
 import { decodeResponse, type Command, type Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Effect, Schema } from "effect";
 import type { Locator, Page } from "playwright";
 import WebSocket from "ws";
 
-import { installClaudeFixture } from "./claude-fixture";
+import { forceClaudeVersionProbe, installClaudeFixture } from "./claude-fixture";
 import { expectReachableWithoutScrolling, withDesktop } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
 
@@ -39,9 +39,9 @@ async function chooseAccount(window: Page, name: string) {
 }
 
 const LegacySeed = Schema.Struct({
-  claudeThreadId: Schema.UUID,
-  terminalThreadId: Schema.UUID,
-  nativeSessionId: Schema.UUID,
+  claudeThreadId: UUID,
+  terminalThreadId: UUID,
+  nativeSessionId: UUID,
   cwd: Schema.String,
   historyPrompt: Schema.String,
   historyReply: Schema.String,
@@ -51,7 +51,7 @@ const LegacySeed = Schema.Struct({
 });
 
 const NativeSessions = Schema.Array(
-  Schema.Struct({ threadId: Schema.UUID, sessionId: Schema.String, cwd: Schema.String }),
+  Schema.Struct({ threadId: UUID, sessionId: Schema.String, cwd: Schema.String }),
 );
 
 const MissingFile = Schema.Struct({ code: Schema.Literal("ENOENT") });
@@ -502,7 +502,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
 
     await symlink(nodeModulesHoldingSqlite, path.join(desktop.directory, "node_modules"), "dir");
 
-    const seeded = Schema.decodeUnknownSync(Schema.parseJson(LegacySeed))(
+    const seeded = Schema.decodeUnknownSync(Schema.fromJsonString(LegacySeed))(
       execFileSync(
         process.execPath,
         [
@@ -1472,12 +1472,12 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     ).toBe(b.id);
 
     const nativeSessions = () =>
-      Schema.decodeUnknownSync(Schema.parseJson(NativeSessions))(
+      Schema.decodeUnknownSync(Schema.fromJsonString(NativeSessions))(
         execFileSync(
           "node",
           [
             "-e",
-            `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { console.log(JSON.stringify(db.prepare("SELECT id AS threadId, harness_session_id AS sessionId, harness_session_cwd AS cwd FROM threads WHERE id IN (?, ?) ORDER BY id").all(process.argv[2], process.argv[3]))); } finally { db.close(); }`,
+            `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { console.log(JSON.stringify(db.prepare("SELECT id AS threadId, json_extract(resume_token, '$.value') AS sessionId, json_extract(resume_token, '$.cwd') AS cwd FROM threads WHERE id IN (?, ?) ORDER BY id").all(process.argv[2], process.argv[3]))); } finally { db.close(); }`,
             path.join(desktop.dataDirectory, "chef.sqlite"),
             threadA,
             threadB,
@@ -1491,7 +1491,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         "node",
         [
           "-e",
-          `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { db.prepare("UPDATE threads SET harness_session_id = ? WHERE id = ?").run(process.argv[3], process.argv[2]); } finally { db.close(); }`,
+          `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { db.prepare("UPDATE threads SET resume_token = json_set(resume_token, '$.value', ?) WHERE id = ?").run(process.argv[3], process.argv[2]); } finally { db.close(); }`,
           path.join(desktop.dataDirectory, "chef.sqlite"),
           id,
           session,
@@ -1787,7 +1787,7 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
       (await readFile(fixture.logFile, "utf8"))
         .split("\n")
         .filter(Boolean)
-        .map((line) => Schema.decodeUnknownSync(Schema.parseJson(logEntry))(line));
+        .map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(logEntry))(line));
 
     const alive = (pid: number) =>
       runEffect(
@@ -2648,7 +2648,7 @@ test("account activation persists without replacing a chosen identity or cancell
         const invocations = (await readFile(fixture.logFile, "utf8"))
           .split("\n")
           .filter(Boolean)
-          .map((line) => Schema.decodeUnknownSync(Schema.parseJson(NativeInvocation))(line));
+          .map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(NativeInvocation))(line));
 
         expect(
           new Set(
@@ -2667,7 +2667,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
   test.skip(process.platform === "win32", "Controlled native preflight uses POSIX");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
-    const { environment } = await controlledEnvironment(desktop.directory);
+    const { environment, fixture } = await controlledEnvironment(desktop.directory);
     const versionGate = path.join(desktop.directory, "activation-preflight");
     const window = await desktop.launch({
       ...environment,
@@ -2723,6 +2723,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
             if (history.type !== "conversation-state")
               throw new Error("Expected durable conversation");
 
+            await forceClaudeVersionProbe(fixture);
             await writeFile(`${versionGate}.armed`, "");
             const pending = otherClientRequest(
               desktop.dataDirectory,
