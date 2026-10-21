@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { harnessName } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
+import { releaseNumber } from "../lib/tools";
 import { AccountDefaultSettings } from "./AccountDefaultSettings";
 import { AccountModelsSettings } from "./AccountModelsSettings";
 import { AccountRuntimeSettings } from "./AccountRuntimeSettings";
@@ -411,7 +412,11 @@ export function AgentAccountsSettings() {
                                     />
                                   )}
                                 {status.version && (
-                                  <p className="text-xs text-muted-foreground">{status.version}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {releaseNumber(status.version)
+                                      ? `v${releaseNumber(status.version)}`
+                                      : status.version}
+                                  </p>
                                 )}
                               </>
                             )

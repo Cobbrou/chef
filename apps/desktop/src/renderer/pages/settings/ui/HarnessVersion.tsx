@@ -1,6 +1,6 @@
 import { IconArrowUpCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpCircle";
 import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
-import type { AgentHarnessId } from "@chef/domain";
+import { harnessTool, type AgentHarnessId } from "@chef/domain";
 import { Badge, badgeVariants } from "@chef/ui/components/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { toast } from "sonner";
@@ -10,7 +10,8 @@ import { useEnvironmentStore } from "../../../shared/model";
 import { isNewerRelease, releaseNumber, ToolStatusBadge } from "../lib/tools";
 
 export function HarnessVersion({ harness, title }: { harness: AgentHarnessId; title: string }) {
-  const tool = useEnvironmentStore((state) => state.tools?.find((entry) => entry.id === harness));
+  const id = harnessTool(harness);
+  const tool = useEnvironmentStore((state) => state.tools?.find((entry) => entry.id === id));
   const updatingHarness = useEnvironmentStore((state) => state.updatingHarness);
   const updateHarness = useEnvironmentStore((state) => state.updateHarness);
 
@@ -32,7 +33,7 @@ export function HarnessVersion({ harness, title }: { harness: AgentHarnessId; ti
       </Tooltip>
     );
 
-  const updating = updatingHarness === harness;
+  const updating = updatingHarness === id;
   const action = updating ? `Updating ${title}…` : `Update ${title} to v${latest}`;
 
   return (
@@ -47,10 +48,10 @@ export function HarnessVersion({ harness, title }: { harness: AgentHarnessId; ti
             className={`${badgeVariants()} cursor-pointer transition duration-150 ease-out hover:bg-primary/85 active:scale-97 disabled:cursor-default disabled:opacity-70 motion-reduce:transition-none`}
             onClick={async () => {
               try {
-                await updateHarness(harness);
+                await updateHarness(id);
                 const updated = useEnvironmentStore
                   .getState()
-                  .tools?.find((entry) => entry.id === harness);
+                  .tools?.find((entry) => entry.id === id);
 
                 toast.success(
                   `${title} updated to ${releaseNumber(updated?.version ?? null) ?? latest}.`,
