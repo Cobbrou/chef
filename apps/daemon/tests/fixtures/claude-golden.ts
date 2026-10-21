@@ -11,6 +11,7 @@ import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
 import { ConversationManager } from "../../src/conversations";
+import { deltaCoalescing } from "../../src/conversations/EventProjector";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
 import {
@@ -97,8 +98,8 @@ class Conversations {
         snapshotChanged: async () => undefined,
         reportError: (cause) => this.failures.push(cause),
       },
-      // SAFETY: one write per delta, as before the EventProjector, so this golden proves the projection alone changes nothing.
-      { window: "50 millis", size: 1 },
+      // SAFETY: the production size with a window that never elapses here, so wire timing cannot split a coalesced delta; TestClock tests cover the window.
+      { window: "1 hour", size: deltaCoalescing.size },
     );
   }
 
