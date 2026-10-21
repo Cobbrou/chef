@@ -392,6 +392,7 @@ describe("additional isolated Claude account persistence", () => {
           ...race.thread,
           lastActivityAt: race.history?.events.at(-1)?.createdAt,
         });
+
         expect(race.replay).toBe("fulfilled");
         expect(race.history?.events.map(({ type }) => type)).toEqual([
           "message-start",

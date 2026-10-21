@@ -14,8 +14,7 @@ import { attempt, runPromise } from "../src/errors";
 
 const golden = fileURLToPath(new URL("./golden/claude-conversation-events.json", import.meta.url));
 
-// Regenerate with UPDATE_GOLDEN=1 bun test tests/claude-golden.test.ts, then review the diff.
-test("the Claude adapter persists the same ConversationEvents for recorded SDK wire scenarios", async () => {
+test("the Claude adapter persists the golden ConversationEvents for recorded SDK wire scenarios (UPDATE_GOLDEN=1 regenerates)", async () => {
   const execute = promisify(execFile);
 
   const scenarios = await runPromise(

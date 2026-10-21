@@ -32,6 +32,7 @@ const execute = promisify(execFile);
 const executable = process.argv[2]!;
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
+
 type RunStatus = Extract<ConversationEvent, { type: "run-status" }>;
 
 const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
@@ -51,7 +52,7 @@ function canUseTool(
       tool_use_id: callId,
       input,
       permission_suggestions: [],
-      ...(chefRule ? { matched_ask_rule: { source: "flagSettings", tool_name: toolName } } : {}),
+      matched_ask_rule: chefRule ? { source: "flagSettings", tool_name: toolName } : undefined,
     },
   };
 }
@@ -187,9 +188,7 @@ class Conversations {
         .then(
           () => true,
           (cause: unknown) => {
-            // The previous run reports its terminal status just before it releases the Thread.
-            if (cause instanceof Error && cause.message.includes("already has an active run"))
-              return false;
+            if (stillReleasingPreviousRun(cause)) return false;
 
             throw cause;
           },
@@ -201,33 +200,33 @@ class Conversations {
   }
 }
 
+const stillReleasingPreviousRun = (cause: unknown) =>
+  cause instanceof Error && cause.message.includes("already has an active run");
+
+interface GoldenScenario {
+  name: string;
+  thread: { id: string; name?: string; approvalMode?: string; planMode?: boolean };
+  session: { sessionId: string; cwd: string | null } | null;
+  events: ConversationEvent[];
+}
+
 const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const timestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+const timestampPattern = /"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z"/g;
 
-function normalizer(directory: string) {
+function normalize(scenario: GoldenScenario, directory: string): GoldenScenario {
   const ids = new Map<string, string>();
-  const normalize = (value: unknown): unknown => {
-    if (typeof value === "string") {
-      if (timestampPattern.test(value)) return "<timestamp>";
 
-      return value.replaceAll(directory, "<tmp>").replace(uuidPattern, (id) => {
+  return JSON.parse(
+    JSON.stringify(scenario)
+      .replace(timestampPattern, '"<timestamp>"')
+      .replaceAll(directory, "<tmp>")
+      .replace(uuidPattern, (id) => {
         const known = ids.get(id) ?? `<id-${ids.size + 1}>`;
         ids.set(id, known);
 
         return known;
-      });
-    }
-
-    if (Array.isArray(value)) return value.map(normalize);
-    if (value && typeof value === "object")
-      return Object.fromEntries(
-        Object.entries(value).map(([key, field]) => [key, normalize(field)]),
-      );
-
-    return value;
-  };
-
-  return normalize;
+      }),
+  );
 }
 
 async function persisted(database: Database, threadId: string) {
@@ -541,19 +540,21 @@ await runPromise(
                 );
 
                 const thread = snapshot.threads.find((item) => item.id === threadId);
-                const normalize = normalizer(directory);
 
-                return normalize({
-                  name,
-                  thread: {
-                    id: threadId,
-                    name: thread?.name,
-                    approvalMode: thread?.approvalMode,
-                    planMode: thread?.planMode,
+                return normalize(
+                  {
+                    name,
+                    thread: {
+                      id: threadId,
+                      name: thread?.name,
+                      approvalMode: thread?.approvalMode,
+                      planMode: thread?.planMode,
+                    },
+                    session: await database.conversationSession(threadId),
+                    events,
                   },
-                  session: await database.conversationSession(threadId),
-                  events,
-                });
+                  directory,
+                );
               }),
             );
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
