@@ -5,9 +5,16 @@ import type {
   RunUsage,
   ToolActivity,
 } from "@chef/domain";
-import { Data, Effect, Match, Option, Stream } from "effect";
+import { Data, Effect, Match, Option, type Scope, Stream } from "effect";
 
-import type { EngineEvent, EngineSession } from "./engines/Engine";
+import {
+  EngineProtocolError,
+  EngineTurnFailed,
+  EngineUnavailable,
+  type EngineError,
+  type EngineEvent,
+  type EngineSession,
+} from "./engines/Engine";
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, runPromise } from "./errors";
 
@@ -125,9 +132,24 @@ function dispatch(
   );
 }
 
-export function runAgent(request: AgentRequest): Promise<AgentResult> {
-  const nothing: AgentResult = {};
+export type TurnRequest = Omit<
+  AgentRequest,
+  "onSession" | "onText" | "onThinking" | "onToolActivity" | "onUsage" | "onApproval"
+>;
 
+const failWithHistoricError = <E>(error: E | EngineError) =>
+  Effect.fail(
+    error instanceof EngineTurnFailed
+      ? error.cause
+      : error instanceof EngineUnavailable || error instanceof EngineProtocolError
+        ? new Error(error.message)
+        : error,
+  );
+
+export function runEngineTurn<A, E>(
+  request: TurnRequest,
+  consume: (session: EngineSession) => Effect.Effect<A, E, Scope.Scope>,
+): Promise<A> {
   return runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -171,22 +193,23 @@ export function runAgent(request: AgentRequest): Promise<AgentResult> {
 
         yield* session.startTurn({ prompt: request.prompt, images: request.images });
 
-        return yield* Stream.runFoldEffect(
-          session.events,
-          () => nothing,
-          (result, event) =>
-            event.type === "turn.completed"
-              ? Effect.succeed({ structuredOutput: event.structuredOutput })
-              : dispatch(request, session, event).pipe(Effect.as(result)),
-        );
+        return yield* consume(session);
       }),
-    ).pipe(
-      Effect.catchTags({
-        AgentCallbackFailed: ({ cause }) => Effect.fail(cause),
-        EngineTurnFailed: ({ cause }) => Effect.fail(cause),
-        EngineUnavailable: ({ message }) => Effect.fail(new Error(message)),
-        EngineProtocolError: ({ message }) => Effect.fail(new Error(message)),
-      }),
-    ),
+    ).pipe(Effect.catch(failWithHistoricError)),
+  );
+}
+
+export function runAgent(request: AgentRequest): Promise<AgentResult> {
+  const nothing: AgentResult = {};
+
+  return runEngineTurn(request, (session) =>
+    Stream.runFoldEffect(
+      session.events,
+      () => nothing,
+      (result, event) =>
+        event.type === "turn.completed"
+          ? Effect.succeed({ structuredOutput: event.structuredOutput })
+          : dispatch(request, session, event).pipe(Effect.as(result)),
+    ).pipe(Effect.catchTag("AgentCallbackFailed", ({ cause }) => Effect.fail(cause))),
   );
 }

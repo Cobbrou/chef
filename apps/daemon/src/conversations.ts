@@ -3,11 +3,7 @@ import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  AttachmentUnavailableError,
-  type ConversationEventInput,
-  type Database,
-} from "@chef/database";
+import { AttachmentUnavailableError, type Database } from "@chef/database";
 import {
   type ApprovalQuestion,
   attachmentByteLimit,
@@ -34,6 +30,7 @@ import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts
 import {
   agentImageMediaTypes,
   runAgent,
+  runEngineTurn,
   type AgentApprovalDecision,
   type AgentImage,
   type AgentRequest,
@@ -43,6 +40,12 @@ import {
   type ApprovalScope,
   type RememberableApproval,
 } from "./approval-rules";
+import {
+  makeEventProjector,
+  type Coalescing,
+  type EventBody,
+  type EventProjector,
+} from "./conversations/EventProjector";
 import { attempt, runPromise } from "./errors";
 import { resolveSkill, type LocatedSkill } from "./prompt-context";
 import { inspectThreadCheckout, projectBaseBranch, withWorktree } from "./threads";
@@ -74,10 +77,6 @@ const titleSchema = {
     },
   },
 };
-
-type EventBody<T = ConversationEventInput> = T extends unknown
-  ? Omit<T, "threadId" | "runId">
-  : never;
 
 interface ChildLaunch {
   executable: string;
@@ -203,6 +202,7 @@ export class ConversationManager {
     private readonly dataDirectory: string,
     private readonly accounts: AgentAccountManager,
     private readonly callbacks: ConversationCallbacks,
+    private readonly coalescing?: Coalescing,
   ) {}
 
   async start(command: StartConversationCommand): Promise<Thread> {
@@ -1151,9 +1151,8 @@ export class ConversationManager {
       ...new Set(request.mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
     ];
 
-    let assistantStarted = false;
-    let response = "";
     const messageId = randomUUID();
+    let projector: EventProjector | undefined;
     let titling: Promise<string | null> = Promise.resolve(null);
 
     return runPromise(
@@ -1287,70 +1286,65 @@ export class ConversationManager {
         const effort =
           run.thread.effort ?? (run.thread.model === null ? agent.defaultEffort : null);
 
+        const approve = this.permission(run, approvalScope);
+
+        const projection = makeEventProjector({
+          messageId,
+          phase: "response",
+          replyLimit: Number.POSITIVE_INFINITY,
+          emit: (events) => attempt(() => this.emit(run, events)),
+          approve: (approval) => attempt(() => approve(approval)),
+          ready: (token) =>
+            attempt(() =>
+              this.database.setConversationSession(run.thread.id, token.value, workingDirectory),
+            ),
+          coalescing: this.coalescing,
+        });
+
+        projector = projection;
+
         await this.emit(run, [{ type: "run-status", status: "running", message: null }]);
-        await runAgent({
-          harnessId: agent.account.harnessId,
-          executable: agent.executable,
-          environment: agent.environment,
-          model,
-          effort,
-          fastMode: run.thread.fastMode,
-          planMode: run.thread.planMode,
-          launchArguments: agent.launchArguments,
-          autoCompactWindow: agent.autoCompactWindow,
-          cwd: workingDirectory,
-          directories,
-          resume: session?.sessionId ?? null,
-          signal: run.controller.signal,
-          protectedDirectories,
-          onUsage: (report, sessionId) =>
-            this.emit(run, [{ type: "run-usage", phase: "response", sessionId, report }]),
-          onToolActivity: (activity) => this.emit(run, [{ type: "tool-activity", ...activity }]),
-          onApproval: this.permission(run, approvalScope),
-          delegate: this.delegation(run, {
+        await runEngineTurn(
+          {
+            harnessId: agent.account.harnessId,
             executable: agent.executable,
             environment: agent.environment,
             model,
             effort,
             fastMode: run.thread.fastMode,
+            planMode: run.thread.planMode,
             launchArguments: agent.launchArguments,
             autoCompactWindow: agent.autoCompactWindow,
             cwd: workingDirectory,
-            approvalScope,
             directories,
+            resume: session?.sessionId ?? null,
+            signal: run.controller.signal,
             protectedDirectories,
-            context,
-          }),
-          onSession: (id) =>
-            this.database.setConversationSession(run.thread.id, id, workingDirectory),
-          prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.\nTo show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
-          images: attached.images,
-          onText: async (text) => {
-            if (!text) return;
-            if (!assistantStarted) {
-              await this.emit(run, [{ type: "message-start", messageId, role: "assistant" }]);
-              assistantStarted = true;
-            }
-
-            response += text;
-
-            for (let offset = 0; offset < text.length; offset += 16384)
-              await this.emit(run, [
-                { type: "message-delta", messageId, text: text.slice(offset, offset + 16384) },
-              ]);
+            delegate: this.delegation(run, {
+              executable: agent.executable,
+              environment: agent.environment,
+              model,
+              effort,
+              fastMode: run.thread.fastMode,
+              launchArguments: agent.launchArguments,
+              autoCompactWindow: agent.autoCompactWindow,
+              cwd: workingDirectory,
+              approvalScope,
+              directories,
+              protectedDirectories,
+              context,
+            }),
+            prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.\nTo show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
+            images: attached.images,
           },
-          onThinking: async (text) => {
-            for (let offset = 0; offset < text.length; offset += 16384)
-              await this.emit(run, [
-                { type: "thinking-delta", text: text.slice(offset, offset + 16384) },
-              ]);
-          },
-        });
+          projection.run,
+        );
 
         await Promise.allSettled([...run.children.values()].map((child) => child.finished));
+        const reply = projection.reply();
 
-        if (assistantStarted)
-          await this.emit(run, [await this.endResponse(run, messageId, response)]);
+        if (reply.started)
+          await this.emit(run, [await this.endResponse(run, messageId, reply.text)]);
 
         await titling;
         await this.emit(run, [{ type: "run-status", status: "completed", message: null }]);
@@ -1359,9 +1353,10 @@ export class ConversationManager {
           attempt(async () => {
             await Promise.allSettled([...run.children.values()].map((child) => child.finished));
             await titling;
+            const reply = projector?.reply();
 
             await this.emit(run, [
-              ...(assistantStarted ? [await this.endResponse(run, messageId, response)] : []),
+              ...(reply?.started ? [await this.endResponse(run, messageId, reply.text)] : []),
               {
                 type: "run-status",
                 status: run.controller.signal.aborted
@@ -1435,9 +1430,17 @@ export class ConversationManager {
     parent.controller.signal.addEventListener("abort", stop, { once: true });
     signal?.addEventListener("abort", stop, { once: true });
     const messageId = randomUUID();
+    const approve = this.permission(child, launch.approvalScope);
+    const projector = makeEventProjector({
+      messageId,
+      phase: "delegation",
+      replyLimit: delegationResultLimit,
+      emit: (events) => attempt(() => this.emit(child, events)),
+      approve: (approval) => attempt(() => approve(approval)),
+      coalescing: this.coalescing,
+    });
+
     let recorded = false;
-    let started = false;
-    let reply = "";
 
     return runPromise(
       attempt(async () => {
@@ -1455,51 +1458,36 @@ export class ConversationManager {
           for (const event of events) this.callbacks.publish(event);
         });
 
-        await runAgent({
-          harnessId: parent.thread.harnessId!,
-          executable: launch.executable,
-          environment: launch.environment,
-          model: launch.model,
-          effort: launch.effort,
-          fastMode: launch.fastMode,
-          // SAFETY: a child delegated while its parent plans stays read-only, like its parent.
-          planMode: parent.thread.planMode,
-          launchArguments: launch.launchArguments,
-          autoCompactWindow: launch.autoCompactWindow,
-          cwd: launch.cwd,
-          directories: launch.directories,
-          protectedDirectories: launch.protectedDirectories,
-          resume: null,
-          signal: child.controller.signal,
-          onUsage: (report, sessionId) =>
-            this.emit(child, [{ type: "run-usage", phase: "delegation", sessionId, report }]),
-          onToolActivity: (activity) => this.emit(child, [{ type: "tool-activity", ...activity }]),
-          onApproval: this.permission(child, launch.approvalScope),
-          tools,
-          prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this task and reply with your result.\n\nDelegated task:\n${task}`,
-          onText: async (text) => {
-            if (!text) return;
-            if (!started) {
-              await this.emit(child, [{ type: "message-start", messageId, role: "assistant" }]);
-              started = true;
-            }
-
-            if (reply.length < delegationResultLimit)
-              reply += text.slice(0, delegationResultLimit - reply.length);
-
-            for (let offset = 0; offset < text.length; offset += 16384)
-              await this.emit(child, [
-                { type: "message-delta", messageId, text: text.slice(offset, offset + 16384) },
-              ]);
+        await runEngineTurn(
+          {
+            harnessId: parent.thread.harnessId!,
+            executable: launch.executable,
+            environment: launch.environment,
+            model: launch.model,
+            effort: launch.effort,
+            fastMode: launch.fastMode,
+            // SAFETY: a child delegated while its parent plans stays read-only, like its parent.
+            planMode: parent.thread.planMode,
+            launchArguments: launch.launchArguments,
+            autoCompactWindow: launch.autoCompactWindow,
+            cwd: launch.cwd,
+            directories: launch.directories,
+            protectedDirectories: launch.protectedDirectories,
+            resume: null,
+            signal: child.controller.signal,
+            tools,
+            prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this task and reply with your result.\n\nDelegated task:\n${task}`,
           },
-        });
+          projector.run,
+        );
 
-        if (started) await this.emit(child, [{ type: "message-end", messageId }]);
+        const reply = projector.reply();
+
+        if (reply.started) await this.emit(child, [{ type: "message-end", messageId }]);
         await this.emit(child, [{ type: "run-status", status: "completed", message: null }]);
 
         return {
-          text:
-            reply.slice(0, delegationResultLimit) || "The delegated run finished without a reply.",
+          text: reply.text || "The delegated run finished without a reply.",
           isError: false,
         };
       }).pipe(
@@ -1517,7 +1505,7 @@ export class ConversationManager {
 
           return attempt(() =>
             this.emit(child, [
-              ...(started ? [{ type: "message-end" as const, messageId }] : []),
+              ...(projector.reply().started ? [{ type: "message-end" as const, messageId }] : []),
               { type: "run-status", status, message },
             ]),
           ).pipe(Effect.ignore, Effect.as(refuse(`The delegated run ${status}: ${message}`)));

@@ -97,6 +97,8 @@ class Conversations {
         snapshotChanged: async () => undefined,
         reportError: (cause) => this.failures.push(cause),
       },
+      // SAFETY: one write per delta, as before the EventProjector, so this golden proves the projection alone changes nothing.
+      { window: "50 millis", size: 1 },
     );
   }
 
