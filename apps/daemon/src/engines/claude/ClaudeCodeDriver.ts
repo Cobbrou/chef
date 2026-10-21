@@ -1,4 +1,4 @@
-import { Data, Deferred, Effect, Option, Queue, Ref, type Scope, Stream } from "effect";
+import { Cause, Data, Deferred, Effect, Option, Queue, Ref, type Scope, Stream } from "effect";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../../agents";
 import { runClaude } from "../../claude";
@@ -99,7 +99,7 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
 
               return runPromise(
                 Ref.set(resumeToken, Option.some(token)).pipe(
-                  Effect.zipRight(deliver({ type: "session.ready", resumeToken: token })),
+                  Effect.andThen(deliver({ type: "session.ready", resumeToken: token })),
                 ),
               );
             },
@@ -130,21 +130,21 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
 
       return previous
         ? Effect.sync(() => unconsumed.delete(previous)).pipe(
-            Effect.zipRight(Deferred.succeed(previous, undefined)),
+            Effect.andThen(Deferred.succeed(previous, undefined)),
           )
         : Effect.void;
     }).pipe(
-      Effect.zipRight(Queue.take(queue)),
+      Effect.andThen(Queue.take(queue)),
       Effect.flatMap(
         Envelope.$match({
-          Event: ({ event, consumed }): Effect.Effect<EngineEvent, Option.Option<EngineError>> =>
+          Event: ({ event, consumed }): Effect.Effect<EngineEvent, EngineError | Cause.Done> =>
             Effect.sync(() => {
               pulled = consumed;
 
               return event;
             }),
-          End: () => Effect.fail(Option.none()),
-          Failure: ({ error }) => Effect.fail(Option.some(error)),
+          End: () => Cause.done(),
+          Failure: ({ error }) => Effect.fail(error),
         }),
       ),
     );
@@ -167,7 +167,7 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
     );
 
     return {
-      events: Stream.repeatEffectOption(pull),
+      events: Stream.fromEffectRepeat(pull),
       startTurn: (turnInput) =>
         Effect.suspend(() => {
           if (turn)
@@ -176,7 +176,7 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
             );
 
           return Queue.offer(queue, Envelope.Event({ event: { type: "turn.started" } })).pipe(
-            Effect.zipRight(
+            Effect.andThen(
               Effect.sync(() => {
                 turn = start(turnInput);
               }),

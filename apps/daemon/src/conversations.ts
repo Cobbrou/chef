@@ -25,6 +25,7 @@ import {
   type Thread,
   type ThreadActivity,
   type ThreadWorkspace,
+  UUID,
 } from "@chef/domain";
 import type { PromptContext, SendMessageCommand, StartConversationCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
@@ -56,8 +57,8 @@ export class ConversationError extends Error {
 }
 
 const Title = Schema.Struct({
-  title: Schema.NonEmptyString.pipe(Schema.maxLength(100)),
-  branch: Schema.String.pipe(Schema.maxLength(100)),
+  title: Schema.NonEmptyString.check(Schema.isMaxLength(100)),
+  branch: Schema.String.check(Schema.isMaxLength(100)),
 });
 
 const titleSchema = {
@@ -115,8 +116,8 @@ const unsentAttachmentRetention = 24 * 60 * 60 * 1000;
 const messagesApiImageBase64Limit = 5_000_000;
 const base64Pattern = /^[A-Za-z0-9+/]*={0,2}$/;
 const mediaTypePattern = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
-const isAttachmentId = Schema.is(Schema.UUID);
-const isAgentImageMediaType = Schema.is(Schema.Literal(...agentImageMediaTypes));
+const isAttachmentId = Schema.is(UUID);
+const isAgentImageMediaType = Schema.is(Schema.Literals(agentImageMediaTypes));
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function sniffImage(bytes: Buffer): AgentImage["mediaType"] | null {
@@ -1126,7 +1127,7 @@ export class ConversationManager {
 
         return branch;
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.sync(() => {
             if (!run.controller.signal.aborted) this.callbacks.reportError(cause);
 
@@ -1354,7 +1355,7 @@ export class ConversationManager {
         await titling;
         await this.emit(run, [{ type: "run-status", status: "completed", message: null }]);
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           attempt(async () => {
             await Promise.allSettled([...run.children.values()].map((child) => child.finished));
             await titling;
@@ -1502,7 +1503,7 @@ export class ConversationManager {
           isError: false,
         };
       }).pipe(
-        Effect.catchAll((cause) => {
+        Effect.catch((cause) => {
           const message = (
             cause instanceof Error ? cause.message : "The delegated run stopped unexpectedly."
           ).slice(0, 4096);

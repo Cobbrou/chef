@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import readline from "node:readline";
 
-import { Schema } from "effect";
+import { Schema, SchemaTransformation } from "effect";
 
 if (process.argv.includes("--version")) {
   console.log("2.1.228 (Claude Code controlled CLI)");
@@ -10,70 +10,77 @@ if (process.argv.includes("--version")) {
 }
 
 const JsonValue = Schema.suspend(() =>
-  Schema.Union(
+  Schema.Union([
     Schema.String,
     Schema.Number,
     Schema.Boolean,
     Schema.Null,
     Schema.Array(JsonValue),
-    Schema.Record({ key: Schema.String, value: JsonValue }),
-  ),
+    Schema.Record(Schema.String, JsonValue),
+  ]),
 );
 
-const JsonObject = Schema.Record({ key: Schema.String, value: JsonValue });
+const JsonObject = Schema.Record(Schema.String, JsonValue);
 
-const WireStep = Schema.Union(
+const WireStep = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("control_request"),
     request_id: Schema.String,
     request: JsonObject,
   }),
-  Schema.Struct({
-    type: Schema.Literal("stream_event", "assistant", "user", "tool_progress"),
-  }).pipe(Schema.extend(JsonObject)),
-);
+  Schema.StructWithRest(
+    Schema.Struct({
+      type: Schema.Literals(["stream_event", "assistant", "user", "tool_progress"]),
+    }),
+    [JsonObject],
+  ),
+]);
 
 const Scenario = Schema.Struct({
   steps: Schema.Array(WireStep),
   holdOpen: Schema.optional(Schema.Boolean),
-  decision: Schema.optional(Schema.Literal("allow", "deny")),
+  decision: Schema.optional(Schema.Literals(["allow", "deny"])),
   concurrent: Schema.optional(Schema.Boolean),
   result: Schema.optional(JsonObject),
 });
 
 const Prompt = Schema.Struct({ prompt: Schema.String });
 
-const PromptContent = Schema.Union(
+const PromptContent = Schema.Union([
   Schema.String.pipe(
-    Schema.transform(Prompt, {
-      strict: true,
-      decode: (prompt) => ({ prompt }),
-      encode: ({ prompt }) => prompt,
-    }),
+    Schema.decodeTo(
+      Prompt,
+      SchemaTransformation.transform({
+        decode: (prompt) => ({ prompt }),
+        encode: ({ prompt }) => prompt,
+      }),
+    ),
   ),
   Schema.Array(Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) })).pipe(
-    Schema.transform(Prompt, {
-      strict: true,
-      decode: (blocks) => ({
-        prompt: blocks
-          .filter((block) => block.type === "text")
-          .map((block) => block.text)
-          .join("\n"),
+    Schema.decodeTo(
+      Prompt,
+      SchemaTransformation.transform({
+        decode: (blocks) => ({
+          prompt: blocks
+            .filter((block) => block.type === "text")
+            .map((block) => block.text)
+            .join("\n"),
+        }),
+        encode: ({ prompt }) => [{ type: "text", text: prompt }],
       }),
-      encode: ({ prompt }) => [{ type: "text", text: prompt }],
-    }),
+    ),
   ),
-);
+]);
 
-const IncomingMessage = Schema.Union(
+const IncomingMessage = Schema.Union([
   Schema.Struct({ type: Schema.Literal("control_request"), request_id: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("control_response"),
     response: Schema.Struct({
-      subtype: Schema.Literal("success", "error"),
+      subtype: Schema.Literals(["success", "error"]),
       request_id: Schema.String,
       response: Schema.optional(
-        Schema.Struct({ behavior: Schema.optional(Schema.Literal("allow", "deny")) }),
+        Schema.Struct({ behavior: Schema.optional(Schema.Literals(["allow", "deny"])) }),
       ),
     }),
   }),
@@ -82,9 +89,9 @@ const IncomingMessage = Schema.Union(
     message: Schema.Struct({ content: PromptContent }),
   }),
   Schema.Struct({
-    type: Schema.Literal("keep_alive", "control_cancel_request", "update_environment_variables"),
+    type: Schema.Literals(["keep_alive", "control_cancel_request", "update_environment_variables"]),
   }),
-);
+]);
 
 const resumed = process.argv.find((argument) => argument.startsWith("--resume="));
 const sessionId = resumed ? resumed.slice("--resume=".length) : randomUUID();
@@ -140,7 +147,7 @@ async function run(message) {
     return;
   }
 
-  const scenario = Schema.decodeUnknownSync(Schema.parseJson(Scenario))(
+  const scenario = Schema.decodeUnknownSync(Schema.fromJsonString(Scenario))(
     prompt.split(/\n\n(?:User prompt|Delegated task):\n/).at(-1),
   );
 
@@ -172,7 +179,7 @@ const input = readline.createInterface({ input: process.stdin });
 input.on("line", (line) => {
   if (!line.trim()) return;
 
-  const message = Schema.decodeUnknownSync(Schema.parseJson(IncomingMessage))(line);
+  const message = Schema.decodeUnknownSync(Schema.fromJsonString(IncomingMessage))(line);
 
   if (message.type === "control_request") {
     output({

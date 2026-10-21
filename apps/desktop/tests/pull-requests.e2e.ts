@@ -29,7 +29,7 @@ const Variables = Schema.Struct({
 
 type Variables = typeof Variables.Type;
 
-const GraphQLRequest = Schema.parseJson(
+const GraphQLRequest = Schema.fromJsonString(
   Schema.Struct({ query: Schema.String, variables: Variables }),
 );
 

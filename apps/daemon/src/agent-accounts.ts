@@ -13,7 +13,7 @@ import {
   type AgentAccountUsage,
   type EffortLevel,
 } from "@chef/domain";
-import { Effect, Either, Match, Option, Schema } from "effect";
+import { Effect, Result, Match, Option, Schema } from "effect";
 import { log } from "evlog";
 
 import { readClaudeModels, readClaudeUsage } from "./claude";
@@ -109,7 +109,7 @@ const Authentication = Schema.Struct({
   authMethod: Schema.optional(Schema.NullOr(Schema.String)),
   email: Schema.optional(Schema.NullOr(Schema.String)),
   subscriptionType: Schema.optional(
-    Schema.NullOr(Schema.String).annotations({ decodingFallback: () => Effect.succeed(null) }),
+    Schema.NullOr(Schema.String).pipe(Schema.catchDecoding(() => Effect.succeedSome(null))),
   ),
   apiProvider: Schema.optional(Schema.String),
 });
@@ -213,7 +213,7 @@ export class AgentAccountManager {
         yield* attempt(() => mkdir(anthropicDirectory, { mode: 0o700 }));
         acquired.push(anthropicDirectory);
 
-        return yield* Schema.decodeUnknown(AgentAccount)({
+        return yield* Schema.decodeUnknownEffect(AgentAccount)({
           id,
           harnessId,
           name: validatedName.value,
@@ -221,11 +221,11 @@ export class AgentAccountManager {
           configDirectory: yield* attempt(() => realpath(directory)),
         });
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.gen(function* () {
             for (const directory of acquired.reverse())
               yield* attempt(() => rmdir(directory)).pipe(
-                Effect.catchAll((cleanupCause) =>
+                Effect.catch((cleanupCause) =>
                   hasErrorCode(cleanupCause, "ENOTEMPTY") || hasErrorCode(cleanupCause, "ENOENT")
                     ? Effect.void
                     : Effect.fail(
@@ -432,11 +432,11 @@ export class AgentAccountManager {
   async statusOf(account: AgentAccount): Promise<AgentAccountStatus> {
     const inherited = { ...process.env };
     const prepared = await runPromise(
-      attempt(() => this.environment(account, inherited)).pipe(Effect.either),
+      attempt(() => this.environment(account, inherited)).pipe(Effect.result),
     );
 
-    if (Either.isLeft(prepared)) {
-      const cause = prepared.left;
+    if (Result.isFailure(prepared)) {
+      const cause = prepared.failure;
 
       if (!(cause instanceof AgentAccountError)) throw cause;
 
@@ -452,7 +452,7 @@ export class AgentAccountManager {
       };
     }
 
-    const environment = prepared.right;
+    const environment = prepared.success;
 
     const harness = await this.discover(account, environment);
 
@@ -529,7 +529,7 @@ export class AgentAccountManager {
               "Claude Code didn't report its models. Update it or check its sign-in, then refresh.",
             );
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.succeed(
             unavailable(
               cause instanceof AgentAccountError
@@ -580,7 +580,7 @@ export class AgentAccountManager {
           }),
         ).pipe(
           Effect.map((result) => result.stdout),
-          Effect.catchAll((cause) => {
+          Effect.catch((cause) => {
             const failure = Schema.decodeUnknownOption(AuthFailureOutput)(cause);
 
             return Effect.succeed(Option.isSome(failure) ? failure.value.stdout : "");
@@ -588,7 +588,7 @@ export class AgentAccountManager {
         ),
       );
 
-      const result = Schema.decodeUnknownOption(Schema.parseJson(Authentication))(output);
+      const result = Schema.decodeUnknownOption(Schema.fromJsonString(Authentication))(output);
 
       if (Option.isSome(result)) {
         authentication = result.value.loggedIn ? "ready" : "required";

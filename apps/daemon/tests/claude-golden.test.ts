@@ -53,7 +53,7 @@ test("the Claude adapter persists the golden ConversationEvents for recorded SDK
             maxBuffer: 8 * 1024 * 1024,
           });
 
-          return Schema.decodeUnknownSync(Schema.parseJson())(stdout);
+          return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(stdout);
         }),
       (directory) =>
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

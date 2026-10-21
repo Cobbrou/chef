@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 import { useCallback, useEffect, useState } from "react";
 
 const CustomWallpaper = Schema.Struct({
-  kind: Schema.Literal("photo", "gif"),
+  kind: Schema.Literals(["photo", "gif"]),
   file: Schema.instanceOf(Blob),
 });
 

@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import type { Database } from "@chef/database";
 import type { TerminalEvent, TerminalSession } from "@chef/domain";
 import type { TerminalReplay } from "@chef/protocol";
-import { Effect, Either } from "effect";
+import { Effect, Result } from "effect";
 import { spawn, type IDisposable, type IPty } from "node-pty";
 
 import { attempt, hasErrorCode, runPromise } from "./errors";
@@ -182,7 +182,7 @@ export class TerminalManager {
     ])
       delete env[key];
 
-    const spawned = Either.try(() =>
+    const spawned = Result.try(() =>
       spawn(shell, process.platform === "win32" ? [] : ["-i"], {
         cwd: workspace.workspacePath,
         cols,
@@ -192,13 +192,13 @@ export class TerminalManager {
       }),
     );
 
-    if (Either.isLeft(spawned)) {
-      this.callbacks.reportError(spawned.left);
+    if (Result.isFailure(spawned)) {
+      this.callbacks.reportError(spawned.failure);
 
       throw new TerminalError(launchMessage);
     }
 
-    const pty = spawned.right;
+    const pty = spawned.success;
     const gate = Promise.withResolvers<void>();
     const exited = Promise.withResolvers<void>();
     const terminal: LiveTerminal = {
@@ -274,7 +274,7 @@ export class TerminalManager {
 
         return terminal.session;
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           attempt(async () => {
             terminal.release();
             await this.stop(terminal);
@@ -379,7 +379,7 @@ export class TerminalManager {
                 terminal.queued -= chunk.length;
               }),
             ),
-            Effect.zipRight(
+            Effect.andThen(
               Effect.try({
                 try: () => {
                   if (
@@ -396,7 +396,7 @@ export class TerminalManager {
                 catch: (cause) => cause,
               }),
             ),
-            Effect.catchAll((cause) => Effect.sync(() => this.persistenceFailed(terminal, cause))),
+            Effect.catch((cause) => Effect.sync(() => this.persistenceFailed(terminal, cause))),
           ),
         ),
       );
@@ -465,9 +465,9 @@ export class TerminalManager {
       terminal.pty.resume();
       await runPromise(
         attempt(() => terminal.exited).pipe(
-          Effect.timeoutFail({
+          Effect.timeoutOrElse({
             duration: "10 seconds",
-            onTimeout: () => new TerminalError("Couldn't stop the terminal shell."),
+            orElse: () => Effect.fail(new TerminalError("Couldn't stop the terminal shell.")),
           }),
         ),
       );
@@ -505,9 +505,9 @@ export class TerminalManager {
 
   input(sessionId: string, data: string): void {
     const terminal = this.running(sessionId);
-    const written = Either.try(() => terminal.pty.write(data));
+    const written = Result.try(() => terminal.pty.write(data));
 
-    if (Either.isLeft(written))
+    if (Result.isFailure(written))
       throw new TerminalError(
         "Couldn't send input to this terminal. Open a new terminal if it has stopped.",
       );
@@ -515,9 +515,9 @@ export class TerminalManager {
 
   resize(sessionId: string, cols: number, rows: number): void {
     const terminal = this.running(sessionId);
-    const resized = Either.try(() => terminal.pty.resize(cols, rows));
+    const resized = Result.try(() => terminal.pty.resize(cols, rows));
 
-    if (Either.isLeft(resized))
+    if (Result.isFailure(resized))
       throw new TerminalError(
         "Couldn't resize this terminal. Open a new terminal if it has stopped.",
       );

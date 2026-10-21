@@ -619,7 +619,7 @@ export function ThreadConversation({
         try: () => desktop.cancelRun(thread.id),
         catch: (failure) => failure,
       }).pipe(
-        Effect.catchAll((failure) =>
+        Effect.catch((failure) =>
           Effect.sync(() => {
             if (mounted.current) setStopError(userMessage(failure));
           }),
@@ -650,7 +650,7 @@ export function ThreadConversation({
           }),
         catch: (cause) => cause,
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.sync(() => {
             if (mounted.current) setEnableError(userMessage(cause));
           }),
@@ -711,13 +711,13 @@ export function ThreadConversation({
           }),
         catch: (failure) => failure,
       }).pipe(
-        Effect.andThen(() => {
+        Effect.map(() => {
           if (mounted.current) {
             setPrompt(emptyComposerValue);
             setAttachments([]);
           }
         }),
-        Effect.catchAll((failure) =>
+        Effect.catch((failure) =>
           Effect.sync(() => {
             if (mounted.current) setError(userMessage(failure));
           }),

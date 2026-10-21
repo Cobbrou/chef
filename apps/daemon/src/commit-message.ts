@@ -230,7 +230,7 @@ export class CommitMessageWriter {
 
         return body ? `${subject}\n\n${body}` : subject;
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             controller.signal.aborted && controller.signal.reason instanceof ConversationError
               ? controller.signal.reason

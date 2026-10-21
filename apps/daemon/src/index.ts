@@ -7,7 +7,7 @@ import { join, resolve, sep } from "node:path";
 import { AgentAccountDisabledError, openDatabase } from "@chef/database";
 import { projectFolderName, remoteKey, type ThreadWorkspace } from "@chef/domain";
 import { decodeRequest, requestPayloadLimit, Response, type Snapshot } from "@chef/protocol";
-import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
+import { Cause, Effect, Result, Exit, Match, Option, Schema, Scope, Semaphore } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
 
@@ -78,8 +78,8 @@ const createLock = (path: string) =>
     attempt(() => open(path, "wx", 0o600)),
     (handle) =>
       attempt(() => handle.writeFile(String(process.pid))).pipe(
-        Effect.zipRight(attempt(() => handle.stat())),
-        Effect.tapErrorCause(() => attempt(() => unlink(path))),
+        Effect.andThen(attempt(() => handle.stat())),
+        Effect.tapCause(() => attempt(() => unlink(path))),
       ),
     (handle) => Effect.promise(() => handle.close()),
   );
@@ -192,12 +192,7 @@ function closeServer(server: Server): Promise<void> {
   return promise;
 }
 
-const serve = (
-  scope: Scope.CloseableScope,
-  dataDir: string,
-  socketPath: string,
-  projectsDir: string,
-) =>
+const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, projectsDir: string) =>
   Effect.gen(function* () {
     yield* recoverSocket(socketPath);
     const database = yield* attempt(() => openDatabase(join(dataDir, "chef.sqlite")));
@@ -213,7 +208,7 @@ const serve = (
     const sockets = new WebSocketServer({ server, maxPayload: requestPayloadLimit });
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
-    const threadRefreshes = new Map<string, { semaphore: Effect.Semaphore; pending: number }>();
+    const threadRefreshes = new Map<string, { semaphore: Semaphore.Semaphore; pending: number }>();
     const closeConnections = Effect.gen(function* () {
       for (const client of sockets.clients) client.terminate();
       if (server.listening) yield* Effect.promise(() => closeServer(server));
@@ -358,7 +353,7 @@ const serve = (
       Effect.sync(() =>
         shutdownController.abort(new RepositoryError("The local service is shutting down.")),
       ).pipe(
-        Effect.zipRight(
+        Effect.andThen(
           closeConnections.pipe(
             Effect.ensuring(Effect.promise(() => Promise.allSettled(requests))),
           ),
@@ -373,17 +368,17 @@ const serve = (
       };
 
       const handleRequest = (data: RawData, binary: boolean): Promise<void> => {
-        const payload: Either.Either<unknown, unknown> = binary
-          ? Either.left(new Error("Binary messages are not supported"))
-          : Either.try(() => JSON.parse(data.toString()));
+        const payload: Result.Result<unknown, unknown> = binary
+          ? Result.fail(new Error("Binary messages are not supported"))
+          : Result.try(() => JSON.parse(data.toString()));
 
-        const id = Either.getRight(payload).pipe(
+        const id = Result.getSuccess(payload).pipe(
           Option.flatMap(Schema.decodeUnknownOption(RequestId)),
           Option.match({ onNone: () => "", onSome: (request) => request.id }),
         );
 
         const reply = Effect.gen(function* () {
-          const request = decodeRequest(yield* payload);
+          const request = decodeRequest(yield* Effect.fromResult(payload));
           const command = request.command;
 
           if (
@@ -944,7 +939,7 @@ const serve = (
             let refresh = threadRefreshes.get(thread.id);
 
             if (!refresh) {
-              refresh = { semaphore: Effect.unsafeMakeSemaphore(1), pending: 0 };
+              refresh = { semaphore: Semaphore.makeUnsafe(1), pending: 0 };
               threadRefreshes.set(thread.id, refresh);
             }
 
@@ -1219,7 +1214,7 @@ const serve = (
 
         return runPromise(
           reply.pipe(
-            Effect.catchAllCause((failure) =>
+            Effect.catchCause((failure) =>
               Effect.sync(() => {
                 const cause = Cause.squash(failure);
 

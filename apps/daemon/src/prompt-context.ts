@@ -191,7 +191,7 @@ function scalar(head: string, continuation: readonly string[]): string {
   const double = /^"((?:[^"\\]|\\.)*)"/.exec(folded);
 
   if (double)
-    return Schema.decodeUnknownOption(Schema.parseJson(Schema.String))(`"${double[1]}"`).pipe(
+    return Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String))(`"${double[1]}"`).pipe(
       Option.getOrElse(() => double[1]!),
     );
 

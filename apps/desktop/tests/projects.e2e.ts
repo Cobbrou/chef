@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { test, expect } from "@playwright/test";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { type Locator, type Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
@@ -462,10 +462,8 @@ test("daemon shutdown finishes active clone cleanup before releasing its lock", 
                   catch: (error) => error,
                 }).pipe(
                   Effect.asVoid,
-                  Effect.catchSome((error) =>
-                    isErrno(error) && error.code === "ESRCH"
-                      ? Option.some(Effect.void)
-                      : Option.none(),
+                  Effect.catch((error) =>
+                    isErrno(error) && error.code === "ESRCH" ? Effect.void : Effect.fail(error),
                   ),
                 );
             }
