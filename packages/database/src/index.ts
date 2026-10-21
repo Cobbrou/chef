@@ -30,9 +30,9 @@ import {
   ThreadSplit,
   ThreadWorkspace,
 } from "@chef/domain";
-import { SqlClient } from "@effect/sql";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Cause, Effect, Exit, ManagedRuntime, Option, Runtime, Schema } from "effect";
+import { Cause, Effect, Exit, ManagedRuntime, Option, Runtime, Schema, Struct } from "effect";
+import { SqlClient } from "effect/sql";
 
 type RunUsageEvent = Extract<ConversationEvent, { type: "run-usage" }>;
 
@@ -204,7 +204,7 @@ export interface Database {
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
 
-const DraftContent = Draft.pick("title", "body");
+const DraftContent = Draft.mapFields(Struct.pick(["title", "body"]));
 
 function decodeDraftContent(input: DraftContent): DraftContent {
   return Schema.decodeUnknownSync(DraftContent)({ ...input, title: input.title.trim() });
@@ -564,7 +564,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             for (const row of ungrouped) {
               const previous = Schema.decodeUnknownSync(
-                Schema.parseJson(
+                Schema.fromJsonString(
                   Schema.Struct({
                     rootId: Schema.NullOr(Schema.String),
                     panes: Schema.Array(ThreadPane),
@@ -956,7 +956,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 fastMode: fastMode === 1,
                 planMode: planMode === 1,
                 workspaces: byThread.get(thread.id) ?? [],
-                layout: Schema.decodeUnknownSync(Schema.parseJson(ThreadLayout))(layout),
+                layout: Schema.decodeUnknownSync(Schema.fromJsonString(ThreadLayout))(layout),
               })),
             ),
             sessions: Schema.decodeUnknownSync(Schema.Array(Session))([
@@ -986,7 +986,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               agentAccounts.map((account) => account.id),
             ),
             rephraseSettings: rephrase
-              ? Schema.decodeUnknownOption(Schema.parseJson(RephraseSettings))(
+              ? Schema.decodeUnknownOption(Schema.fromJsonString(RephraseSettings))(
                   rephrase.settings,
                 ).pipe(Option.getOrElse(() => defaultRephraseSettings))
               : defaultRephraseSettings,
@@ -1025,7 +1025,7 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const settings = Schema.encodeSync(Schema.parseJson(RephraseSettings))(
+          const settings = Schema.encodeSync(Schema.fromJsonString(RephraseSettings))(
             Schema.decodeUnknownSync(RephraseSettings)(input),
           );
 
@@ -1729,7 +1729,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           WHERE thread_id = ${threadId} AND sequence > ${after} ORDER BY sequence LIMIT 128`;
 
               const events = rows.map((row) =>
-                Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(row.event),
+                Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(row.event),
               );
 
               return { events, cursor: events.at(-1)?.sequence ?? after, watermark };
@@ -1910,7 +1910,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 ORDER BY sequence LIMIT 256`;
 
               const events = rows.map((item) =>
-                Schema.decodeUnknownSync(Schema.parseJson(TerminalEvent))(item.event),
+                Schema.decodeUnknownSync(Schema.fromJsonString(TerminalEvent))(item.event),
               );
 
               return { session, events, cursor: events.at(-1)?.sequence ?? after, watermark };
@@ -2042,7 +2042,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           // SAFETY: skip rows this build cannot read; an unknown rule must never grant anything.
           return rows.flatMap((row) =>
-            Option.toArray(Schema.decodeUnknownOption(Schema.parseJson(ApprovalRule))(row.rule)),
+            Option.toArray(
+              Schema.decodeUnknownOption(Schema.fromJsonString(ApprovalRule))(row.rule),
+            ),
           );
         }),
       ),
@@ -2080,7 +2082,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 threadStarts: starts.map((row) => row.createdAt),
                 prompts: prompts.map((row) => row.createdAt),
                 cumulativeUsage: usage.flatMap((row) => {
-                  const event = Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(
+                  const event = Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(
                     row.event,
                   );
 
@@ -2095,7 +2097,7 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const encoded = Schema.encodeSync(Schema.parseJson(RunUsage))(report);
+          const encoded = Schema.encodeSync(Schema.fromJsonString(RunUsage))(report);
 
           yield* sql`INSERT INTO rephrase_usage (id, created_at, report)
             VALUES (${randomUUID()}, ${new Date().toISOString()}, ${encoded})`;
@@ -2117,7 +2119,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               return {
                 threadUsage: usage.flatMap((row) => {
-                  const event = Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(
+                  const event = Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(
                     row.event,
                   );
 
@@ -2126,7 +2128,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 // SAFETY: skip reports this build cannot read; they only feed estimates.
                 rephrases: rephrases.flatMap((row) =>
                   Option.toArray(
-                    Schema.decodeUnknownOption(Schema.parseJson(RunUsage))(row.report).pipe(
+                    Schema.decodeUnknownOption(Schema.fromJsonString(RunUsage))(row.report).pipe(
                       Option.map((report) => ({ createdAt: row.createdAt, report })),
                     ),
                   ),
