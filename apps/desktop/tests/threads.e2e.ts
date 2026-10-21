@@ -4331,7 +4331,7 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
     await request(window, {
       type: "send-message",
       threadId: id,
-      prompt: "fixture:many-deltas",
+      prompt: "fixture:many-events",
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,

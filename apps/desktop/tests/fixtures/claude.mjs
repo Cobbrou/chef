@@ -1349,6 +1349,24 @@ async function user(message) {
     return;
   }
 
+  if (prompt.includes("fixture:many-events")) {
+    delta(
+      "Controlled private subagent text must not become the root reply. ",
+      "controlled-subagent",
+    );
+
+    for (let index = 0; index < 150; index += 1) {
+      delta("chunk-" + index + " ");
+      toolStart("many-events-" + index, "Read");
+      toolInput("many-events-" + index, "Read", { file_path: "/workspace/src/main.ts" });
+      toolResult("many-events-" + index);
+    }
+
+    result("Fixture long event stream");
+
+    return;
+  }
+
   if (prompt.includes("fixture:many-deltas")) {
     delta(
       "Controlled private subagent text must not become the root reply. ",
