@@ -46,6 +46,7 @@ export function installationDirectories(inheritedPath: string | undefined): stri
       "/usr/local/bin",
       "/Applications/Codex.app/Contents/Resources",
       "/Applications/Codex.app/Contents/Resources/bin",
+      "/Applications/ChatGPT.app/Contents/Resources",
     ]),
   ];
 }
@@ -79,8 +80,24 @@ interface VersionProbe {
 
 const versionsByRealpath = new Map<string, VersionProbe>();
 
+export interface EngineContract {
+  readonly arguments: readonly string[];
+  readonly accepts: (stdout: string) => boolean;
+  readonly message: string;
+}
+
+interface ContractProbe {
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly key: string;
+  readonly accepted: boolean;
+}
+
+const contractsByRealpath = new Map<string, ContractProbe>();
+
 export function clearDetectionCache(): void {
   versionsByRealpath.clear();
+  contractsByRealpath.clear();
 }
 
 async function probeVersion(
@@ -106,6 +123,31 @@ async function probeVersion(
   return version;
 }
 
+async function probeContract(
+  candidate: string,
+  environment: Readonly<Record<string, string | undefined>>,
+  contract: EngineContract,
+): Promise<boolean> {
+  const { mtimeMs, size } = await stat(candidate);
+  const key = JSON.stringify(contract.arguments);
+  const cached = contractsByRealpath.get(candidate);
+
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size && cached.key === key)
+    return cached.accepted;
+
+  const { stdout } = await execute(candidate, [...contract.arguments], {
+    env: environment,
+    timeout: 5000,
+    maxBuffer: 256 * 1024,
+  });
+
+  const accepted = contract.accepts(stdout);
+
+  contractsByRealpath.set(candidate, { mtimeMs, size, key, accepted });
+
+  return accepted;
+}
+
 export function harnessName(id: HarnessId): string {
   return harnesses.find((harness) => harness.id === id)?.name ?? id;
 }
@@ -115,11 +157,13 @@ export function detectExecutable({
   name,
   environment: inheritedEnvironment,
   binaryPath,
+  contract,
 }: {
   readonly id: HarnessId;
   readonly name: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly binaryPath: string | null;
+  readonly contract?: EngineContract;
 }): Promise<DetectedEngine> {
   const directories = installationDirectories(inheritedEnvironment.PATH);
   const environment = {
@@ -149,12 +193,23 @@ export function detectExecutable({
         break;
       }
 
+      const compatible =
+        executable === null || contract === undefined
+          ? true
+          : yield* attempt(() => probeContract(executable!, environment, contract)).pipe(
+              Effect.orElseSucceed(() => false),
+            );
+
       return {
         id,
         name,
-        available: executable !== null,
+        available: executable !== null && compatible,
         version,
-        message: executable ? null : missingExecutableMessage(name, binaryPath),
+        message: executable
+          ? compatible
+            ? null
+            : contract!.message
+          : missingExecutableMessage(name, binaryPath),
         executable,
       };
     }),
