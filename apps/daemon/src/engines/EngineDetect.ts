@@ -83,24 +83,26 @@ export function clearDetectionCache(): void {
   for (const clear of probeCaches) clear();
 }
 
-// SAFETY: a probe result is reused only while the binary keeps its mtime and size; a failed probe (null or thrown) is never cached.
+// SAFETY: a probe result is reused only while the binary keeps its mtime and size, and only for the same variant (how it was launched); a failed probe (null or thrown) is never cached.
 export function binaryProbeCache<A>(): (
   candidate: string,
   probe: () => Promise<A | null>,
+  variant?: string,
 ) => Promise<A | null> {
   const cache = new Map<string, BinaryProbe<A>>();
   probeCaches.push(() => cache.clear());
 
-  return async (candidate, probe) => {
+  return async (candidate, probe, variant = "") => {
     const { mtimeMs, size } = await stat(candidate);
-    const cached = cache.get(candidate);
+    const key = `${candidate}\0${variant}`;
+    const cached = cache.get(key);
 
     if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.value;
 
     const value = await probe();
 
-    if (value === null) cache.delete(candidate);
-    else cache.set(candidate, { mtimeMs, size, value });
+    if (value === null) cache.delete(key);
+    else cache.set(key, { mtimeMs, size, value });
 
     return value;
   };
@@ -135,10 +137,13 @@ export function detectExecutable({
   command = id,
   environment: inheritedEnvironment,
   binaryPath,
+  versionProbe = true,
 }: {
   readonly id: HarnessId;
   readonly name: string;
   readonly command?: string;
+  // SAFETY: off only for an engine whose contract check proves the binary instead; a custom agent may not answer --version.
+  readonly versionProbe?: boolean;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly binaryPath: string | null;
 }): Promise<DetectedEngine> {
@@ -160,10 +165,13 @@ export function detectExecutable({
 
           await access(candidate, constants.X_OK);
 
-          return { candidate, version: await probeVersion(candidate, environment) };
+          return {
+            candidate,
+            version: versionProbe ? await probeVersion(candidate, environment) : null,
+          };
         }).pipe(Effect.option);
 
-        if (Option.isNone(installation) || !installation.value.version) continue;
+        if (Option.isNone(installation) || (versionProbe && !installation.value.version)) continue;
         executable = installation.value.candidate;
         version = installation.value.version;
 

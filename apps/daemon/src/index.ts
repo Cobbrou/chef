@@ -261,10 +261,13 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
+      const customAgents = await store.customAcpAgents();
 
       return {
         ...snapshot,
-        agentAccounts: snapshot.agentAccounts.map(snapshotAgentAccount),
+        agentAccounts: snapshot.agentAccounts.map((account) =>
+          snapshotAgentAccount(account, customAgents),
+        ),
         sessions: snapshot.sessions.map((session) =>
           session.kind === "terminal" ? terminals.projectSession(session) : session,
         ),
@@ -907,6 +910,14 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           if (command.type === "create-agent-account") {
             createdAgentAccountId = yield* attempt(() =>
               accounts.create(command.harnessId, command.name),
+            );
+          } else if (command.type === "create-custom-acp-agent") {
+            createdAgentAccountId = yield* attempt(() =>
+              accounts.createCustom(command.name, command),
+            );
+          } else if (command.type === "update-custom-acp-agent") {
+            yield* attempt(() =>
+              accounts.updateCustom(command.agentAccountId, command.name, command),
             );
           } else if (command.type === "rename-agent-account") {
             yield* attempt(() => accounts.rename(command.agentAccountId, command.name));

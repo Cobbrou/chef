@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { AgentAccount, AgentAccountStatus } from "@chef/domain";
 import { Duration, Effect, Result } from "effect";
 
@@ -68,33 +70,61 @@ const handshake = (
     }),
   );
 
-// SAFETY: a binary that answers --version proves nothing; the agent must also answer `initialize` with Chef's ACP version before Chef treats it as installed. The answer is cached like --version, per unchanged binary.
-const detect = (preset: AcpPreset, timeout: Duration.Duration): EngineAccounts["detect"] => {
-  const handshakes = binaryProbeCache<true>();
+// SAFETY: the agent's own version, for an agent detected without --version.
+interface Handshake {
+  readonly agentVersion: string | null;
+}
 
-  return async (environment, binaryPath) => {
+const handshakes = binaryProbeCache<Handshake>();
+
+// SAFETY: the same binary may speak ACP or not depending on its arguments and env; a digest keeps env values out of the cache key.
+const launchVariant = (preset: AcpPreset) =>
+  createHash("sha256")
+    .update(JSON.stringify([preset.args, Object.entries(preset.env ?? {}).toSorted()]))
+    .digest("hex");
+
+// SAFETY: a binary that answers --version proves nothing; the agent must also answer `initialize` with Chef's ACP version before Chef treats it as installed. The answer is cached like --version, per unchanged binary and launch.
+const detect =
+  (preset: AcpPreset, timeout: Duration.Duration): EngineAccounts["detect"] =>
+  async (environment, binaryPath) => {
     const detected = await detectExecutable({
       id: preset.id,
       name: preset.displayName,
       command: preset.command,
       environment,
       binaryPath,
+      versionProbe: preset.versionProbe,
     });
 
     const { executable } = detected;
 
-    if (!executable) return detected;
+    if (!executable)
+      return preset.id === "custom-acp" && binaryPath === null
+        ? {
+            ...detected,
+            message: `Chef couldn't find ${preset.command} for ${preset.displayName}. Check the agent's command in Provider settings.`,
+          }
+        : detected;
 
     const contract = await runPromise(
       attempt(() =>
-        handshakes(executable, () =>
-          runPromise(handshake(preset, executable, environment, timeout).pipe(Effect.as(true))),
+        handshakes(
+          executable,
+          () =>
+            runPromise(
+              handshake(preset, executable, environment, timeout).pipe(
+                Effect.map(({ agentInfo }) => ({
+                  agentVersion: agentInfo ? `${agentInfo.name} ${agentInfo.version}` : null,
+                })),
+              ),
+            ),
+          launchVariant(preset),
         ),
       ).pipe(Effect.result),
     );
 
     return Result.isSuccess(contract)
-      ? detected
+      ? { ...detected, version: detected.version ?? contract.success?.agentVersion ?? null }
       : {
           ...detected,
           available: false,
@@ -104,7 +134,6 @@ const detect = (preset: AcpPreset, timeout: Duration.Duration): EngineAccounts["
               : `${preset.displayName} didn't answer the ACP handshake.`,
         };
   };
-};
 
 const authStatus =
   (preset: AcpPreset) =>

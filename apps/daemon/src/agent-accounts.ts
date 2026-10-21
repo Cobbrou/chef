@@ -9,13 +9,20 @@ import {
   type AgentAccountSettings,
   type AgentAccountStatus,
   type AgentAccountUsage,
+  type CustomAcpAgent,
   type EffortLevel,
 } from "@chef/domain";
 import type { SnapshotAgentAccount } from "@chef/protocol";
 import { Effect, Result, Option, Schema } from "effect";
 import { log } from "evlog";
 
-import type { EngineLoginTarget } from "./engines/Engine";
+import {
+  customAcpAgentDriver,
+  summarizeCustomAcpAgent,
+  validateCustomAcpAgent,
+  type CustomAcpAgentInput,
+} from "./engines/acp/CustomAcpAgent";
+import type { EngineDriver, EngineLoginTarget } from "./engines/Engine";
 import {
   detectUnsupportedEngine,
   harnessName,
@@ -32,16 +39,35 @@ const missingProfileMessage =
 const additionalAccountsMessage = "Additional accounts currently support Claude Code only.";
 
 const duplicateNameMessage = (harnessId: AgentAccount["harnessId"]) =>
-  `An account with this name already exists for ${EngineRegistry.find(harnessId)?.displayName ?? harnessName(harnessId)}.`;
+  harnessId === "custom-acp"
+    ? "A custom ACP agent with this name already exists."
+    : `An account with this name already exists for ${EngineRegistry.find(harnessId)?.displayName ?? harnessName(harnessId)}.`;
+
+const unreadableCustomAgentMessage =
+  "This custom ACP agent's launch definition can't be read. Remove the agent and add it again.";
 
 export class AgentAccountError extends Error {
   readonly field = "account";
 }
 
-export function snapshotAgentAccount(account: AgentAccount): SnapshotAgentAccount {
+// SAFETY: a custom agent reaches the renderer as its command, arguments and env names only; env values stay in the daemon.
+export function snapshotAgentAccount(
+  account: AgentAccount,
+  customAgents: ReadonlyMap<string, CustomAcpAgent> = new Map(),
+): SnapshotAgentAccount {
   const capabilities = EngineRegistry.find(account.harnessId)?.capabilities;
+  const customAgent = customAgents.get(account.id);
 
-  return capabilities ? { ...account, capabilities } : account;
+  const snapshot: SnapshotAgentAccount = capabilities ? { ...account, capabilities } : account;
+
+  return customAgent
+    ? { ...snapshot, customAgent: summarizeCustomAcpAgent(customAgent) }
+    : snapshot;
+}
+
+export interface CustomAcpAgentUpdate extends Omit<CustomAcpAgentInput, "env"> {
+  // SAFETY: null keeps the saved value, so the renderer never needs a saved secret back.
+  readonly env: Readonly<Record<string, string | null>>;
 }
 
 export interface ResolvedAgentAccount {
@@ -73,10 +99,69 @@ export class AgentAccountManager {
     return account.id;
   }
 
+  async createCustom(name: string, input: CustomAcpAgentInput): Promise<string> {
+    const validatedName = Schema.decodeUnknownOption(AgentAccount.fields.name)(name.trim());
+
+    if (Option.isNone(validatedName))
+      throw new AgentAccountError("Use a nonblank agent name of at most 64 characters.");
+
+    const agent = validateCustomAcpAgent(input);
+
+    if (Result.isFailure(agent)) throw new AgentAccountError(agent.failure);
+
+    const account = Schema.decodeUnknownSync(AgentAccount)({
+      id: randomUUID(),
+      harnessId: "custom-acp",
+      name: validatedName.value,
+      enabled: true,
+      configDirectory: null,
+    });
+
+    if (!(await this.database.createAgentAccount(account, agent.success)))
+      throw new AgentAccountError(duplicateNameMessage("custom-acp"));
+
+    log.info({ action: "custom_acp_agent_created", agentAccountId: account.id });
+
+    return account.id;
+  }
+
+  async updateCustom(id: string, name: string, input: CustomAcpAgentUpdate): Promise<void> {
+    if (Option.isNone(Schema.decodeUnknownOption(AgentAccount.fields.name)(name.trim())))
+      throw new AgentAccountError("Use a nonblank agent name of at most 64 characters.");
+
+    const saved = (await this.database.customAcpAgents()).get(id);
+
+    if (!saved) throw new AgentAccountError("This custom ACP agent no longer exists.");
+
+    const env: Record<string, string> = {};
+
+    for (const [key, value] of Object.entries(input.env)) {
+      const kept = value ?? (Object.hasOwn(saved.env, key) ? saved.env[key] : undefined);
+
+      if (kept === undefined) throw new AgentAccountError(`Enter a value for ${key}.`);
+
+      env[key] = kept;
+    }
+
+    const agent = validateCustomAcpAgent({ ...input, env });
+
+    if (Result.isFailure(agent)) throw new AgentAccountError(agent.failure);
+
+    if (!(await this.database.updateCustomAcpAgent(id, name, agent.success)))
+      throw new AgentAccountError(
+        "This custom ACP agent is missing or another one already uses this name.",
+      );
+
+    log.info({ action: "custom_acp_agent_updated", agentAccountId: id });
+  }
+
   async prepare(harnessId: AgentAccount["harnessId"], name: string): Promise<AgentAccount> {
     const driver = EngineRegistry.find(harnessId);
 
     if (!driver) throw new AgentAccountError(additionalAccountsMessage);
+
+    if (harnessId === "custom-acp")
+      throw new AgentAccountError("Add a custom ACP agent with its command in Provider settings.");
 
     const validatedName = Schema.decodeUnknownOption(AgentAccount.fields.name)(name.trim());
 
@@ -231,11 +316,29 @@ export class AgentAccountManager {
     return account;
   }
 
+  private async customAgent(account: AgentAccount): Promise<CustomAcpAgent> {
+    const agent = (await this.database.customAcpAgents()).get(account.id);
+
+    if (!agent) throw new AgentAccountError(unreadableCustomAgentMessage);
+
+    return agent;
+  }
+
+  // SAFETY: a custom agent's driver is built from its own definition, so detection, status and messages use its command and name, not the shared custom-acp driver.
+  private async driver(account: AgentAccount): Promise<EngineDriver | null> {
+    return account.harnessId === "custom-acp"
+      ? customAcpAgentDriver(account, await this.customAgent(account))
+      : EngineRegistry.find(account.harnessId);
+  }
+
   private async environment(
     account: AgentAccount,
     source: NodeJS.ProcessEnv,
   ): Promise<NodeJS.ProcessEnv> {
     const inherited = withoutGitEnvironment(source);
+
+    if (account.harnessId === "custom-acp")
+      return { ...inherited, ...(await this.customAgent(account)).env };
 
     if (account.configDirectory === null) return inherited;
 
@@ -259,7 +362,7 @@ export class AgentAccountManager {
         ? (await this.database.agentAccountSettings(account.id)).binaryPath
         : binaryPath;
 
-    const driver = EngineRegistry.find(account.harnessId);
+    const driver = await this.driver(account);
 
     return driver
       ? driver.accounts.detect(environment, configured)
@@ -290,7 +393,11 @@ export class AgentAccountManager {
       account,
       executable: harness.executable,
       environment,
-      launchArguments: settings.launchArguments,
+      // SAFETY: runs reach the shared custom-acp driver, which launches no arguments of its own; the agent's arguments come first.
+      launchArguments:
+        account.harnessId === "custom-acp"
+          ? [...(await this.customAgent(account)).args, ...settings.launchArguments]
+          : settings.launchArguments,
       autoCompactWindow: settings.autoCompactWindow,
       defaultModel: settings.defaultModel,
       defaultEffort: settings.defaultEffort,
@@ -398,7 +505,7 @@ export class AgentAccountManager {
       attempt(async (): Promise<AgentAccountModels> => {
         const account = await this.account(agentAccountId);
 
-        const driver = EngineRegistry.find(account.harnessId);
+        const driver = await this.driver(account);
 
         if (!driver) return unavailable("Codex runs are not supported yet.");
 
@@ -444,12 +551,12 @@ export class AgentAccountManager {
     return catalog;
   }
 
-  private inspect(
+  private async inspect(
     account: AgentAccount,
     environment: NodeJS.ProcessEnv,
     harness: DetectedEngine,
   ): Promise<AgentAccountStatus> {
-    const driver = EngineRegistry.find(account.harnessId);
+    const driver = await this.driver(account);
 
     return driver
       ? driver.accounts.authStatus(account, environment, harness)

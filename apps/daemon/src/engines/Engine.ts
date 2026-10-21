@@ -20,7 +20,7 @@ import type { DetectedEngine } from "./EngineDetect";
 
 export type { EngineCapabilities };
 
-export type EngineKind = "claude-code" | "omp" | "opencode-acp";
+export type EngineKind = "claude-code" | "omp" | "opencode-acp" | "custom-acp";
 
 export interface ResumeToken {
   readonly engine: EngineKind;

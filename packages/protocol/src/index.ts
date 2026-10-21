@@ -16,6 +16,7 @@ import {
   SkillTarget,
   ConversationEvent,
   AgentAccount,
+  CustomAcpAgentSummary,
   AgentAccountLogin,
   AgentAccountStatus,
   AgentAccountUsage,
@@ -62,6 +63,7 @@ import { Schema, Struct } from "effect";
 export const SnapshotAgentAccount = Schema.Struct({
   ...AgentAccount.fields,
   capabilities: Schema.optional(EngineCapabilities),
+  customAgent: Schema.optional(CustomAcpAgentSummary),
 });
 
 export type SnapshotAgentAccount = typeof SnapshotAgentAccount.Type;
@@ -103,6 +105,23 @@ export const SnapshotCommand = Schema.Union([
     type: Schema.Literal("create-agent-account"),
     harnessId: AgentAccount.fields.harnessId,
     name: AgentAccount.fields.name,
+  }),
+  // SAFETY: env values are plain strings here so a decode failure can't echo a secret; the daemon validates them with its own messages.
+  Schema.Struct({
+    type: Schema.Literal("create-custom-acp-agent"),
+    name: AgentAccount.fields.name,
+    command: Schema.String,
+    args: Schema.Array(Schema.String),
+    env: Schema.Record(Schema.String, Schema.String),
+  }),
+  // SAFETY: a null env value keeps the saved one, so the renderer never needs a saved secret back.
+  Schema.Struct({
+    type: Schema.Literal("update-custom-acp-agent"),
+    agentAccountId: UUID,
+    name: AgentAccount.fields.name,
+    command: Schema.String,
+    args: Schema.Array(Schema.String),
+    env: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
   }),
   Schema.Struct({
     type: Schema.Literal("rename-agent-account"),
