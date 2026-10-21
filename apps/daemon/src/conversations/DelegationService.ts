@@ -7,10 +7,11 @@ import { Effect } from "effect";
 import type { ResolvedAgentAccount } from "../agent-accounts";
 import type { AgentRequest, runEngineTurn } from "../agents";
 import type { ApprovalScope } from "../approval-rules";
-import { ConversationError, type LiveRun } from "../conversations";
+import { ConversationError } from "../conversations";
 import { attempt, runPromise } from "../errors";
 import type { ApprovalPolicy } from "./ApprovalBroker";
 import { makeEventProjector, type Coalescing, type EventBody } from "./EventProjector";
+import type { LiveRun } from "./RunService";
 
 export interface ChildLaunch {
   executable: string;
