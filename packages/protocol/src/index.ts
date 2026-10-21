@@ -20,6 +20,7 @@ import {
   AgentAccountStatus,
   AgentAccountUsage,
   EffortLevel,
+  EngineCapabilities,
   ApprovalMode,
   ForgeHost,
   ForgeHostname,
@@ -58,10 +59,17 @@ import {
 } from "@chef/domain";
 import { Schema, Struct } from "effect";
 
+export const SnapshotAgentAccount = Schema.Struct({
+  ...AgentAccount.fields,
+  capabilities: Schema.optional(EngineCapabilities),
+});
+
+export type SnapshotAgentAccount = typeof SnapshotAgentAccount.Type;
+
 export const Snapshot = Schema.Struct({
   machine: Machine,
   projects: Schema.Array(Project),
-  agentAccounts: Schema.Array(AgentAccount),
+  agentAccounts: Schema.Array(SnapshotAgentAccount),
   threads: Schema.Array(Thread),
   sessions: Schema.Array(Session),
   drafts: Schema.Array(Draft),

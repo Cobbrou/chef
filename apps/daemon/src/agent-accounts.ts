@@ -13,10 +13,12 @@ import {
   type AgentAccountUsage,
   type EffortLevel,
 } from "@chef/domain";
+import type { SnapshotAgentAccount } from "@chef/protocol";
 import { Effect, Result, Match, Option, Schema } from "effect";
 import { log } from "evlog";
 
 import { readClaudeModels, readClaudeUsage } from "./engines/claude/ClaudeProbe";
+import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, hasErrorCode, runPromise } from "./errors";
 import { discoverHarness, installationDirectories, type DiscoveredHarness } from "./harnesses";
 import { withoutGitEnvironment } from "./processes";
@@ -119,6 +121,12 @@ const AuthFailureOutput = Schema.Struct({ stdout: Schema.String });
 
 export class AgentAccountError extends Error {
   readonly field = "account";
+}
+
+export function snapshotAgentAccount(account: AgentAccount): SnapshotAgentAccount {
+  const capabilities = EngineRegistry.find(account.harnessId)?.capabilities;
+
+  return capabilities ? { ...account, capabilities } : account;
 }
 
 export interface ResolvedAgentAccount {

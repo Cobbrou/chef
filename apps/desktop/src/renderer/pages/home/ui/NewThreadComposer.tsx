@@ -27,6 +27,7 @@ import {
 } from "../../../features/select-model";
 import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
+import { engineEnforcesApprovals, engineSupports } from "../../../shared/lib/engine-capabilities";
 import { useEnvironmentStore, usePageTab } from "../../../shared/model";
 import {
   emptyComposerValue,
@@ -284,8 +285,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         model,
         effort: traits.effort,
         fastMode: traits.fastMode,
-        approvalMode,
-        planMode,
+        approvalMode: engineEnforcesApprovals(selectedAccount) ? approvalMode : "auto",
+        planMode: planMode && engineSupports(selectedAccount, "approvals.planMode"),
         baseBranches:
           mode === "worktree"
             ? Object.entries(baseBranches)
@@ -409,12 +410,16 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                 onValueChange={setTraits}
                 disabled={busy}
               />
-              <ApprovalModeControl
-                value={approvalMode}
-                onValueChange={setApprovalMode}
-                disabled={busy}
-              />
-              <PlanModeControl value={planMode} onValueChange={setPlanMode} disabled={busy} />
+              {engineEnforcesApprovals(selectedAccount) && (
+                <ApprovalModeControl
+                  value={approvalMode}
+                  onValueChange={setApprovalMode}
+                  disabled={busy}
+                />
+              )}
+              {engineSupports(selectedAccount, "approvals.planMode") && (
+                <PlanModeControl value={planMode} onValueChange={setPlanMode} disabled={busy} />
+              )}
             </>
           }
           submit={

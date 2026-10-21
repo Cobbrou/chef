@@ -13,11 +13,12 @@ import { WebSocketServer, type RawData } from "ws";
 
 import { activityDays, activitySince } from "./activity";
 import { AgentAccountLogins } from "./agent-account-login";
-import { AgentAccountError, AgentAccountManager } from "./agent-accounts";
+import { AgentAccountError, AgentAccountManager, snapshotAgentAccount } from "./agent-accounts";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { CommitMessageWriter } from "./commit-message";
 import { ConversationError, ConversationManager } from "./conversations";
 import { DraftAssistant } from "./draft-assistant";
+import { EngineOptionUnsupported } from "./engines/EngineOptions";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { forgeItems } from "./forge-items";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
@@ -263,6 +264,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
       return {
         ...snapshot,
+        agentAccounts: snapshot.agentAccounts.map(snapshotAgentAccount),
         sessions: snapshot.sessions.map((session) =>
           session.kind === "terminal" ? terminals.projectSession(session) : session,
         ),
@@ -1225,6 +1227,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof SkillError ||
                     cause instanceof TerminalError ||
                     cause instanceof ConversationError ||
+                    cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError
                   )
@@ -1240,6 +1243,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof SkillError ||
                     cause instanceof TerminalError ||
                     cause instanceof ConversationError ||
+                    cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError
                       ? cause.message

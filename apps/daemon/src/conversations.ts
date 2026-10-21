@@ -46,9 +46,21 @@ import {
   type EventProjector,
 } from "./conversations/EventProjector";
 import { makeGenerate, type Generate } from "./conversations/Generation";
+import { unsupportedEngineOption, type RequestedEngineOptions } from "./engines/EngineOptions";
+import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, runPromise } from "./errors";
 import { resolveSkill, type LocatedSkill } from "./prompt-context";
 import { inspectThreadCheckout, projectBaseBranch, withWorktree } from "./threads";
+
+function assertEngineOptions(
+  account: ResolvedAgentAccount["account"],
+  options: RequestedEngineOptions,
+): void {
+  const driver = EngineRegistry.find(account.harnessId);
+  const unsupported = driver ? unsupportedEngineOption(driver, options) : null;
+
+  if (unsupported) throw unsupported;
+}
 
 export class ConversationError extends Error {
   constructor(
@@ -214,6 +226,14 @@ export class ConversationManager {
 
     if (!project) throw new ConversationError("This Project no longer exists.", "project");
     const agent = await this.accounts.resolve(command.agentAccountId);
+
+    assertEngineOptions(agent.account, {
+      effort: command.effort,
+      fastMode: command.fastMode,
+      planMode: command.planMode ?? false,
+      approvalMode: command.approvalMode,
+    });
+
     const createdAt = new Date().toISOString();
     const thread: Thread = {
       id: randomUUID(),
@@ -285,6 +305,13 @@ export class ConversationManager {
             "This Thread's agent account association is invalid.",
             "account",
           );
+
+        assertEngineOptions(agent.account, {
+          effort: command.effort,
+          fastMode: command.fastMode,
+          planMode: command.planMode ?? false,
+          approvalMode: command.approvalMode,
+        });
 
         const next: Thread = {
           ...thread,
