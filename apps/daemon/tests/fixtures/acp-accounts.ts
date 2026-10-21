@@ -146,7 +146,7 @@ await runPromise(
 
             assert.deepEqual(snapshotAgentAccount(account).capabilities, ompDriver.capabilities);
             await assert.rejects(accounts.create("omp", "Second OMP"), /already added/);
-            await assert.rejects(accounts.create("amp", "Amp"), /Claude Code only/);
+            await assert.rejects(accounts.create("amp", "Amp"), /additional accounts/);
             assert.equal(
               await database.createAgentAccount({ ...account, id: crypto.randomUUID() }),
               false,
@@ -179,7 +179,7 @@ await runPromise(
               "not-applicable",
             );
 
-            await assert.rejects(accounts.loginTarget(account), /Claude Code only/);
+            await assert.rejects(accounts.loginTarget(account), /available for OMP/);
             assert.equal((await accounts.resolve(id)).executable, await realpath(omp));
 
             const conversations = new Conversations(database, dataDirectory, accounts);

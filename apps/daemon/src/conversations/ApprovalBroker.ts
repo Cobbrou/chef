@@ -13,6 +13,7 @@ import {
   type RememberableApproval,
 } from "../approval-rules";
 import { ConversationError } from "../conversations";
+import { EngineRegistry } from "../engines/EngineRegistry";
 import { attempt, runPromise } from "../errors";
 import type { EventBody } from "./EventProjector";
 
@@ -91,6 +92,10 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       };
 
       run.approvals.set(approvalId, approval);
+      const engine = run.thread.harnessId
+        ? EngineRegistry.displayName(run.thread.harnessId)
+        : "The agent";
+
       const abort = () =>
         pending.resolve({
           decision: "deny",
@@ -98,7 +103,17 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
           interrupt: true,
         });
 
-      signal.addEventListener("abort", abort, { once: true });
+      let withdrawn = false;
+      const withdraw = () => {
+        withdrawn =
+          run.approvals.get(approvalId) === approval &&
+          !run.ended &&
+          !run.controller.signal.aborted;
+
+        abort();
+      };
+
+      signal.addEventListener("abort", withdraw, { once: true });
       run.controller.signal.addEventListener("abort", abort, { once: true });
 
       return runPromise(
@@ -119,16 +134,28 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
               status: "awaiting-approval",
               message:
                 plan === undefined
-                  ? "Claude Code needs your decision before continuing."
-                  : "Claude Code finished planning. Review the plan before it continues.",
+                  ? `${engine} needs your decision before continuing.`
+                  : `${engine} finished planning. Review the plan before it continues.`,
             },
           ]);
 
-          return await pending.promise;
+          const decision = await pending.promise;
+
+          if (withdrawn && run.approvals.delete(approvalId) && !run.controller.signal.aborted)
+            await this.host.emit(run, [
+              { type: "approval-resolved", approvalId, decision: "withdrawn" },
+              {
+                type: "run-status",
+                status: run.approvals.size ? "awaiting-approval" : "running",
+                message: null,
+              },
+            ]);
+
+          return decision;
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              signal.removeEventListener("abort", abort);
+              signal.removeEventListener("abort", withdraw);
               run.controller.signal.removeEventListener("abort", abort);
               run.approvals.delete(approvalId);
             }),

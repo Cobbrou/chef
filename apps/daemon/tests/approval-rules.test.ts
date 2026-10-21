@@ -1,8 +1,8 @@
 /// <reference types="bun-types" />
 
-import { test } from "bun:test";
+import { expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { chmod, copyFile, mkdtemp, rm, symlink } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
+import { rememberableApproval } from "../src/approval-rules";
 import { attempt, runPromise } from "../src/errors";
 
 test("always-allowed requests stay remembered per Repository while unsafe or unmatched requests still ask", async () => {
@@ -58,3 +59,33 @@ test("always-allowed requests stay remembered per Repository while unsafe or unm
     ),
   );
 }, 70_000);
+
+test("agent configuration directories are never rememberable", async () => {
+  await runPromise(
+    Effect.acquireUseRelease(
+      attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-approval-agents-")))),
+      (directory) =>
+        attempt(async () => {
+          const workspace = path.join(directory, "repo");
+          await mkdir(path.join(workspace, "src"), { recursive: true });
+
+          const scope = {
+            cwd: workspace,
+            workspaces: [
+              { repositoryId: "repo", repositoryName: "Repo", workspacePath: workspace },
+            ],
+          };
+
+          const edit = (file: string) =>
+            rememberableApproval(scope, { kind: "file-edit", path: path.join(workspace, file) });
+
+          expect(await edit("src/stock.ts")).not.toBeNull();
+          expect(await edit(".claude/settings.json")).toBeNull();
+          expect(await edit(".codex/config.toml")).toBeNull();
+          expect(await edit("src/.codex/hooks.json")).toBeNull();
+        }),
+      (directory) =>
+        attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+    ),
+  );
+});

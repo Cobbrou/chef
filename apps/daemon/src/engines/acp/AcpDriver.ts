@@ -283,6 +283,7 @@ const accounts = (preset: AcpPreset, options: AcpDriverOptions): EngineAccounts 
 
   return {
     supportsProfiles: false,
+    profileSubscription: null,
     profileDirectories: [],
     profileEnvironment: async () => null,
     detect: detect(preset, timeouts.handshake),

@@ -33,11 +33,14 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-function thread(approvalMode: Thread["approvalMode"]): Thread {
+function thread(
+  approvalMode: Thread["approvalMode"],
+  harnessId: Thread["harnessId"] = "claude",
+): Thread {
   return {
     id: randomUUID(),
     projectId: randomUUID(),
-    harnessId: "claude-code",
+    harnessId,
     agentAccountId: null,
     model: null,
     effort: null,
@@ -54,12 +57,12 @@ function thread(approvalMode: Thread["approvalMode"]): Thread {
   };
 }
 
-function harness(approvalMode: Thread["approvalMode"]) {
+function harness(approvalMode: Thread["approvalMode"], harnessId?: Thread["harnessId"]) {
   const rules = new Map<string, ApprovalRule[]>();
   const emitted: EventBody[] = [];
   const root: TestRun = {
     id: randomUUID(),
-    thread: thread(approvalMode),
+    thread: thread(approvalMode, harnessId),
     controller: new AbortController(),
     approvals: new Map(),
     children: new Map(),
@@ -251,4 +254,93 @@ test("a remembered rule allows edits outside protected directories but not insid
   await broker.respond(root.thread.id, approvalId!, "allow");
 
   expect((await pending).decision).toBe("allow");
+});
+
+test("approval status names the run's engine", async () => {
+  for (const [harnessId, name] of [
+    ["claude", "Claude Code"],
+    ["codex", "Codex"],
+  ] as const) {
+    const { root, broker, emitted, requested } = harness("ask", harnessId);
+    const approve = broker.permission(root, policy());
+
+    const asked = approve(request());
+    const planned = approve(request({ toolName: "ExitPlanMode", plan: "Do it" }));
+    const ids = await requested(2);
+
+    expect(emitted).toContainEqual({
+      type: "run-status",
+      status: "awaiting-approval",
+      message: `${name} needs your decision before continuing.`,
+    });
+
+    expect(emitted).toContainEqual({
+      type: "run-status",
+      status: "awaiting-approval",
+      message: `${name} finished planning. Review the plan before it continues.`,
+    });
+
+    for (const id of ids) await broker.respond(root.thread.id, id, "deny");
+    await Promise.all([asked, planned]);
+  }
+});
+
+test("a withdrawn approval clears its card and resumes the run", async () => {
+  const { root, broker, emitted, requested } = harness("ask");
+  const approve = broker.permission(root, policy());
+  const withdrawn = new AbortController();
+
+  const first = approve(request({ signal: withdrawn.signal }));
+  const second = approve(request());
+  const [firstId, secondId] = await requested(2);
+
+  withdrawn.abort();
+
+  expect(await first).toMatchObject({ decision: "deny", interrupt: true });
+  expect(emitted.slice(-2)).toEqual([
+    { type: "approval-resolved", approvalId: firstId, decision: "withdrawn" },
+    { type: "run-status", status: "awaiting-approval", message: null },
+  ]);
+
+  await expect(broker.respond(root.thread.id, firstId!, "allow")).rejects.toThrow(
+    "can no longer be answered",
+  );
+
+  const other = new AbortController();
+  const third = approve(request({ signal: other.signal }));
+  const [, , thirdId] = await requested(3);
+
+  await broker.respond(root.thread.id, secondId!, "allow");
+  await broker.respond(root.thread.id, thirdId!, "deny");
+  other.abort();
+
+  expect((await second).decision).toBe("allow");
+  expect(await third).toEqual({ decision: "deny", message: "The user denied this request." });
+  expect(emitted.filter((event) => event.type === "approval-resolved")).toHaveLength(3);
+  expect(emitted.at(-1)).toEqual({ type: "run-status", status: "running", message: null });
+
+  const last = new AbortController();
+  const fourth = approve(request({ signal: last.signal }));
+  const [, , , fourthId] = await requested(4);
+
+  last.abort();
+  await fourth;
+
+  expect(emitted.slice(-2)).toEqual([
+    { type: "approval-resolved", approvalId: fourthId, decision: "withdrawn" },
+    { type: "run-status", status: "running", message: null },
+  ]);
+});
+
+test("a stopped run does not report its approvals as withdrawn", async () => {
+  const { root, broker, emitted, requested } = harness("ask");
+  const withdrawn = new AbortController();
+  const pending = broker.permission(root, policy())(request({ signal: withdrawn.signal }));
+
+  await requested();
+  root.controller.abort();
+  withdrawn.abort();
+  await pending;
+
+  expect(emitted.some((event) => event.type === "approval-resolved")).toBe(false);
 });

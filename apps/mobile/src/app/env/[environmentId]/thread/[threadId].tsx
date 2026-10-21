@@ -26,6 +26,12 @@ const toolColors = {
   failed: colors.destructive,
 } as const;
 
+const decisionLabels = {
+  allow: "Allowed",
+  deny: "Denied",
+  withdrawn: "Withdrawn",
+} as const;
+
 function TranscriptRow({
   item,
   onDecide,
@@ -62,7 +68,7 @@ function TranscriptRow({
           {item.input}
         </Text>
         {item.decision ? (
-          <Text style={text.muted}>{item.decision === "allow" ? "Allowed" : "Denied"}</Text>
+          <Text style={text.muted}>{decisionLabels[item.decision]}</Text>
         ) : (
           <View style={styles.decision}>
             <Button label="Deny" variant="secondary" onPress={() => onDecide(item.id, "deny")} />

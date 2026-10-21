@@ -29,10 +29,11 @@ import { withoutGitEnvironment } from "./processes";
 const missingProfileMessage =
   "This account's configuration directory is missing or was redirected. Restore it before continuing.";
 
-const additionalAccountsMessage = "Additional accounts currently support Claude Code only.";
+const additionalAccountsMessage = (harnessId: AgentAccount["harnessId"]) =>
+  `${EngineRegistry.displayName(harnessId)} doesn't support additional accounts yet.`;
 
 const duplicateNameMessage = (harnessId: AgentAccount["harnessId"]) =>
-  `An account with this name already exists for ${EngineRegistry.find(harnessId)?.displayName ?? harnessName(harnessId)}.`;
+  `An account with this name already exists for ${EngineRegistry.displayName(harnessId)}.`;
 
 export class AgentAccountError extends Error {
   readonly field = "account";
@@ -76,7 +77,7 @@ export class AgentAccountManager {
   async prepare(harnessId: AgentAccount["harnessId"], name: string): Promise<AgentAccount> {
     const driver = EngineRegistry.find(harnessId);
 
-    if (!driver) throw new AgentAccountError(additionalAccountsMessage);
+    if (!driver) throw new AgentAccountError(additionalAccountsMessage(harnessId));
 
     const validatedName = Schema.decodeUnknownOption(AgentAccount.fields.name)(name.trim());
 
@@ -226,7 +227,7 @@ export class AgentAccountManager {
       account.configDirectory !== null &&
       !EngineRegistry.find(account.harnessId)?.accounts.supportsProfiles
     )
-      throw new AgentAccountError(additionalAccountsMessage);
+      throw new AgentAccountError(additionalAccountsMessage(account.harnessId));
 
     return account;
   }
@@ -302,7 +303,9 @@ export class AgentAccountManager {
     const loginTarget = EngineRegistry.find(account.harnessId)?.accounts.loginTarget;
 
     if (!loginTarget)
-      throw new AgentAccountError("Sign-in is currently available for Claude Code only.");
+      throw new AgentAccountError(
+        `Sign-in isn't available for ${EngineRegistry.displayName(account.harnessId)} yet.`,
+      );
 
     const environment = await this.environment(account, { ...process.env });
     const harness = await this.discover(account, environment);

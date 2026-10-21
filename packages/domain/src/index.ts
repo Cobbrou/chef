@@ -948,7 +948,7 @@ export const ConversationEvent = Schema.Union([
     ...ConversationIdentity,
     type: Schema.Literal("approval-resolved"),
     approvalId: Schema.String,
-    decision: Schema.Literals(["allow", "deny"]),
+    decision: Schema.Literals(["allow", "deny", "withdrawn"]),
   }),
   Schema.Struct({
     ...ConversationIdentity,
