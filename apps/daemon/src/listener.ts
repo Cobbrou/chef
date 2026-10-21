@@ -84,7 +84,7 @@ export function listenerCandidates(
 
 function hostPresent(host: string, interfaces: InterfaceTable): boolean {
   return (
-    isLoopbackHost(host) ||
+    host === "localhost" ||
     wildcardHosts.has(host) ||
     Object.values(interfaces).some((addresses) =>
       (addresses ?? []).some((entry) => entry.address === host),
@@ -289,7 +289,7 @@ export class TcpListener {
         throw await this.bindFailure(desired, cause);
       });
 
-      this.desired = desired;
+      this.desired = { ...desired, port: bound.port };
       this.bound = bound;
       await this.persist({ host: address, port: bound.port, publicUrl: advertised, enabled: true });
       this.watch();
