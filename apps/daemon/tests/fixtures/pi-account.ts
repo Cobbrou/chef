@@ -8,7 +8,6 @@ import { promisify } from "node:util";
 
 import { openDatabase } from "@chef/database";
 import type { ConversationEvent } from "@chef/domain";
-import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import {
@@ -63,26 +62,29 @@ await runPromise(
         await mkdir(dataDirectory, { mode: 0o700 });
         const filename = path.join(directory, "chef.sqlite");
 
-        await (await openDatabase(filename)).close();
-
-        const agentAccountId = randomUUID();
-        const raw = new Sqlite(filename);
-
-        raw
-          .prepare(
-            "INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled) VALUES (?, 'pi', 'Pi default', NULL, 1)",
-          )
-          .run(agentAccountId);
-
-        raw.close();
-
         const database = await openDatabase(filename);
 
         await runPromise(
           attempt(async () => {
+            const accounts = new AgentAccountManager(database, dataDirectory);
+            const agentAccountId = await accounts.create("pi", "  Pi  ");
             const account = (await database.snapshot()).agentAccounts.find(
               (item) => item.id === agentAccountId,
             )!;
+
+            assert.deepEqual(account, {
+              id: agentAccountId,
+              harnessId: "pi",
+              name: "Pi",
+              enabled: true,
+              configDirectory: null,
+            });
+
+            await assert.rejects(accounts.create("pi", "Second Pi"), /already added/);
+            assert.equal(
+              await database.createAgentAccount({ ...account, id: randomUUID() }),
+              false,
+            );
 
             assert.deepEqual(snapshotAgentAccount(account), {
               ...account,
@@ -98,7 +100,6 @@ await runPromise(
               }),
             );
 
-            const accounts = new AgentAccountManager(database, dataDirectory);
             const signal = new AbortController().signal;
             const status = await accounts.status(agentAccountId);
 
