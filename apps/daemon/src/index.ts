@@ -1,8 +1,9 @@
 import type { Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, readFile, realpath, rm, rmdir, unlink } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 import { connect } from "node:net";
 import { join, resolve, sep } from "node:path";
+import type { Duplex } from "node:stream";
 
 import { AgentAccountDisabledError, openDatabase } from "@chef/database";
 import { projectFolderName, remoteKey, type ThreadWorkspace } from "@chef/domain";
@@ -10,6 +11,7 @@ import {
   compatibleProtocol,
   decodeRequest,
   type Push,
+  type RemoteAccessCommand,
   requestPayloadLimit,
   Response,
   type Snapshot,
@@ -24,11 +26,13 @@ import { AgentAccountError, AgentAccountManager, snapshotAgentAccount } from "./
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { CommitMessageWriter } from "./commit-message";
 import { ConversationError, ConversationManager } from "./conversations";
+import { DeviceRegistry, RemoteAccessError } from "./devices";
 import { DraftAssistant } from "./draft-assistant";
 import { EngineOptionUnsupported } from "./engines/EngineOptions";
 import { helloReply } from "./environment";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { forgeItems } from "./forge-items";
+import { assertSafeAdvertisedUrl, normalizeHttpUrl, pairingNetwork, TcpListener } from "./listener";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import {
@@ -39,11 +43,13 @@ import {
   updatePullRequest,
 } from "./pull-requests";
 import {
+  bootListenAddress,
   commandAllowed,
   type ConnectionAccess,
+  connectionAccess,
   pushAllowed,
   RemoteGate,
-  remoteListenerConfig,
+  remoteAuthConfig,
 } from "./remote";
 import { PromptRephraser } from "./rephrase";
 import {
@@ -201,16 +207,11 @@ function listen(server: Server, path: string): Promise<void> {
   return promise;
 }
 
-function listenTcp(server: Server, host: string, port: number): Promise<void> {
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
-  server.once("error", reject);
-  server.listen(port, host, () => {
-    server.off("error", reject);
-    resolve();
-  });
-
-  return promise;
-}
+const refusedUpgrade = {
+  401: "Unauthorized",
+  403: "Forbidden",
+  429: "Too Many Requests",
+} as const;
 
 function closeServer(server: Server): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
@@ -221,7 +222,8 @@ function closeServer(server: Server): Promise<void> {
 
 const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, projectsDir: string) =>
   Effect.gen(function* () {
-    const remote = remoteListenerConfig(process.env);
+    const remoteAuth = remoteAuthConfig(process.env);
+    const bootAddress = bootListenAddress(process.env);
     yield* recoverSocket(socketPath);
     const database = yield* attempt(() => openDatabase(join(dataDir, "chef.sqlite")));
     yield* Scope.addFinalizer(
@@ -235,31 +237,28 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     const server = createServer();
     const sockets = new WebSocketServer({ noServer: true, maxPayload: requestPayloadLimit });
     const access = new WeakMap<WebSocket, ConnectionAccess>();
-    const gate = remote ? new RemoteGate(remote) : null;
-    const remoteServer = gate
-      ? createServer((request, response) => gate.handleHttp(request, response))
-      : null;
 
     server.on("upgrade", (request, socket, head) => {
       sockets.handleUpgrade(request, socket, head, (client) => {
-        access.set(client, { transport: "unix", scopes: ["admin"], client: null });
+        access.set(client, {
+          transport: "unix",
+          scopes: ["admin"],
+          deviceId: null,
+          pairingId: null,
+          ip: null,
+          client: null,
+        });
+
         sockets.emit("connection", client, request);
       });
     });
 
-    remoteServer?.on("upgrade", (request, socket, head) => {
-      if (!gate?.authorizeUpgrade(request)) {
-        log.warn({ action: "Chef daemon TCP connection refused" });
-        socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    const tcpClients = (matches: (connection: ConnectionAccess) => boolean) =>
+      [...sockets.clients].filter((client) => {
+        const connection = access.get(client);
 
-        return;
-      }
-
-      sockets.handleUpgrade(request, socket, head, (client) => {
-        access.set(client, { transport: "tcp", scopes: gate.config.scopes, client: null });
-        sockets.emit("connection", client, request);
+        return connection?.transport === "tcp" && matches(connection);
       });
-    });
 
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
@@ -267,7 +266,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     const closeConnections = Effect.gen(function* () {
       for (const client of sockets.clients) client.terminate();
       if (server.listening) yield* Effect.promise(() => closeServer(server));
-      if (remoteServer?.listening) yield* Effect.promise(() => closeServer(remoteServer));
+      yield* Effect.promise(() => listener.close());
     });
 
     const store = database;
@@ -289,6 +288,224 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         else client.send(message);
       }
     };
+
+    const publishDevices = () =>
+      registry.devices().then(
+        (devices) => broadcast({ type: "devices-changed", devices }),
+        (cause: unknown) => reportError("devices_failed", cause),
+      );
+
+    const registry = new DeviceRegistry(store, {
+      pairingChanged: (change) => broadcast({ type: "pairing-changed", change }),
+      devicesChanged: () => void publishDevices(),
+      pairingClosed: (pairingId) => closePairing(pairingId),
+      deviceRevoked: (deviceId) => {
+        gate.forget((identity) => identity.kind === "device" && identity.deviceId === deviceId);
+
+        for (const client of tcpClients((connection) => connection.deviceId === deviceId))
+          client.close(4401, "revoked");
+      },
+      connectedDevices: () =>
+        new Set(
+          tcpClients(() => true).flatMap((client) => {
+            const deviceId = access.get(client)?.deviceId;
+
+            return deviceId && client.readyState === client.OPEN ? [deviceId] : [];
+          }),
+        ),
+    });
+
+    const closePairing = (pairingId: string) => {
+      gate.forget((identity) => identity.kind === "pairing" && identity.pairingId === pairingId);
+
+      for (const client of tcpClients((connection) => connection.pairingId === pairingId))
+        client.close(4401, "Pairing closed");
+    };
+
+    const gate = new RemoteGate(remoteAuth, {
+      authenticate: (bearer) => registry.authenticate(bearer),
+      stillValid: (identity) => registry.stillValid(identity),
+    });
+
+    const upgradeTcp = async (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+      const outcome = await gate.authorizeUpgrade(request).catch((cause: unknown) => {
+        reportError("daemon_tcp_failed", cause);
+
+        return { kind: "refused", status: 401, code: "token-refused" } as const;
+      });
+
+      if (outcome.kind === "refused") {
+        const body = JSON.stringify({ error: outcome.code });
+        log.warn({ action: "Chef daemon TCP connection refused", status: outcome.status });
+        socket.end(
+          `HTTP/1.1 ${outcome.status} ${refusedUpgrade[outcome.status]}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+        );
+
+        return;
+      }
+
+      if (!listener.listening || socket.destroyed) {
+        socket.destroy();
+
+        return;
+      }
+
+      sockets.handleUpgrade(request, socket, head, (client) => {
+        const connection = connectionAccess(
+          outcome.identity,
+          request.socket.remoteAddress?.replace(/^::ffff:/, "") ?? null,
+        );
+
+        access.set(client, connection);
+        sockets.emit("connection", client, request);
+        const { deviceId } = connection;
+
+        if (deviceId) {
+          client.once("close", () => void publishDevices());
+          void registry
+            .markSeen(deviceId, connection.ip)
+            .catch((cause: unknown) => reportError("device_seen_failed", cause))
+            .then(publishDevices);
+        }
+      });
+    };
+
+    const listener = new TcpListener(
+      store,
+      {
+        request: (request, response) =>
+          void gate.handleHttp(request, response).catch((cause: unknown) => {
+            reportError("daemon_tcp_failed", cause);
+
+            if (!response.headersSent) response.writeHead(500).end();
+          }),
+        upgrade: (request, socket, head) => void upgradeTcp(request, socket, head),
+        closeConnections: () => {
+          for (const client of tcpClients(() => true)) client.terminate();
+          gate.forget(() => true);
+        },
+        changed: () => listenerChanged(),
+        reportError: (cause) => reportError("daemon_tcp_failed", cause),
+      },
+      { staticToken: remoteAuth.staticToken !== null },
+    );
+
+    const overlayDomains = (process.env.CHEF_DAEMON_OVERLAY_DOMAINS ?? "")
+      .split(",")
+      .map((domain) => domain.trim())
+      .filter((domain) => domain !== "");
+
+    const listenerChanged = () =>
+      broadcast({ type: "remote-listener-changed", listener: listener.status() });
+
+    const handleRemoteAccess = (
+      id: string,
+      command: Exclude<RemoteAccessCommand, { type: "pair-device" }>,
+      connection: ConnectionAccess,
+    ): Promise<Response> =>
+      Match.value(command).pipe(
+        Match.withReturnType<Promise<Response>>(),
+        Match.when({ type: "remote-access" }, async () => ({
+          id,
+          type: "remote-access",
+          listener: listener.status(),
+          offers: registry.pendingOffers(),
+          devices: await registry.devices(),
+        })),
+        Match.when({ type: "remote-listener" }, async () => ({
+          id,
+          type: "remote-listener",
+          listener: listener.status(),
+        })),
+        Match.when({ type: "enable-remote-listener" }, async ({ host, port, publicUrl }) => {
+          await listener.enable(host, port, publicUrl ?? null);
+          registry.cancelAll();
+          const status = listener.status();
+          log.info({ action: "Chef daemon TCP listener enabled", host, port: status.port });
+          listenerChanged();
+
+          return { id, type: "remote-listener", listener: status };
+        }),
+        Match.when({ type: "disable-remote-listener" }, async () => {
+          await listener.disable();
+          registry.cancelAll();
+          log.info({ action: "Chef daemon TCP listener disabled" });
+          listenerChanged();
+
+          return { id, type: "remote-listener", listener: listener.status() };
+        }),
+        Match.when({ type: "start-pairing" }, async ({ scopes, deviceName, ttlSeconds, url }) => {
+          const advertised = listener.url();
+
+          if (!advertised)
+            throw new RemoteAccessError(
+              "Turn on remote access before pairing a device.",
+              "listener-disabled",
+            );
+
+          const pairingUrl = url ? normalizeHttpUrl(url, ["http:", "https:"]) : advertised;
+          assertSafeAdvertisedUrl(pairingUrl, overlayDomains);
+
+          const started = registry.startPairing(
+            {
+              scopes,
+              deviceName: deviceName ?? null,
+              ttlSeconds,
+              url: pairingUrl,
+              network: pairingNetwork(pairingUrl),
+            },
+            connection,
+          );
+
+          log.info({
+            action: "Chef pairing started",
+            pairingId: started.offer.id,
+            scopes: started.offer.scopes.join(","),
+          });
+
+          return { id, type: "pairing-started", ...started };
+        }),
+        Match.when({ type: "pairing-preview" }, async () => {
+          const offer = registry.pendingOffer(connection.pairingId ?? "");
+          const machine = await store.machine();
+
+          return {
+            id,
+            type: "pairing-preview",
+            preview: {
+              environmentId: machine.id,
+              machine,
+              url: offer.url,
+              network: offer.network,
+              scopes: offer.scopes,
+              deviceName: offer.deviceName,
+              expiresAt: offer.expiresAt,
+            },
+          };
+        }),
+        Match.when({ type: "cancel-pairing" }, async ({ pairingId }) => {
+          registry.cancelPairing(pairingId);
+
+          return { id, type: "pairing-offers", offers: registry.pendingOffers() };
+        }),
+        Match.when({ type: "list-devices" }, async () => ({
+          id,
+          type: "devices",
+          devices: await registry.devices(),
+        })),
+        Match.when({ type: "rename-device" }, async ({ deviceId, name }) => {
+          await registry.rename(deviceId, name);
+
+          return { id, type: "devices", devices: await registry.devices() };
+        }),
+        Match.when({ type: "revoke-device" }, async ({ deviceId }) => {
+          await registry.revoke(deviceId);
+          log.info({ action: "Chef device revoked", deviceId });
+
+          return { id, type: "devices", devices: await registry.devices() };
+        }),
+        Match.exhaustive,
+      );
 
     const terminals = new TerminalManager(store, {
       publish: (event) => broadcast({ type: "terminal-event", event }),
@@ -385,6 +602,11 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     yield* Scope.addFinalizer(
       scope,
+      Effect.sync(() => registry.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
       Effect.promise(() => conversations.close()),
     );
 
@@ -425,6 +647,9 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       const connection = access.get(socket) ?? {
         transport: "tcp",
         scopes: [],
+        deviceId: null,
+        pairingId: null,
+        ip: null,
         client: null,
       };
 
@@ -458,13 +683,18 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
             if (compatible) connection.client = command.client;
             const machine = yield* attempt(() => store.machine());
-            send(helloReply(id, machine, remote, connection.scopes, process.env));
+            send(helloReply(id, machine, listener.listening, connection.scopes, process.env));
 
             return;
           }
 
           if (connection.transport === "tcp" && connection.client === null) {
-            send({ id, type: "error", message: "Send hello before any other command." });
+            send({
+              id,
+              type: "error",
+              message: "Send hello before any other command.",
+              code: "hello-required",
+            });
 
             return;
           }
@@ -474,7 +704,50 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               id,
               type: "error",
               message: `This device isn't allowed to run ${command.type}.`,
+              code: "forbidden",
             });
+
+            return;
+          }
+
+          if (command.type === "pair-device") {
+            const pairingId = connection.pairingId ?? "";
+            const paired = yield* attempt(() =>
+              registry.pair(pairingId, {
+                deviceName: command.deviceName,
+                scopes: command.scopes,
+                clientKind: connection.client?.kind ?? null,
+                platform: command.platform,
+                ip: connection.ip,
+              }),
+            );
+
+            const machine = yield* attempt(() => store.machine());
+            log.info({
+              action: "Chef device paired",
+              deviceId: paired.device.id,
+              scopes: paired.device.scopes.join(","),
+            });
+
+            send({ id, type: "device-paired", ...paired, environmentId: machine.id, machine });
+            closePairing(pairingId);
+
+            return;
+          }
+
+          if (
+            command.type === "remote-access" ||
+            command.type === "remote-listener" ||
+            command.type === "enable-remote-listener" ||
+            command.type === "disable-remote-listener" ||
+            command.type === "start-pairing" ||
+            command.type === "pairing-preview" ||
+            command.type === "cancel-pairing" ||
+            command.type === "list-devices" ||
+            command.type === "rename-device" ||
+            command.type === "revoke-device"
+          ) {
+            send(yield* attempt(() => handleRemoteAccess(id, command, connection)));
 
             return;
           }
@@ -1327,7 +1600,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof ConversationError ||
                     cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
-                    cause instanceof AgentAccountDisabledError
+                    cause instanceof AgentAccountDisabledError ||
+                    cause instanceof RemoteAccessError
                   )
                 )
                   reportError("request_failed", cause);
@@ -1343,7 +1617,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof ConversationError ||
                     cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
-                    cause instanceof AgentAccountDisabledError
+                    cause instanceof AgentAccountDisabledError ||
+                    cause instanceof RemoteAccessError
                       ? cause.message
                       : "Couldn't process the request. Check the fields and try again.",
                   field:
@@ -1355,6 +1630,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                       ? cause.field
                       : undefined,
                   sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,
+                  code: cause instanceof RemoteAccessError ? cause.code : undefined,
+                  details: cause instanceof RemoteAccessError ? cause.details : undefined,
                 });
               }),
             ),
@@ -1363,7 +1640,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       };
 
       socket.on("message", (data, binary) => {
-        if (shutdownController.signal.aborted) return;
+        if (shutdownController.signal.aborted || socket.readyState !== socket.OPEN) return;
         const operation = handleRequest(data, binary);
         requests.add(operation);
         void operation.then(
@@ -1379,17 +1656,18 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     yield* attempt(() => listen(server, socketPath));
     yield* attempt(() => chmod(socketPath, 0o600));
 
-    if (remote && remoteServer) {
-      yield* attempt(() => listenTcp(remoteServer, remote.host, remote.port));
+    yield* attempt(() => listener.boot(bootAddress));
+    const tcp = listener.status();
+
+    if (tcp.state !== "off")
       log.info({
         action: "Chef daemon TCP listener ready",
-        host: remote.host,
-        port: remote.port,
-        scopes: remote.scopes.join(","),
+        host: tcp.host,
+        port: tcp.port,
+        state: tcp.state,
+        source: tcp.source,
+        staticTokenScopes: remoteAuth.staticToken?.scopes.join(",") ?? "",
       });
-
-      remoteServer.on("error", (error) => reportError("daemon_tcp_failed", error));
-    }
 
     log.info({ action: "Chef daemon ready" });
 
