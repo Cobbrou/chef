@@ -74,11 +74,19 @@ export type Project = typeof Project.Type;
 
 export const ThreadId = UUID;
 
-export const HarnessId = Schema.Literals(["claude", "codex", "opencode", "amp"]);
+export const HarnessId = Schema.Literals([
+  "claude",
+  "codex",
+  "opencode",
+  "amp",
+  "pi",
+  "omp",
+  "opencode-acp",
+]);
 
 export type HarnessId = typeof HarnessId.Type;
 
-export const AgentHarnessId = Schema.Literals(["claude", "codex"]);
+export const AgentHarnessId = Schema.Literals(["claude", "codex", "pi", "omp", "opencode-acp"]);
 
 export type AgentHarnessId = typeof AgentHarnessId.Type;
 
