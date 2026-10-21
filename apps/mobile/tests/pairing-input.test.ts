@@ -9,7 +9,8 @@ import {
   readScannedCode,
 } from "../src/model/pairing-input";
 
-const token = "k3Q9vXy2bN8mP4rT6wZ1aC5dF7gH0jLs";
+// Fake, low-entropy credentials: long enough for their shape, obviously not secrets.
+const token = "t".repeat(32);
 
 test("short codes accept lowercase, a missing dash and Crockford look-alikes", () => {
   expect(readCredential("7KQM-4XPD")).toEqual({ kind: "code", code: "7KQM-4XPD" });
@@ -39,7 +40,7 @@ test("a scanned chef://pair link becomes a target, anything else is reported as 
     target: { url: "http://localhost:8787", credential: { kind: "token", token } },
   });
 
-  const secret = "cps_4m3Zr9QeXk2Vt7Lp0bWnYc8HsJd1FgA6";
+  const secret = `cps_${"s".repeat(32)}`;
 
   expect(
     readScannedCode(`chef://pair?env=${encodeURIComponent("http://100.92.41.17:8787")}#${secret}`),

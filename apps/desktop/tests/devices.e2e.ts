@@ -84,7 +84,7 @@ test("CHEF_DAEMON_TCP listening opens the pair dialog with its access rules, all
   await withDesktop(async (desktop) => {
     const window = await desktop.launch({
       CHEF_DAEMON_TCP: `127.0.0.1:${port}`,
-      CHEF_DAEMON_TOKEN: "e2e-static-token-0123456789abcdef0123",
+      CHEF_DAEMON_TOKEN: `e2e-${"t".repeat(32)}`,
     });
 
     await openDevices(window);
