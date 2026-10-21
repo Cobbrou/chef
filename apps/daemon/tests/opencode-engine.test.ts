@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -621,6 +621,47 @@ describe("OpenCode native engine over a fake opencode serve", () => {
         const pid = (await fake.requests()).find((request) => request.event === "listening")!.pid;
 
         await until(() => !alive(pid), "the orphaned server to exit");
+      }),
+    20_000,
+  );
+
+  test(
+    "a SIGKILLed daemon still takes its shared server down",
+    () =>
+      withFakeOpenCode(async (fake) => {
+        const script = fileURLToPath(
+          new URL("./fixtures/opencode-daemon-exit.ts", import.meta.url),
+        );
+
+        await runPromise(
+          Effect.acquireUseRelease(
+            Effect.sync(() =>
+              spawn(process.execPath, [script, fake.executable, "hang"], {
+                env: fake.environment,
+                stdio: ["ignore", "pipe", "inherit"],
+              }),
+            ),
+            (daemon) =>
+              attempt(async () => {
+                await new Promise<void>((resolve, reject) => {
+                  daemon.stdout.on("data", (chunk: Buffer) => {
+                    if (chunk.toString("utf8").includes("ready")) resolve();
+                  });
+
+                  daemon.once("exit", () => reject(new Error("the daemon stand-in exited early")));
+                });
+
+                const pid = (await fake.requests()).find(
+                  (request) => request.event === "listening",
+                )!.pid;
+
+                daemon.kill("SIGKILL");
+
+                await until(() => !alive(pid), "the orphaned server to exit");
+              }),
+            (daemon) => Effect.sync(() => daemon.kill("SIGKILL")),
+          ),
+        );
       }),
     20_000,
   );
