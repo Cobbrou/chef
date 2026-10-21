@@ -268,7 +268,7 @@ Commandes de protocole (ajoutées aux commandes du Thread) :
 
 ### 5.7 Limites et coût
 
-- **Affichage** : `usage.tokens` et `durationMs` par tâche, la somme sur le Run, et le coût en € quand le moteur donne un coût (Claude `total_cost_usd` au niveau du Run, OMP `subagentCost`). Sinon, une estimation au prorata des tokens, préfixée par « ≈ ».
+- **Affichage** : `usage.tokens` et `durationMs` par tâche, la somme sur le Run, et le coût en $ quand le moteur donne un coût (les moteurs remontent de l'USD, on n'en convertit pas) (Claude `total_cost_usd` au niveau du Run, OMP `subagentCost`). Sinon, une estimation au prorata des tokens, préfixée par « ≈ ».
 - **Garde quota** (RFC 0004 §5.6) : au-delà de 80 % de la fenêtre du plan, Chef passe les nouveaux tours en `disallowedTools: ["Task", "Agent"]` et le signale dans le Thread. Les tâches en cours ne sont pas tuées.
 - **Plafond** : au plus 4 tâches de fond vivantes par Thread (setting). Au-delà, on demande une approbation : « Lancer une 5ᵉ tâche de fond ? ». Les délégations Chef gardent leur limite de 2.
 - **Profondeur** : on n'impose pas de limite propre à Chef. On s'appuie sur celle du moteur (Claude `spawn_depth`).
@@ -292,7 +292,7 @@ Commandes de protocole (ajoutées aux commandes du Thread) :
 
 - **A, bandeau « In progress »** : il remplace `RunningSubagents` au même endroit, au-dessus du composer. L'en-tête porte le nombre de tâches, les totaux (tokens, coût) et « Stop all ». Il liste toutes les tâches du Run, délégations Chef et Reviewer compris.
 - **C, lignes d'outil lanceuses** : ce sont les lignes d'activité existantes (agentui), avec un badge « Background », la durée et, à droite, uniquement les contrôles que `controls` autorise (Open, Output, Stop, Background).
-- **F, sous-thread** : « Open » ouvre la tâche comme un pane du workbench, à côté de Chat. Le pane contient le fil d'Ariane, le statut, l'usage, le modèle, le prompt, puis le transcript enfant en direct.
+- **F, sous-thread** : « Open » ouvre la tâche comme un pane du workbench, à côté de Chat. Le pane contient le fil d'Ariane, le statut, l'usage, le modèle, le prompt, puis le transcript enfant en direct. Le modèle n'est jamais déduit du type d'agent : c'est celui que le moteur remonte dans l'event de la tâche (Codex : `model` et `reasoningEffort` de `spawnAgent`), sinon « — ». Les events de tâche Claude (`task_started`, `task_progress`, `task_notification`) n'en portent pas, donc un sous-agent Claude affiche « Model — ». L'esquisse `Task` du §5.1 n'a pas encore ce champ : il faudrait y ajouter `model: Schema.NullOr(Schema.String)`.
 
 ### 6.2 Bandeau et ligne de tâche (A, B)
 
