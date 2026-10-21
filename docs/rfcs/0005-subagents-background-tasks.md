@@ -145,6 +145,7 @@ export const Task = Schema.Struct({
   title: Schema.String, //                 description courte (≤ 200 car.)
   detail: Schema.NullOr(Schema.String), // commande (shell), prompt tronqué (sous-agent)
   agentType: Schema.NullOr(Schema.String), // ex. "Explore", "reviewer" (RFC 0004)
+  model: Schema.NullOr(Schema.String), //  modèle remonté par le moteur (Codex `spawnAgent`) ; null pour Claude, l'UI affiche « — »
   background: Schema.Boolean, //           bloque le tour parent (false) ou non (true)
   ambient: Schema.Boolean, //              tâche d'entretien, exclue des indicateurs d'activité
   status: TaskStatus,
@@ -162,6 +163,7 @@ Choix :
 
 - **Une seule entité** pour sous-agents, shells, monitors et délégations. L'UI les montre au même endroit (§6), et le cycle de vie du Run ne regarde que `background && !ambient && status ∈ {pending, running}`. T3 Code sépare `Subagent` et `PendingBackgroundTask`, mais ça vient de son graphe d'exécution, dont on n'a pas besoin.
 - **`controls` est calculé par l'adapter**, tâche par tâche. Ce sont des capacités fines : un shell Claude se lit, pas un sous-agent Codex. L'UI n'affiche un bouton que si le contrôle existe, avec la même règle d'accesseurs que la RFC 0002 §5.3.
+- **`model` vient uniquement de l'event moteur**, jamais du type d'agent. Les events `Task` / `task_*` de Claude (`task_started`, `task_progress`, `task_notification`) ne portent pas de modèle : seul `spawnAgent` de Codex en donne un (avec `reasoningEffort`). Le champ vaut donc `null` pour Claude, et l'UI affiche « — » (§6.5).
 - **La délégation `delegate` de Chef devient une tâche `origin: "chef"`, `kind: "delegation"`.** `RunningSubagents` disparaît au profit du panneau commun. Le Reviewer de la RFC 0004 est lui aussi une tâche `origin: "chef"` (§5.8).
 
 ### 5.2 Événements moteur (vocabulaire RFC 0002)
@@ -292,7 +294,7 @@ Commandes de protocole (ajoutées aux commandes du Thread) :
 
 - **A, bandeau « In progress »** : il remplace `RunningSubagents` au même endroit, au-dessus du composer. L'en-tête porte le nombre de tâches, les totaux (tokens, coût) et « Stop all ». Il liste toutes les tâches du Run, délégations Chef et Reviewer compris.
 - **C, lignes d'outil lanceuses** : ce sont les lignes d'activité existantes (agentui), avec un badge « Background », la durée et, à droite, uniquement les contrôles que `controls` autorise (Open, Output, Stop, Background).
-- **F, sous-thread** : « Open » ouvre la tâche comme un pane du workbench, à côté de Chat. Le pane contient le fil d'Ariane, le statut, l'usage, le modèle, le prompt, puis le transcript enfant en direct. Le modèle n'est jamais déduit du type d'agent : c'est celui que le moteur remonte dans l'event de la tâche (Codex : `model` et `reasoningEffort` de `spawnAgent`), sinon « — ». Les events de tâche Claude (`task_started`, `task_progress`, `task_notification`) n'en portent pas, donc un sous-agent Claude affiche « Model — ». L'esquisse `Task` du §5.1 n'a pas encore ce champ : il faudrait y ajouter `model: Schema.NullOr(Schema.String)`.
+- **F, sous-thread** : « Open » ouvre la tâche comme un pane du workbench, à côté de Chat. Le pane contient le fil d'Ariane, le statut, l'usage, le modèle, le prompt, puis le transcript enfant en direct. Le modèle n'est jamais déduit du type d'agent : c'est celui que le moteur remonte dans l'event de la tâche (Codex : `model` et `reasoningEffort` de `spawnAgent`), sinon « — ». Les events de tâche Claude (`task_started`, `task_progress`, `task_notification`) n'en portent pas, donc un sous-agent Claude affiche « Model — ». Ce champ est `Task.model` (§5.1).
 
 ### 6.2 Bandeau et ligne de tâche (A, B)
 
