@@ -12,13 +12,15 @@ import { clearDetectionCache } from "../src/engines/EngineDetect";
 import { EngineRegistry } from "../src/engines/EngineRegistry";
 import { attempt, runPromise } from "../src/errors";
 
-// SAFETY: opt-in with CHEF_MODELS_SMOKE=1 with OMP_BIN, OPENCODE_BIN and/or PI_BIN pointing at real installs. Each engine runs on an empty HOME, so the owner's credentials are never read. Only listing and opening a session on a chosen model are exercised; no prompt is sent.
+// SAFETY: opt-in with CHEF_MODELS_SMOKE=1 with OMP_BIN, OPENCODE_BIN, PI_BIN, CODEX_BIN and/or CLAUDE_BIN pointing at real installs. Each engine runs on an empty HOME, so the owner's credentials are never read, except Claude, which keeps the owner's HOME because it only lists models of a signed-in install. Only listing and opening a session on a chosen model are exercised; no prompt is sent.
 const enabled = process.env.CHEF_MODELS_SMOKE === "1";
 
 const binaries = {
   omp: process.env.OMP_BIN,
   opencode: process.env.OPENCODE_BIN,
   pi: process.env.PI_BIN,
+  codex: process.env.CODEX_BIN,
+  claude: process.env.CLAUDE_BIN,
 };
 
 const dummyAnthropic = { ANTHROPIC_API_KEY: "sk-ant-dummy" };
@@ -29,6 +31,8 @@ function catalog(
   keys: Record<string, string> = {},
   choose = false,
 ) {
+  if (harnessId === "claude") return listed(harnessId, binary, keys, choose, null);
+
   return runPromise(
     Effect.acquireUseRelease(
       attempt(() => mkdtemp(path.join(tmpdir(), "chef-models-smoke-"))),
@@ -43,24 +47,27 @@ async function listed(
   binary: string,
   keys: Record<string, string>,
   choose: boolean,
-  home: string,
+  home: string | null,
 ) {
   clearDetectionCache();
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !/(_API_KEY|_TOKEN)$/.test(key)),
   );
 
-  const environment = {
-    ...inherited,
-    ...keys,
-    HOME: home,
-    XDG_CONFIG_HOME: path.join(home, ".config"),
-    XDG_DATA_HOME: path.join(home, ".local", "share"),
-    XDG_CACHE_HOME: path.join(home, ".cache"),
-    XDG_STATE_HOME: path.join(home, ".local", "state"),
-    PI_CODING_AGENT_DIR: path.join(home, "pi"),
-    PI_OFFLINE: "1",
-  };
+  const environment =
+    home === null
+      ? { ...process.env }
+      : {
+          ...inherited,
+          ...keys,
+          HOME: home,
+          XDG_CONFIG_HOME: path.join(home, ".config"),
+          XDG_DATA_HOME: path.join(home, ".local", "share"),
+          XDG_CACHE_HOME: path.join(home, ".cache"),
+          XDG_STATE_HOME: path.join(home, ".local", "state"),
+          PI_CODING_AGENT_DIR: path.join(home, "pi"),
+          PI_OFFLINE: "1",
+        };
 
   const driver = EngineRegistry.find(harnessId)!;
   const account: AgentAccount = {
@@ -79,7 +86,7 @@ async function listed(
   const models = await driver.accounts.models({
     executable: detected.executable!,
     environment,
-    cwd: home,
+    cwd: home ?? tmpdir(),
     signal: new AbortController().signal,
   });
 
@@ -92,7 +99,7 @@ async function listed(
 
   const chosen = models?.models.find((model) => model.id !== models.defaultModel)?.id;
 
-  if (choose && chosen) {
+  if (choose && chosen && home) {
     const workspace = path.join(home, "workspace");
     await mkdir(workspace);
 
@@ -174,6 +181,27 @@ describe.skipIf(!enabled)("real engine model lists (CHEF_MODELS_SMOKE=1)", () =>
       const { status, models } = await catalog("pi", binaries.pi!, dummyAnthropic);
 
       expect(status.authentication).toBe("ready");
+      expect(models?.models.length).toBeGreaterThan(0);
+    },
+    120_000,
+  );
+
+  test.skipIf(!binaries.codex)(
+    "Codex lists its models over app-server model/list",
+    async () => {
+      const { models } = await catalog("codex", binaries.codex!);
+
+      expect(models?.models.length).toBeGreaterThan(0);
+      expect(models?.defaultModel).not.toBeNull();
+    },
+    120_000,
+  );
+
+  test.skipIf(!binaries.claude)(
+    "a signed-in Claude Code lists its models",
+    async () => {
+      const { models } = await catalog("claude", binaries.claude!);
+
       expect(models?.models.length).toBeGreaterThan(0);
     },
     120_000,

@@ -672,6 +672,29 @@ describe("OpenCode native engine over a fake opencode serve", () => {
     20_000,
   );
 
+  test("stopping the driver takes down its shared server, as the daemon does on shutdown", async () => {
+    await withFakeOpenCode(async (fake) => {
+      const detected = await fake.driver.accounts.detect(fake.environment, fake.executable);
+
+      await fake.driver.accounts.models({
+        executable: detected.executable!,
+        environment: fake.environment,
+        cwd: fake.workspace,
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      expect(fake.servers.running()).toBe(1);
+
+      const [{ pid }] = (await fake.requests()).filter((request) => request.event === "listening");
+
+      await runPromise(fake.driver.stop!);
+
+      expect(fake.servers.running()).toBe(0);
+
+      await until(() => !alive(pid), "the opencode serve process to exit");
+    });
+  });
+
   test("reports auth status and models from the providers endpoint", async () => {
     await withFakeOpenCode(async (fake) => {
       const detected = await fake.driver.accounts.detect(fake.environment, fake.executable);
