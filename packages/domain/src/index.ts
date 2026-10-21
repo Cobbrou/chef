@@ -2,7 +2,15 @@ import { Schema, Struct } from "effect";
 
 export const UUID = Schema.String.check(Schema.isGUID());
 
-export const Machine = Schema.Struct({ id: Schema.String });
+export const MachineName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(64));
+
+export type MachineName = typeof MachineName.Type;
+
+export const Machine = Schema.Struct({
+  id: Schema.String,
+  name: MachineName,
+  platform: Schema.String,
+});
 
 export type Machine = typeof Machine.Type;
 
