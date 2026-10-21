@@ -9,7 +9,6 @@ import {
   readScannedCode,
 } from "../src/model/pairing-input";
 
-// Fake, low-entropy credentials: long enough for their shape, obviously not secrets.
 const token = "t".repeat(32);
 
 test("short codes accept lowercase, a missing dash and Crockford look-alikes", () => {
