@@ -3,11 +3,12 @@ import { Effect } from "effect";
 
 import { claudeCodeDriver } from "./claude/ClaudeCodeDriver";
 import { EngineUnavailable, type EngineDriver, type EngineKind } from "./Engine";
+import { openCodeDriver } from "./opencode/OpenCodeDriver";
 
 const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
   claude: "claude-code",
   codex: null,
-  opencode: null,
+  opencode: "opencode",
   amp: null,
   pi: null,
   omp: null,
@@ -16,6 +17,7 @@ const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
 
 const drivers: Readonly<Record<EngineKind, EngineDriver>> = {
   "claude-code": claudeCodeDriver,
+  opencode: openCodeDriver,
 };
 
 const driverOf = (harnessId: HarnessId): EngineDriver | null => {
