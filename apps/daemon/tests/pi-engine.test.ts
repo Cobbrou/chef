@@ -603,14 +603,14 @@ describe("Pi driver", () => {
 
       await runAgent(request);
 
-      const launches = (await pi.log()).filter((entry) => "argv" in entry).length;
+      const launches = (await pi.log()).filter((entry) => entry.argv !== undefined).length;
       const refused = await runAgent({ ...request, approvalMode: "ask" }).catch(
         (cause: unknown) => cause,
       );
 
       expect(refused).toBeInstanceOf(EngineOptionUnsupported);
       expect(refused instanceof EngineOptionUnsupported && refused.option).toBe("approvalMode");
-      expect((await pi.log()).filter((entry) => "argv" in entry).length).toBe(launches);
+      expect((await pi.log()).filter((entry) => entry.argv !== undefined).length).toBe(launches);
       expect(texts).toEqual(["Hello from Pi."]);
       expect(sessions).toEqual([sessionFile(pi)]);
     }));
