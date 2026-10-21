@@ -123,6 +123,8 @@ export default function PairScreen() {
   }, [incoming, preview]);
 
   useEffect(() => {
+    if (Platform.OS !== "android") return;
+
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (step.name === "scan" || step.name === "success") return false;
       go(scan);

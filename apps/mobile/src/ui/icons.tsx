@@ -250,12 +250,12 @@ const shapes: Record<IconName, (pen: Pen) => ReactNode> = {
     ]),
   ],
   "refresh-cw": (pen) => [
-    arc(pen, [12, 12, 9], ["top", "bottom"], 45),
+    arc(pen, [12, 12, 9], ["right", "bottom", "left"], 45),
     lines(pen, [
+      [12, 3, 18.5, 5.5],
+      [18.5, 5.5, 21, 8],
       [21, 3, 21, 8],
       [21, 8, 16, 8],
-      [3, 21, 3, 16],
-      [3, 16, 8, 16],
     ]),
   ],
   "scan-qr-code": (pen) => [
