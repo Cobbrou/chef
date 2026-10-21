@@ -5,8 +5,11 @@ import type {
   RunUsage,
   ToolActivity,
 } from "@chef/domain";
+import { Data, Effect, Match, Option, Stream } from "effect";
 
-import { runClaude } from "./claude";
+import type { EngineEvent, EngineSession } from "./engines/Engine";
+import { EngineRegistry } from "./engines/EngineRegistry";
+import { attempt, runPromise } from "./errors";
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 
@@ -80,8 +83,106 @@ export interface AgentRequest {
   delegate?: AgentDelegate;
 }
 
-export function runAgent(request: AgentRequest): Promise<AgentResult> {
-  if (request.harnessId === "claude") return runClaude(request);
+class AgentCallbackFailed extends Data.TaggedError("AgentCallbackFailed")<{
+  readonly cause: unknown;
+}> {}
 
-  throw new Error(`This Chef build has no conversation adapter for ${request.harnessId}.`);
+const notify = (callback: () => Promise<void> | undefined) =>
+  Effect.tryPromise({
+    try: async () => {
+      await callback();
+    },
+    catch: (cause) => new AgentCallbackFailed({ cause }),
+  });
+
+function dispatch(
+  request: AgentRequest,
+  session: EngineSession,
+  event: EngineEvent,
+): Effect.Effect<void, AgentCallbackFailed> {
+  return Match.value(event).pipe(
+    Match.discriminatorsExhaustive("type")({
+      "session.ready": ({ resumeToken }) => notify(() => request.onSession?.(resumeToken.value)),
+      "turn.started": () => Effect.void,
+      "message.delta": ({ text }) => notify(() => request.onText?.(text)),
+      "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
+      "tool.updated": ({ activity }) => notify(() => request.onToolActivity?.(activity)),
+      // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
+      "approval.requested": ({ requestId, request: approval }) =>
+        Effect.sync(() => {
+          void runPromise(
+            session.respond(
+              requestId,
+              attempt(() => request.onApproval(approval)),
+            ),
+          );
+        }),
+      "usage.reported": ({ report, sessionId }) =>
+        notify(() => request.onUsage?.(report, sessionId)),
+      "turn.completed": () => Effect.void,
+    }),
+  );
+}
+
+export function runAgent(request: AgentRequest): Promise<AgentResult> {
+  const nothing: AgentResult = {};
+
+  return runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const driver = yield* EngineRegistry.get(request.harnessId);
+        const session = yield* driver.openSession({
+          executable: request.executable,
+          environment: request.environment,
+          launchArguments: request.launchArguments,
+          workspace: {
+            cwd: request.cwd,
+            additionalDirectories: request.directories,
+            protectedDirectories: request.protectedDirectories,
+          },
+          options: {
+            model: request.model,
+            effort: request.effort,
+            fastMode: request.fastMode,
+            planMode: request.planMode,
+            autoCompactWindow: request.autoCompactWindow,
+          },
+          resume: Option.fromNullable(request.resume).pipe(
+            Option.map((value) => ({ engine: driver.kind, value, cwd: request.cwd })),
+          ),
+          delegate: request.delegate,
+          systemPrompt: request.systemPrompt,
+          tools: request.tools,
+          schema: request.schema,
+        });
+
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const abort = () => Effect.runSync(session.interrupt(request.signal.reason));
+
+            if (request.signal.aborted) abort();
+            else request.signal.addEventListener("abort", abort, { once: true });
+
+            return abort;
+          }),
+          (abort) => Effect.sync(() => request.signal.removeEventListener("abort", abort)),
+        );
+
+        yield* session.startTurn({ prompt: request.prompt, images: request.images });
+
+        return yield* Stream.runFoldEffect(session.events, nothing, (result, event) =>
+          event.type === "turn.completed"
+            ? Effect.succeed({ structuredOutput: event.structuredOutput })
+            : dispatch(request, session, event).pipe(Effect.as(result)),
+        );
+      }),
+    ).pipe(
+      Effect.catchTags({
+        AgentCallbackFailed: ({ cause }) => Effect.fail(cause),
+        EngineTurnFailed: ({ cause }) => Effect.fail(cause),
+        EngineUnavailable: ({ message }) => Effect.fail(new Error(message)),
+        EngineProtocolError: ({ message }) => Effect.fail(new Error(message)),
+      }),
+    ),
+  );
 }
