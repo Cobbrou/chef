@@ -120,7 +120,7 @@ await runPromise(
               accounts.loginTarget(account),
               (cause) =>
                 cause instanceof AgentAccountError &&
-                cause.message.startsWith("Pi has no sign-in Chef can run."),
+                cause.message === "Sign-in is currently available for Claude Code only.",
             );
 
             assert.equal((await accounts.resolve(agentAccountId)).executable, executable);

@@ -677,7 +677,7 @@ describe("Pi driver", () => {
 
   test("has no profiles, no quota and no sign-in Chef can run", async () => {
     expect(piDriver.accounts.supportsProfiles).toBe(false);
-    expect(piDriver.accounts.loginTarget("pi", process.env)).toBeNull();
+    expect(piDriver.accounts.loginTarget).toBeNull();
     expect(
       await piDriver.accounts.usage({
         executable: "pi",

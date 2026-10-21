@@ -199,10 +199,9 @@ export interface EngineAccounts {
     input: EngineProbeInput,
   ) => Promise<{ models: AgentModel[]; defaultModel: string | null } | null>;
   readonly usage: (input: EngineProbeInput) => Promise<Omit<AgentAccountUsage, "agentAccountId">>;
-  readonly loginTarget: (
-    executable: string,
-    environment: NodeJS.ProcessEnv,
-  ) => EngineLoginTarget | null;
+  readonly loginTarget:
+    | ((executable: string, environment: NodeJS.ProcessEnv) => EngineLoginTarget)
+    | null;
 }
 
 export interface EngineDriver {

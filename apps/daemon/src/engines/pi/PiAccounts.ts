@@ -82,5 +82,5 @@ export const piAccounts: EngineAccounts = {
     windows: [],
     message: "Pi doesn't report subscription quota.",
   }),
-  loginTarget: () => null,
+  loginTarget: null,
 };
