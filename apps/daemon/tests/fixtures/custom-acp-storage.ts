@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,13 +10,17 @@ import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
+import { sealSecret } from "../../src/secrets";
 
 const Text = Schema.decodeUnknownSync(Schema.String);
+
+const key = randomBytes(32);
+const sealed = (value: string) => sealSecret(key, value, "storage");
 
 const gemini = {
   command: "gemini",
   args: ["--experimental-acp"],
-  env: { GEMINI_API_KEY: "s3cret" },
+  env: { GEMINI_API_KEY: sealed("s3cret") },
 };
 
 const goose = { command: "/opt/goose/bin/goose", args: ["acp"], env: {} };
@@ -77,8 +81,20 @@ const storesCustomAgents = (database: Database) =>
     );
 
     await assert.rejects(
-      database.createAgentAccount(customAccount("Bad key"), { ...goose, env: { "1BAD": "x" } }),
+      database.createAgentAccount(customAccount("Bad key"), {
+        ...goose,
+        env: { "1BAD": sealed("x") },
+      }),
       /launch definition/,
+    );
+
+    await assert.rejects(
+      database.createAgentAccount(customAccount("Clear value"), {
+        ...goose,
+        env: { API_KEY: "s3cret" },
+      }),
+      /launch definition/,
+      "env values are stored sealed only",
     );
 
     await assert.rejects(
@@ -99,7 +115,12 @@ const storesCustomAgents = (database: Database) =>
       [second.id]: goose,
     });
 
-    const updated = { ...gemini, args: ["--acp"], env: { ...gemini.env, GEMINI_MODEL: "pro" } };
+    const updated = {
+      ...gemini,
+      args: ["--acp"],
+      env: { ...gemini.env, GEMINI_MODEL: sealed("pro") },
+    };
+
     assert.equal(await database.updateCustomAcpAgent(first.id, "  Gemini CLI ", updated), true);
     assert.equal(await database.updateCustomAcpAgent(second.id, "Gemini CLI", goose), false);
     assert.equal(await database.updateCustomAcpAgent(omp.id, "OMP", goose), false);
@@ -108,6 +129,8 @@ const storesCustomAgents = (database: Database) =>
       (await database.snapshot()).agentAccounts.find((account) => account.id === first.id)?.name,
       "Gemini CLI",
     );
+
+    assert.deepEqual(Object.fromEntries(await database.plaintextCustomAcpAgents()), {});
 
     assert.equal(await database.removeAgentAccount(second.id), true);
     assert.equal(await database.removeAgentAccount(omp.id), false, "native accounts stay");

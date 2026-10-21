@@ -11,6 +11,7 @@ import {
   type AgentAccountUsage,
   type CustomAcpAgent,
   type EffortLevel,
+  type StoredCustomAcpAgent,
 } from "@chef/domain";
 import type { SnapshotAgentAccount } from "@chef/protocol";
 import { Effect, Result, Option, Schema } from "effect";
@@ -32,6 +33,12 @@ import {
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, hasErrorCode, runPromise } from "./errors";
 import { withoutGitEnvironment } from "./processes";
+import {
+  SecretKeyUnavailableError,
+  SecretStore,
+  type SecretStoreBackend,
+  SecretUnreadableError,
+} from "./secrets";
 
 const missingProfileMessage =
   "This account's configuration directory is missing or was redirected. Restore it before continuing.";
@@ -46,6 +53,16 @@ const duplicateNameMessage = (harnessId: AgentAccount["harnessId"]) =>
 const unreadableCustomAgentMessage =
   "This custom ACP agent's launch definition can't be read. Remove the agent and add it again.";
 
+const unreadableSecretMessage = (key: string) =>
+  `Chef can't decrypt the saved value of ${key}. Edit the agent and enter its environment values again.`;
+
+const secretKeyUnavailableMessage =
+  "Chef can't reach the key that encrypts custom ACP agent environment values. Unlock or restore the OS keychain, or the secret.key file in Chef's data directory, then try again.";
+
+// SAFETY: binds a sealed value to its agent and variable, so a value copied to another agent or variable doesn't open.
+const secretContext = (agentAccountId: string, key: string) =>
+  `custom-acp:${agentAccountId}:${key}`;
+
 export class AgentAccountError extends Error {
   readonly field = "account";
 }
@@ -53,7 +70,7 @@ export class AgentAccountError extends Error {
 // SAFETY: a custom agent reaches the renderer as its command, arguments and env names only; env values stay in the daemon.
 export function snapshotAgentAccount(
   account: AgentAccount,
-  customAgents: ReadonlyMap<string, CustomAcpAgent> = new Map(),
+  customAgents: ReadonlyMap<string, StoredCustomAcpAgent> = new Map(),
 ): SnapshotAgentAccount {
   const capabilities = EngineRegistry.find(account.harnessId)?.capabilities;
   const customAgent = customAgents.get(account.id);
@@ -82,10 +99,56 @@ export interface ResolvedAgentAccount {
 }
 
 export class AgentAccountManager {
+  private readonly secrets: SecretStore;
+
+  // SAFETY: callers that don't pick a secret store (tests, tools) get a key file in their own data directory and never reach the OS keychain.
   constructor(
     private readonly database: Database,
     private readonly dataDirectory: string,
-  ) {}
+    secretBackend: SecretStoreBackend = "file",
+  ) {
+    this.secrets = new SecretStore({
+      directory: dataDirectory,
+      backend: secretBackend,
+      hasSealedSecrets: async () =>
+        [...(await database.customAcpAgents()).values()].some(
+          (agent) => Object.keys(agent.env).length > 0,
+        ),
+    });
+  }
+
+  // SAFETY: definitions saved before encryption are sealed once the key is reachable; a failure leaves them unreadable to runs and is retried at the next start.
+  async sealPlaintextCustomAgents(): Promise<number> {
+    let sealed = 0;
+
+    for (const [id, agent] of await this.database.plaintextCustomAcpAgents()) {
+      if (await this.database.sealCustomAcpAgent(id, await this.seal(id, agent))) sealed += 1;
+    }
+
+    return sealed;
+  }
+
+  private async seal(id: string, agent: CustomAcpAgent): Promise<StoredCustomAcpAgent> {
+    const env: Record<string, string> = {};
+
+    for (const [key, value] of Object.entries(agent.env))
+      env[key] = await this.secrets
+        .seal(value, secretContext(id, key))
+        .catch(rethrowSecretFailure(key));
+
+    return { command: agent.command, args: agent.args, env };
+  }
+
+  private async open(id: string, agent: StoredCustomAcpAgent): Promise<CustomAcpAgent> {
+    const env: Record<string, string> = {};
+
+    for (const [key, value] of Object.entries(agent.env))
+      env[key] = await this.secrets
+        .open(value, secretContext(id, key))
+        .catch(rethrowSecretFailure(key));
+
+    return { command: agent.command, args: agent.args, env };
+  }
 
   async create(harnessId: AgentAccount["harnessId"], name: string): Promise<string> {
     const account = await this.prepare(harnessId, name);
@@ -117,7 +180,9 @@ export class AgentAccountManager {
       configDirectory: null,
     });
 
-    if (!(await this.database.createAgentAccount(account, agent.success)))
+    const sealed = await this.seal(account.id, agent.success);
+
+    if (!(await this.database.createAgentAccount(account, sealed)))
       throw new AgentAccountError(duplicateNameMessage("custom-acp"));
 
     log.info({ action: "custom_acp_agent_created", agentAccountId: account.id });
@@ -133,21 +198,27 @@ export class AgentAccountManager {
 
     if (!saved) throw new AgentAccountError("This custom ACP agent no longer exists.");
 
-    const env: Record<string, string> = {};
+    const fresh: Record<string, string> = {};
+    const kept: Record<string, string> = {};
 
     for (const [key, value] of Object.entries(input.env)) {
-      const kept = value ?? (Object.hasOwn(saved.env, key) ? saved.env[key] : undefined);
-
-      if (kept === undefined) throw new AgentAccountError(`Enter a value for ${key}.`);
-
-      env[key] = kept;
+      if (value !== null) fresh[key] = value;
+      else if (Object.hasOwn(saved.env, key)) kept[key] = saved.env[key]!;
+      else throw new AgentAccountError(`Enter a value for ${key}.`);
     }
 
-    const agent = validateCustomAcpAgent({ ...input, env });
+    // SAFETY: kept values stay sealed as saved; their names are validated under an empty placeholder, which passes every value check.
+    const agent = validateCustomAcpAgent({
+      ...input,
+      env: { ...Object.fromEntries(Object.keys(kept).map((key) => [key, ""])), ...fresh },
+    });
 
     if (Result.isFailure(agent)) throw new AgentAccountError(agent.failure);
 
-    if (!(await this.database.updateCustomAcpAgent(id, name, agent.success)))
+    const sealed = await this.seal(id, { ...agent.success, env: fresh });
+    const definition = { ...sealed, env: { ...kept, ...sealed.env } };
+
+    if (!(await this.database.updateCustomAcpAgent(id, name, definition)))
       throw new AgentAccountError(
         "This custom ACP agent is missing or another one already uses this name.",
       );
@@ -316,7 +387,7 @@ export class AgentAccountManager {
     return account;
   }
 
-  private async customAgent(account: AgentAccount): Promise<CustomAcpAgent> {
+  private async customAgent(account: AgentAccount): Promise<StoredCustomAcpAgent> {
     const agent = (await this.database.customAcpAgents()).get(account.id);
 
     if (!agent) throw new AgentAccountError(unreadableCustomAgentMessage);
@@ -324,10 +395,15 @@ export class AgentAccountManager {
     return agent;
   }
 
+  // SAFETY: env values are decrypted only here, right before Chef probes or launches the agent, and never written back.
+  private async openCustomAgent(account: AgentAccount): Promise<CustomAcpAgent> {
+    return this.open(account.id, await this.customAgent(account));
+  }
+
   // SAFETY: a custom agent's driver is built from its own definition, so detection, status and messages use its command and name, not the shared custom-acp driver.
   private async driver(account: AgentAccount): Promise<EngineDriver | null> {
     return account.harnessId === "custom-acp"
-      ? customAcpAgentDriver(account, await this.customAgent(account))
+      ? customAcpAgentDriver(account, await this.openCustomAgent(account))
       : EngineRegistry.find(account.harnessId);
   }
 
@@ -338,7 +414,7 @@ export class AgentAccountManager {
     const inherited = withoutGitEnvironment(source);
 
     if (account.harnessId === "custom-acp")
-      return { ...inherited, ...(await this.customAgent(account)).env };
+      return { ...inherited, ...(await this.openCustomAgent(account)).env };
 
     if (account.configDirectory === null) return inherited;
 
@@ -564,3 +640,15 @@ export class AgentAccountManager {
       : Promise.resolve(unverifiedAccountStatus(account, harness));
   }
 }
+
+const rethrowSecretFailure =
+  (key: string) =>
+  (cause: unknown): never => {
+    if (cause instanceof SecretUnreadableError)
+      throw new AgentAccountError(unreadableSecretMessage(key));
+
+    if (cause instanceof SecretKeyUnavailableError)
+      throw new AgentAccountError(secretKeyUnavailableMessage);
+
+    throw cause;
+  };

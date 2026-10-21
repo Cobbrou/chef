@@ -18,6 +18,7 @@ import {
   ProjectId,
   RephraseSettings,
   RunUsage,
+  StoredCustomAcpAgent,
   defaultRephraseSettings,
   Repository,
   RepositoryLocation,
@@ -111,9 +112,16 @@ export interface Database {
     agentAccountId: string,
     model: AgentAccountSettings["titleModel"],
   ): Promise<boolean>;
-  createAgentAccount(account: AgentAccount, customAgent?: CustomAcpAgent): Promise<boolean>;
-  customAcpAgents(): Promise<ReadonlyMap<string, CustomAcpAgent>>;
-  updateCustomAcpAgent(id: string, name: string, customAgent: CustomAcpAgent): Promise<boolean>;
+  createAgentAccount(account: AgentAccount, customAgent?: StoredCustomAcpAgent): Promise<boolean>;
+  customAcpAgents(): Promise<ReadonlyMap<string, StoredCustomAcpAgent>>;
+  // SAFETY: definitions saved before env values were sealed; the daemon seals them at startup with sealCustomAcpAgent.
+  plaintextCustomAcpAgents(): Promise<ReadonlyMap<string, CustomAcpAgent>>;
+  sealCustomAcpAgent(id: string, customAgent: StoredCustomAcpAgent): Promise<boolean>;
+  updateCustomAcpAgent(
+    id: string,
+    name: string,
+    customAgent: StoredCustomAcpAgent,
+  ): Promise<boolean>;
   renameAgentAccount(id: string, name: string): Promise<boolean>;
   setAgentAccountEnabled(id: string, enabled: boolean): Promise<boolean>;
   removeAgentAccount(id: string): Promise<boolean>;
@@ -1194,8 +1202,8 @@ export async function openDatabase(filename: string): Promise<Database> {
           if (account.harnessId === "custom-acp") {
             const engineConfig = yield* Effect.try({
               try: () =>
-                Schema.encodeSync(Schema.fromJsonString(CustomAcpAgent))(
-                  Schema.decodeUnknownSync(CustomAcpAgent)(customAgent),
+                Schema.encodeSync(Schema.fromJsonString(StoredCustomAcpAgent))(
+                  Schema.decodeUnknownSync(StoredCustomAcpAgent)(customAgent),
                 ),
               catch: () => new Error("A custom ACP agent requires a valid launch definition"),
             });
@@ -1244,11 +1252,13 @@ export async function openDatabase(filename: string): Promise<Database> {
           const rows = yield* sql<{ id: string; engineConfig: string | null }>`SELECT id,
             engine_config AS engineConfig FROM agent_accounts WHERE harness_id = 'custom-acp'`;
 
-          // SAFETY: an unreadable definition drops out instead of failing every snapshot; its account then reports itself unavailable.
+          // SAFETY: an unreadable or still unsealed definition drops out instead of failing every snapshot; its account then reports itself unavailable.
           return new Map(
             rows.flatMap(({ id, engineConfig }) =>
               Option.match(
-                Schema.decodeUnknownOption(Schema.fromJsonString(CustomAcpAgent))(engineConfig),
+                Schema.decodeUnknownOption(Schema.fromJsonString(StoredCustomAcpAgent))(
+                  engineConfig,
+                ),
                 {
                   onNone: () => [],
                   onSome: (agent) => [[id, agent] as const],
@@ -1258,14 +1268,66 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
+    plaintextCustomAcpAgents: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ id: string; engineConfig: string | null }>`SELECT id,
+            engine_config AS engineConfig FROM agent_accounts WHERE harness_id = 'custom-acp'`;
+
+          return new Map(
+            rows.flatMap(({ id, engineConfig }) =>
+              Option.isSome(
+                Schema.decodeUnknownOption(Schema.fromJsonString(StoredCustomAcpAgent))(
+                  engineConfig,
+                ),
+              )
+                ? []
+                : Option.match(
+                    Schema.decodeUnknownOption(Schema.fromJsonString(CustomAcpAgent))(engineConfig),
+                    {
+                      onNone: () => [],
+                      onSome: (agent) => [[id, agent] as const],
+                    },
+                  ),
+            ),
+          );
+        }),
+      ),
+    sealCustomAcpAgent: (id, customAgent) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const engineConfig = yield* Effect.try({
+            try: () =>
+              Schema.encodeSync(Schema.fromJsonString(StoredCustomAcpAgent))(
+                Schema.decodeUnknownSync(StoredCustomAcpAgent)(customAgent),
+              ),
+            catch: () => new Error("A custom ACP agent requires a valid launch definition"),
+          });
+
+          const sql = yield* SqlClient.SqlClient;
+
+          // SAFETY: the replaced plaintext must not survive in freed page space or in WAL frames, so this write zeroes what it frees and the WAL is folded back and truncated.
+          yield* sql`PRAGMA secure_delete = ON`;
+
+          const rows = yield* sql`UPDATE agent_accounts SET engine_config = ${engineConfig}
+            WHERE id = ${id} AND harness_id = 'custom-acp' RETURNING id`.pipe(
+            Effect.ensuring(sql`PRAGMA secure_delete = OFF`.pipe(Effect.ignore)),
+          );
+
+          yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
+
+          return rows.length !== 0;
+        }),
+      ),
     updateCustomAcpAgent: (id, input, customAgent) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const { name, engineConfig } = yield* Effect.try({
             try: () => ({
               name: Schema.decodeUnknownSync(AgentAccount.fields.name)(input.trim()),
-              engineConfig: Schema.encodeSync(Schema.fromJsonString(CustomAcpAgent))(
-                Schema.decodeUnknownSync(CustomAcpAgent)(customAgent),
+              engineConfig: Schema.encodeSync(Schema.fromJsonString(StoredCustomAcpAgent))(
+                Schema.decodeUnknownSync(StoredCustomAcpAgent)(customAgent),
               ),
             }),
             catch: () =>

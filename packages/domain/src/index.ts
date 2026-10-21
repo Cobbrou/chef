@@ -130,6 +130,25 @@ export const CustomAcpAgent = Schema.Struct({
 
 export type CustomAcpAgent = typeof CustomAcpAgent.Type;
 
+// SAFETY: a sealed value is an AES-256-GCM envelope `v1:<iv>:<tag>:<ciphertext>` in base64; only the daemon holds its key. The length bound covers the largest env value encoded in UTF-8.
+export const SealedSecret = Schema.String.check(
+  Schema.isPattern(
+    /^v1:[A-Za-z0-9+/]{16}:[A-Za-z0-9+/]{22}==:(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/,
+  ),
+  Schema.isMaxLength(131_200),
+);
+
+// SAFETY: the definition SQLite keeps: command and arguments in clear, every env value sealed.
+export const StoredCustomAcpAgent = Schema.Struct({
+  command: CustomAcpAgent.fields.command,
+  args: CustomAcpAgent.fields.args,
+  env: Schema.Record(Schema.String, SealedSecret).check(
+    Schema.isPropertyNames(EnvironmentVariableName),
+  ),
+});
+
+export type StoredCustomAcpAgent = typeof StoredCustomAcpAgent.Type;
+
 export const CustomAcpAgentSummary = Schema.Struct({
   command: CustomAcpAgent.fields.command,
   args: CustomAcpAgent.fields.args,

@@ -46,6 +46,7 @@ import {
   remoteListenerConfig,
 } from "./remote";
 import { PromptRephraser } from "./rephrase";
+import { secretStoreBackend } from "./secrets";
 import {
   createSkill,
   deleteSkill,
@@ -295,7 +296,23 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       reportError: (cause) => reportError("terminal_failed", cause),
     });
 
-    const accounts = new AgentAccountManager(store, dataDir);
+    const accounts = new AgentAccountManager(
+      store,
+      dataDir,
+      secretStoreBackend(process.env.CHEF_SECRET_STORE),
+    );
+
+    yield* attempt(() => accounts.sealPlaintextCustomAgents()).pipe(
+      Effect.tap((sealed) =>
+        sealed > 0
+          ? Effect.sync(() => log.info({ action: "custom_acp_agents_sealed", agents: sealed }))
+          : Effect.void,
+      ),
+      Effect.catch((cause) =>
+        Effect.sync(() => reportError("custom_acp_agents_seal_failed", cause)),
+      ),
+    );
+
     const logins = new AgentAccountLogins(
       accounts,
       (login) => broadcast({ type: "agent-account-login-changed", login }),

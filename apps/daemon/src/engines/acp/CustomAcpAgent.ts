@@ -1,4 +1,9 @@
-import type { AgentAccount, CustomAcpAgent, CustomAcpAgentSummary } from "@chef/domain";
+import type {
+  AgentAccount,
+  CustomAcpAgent,
+  CustomAcpAgentSummary,
+  StoredCustomAcpAgent,
+} from "@chef/domain";
 import { Result } from "effect";
 
 import type { EngineDriver } from "../Engine";
@@ -80,7 +85,9 @@ function definitionProblem(input: CustomAcpAgentInput): string | null {
   return null;
 }
 
-export const summarizeCustomAcpAgent = (agent: CustomAcpAgent): CustomAcpAgentSummary => ({
+export const summarizeCustomAcpAgent = (
+  agent: CustomAcpAgent | StoredCustomAcpAgent,
+): CustomAcpAgentSummary => ({
   command: agent.command,
   args: agent.args,
   envKeys: Object.keys(agent.env).toSorted(),
