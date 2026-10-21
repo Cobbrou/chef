@@ -32,8 +32,10 @@ import {
   type ResumeToken,
   type TurnInput,
 } from "../Engine";
+import { EngineOptionUnsupported } from "../EngineOptions";
 import { makeEngineProcessGroup } from "../EngineProcess";
 import { connectAgent, initialize, request } from "./AcpConnection";
+import { acpModelCatalog, selectAcpModel, type AcpSessionModels } from "./AcpModels";
 import type { AcpPreset } from "./AcpPresets";
 import {
   approvalRequest,
@@ -199,17 +201,19 @@ export const openAcpSession =
         ...directories,
       };
 
-      const session = yield* (
+      const [session, opened] = yield* (
         resume
           ? request(agent, () =>
               agent.connection.agent.request(methods.agent.session.load, {
                 ...workspace,
                 sessionId: resume.value,
               }),
-            ).pipe(Effect.as(resume.value))
+            ).pipe(Effect.map((response): [string, AcpSessionModels] => [resume.value, response]))
           : request(agent, () =>
               agent.connection.agent.request(methods.agent.session.new, workspace),
-            ).pipe(Effect.map((response) => response.sessionId))
+            ).pipe(
+              Effect.map((response): [string, AcpSessionModels] => [response.sessionId, response]),
+            )
       ).pipe(
         Effect.mapError(
           (error) =>
@@ -220,6 +224,15 @@ export const openAcpSession =
       );
 
       sessionId = session;
+
+      if (input.options.model !== null)
+        yield* selectAcpModel(agent, session, acpModelCatalog(opened), input.options.model).pipe(
+          Effect.mapError((error) =>
+            error instanceof EngineOptionUnsupported
+              ? error
+              : new EngineProtocolError({ message: error.message }),
+          ),
+        );
 
       const prompt = ({ prompt: text, images = [] }: TurnInput): ContentBlock[] => [
         ...images.map((image): ContentBlock => ({
