@@ -31,6 +31,8 @@ test("a Pi account reports status, models and usage and runs an auto conversatio
             "better-sqlite3",
             "--external",
             "@anthropic-ai/claude-agent-sdk",
+            "--external",
+            "@napi-rs/keyring",
           ]);
 
           await symlink(

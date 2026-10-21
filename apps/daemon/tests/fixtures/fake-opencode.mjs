@@ -249,8 +249,16 @@ const server = createServer(async (request, response) => {
 
     if (request.method === "POST" && action === "prompt_async") {
       const text = body.parts.find((part) => part.type === "text")?.text ?? "";
-      const scenario = JSON.parse(text);
       json(204);
+
+      if (!text.startsWith("{")) {
+        broadcast(directory, "session.status", { sessionID, status: { type: "idle" } });
+        broadcast(directory, "session.idle", { sessionID });
+
+        return;
+      }
+
+      const scenario = JSON.parse(text);
 
       if (!scenario.silent)
         broadcast(directory, "session.status", { sessionID, status: { type: "busy" } });
