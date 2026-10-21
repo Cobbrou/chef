@@ -4,6 +4,7 @@ import {
   AgentAccount,
   AgentAccountSettings,
   ApprovalRule,
+  CustomAcpAgent,
   ConversationEvent,
   defaultThreadLayout,
   defaultThreadName,
@@ -110,7 +111,9 @@ export interface Database {
     agentAccountId: string,
     model: AgentAccountSettings["titleModel"],
   ): Promise<boolean>;
-  createAgentAccount(account: AgentAccount): Promise<boolean>;
+  createAgentAccount(account: AgentAccount, customAgent?: CustomAcpAgent): Promise<boolean>;
+  customAcpAgents(): Promise<ReadonlyMap<string, CustomAcpAgent>>;
+  updateCustomAcpAgent(id: string, name: string, customAgent: CustomAcpAgent): Promise<boolean>;
   renameAgentAccount(id: string, name: string): Promise<boolean>;
   setAgentAccountEnabled(id: string, enabled: boolean): Promise<boolean>;
   removeAgentAccount(id: string): Promise<boolean>;
@@ -382,7 +385,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 CHECK (enabled IN (0, 1))`;
 
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS agent_accounts_default ON agent_accounts(harness_id)
-            WHERE config_directory IS NULL`;
+            WHERE config_directory IS NULL AND harness_id <> 'custom-acp'`;
 
             if (!threadColumnsNow.some((column) => column.name === "agent_account_id"))
               yield* sql`ALTER TABLE threads ADD COLUMN agent_account_id TEXT REFERENCES agent_accounts(id)`;
@@ -742,6 +745,15 @@ export async function openDatabase(filename: string): Promise<Database> {
                 ON conversation_events(json_extract(event, '$.type'))`;
 
               yield* sql`PRAGMA user_version = 6`;
+            }
+
+            // SAFETY: each custom ACP agent is its own config-less account, so the one-native-account rule no longer covers them.
+            if ((version?.user_version ?? 0) < 7) {
+              yield* sql`DROP INDEX IF EXISTS agent_accounts_default`;
+              yield* sql`CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
+                WHERE config_directory IS NULL AND harness_id <> 'custom-acp'`;
+
+              yield* sql`PRAGMA user_version = 7`;
             }
 
             const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
@@ -1165,7 +1177,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    createAgentAccount: (input) =>
+    createAgentAccount: (input, customAgent) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const account = yield* Effect.try({
@@ -1177,17 +1189,43 @@ export async function openDatabase(filename: string): Promise<Database> {
               ),
           });
 
+          const sql = yield* SqlClient.SqlClient;
+
+          if (account.harnessId === "custom-acp") {
+            const engineConfig = yield* Effect.try({
+              try: () =>
+                Schema.encodeSync(Schema.fromJsonString(CustomAcpAgent))(
+                  Schema.decodeUnknownSync(CustomAcpAgent)(customAgent),
+                ),
+              catch: () => new Error("A custom ACP agent requires a valid launch definition"),
+            });
+
+            if (account.configDirectory !== null)
+              return yield* Effect.fail(
+                new Error("A custom ACP agent has no configuration directory"),
+              );
+
+            const rows =
+              yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled, engine_config)
+              VALUES (${account.id}, 'custom-acp', ${account.name}, NULL, ${account.enabled ? 1 : 0}, ${engineConfig})
+              ON CONFLICT(harness_id, name) DO NOTHING RETURNING id`;
+
+            return rows.length !== 0;
+          }
+
           // SAFETY: Claude and Codex defaults are seeded by migrations; other engines get their one native account on request.
           const seededDefault = account.harnessId === "claude" || account.harnessId === "codex";
 
-          if (account.configDirectory === null ? seededDefault : account.harnessId !== "claude")
+          if (
+            customAgent !== undefined ||
+            (account.configDirectory === null ? seededDefault : account.harnessId !== "claude")
+          )
             return yield* Effect.fail(
               new Error(
                 "Only additional Claude accounts with a private configuration directory, or one native account per other engine, can be created",
               ),
             );
 
-          const sql = yield* SqlClient.SqlClient;
           const rows =
             yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled)
             SELECT ${account.id}, ${account.harnessId}, ${account.name}, ${account.configDirectory}, ${account.enabled ? 1 : 0}
@@ -1195,6 +1233,52 @@ export async function openDatabase(filename: string): Promise<Database> {
               SELECT 1 FROM agent_accounts WHERE harness_id = ${account.harnessId} AND config_directory IS NULL
             )
             ON CONFLICT(harness_id, name) DO NOTHING RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    customAcpAgents: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ id: string; engineConfig: string | null }>`SELECT id,
+            engine_config AS engineConfig FROM agent_accounts WHERE harness_id = 'custom-acp'`;
+
+          // SAFETY: an unreadable definition drops out instead of failing every snapshot; its account then reports itself unavailable.
+          return new Map(
+            rows.flatMap(({ id, engineConfig }) =>
+              Option.match(
+                Schema.decodeUnknownOption(Schema.fromJsonString(CustomAcpAgent))(engineConfig),
+                {
+                  onNone: () => [],
+                  onSome: (agent) => [[id, agent] as const],
+                },
+              ),
+            ),
+          );
+        }),
+      ),
+    updateCustomAcpAgent: (id, input, customAgent) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const { name, engineConfig } = yield* Effect.try({
+            try: () => ({
+              name: Schema.decodeUnknownSync(AgentAccount.fields.name)(input.trim()),
+              engineConfig: Schema.encodeSync(Schema.fromJsonString(CustomAcpAgent))(
+                Schema.decodeUnknownSync(CustomAcpAgent)(customAgent),
+              ),
+            }),
+            catch: () =>
+              new Error("A custom ACP agent requires a valid name and launch definition"),
+          });
+
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`UPDATE agent_accounts SET name = ${name}, engine_config = ${engineConfig}
+            WHERE id = ${id} AND harness_id = 'custom-acp' AND NOT EXISTS (
+              SELECT 1 FROM agent_accounts AS other
+              WHERE other.harness_id = 'custom-acp' AND other.name = ${name} AND other.id <> ${id}
+            ) RETURNING id`;
 
           return rows.length !== 0;
         }),
@@ -1233,7 +1317,7 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const rows = yield* sql`DELETE FROM agent_accounts
-            WHERE id = ${id} AND config_directory IS NOT NULL AND NOT EXISTS (
+            WHERE id = ${id} AND (config_directory IS NOT NULL OR harness_id = 'custom-acp') AND NOT EXISTS (
               SELECT 1 FROM threads WHERE agent_account_id = agent_accounts.id
             ) RETURNING id`;
 

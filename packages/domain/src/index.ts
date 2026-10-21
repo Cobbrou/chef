@@ -82,11 +82,19 @@ export const HarnessId = Schema.Literals([
   "pi",
   "omp",
   "opencode-acp",
+  "custom-acp",
 ]);
 
 export type HarnessId = typeof HarnessId.Type;
 
-export const AgentHarnessId = Schema.Literals(["claude", "codex", "pi", "omp", "opencode-acp"]);
+export const AgentHarnessId = Schema.Literals([
+  "claude",
+  "codex",
+  "pi",
+  "omp",
+  "opencode-acp",
+  "custom-acp",
+]);
 
 export type AgentHarnessId = typeof AgentHarnessId.Type;
 
@@ -103,6 +111,31 @@ export const AgentAccount = Schema.Struct({
 });
 
 export type AgentAccount = typeof AgentAccount.Type;
+
+export const EnvironmentVariableName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/),
+  Schema.isMaxLength(128),
+);
+
+// SAFETY: env values may be secrets; this stored definition stays in the daemon and only CustomAcpAgentSummary reaches the renderer.
+export const CustomAcpAgent = Schema.Struct({
+  command: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(4096)),
+  args: Schema.Array(Schema.String.check(Schema.isMaxLength(4096))).check(Schema.isMaxLength(64)),
+  // SAFETY: a refined Record key silently drops keys that don't match; the names are checked on the whole record instead.
+  env: Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(32768))).check(
+    Schema.isPropertyNames(EnvironmentVariableName),
+  ),
+});
+
+export type CustomAcpAgent = typeof CustomAcpAgent.Type;
+
+export const CustomAcpAgentSummary = Schema.Struct({
+  command: CustomAcpAgent.fields.command,
+  args: CustomAcpAgent.fields.args,
+  envKeys: Schema.Array(EnvironmentVariableName),
+});
+
+export type CustomAcpAgentSummary = typeof CustomAcpAgentSummary.Type;
 
 export const EngineCapabilities = Schema.Struct({
   session: Schema.Struct({

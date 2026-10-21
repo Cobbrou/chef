@@ -13,6 +13,7 @@ const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
   pi: null,
   omp: "omp",
   "opencode-acp": "opencode-acp",
+  "custom-acp": null,
 };
 
 const drivers: Readonly<Record<EngineKind, EngineDriver>> = {

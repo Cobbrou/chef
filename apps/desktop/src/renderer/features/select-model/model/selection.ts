@@ -37,6 +37,7 @@ const harnessNames: Readonly<Record<AgentHarnessId, string>> = {
   pi: "Pi",
   omp: "OMP",
   "opencode-acp": "OpenCode (ACP)",
+  "custom-acp": "Custom ACP",
 };
 
 export function harnessName(account: AgentAccount) {
