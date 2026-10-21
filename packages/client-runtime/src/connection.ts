@@ -4,10 +4,11 @@ import {
   type Command,
   compatibleProtocol,
   decodeResponse,
+  type ErrorCode,
+  isPush,
   protocolVersion,
   type Push,
   type Reply,
-  type Response,
 } from "@chef/protocol";
 import { Option, Result, Schema } from "effect";
 
@@ -19,7 +20,8 @@ export type TransportState =
   | "connected"
   | "offline"
   | "incompatible"
-  | "unauthorized";
+  | "unauthorized"
+  | "revoked";
 
 export type HelloReply = Extract<Reply, { type: "hello" }>;
 
@@ -38,6 +40,7 @@ export class RequestFailed extends Error {
   constructor(
     message: string,
     readonly field?: string,
+    readonly code?: ErrorCode,
   ) {
     super(message);
   }
@@ -54,20 +57,13 @@ const stableAfterMs = 10_000;
 type TicketOutcome =
   | { readonly kind: "ticket"; readonly ticket: string }
   | { readonly kind: "unauthorized" }
+  | { readonly kind: "revoked" }
   | { readonly kind: "failed"; readonly detail: string };
 
 const decodeTicket = Schema.decodeUnknownOption(Schema.Struct({ ticket: Schema.String }));
+const decodeRefusal = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }));
 
-const pushTypes: ReadonlySet<string> = new Set<Push["type"]>([
-  "snapshot-changed",
-  "conversation-event",
-  "terminal-event",
-  "agent-account-login-changed",
-]);
-
-function isPush(response: Response): response is Push {
-  return pushTypes.has(response.type);
-}
+export const revokedCloseCode = 4401;
 
 function isReplyOf<Type extends Reply["type"]>(
   reply: Reply,
@@ -153,7 +149,13 @@ export class EnvironmentConnection {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async (response): Promise<TicketOutcome> => {
-        if (response.status === 401 || response.status === 403) return { kind: "unauthorized" };
+        if (response.status === 401 || response.status === 403) {
+          const refusal = Option.getOrUndefined(
+            decodeRefusal(await response.json().catch(() => null)),
+          );
+
+          return refusal?.error === "revoked" ? { kind: "revoked" } : { kind: "unauthorized" };
+        }
 
         return Option.match(decodeTicket(response.ok ? await response.json() : null), {
           onNone: () => ({ kind: "failed", detail: `Ticket request failed (${response.status})` }),
@@ -164,6 +166,12 @@ export class EnvironmentConnection {
 
     if (outcome.kind === "unauthorized") {
       this.setState("unauthorized", "The daemon refused this token.");
+
+      return;
+    }
+
+    if (outcome.kind === "revoked") {
+      this.setState("revoked", "This device was removed from the environment. Pair it again.");
 
       return;
     }
@@ -181,7 +189,7 @@ export class EnvironmentConnection {
     this.socket = socket;
     socket.onopen = () => void this.handshake(socket);
     socket.onmessage = (event) => this.receive(String(event.data));
-    socket.onclose = () => this.closed(socket);
+    socket.onclose = (event) => this.closed(socket, event.code, event.reason);
   }
 
   private async handshake(socket: WebSocket): Promise<void> {
@@ -236,18 +244,31 @@ export class EnvironmentConnection {
     clearTimeout(pending.timer);
 
     if (response.type === "error")
-      pending.reject(new RequestFailed(response.message, response.field));
+      pending.reject(new RequestFailed(response.message, response.field, response.code));
     else pending.resolve(response);
   }
 
-  private closed(socket: WebSocket): void {
+  private closed(socket: WebSocket, code: number, reason: string): void {
     if (this.socket !== socket) return;
     this.socket = null;
 
     if (this.stableTimer) clearTimeout(this.stableTimer);
     this.failPending("Connection lost");
 
-    if (this.stopped || this.state === "incompatible" || this.state === "unauthorized") return;
+    if (code === revokedCloseCode && reason === "revoked") {
+      this.setState("revoked", "This device was removed from the environment. Pair it again.");
+
+      return;
+    }
+
+    if (
+      this.stopped ||
+      this.state === "incompatible" ||
+      this.state === "unauthorized" ||
+      this.state === "revoked"
+    )
+      return;
+
     this.scheduleRetry("Connection lost");
   }
 

@@ -26,6 +26,7 @@ import {
 } from "@chef/domain";
 import {
   decodeResponse,
+  isPush,
   Snapshot,
   type Command,
   type DaemonEnvironment,
@@ -89,13 +90,7 @@ async function send(command: Command): Promise<Reply> {
   if (response.type === "error")
     throw new RequestError(response.message, response.field, response.sourceIndex);
 
-  if (
-    response.type === "snapshot-changed" ||
-    response.type === "terminal-event" ||
-    response.type === "conversation-event" ||
-    response.type === "agent-account-login-changed"
-  )
-    throw new Error("Unexpected response from the local service");
+  if (isPush(response)) throw new Error("Unexpected response from the local service");
 
   return response;
 }

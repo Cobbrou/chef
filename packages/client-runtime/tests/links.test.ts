@@ -2,11 +2,15 @@
 
 import { expect, test } from "bun:test";
 
+import { normalizeShortCode } from "@chef/protocol";
+
 import {
   normalizeEnvironmentUrl,
   pairingLink,
+  pairingSecretLink,
   parseOverlayDomains,
   parsePairingLink,
+  parsePairLink,
   routeSendsTokenInClear,
   threadLink,
   webSocketUrl,
@@ -18,6 +22,27 @@ test("a pairing link keeps its secret in the fragment and round-trips", () => {
 
   expect(link.split("#")[0]).not.toContain("s3cr3t");
   expect(parsePairingLink(link)).toEqual(route);
+});
+
+test("a one-time pairing secret is told apart from a static token", () => {
+  const secret = `cps_${"a".repeat(43)}`;
+  const link = pairingSecretLink({ url: "https://vps.tail1234.ts.net", secret });
+
+  expect(link).toBe(`chef://pair?env=https%3A%2F%2Fvps.tail1234.ts.net#${secret}`);
+  expect(parsePairLink(link)).toEqual({
+    kind: "secret",
+    url: "https://vps.tail1234.ts.net",
+    secret,
+  });
+
+  expect(parsePairingLink(link)).toBeNull();
+  expect(parsePairLink("chef://pair?env=http%3A%2F%2F127.0.0.1%3A8787#static-token")).toEqual({
+    kind: "token",
+    url: "http://127.0.0.1:8787",
+    token: "static-token",
+  });
+
+  expect(parsePairLink("chef://pair?env=http://host:1#%E0%A4%A")).toBeNull();
 });
 
 test("malformed pairing links are rejected", () => {
@@ -75,4 +100,14 @@ test("plain http is only accepted silently on loopback and overlay hosts", () =>
 
 test("thread deep links are scoped by environment", () => {
   expect(threadLink("env-1", "thread-1")).toBe("chef://env/env-1/thread/thread-1");
+});
+
+test("short codes accept lowercase, no dash, spaces and Crockford aliases", () => {
+  expect(normalizeShortCode("7KQM-4XPD")).toBe("7KQM-4XPD");
+  expect(normalizeShortCode("7kqm4xpd")).toBe("7KQM-4XPD");
+  expect(normalizeShortCode(" 7kqm 4xpd ")).toBe("7KQM-4XPD");
+  expect(normalizeShortCode("lOiO-0000")).toBe("1010-0000");
+  expect(normalizeShortCode("7KQM-4XP")).toBeNull();
+  expect(normalizeShortCode("7KQM-4XPU")).toBeNull();
+  expect(normalizeShortCode("7KQM-4XPD-1")).toBeNull();
 });
