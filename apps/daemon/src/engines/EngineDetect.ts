@@ -79,9 +79,24 @@ interface VersionProbe {
 }
 
 const versionsByRealpath = new Map<string, VersionProbe>();
+const contractsByRealpath = new Map<string, Omit<VersionProbe, "version">>();
 
 export function clearDetectionCache(): void {
   versionsByRealpath.clear();
+  contractsByRealpath.clear();
+}
+
+export async function verifyContract(
+  executable: string,
+  check: () => Promise<void>,
+): Promise<void> {
+  const { mtimeMs, size } = await stat(executable);
+  const verified = contractsByRealpath.get(executable);
+
+  if (verified && verified.mtimeMs === mtimeMs && verified.size === size) return;
+  contractsByRealpath.delete(executable);
+  await check();
+  contractsByRealpath.set(executable, { mtimeMs, size });
 }
 
 async function probeVersion(

@@ -1,18 +1,18 @@
-import { execFile } from "node:child_process";
-import { constants } from "node:fs";
-import { access, realpath } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { tmpdir } from "node:os";
+import { delimiter } from "node:path";
 
 import { Effect, Option, Schema } from "effect";
 
 import { attempt } from "../../errors";
-import { EngineProtocolError, EngineUnavailable } from "../Engine";
-import { installationDirectories } from "../EngineDetect";
+import { EngineProtocolError } from "../Engine";
+import {
+  detectExecutable,
+  harnessName,
+  installationDirectories,
+  verifyContract,
+  type DetectedEngine,
+} from "../EngineDetect";
 import { connectPi, type PiConnection } from "./PiRpc";
-
-const execute = promisify(execFile);
 
 export const supportedPiVersions = ">=1.3.0 <2.0.0";
 
@@ -36,7 +36,6 @@ export interface PiModel {
 
 export interface PiProbeInput {
   readonly environment: Readonly<Record<string, string | undefined>>;
-  readonly binaryPath?: string | null;
 }
 
 export const PiModels = Schema.Struct({
@@ -86,19 +85,6 @@ export function piModels({ models }: PiModels): ReadonlyArray<PiModel> {
   }));
 }
 
-function candidates(input: PiProbeInput): string[] {
-  const configured = input.binaryPath?.trim() || "pi";
-
-  if (configured === "~" || configured.startsWith("~/"))
-    return [join(homedir(), configured.slice(1))];
-
-  if (isAbsolute(configured) || configured.includes("/")) return [resolve(configured)];
-
-  return installationDirectories(input.environment.PATH).map((directory) =>
-    join(directory, configured),
-  );
-}
-
 const probe = <A, E>(
   installation: PiInstallation,
   input: PiProbeInput,
@@ -141,69 +127,66 @@ const availableModels = (connection: PiConnection) =>
     ),
   );
 
-export const detectPi = (input: PiProbeInput): Effect.Effect<PiInstallation, EngineUnavailable> =>
-  Effect.gen(function* () {
-    const environment = {
-      ...input.environment,
-      PATH: installationDirectories(input.environment.PATH).join(delimiter),
-      NO_COLOR: "1",
+const answersRpc = (installation: PiInstallation, input: PiProbeInput) =>
+  probe(installation, input, (connection) =>
+    connection
+      .request({ type: "get_state" })
+      .pipe(
+        Effect.flatMap((response) =>
+          response.success ? Effect.void : Effect.fail(new Error(response.error)),
+        ),
+      ),
+  );
+
+export async function detectPi(
+  environment: Readonly<Record<string, string | undefined>>,
+  binaryPath: string | null,
+): Promise<DetectedEngine> {
+  const detected = await detectExecutable({
+    id: "pi",
+    name: harnessName("pi"),
+    environment,
+    binaryPath,
+  });
+
+  const { executable, version } = detected;
+
+  if (!executable || !version) return detected;
+
+  if (!supportedPiVersion(version))
+    return {
+      ...detected,
+      available: false,
+      message: `Pi ${version} is not supported; Chef supports Pi ${supportedPiVersions}.`,
     };
 
-    let found: PiInstallation | undefined;
+  const probeEnvironment = {
+    ...environment,
+    PATH: installationDirectories(environment.PATH).join(delimiter),
+    NO_COLOR: "1",
+  };
 
-    for (const path of candidates(input)) {
-      const installation = yield* attempt(async () => {
-        const executable = await realpath(path);
-
-        await access(executable, constants.X_OK);
-
-        const { stdout } = await execute(executable, ["--version"], {
-          env: environment,
-          timeout: 5000,
-          maxBuffer: 64 * 1024,
-        });
-
-        return { executable, version: stdout.trim().split(/\r?\n/)[0] ?? "" };
-      }).pipe(Effect.option);
-
-      if (Option.isSome(installation) && installation.value.version) {
-        found = installation.value;
-
-        break;
-      }
-    }
-
-    if (!found)
-      return yield* new EngineUnavailable({
-        message: "Pi is not installed in PATH or its usual local installation directories.",
-      });
-
-    if (!supportedPiVersion(found.version))
-      return yield* new EngineUnavailable({
-        message: `Pi ${found.version} is not supported; Chef supports Pi ${supportedPiVersions}.`,
-      });
-
-    const installation = found;
-
-    yield* probe(installation, { ...input, environment }, (connection) =>
-      connection
-        .request({ type: "get_state" })
-        .pipe(
-          Effect.flatMap((response) =>
-            response.success ? Effect.void : Effect.fail(new Error(response.error)),
-          ),
-        ),
-    ).pipe(
-      Effect.mapError(
-        (cause) =>
-          new EngineUnavailable({
-            message: `Pi ${installation.version} is installed but didn't answer in --mode rpc. ${cause.message}`,
-          }),
+  const refusal = await Effect.runPromise(
+    attempt(() =>
+      verifyContract(executable, () =>
+        Effect.runPromise(answersRpc({ executable, version }, { environment: probeEnvironment })),
       ),
-    );
+    ).pipe(
+      Effect.match({
+        onFailure: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+        onSuccess: () => null,
+      }),
+    ),
+  );
 
-    return installation;
-  });
+  return refusal === null
+    ? detected
+    : {
+        ...detected,
+        available: false,
+        message: `Pi ${version} is installed but didn't answer in --mode rpc. ${refusal}`,
+      };
+}
 
 export const piAuthStatus = (
   installation: PiInstallation,

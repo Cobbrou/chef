@@ -7,6 +7,11 @@ if (process.argv.includes("--version")) {
   process.exit(0);
 }
 
+if (process.env.CHEF_PI_RPC === "refuse") {
+  console.error("Unknown option: --mode");
+  process.exit(1);
+}
+
 const log = (entry) => {
   if (process.env.CHEF_PI_LOG)
     appendFileSync(process.env.CHEF_PI_LOG, `${JSON.stringify(entry)}\n`);

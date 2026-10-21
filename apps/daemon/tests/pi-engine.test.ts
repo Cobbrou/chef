@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 
+import type { AgentAccount } from "@chef/domain";
 import { Cause, Effect, Exit, Option, Stream } from "effect";
 
 import { runAgent } from "../src/agents";
@@ -13,6 +14,7 @@ import {
   type EngineEvent,
   type OpenSessionInput,
 } from "../src/engines/Engine";
+import { clearDetectionCache } from "../src/engines/EngineDetect";
 import {
   EngineOptionUnsupported,
   unsupportedEngineOption,
@@ -21,7 +23,7 @@ import {
 import { EngineCrashed } from "../src/engines/EngineProcess";
 import { EngineRegistry } from "../src/engines/EngineRegistry";
 import { piDriver } from "../src/engines/pi/PiDriver";
-import { detectPi, piAuthStatus, piModelList } from "../src/engines/pi/PiProbe";
+import { piAuthStatus, piModelList } from "../src/engines/pi/PiProbe";
 import { openPiSession, type PiSession } from "../src/engines/pi/PiSession";
 import { runPromise } from "../src/errors";
 import { processTable } from "../src/processes";
@@ -39,6 +41,14 @@ import {
   type ControlledPi,
   type PiScenario,
 } from "./controlled-pi";
+
+const piAccount: AgentAccount = {
+  id: "5b0d3c1e-8f7a-4e2b-9c6d-1a2b3c4d5e6f",
+  harnessId: "pi",
+  name: "Pi default",
+  enabled: true,
+  configDirectory: null,
+};
 
 type During = (session: PiSession, event: EngineEvent) => Effect.Effect<void, unknown>;
 
@@ -537,16 +547,86 @@ describe("Pi driver", () => {
     });
   });
 
-  test("detects Pi, checks the RPC contract and reads providers and models", () =>
+  test("detects Pi through the shared detect, checks the RPC contract once and reads providers and models", () =>
     withControlledPi(async (pi) => {
-      const input = { environment: process.env, binaryPath: pi.executable };
-      const installation = await runPromise(detectPi(input));
+      clearDetectionCache();
+
+      const environment = { ...process.env, CHEF_PI_LOG: pi.logFile };
+      const launches = async () =>
+        (await pi.log()).filter((entry) => entry.argv !== undefined).length;
+
+      const detected = await piDriver.accounts.detect(environment, pi.executable);
+      const afterFirst = await launches();
+      const again = await piDriver.accounts.detect(environment, pi.executable);
+
+      expect(detected).toEqual({
+        id: "pi",
+        name: "Pi",
+        available: true,
+        version: "1.3.0",
+        message: null,
+        executable: await realpath(pi.executable),
+      });
+
+      expect(again).toEqual(detected);
+      expect(afterFirst).toBe(1);
+      expect(await launches()).toBe(1);
+
+      clearDetectionCache();
+      await piDriver.accounts.detect(environment, pi.executable);
+
+      expect(await launches()).toBe(2);
+
+      const probe = { executable: detected.executable!, environment, cwd: pi.directory };
+      const [status, models] = await Promise.all([
+        piDriver.accounts.authStatus(piAccount, environment, detected),
+        piDriver.accounts.models({ ...probe, signal: new AbortController().signal }),
+      ]);
+
+      expect(status).toEqual({
+        agentAccountId: piAccount.id,
+        available: true,
+        authentication: "ready",
+        authKind: "other",
+        identity: null,
+        subscriptionType: null,
+        version: "1.3.0",
+        message:
+          "Pi uses its own provider sign-ins (controlled, other). Billing depends on each provider.",
+      });
+
+      expect(models).toEqual({
+        models: [
+          {
+            id: "controlled/model",
+            name: "Controlled Model",
+            description: "controlled",
+            fastMode: false,
+            reasoning: true,
+            effortLevels: ["low", "medium", "high", "xhigh"],
+          },
+          {
+            id: "other/plain",
+            name: "plain",
+            description: "other",
+            fastMode: false,
+            reasoning: false,
+            effortLevels: [],
+          },
+        ],
+        defaultModel: null,
+      });
+    }));
+
+  test("reads Pi's raw providers and models over RPC", () =>
+    withControlledPi(async (pi) => {
+      const installation = { executable: pi.executable, version: "1.3.0" };
+      const input = { environment: process.env };
       const [auth, models] = await Promise.all([
         runPromise(piAuthStatus(installation, input)),
         runPromise(piModelList(installation, input)),
       ]);
 
-      expect(installation).toEqual({ executable: await realpath(pi.executable), version: "1.3.0" });
       expect(auth).toEqual({ state: "configured", providers: ["controlled", "other"] });
       expect(models).toEqual([
         {
@@ -560,19 +640,53 @@ describe("Pi driver", () => {
       ]);
     }));
 
-  test("rejects a Pi release outside the supported range", () =>
+  test("marks Pi unavailable outside the supported range or when it refuses --mode rpc", () =>
     withControlledPi(async (pi) => {
-      const error = await runPromise(
-        Effect.flip(
-          detectPi({
-            environment: { ...process.env, CHEF_PI_VERSION: "0.9.2" },
-            binaryPath: pi.executable,
-          }),
-        ),
+      clearDetectionCache();
+
+      const old = await piDriver.accounts.detect(
+        { ...process.env, CHEF_PI_VERSION: "0.9.2" },
+        pi.executable,
       );
 
-      expect(error.message).toBe("Pi 0.9.2 is not supported; Chef supports Pi >=1.3.0 <2.0.0.");
+      clearDetectionCache();
+
+      const refusing = await piDriver.accounts.detect(
+        { ...process.env, CHEF_PI_RPC: "refuse" },
+        pi.executable,
+      );
+
+      const missing = await piDriver.accounts.detect(process.env, path.join(pi.directory, "nope"));
+
+      expect(old).toMatchObject({
+        available: false,
+        version: "0.9.2",
+        message: "Pi 0.9.2 is not supported; Chef supports Pi >=1.3.0 <2.0.0.",
+      });
+
+      expect(refusing).toMatchObject({ available: false, version: "1.3.0" });
+      expect(refusing.message).toStartWith(
+        "Pi 1.3.0 is installed but didn't answer in --mode rpc.",
+      );
+
+      expect(missing).toMatchObject({ available: false, executable: null });
+      expect(await piDriver.accounts.detect(process.env, pi.executable)).toMatchObject({
+        available: true,
+      });
     }));
+
+  test("has no profiles, no quota and no sign-in Chef can run", async () => {
+    expect(piDriver.accounts.supportsProfiles).toBe(false);
+    expect(piDriver.accounts.loginTarget("pi", process.env)).toBeNull();
+    expect(
+      await piDriver.accounts.usage({
+        executable: "pi",
+        environment: process.env,
+        cwd: process.cwd(),
+        signal: new AbortController().signal,
+      }),
+    ).toMatchObject({ status: "not-applicable", windows: [] });
+  });
 
   test("runAgent runs Pi in auto mode when no approval mode is given and refuses ask before launching it", () =>
     withControlledPi(async (pi) => {

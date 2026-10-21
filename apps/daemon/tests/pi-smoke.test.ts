@@ -9,7 +9,7 @@ import { Cause, Effect, Exit, Option, Stream } from "effect";
 
 import type { EngineEvent, OpenSessionInput } from "../src/engines/Engine";
 import { piDriver } from "../src/engines/pi/PiDriver";
-import { detectPi, piAuthStatus, piModelList } from "../src/engines/pi/PiProbe";
+import { piAuthStatus, piModelList } from "../src/engines/pi/PiProbe";
 import { attempt, runPromise } from "../src/errors";
 
 const binary = process.env.PI_BIN;
@@ -36,8 +36,12 @@ describe.skipIf(!enabled)("real Pi smoke (CHEF_PI_SMOKE=1, PI_BIN)", () => {
           PI_OFFLINE: "1",
         };
 
-        const input = { environment, binaryPath: binary };
-        const installation = await runPromise(detectPi(input));
+        const detected = await piDriver.accounts.detect(environment, binary ?? null);
+
+        expect(detected.available).toBe(true);
+
+        const installation = { executable: detected.executable!, version: detected.version! };
+        const input = { environment };
         const auth = await runPromise(piAuthStatus(installation, input));
         const models = await runPromise(piModelList(installation, input));
 
@@ -53,7 +57,6 @@ describe.skipIf(!enabled)("real Pi smoke (CHEF_PI_SMOKE=1, PI_BIN)", () => {
             effort: null,
             fastMode: false,
             autoCompactWindow: null,
-            approvalMode: "auto",
           },
           resume: Option.none(),
         };

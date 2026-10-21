@@ -29,29 +29,7 @@ export const piAccounts: EngineAccounts = {
   supportsProfiles: false,
   profileDirectories: [],
   profileEnvironment: async () => null,
-  detect: (environment, binaryPath) =>
-    Effect.runPromise(
-      detectPi({ environment, binaryPath }).pipe(
-        Effect.match({
-          onFailure: (unavailable): DetectedEngine => ({
-            id: "pi",
-            name: "Pi",
-            available: false,
-            version: null,
-            message: unavailable.message,
-            executable: null,
-          }),
-          onSuccess: ({ executable, version }): DetectedEngine => ({
-            id: "pi",
-            name: "Pi",
-            available: true,
-            version,
-            message: null,
-            executable,
-          }),
-        }),
-      ),
-    ),
+  detect: detectPi,
   authStatus: async (account, environment, detected) => {
     const installation = installationOf(detected);
 
