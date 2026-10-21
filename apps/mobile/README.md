@@ -50,24 +50,38 @@ et la même règle (`routeSendsTokenInClear`) s'applique à un lien scanné ou c
 
 1. Installer NetBird sur l'iPhone et sur le Mac, connectés au même réseau. Noter l'IP NetBird du
    Mac (`netbird status`, une adresse en `100.x.y.z`).
-2. Faire écouter le daemon sur cette IP : dans Chef, Settings › Devices (« Listen on the
-   network ») ou, pour un daemon lancé à la main, `CHEF_DAEMON_TCP=<ip-netbird>:8787`
-   (`CHEF_DAEMON_TCP` reste prioritaire sur les réglages). Alternative recommandée hors overlay :
-   `CHEF_DAEMON_TCP=127.0.0.1:8787` derrière un proxy https (par exemple
+2. Faire écouter le daemon sur cette IP : dans Chef sur le Mac, Settings › Devices, activer
+   « Listen on the network » et choisir l'adresse NetBird détectée. Pour un daemon lancé à la
+   main : `CHEF_DAEMON_TCP=<ip-netbird>:8787` (cette variable l'emporte sur les réglages). Hors
+   overlay : `CHEF_DAEMON_TCP=127.0.0.1:8787` derrière un proxy https (par exemple
    `tailscale serve --bg --https=443 http://127.0.0.1:8787`).
 3. Lancer Metro joignable depuis le téléphone :
-   `REACT_NATIVE_PACKAGER_HOSTNAME=<ip-netbird> bun run --cwd apps/mobile start`.
-4. Scanner le QR code d'Expo avec l'appareil photo de l'iPhone (ou depuis Expo Go, SDK 58).
-5. Dans l'app : « Add environment », puis scanner le QR code Chef affiché sur le Mac dans
-   Settings › Devices › Pair a device, ou « Enter by hand » avec l'adresse et le code court. Le
-   champ « Code or token » accepte aussi un `CHEF_DAEMON_TOKEN` (daemon en variables
-   d'environnement) ; minuscules, tiret absent et confusions `I`/`L`→`1`, `O`→`0` sont corrigés.
-6. Vérifier la confirmation (machine, adresse, réseau, scopes), puis « Pair this phone ».
+   `REACT_NATIVE_PACKAGER_HOSTNAME=<ip-netbird> bun run --cwd apps/mobile start`
+   (ajouter `EXPO_PUBLIC_CHEF_OVERLAY_DOMAINS=…` ici pour un NetBird auto-hébergé).
+4. Ouvrir le projet dans Expo Go (SDK 58) en scannant le QR code d'Expo avec l'appareil photo de
+   l'iPhone.
+5. Sur le Mac : Settings › Devices › « Pair a device », choisir les accès, puis laisser la
+   fenêtre du QR code ouverte. Le code vaut 5 minutes et sert une seule fois.
+6. Dans l'app : « Add environment ». Au premier scan, iOS demande l'accès à la caméra
+   (texte défini par le plugin `expo-camera` dans `app.json`). Scanner le QR code Chef, ou
+   « Enter by hand » avec l'adresse et le code court `XXXX-XXXX` affichés sous le QR code
+   (minuscules, tiret absent et confusions `I`/`L`→`1`, `O`→`0` sont corrigés). Le champ
+   « Code or token » accepte aussi un `CHEF_DAEMON_TOKEN`.
+7. Vérifier la confirmation (machine, adresse, réseau, scopes), corriger au besoin
+   « Shown there as », puis « Pair this phone ». Le téléphone apparaît dans Settings › Devices
+   sur le Mac.
 
-Caméra : au premier scan, iOS demande l'autorisation (texte défini par le plugin `expo-camera`
-dans `app.json`). Si elle a été refusée, l'écran propose « Open Settings » ; « Paste link » et
-« Enter by hand » restent disponibles. Sur le web, sans caméra, seul l'écran « No camera here »
-s'affiche à la place du viseur.
+En cas de problème :
+
+- « This code no longer works » : le code a expiré ou a déjà servi. En refaire un sur le Mac
+  (Settings › Devices › Pair a device) et rescanner.
+- « Can't reach … » : pas de réponse en 10 secondes. Vérifier que NetBird est connecté sur
+  l'iPhone et que « Listen on the network » est actif sur le Mac, sur cette adresse. Le code
+  reste valable jusqu'à son expiration : « Try again ».
+- « Access revoked » dans Environments : le Mac a révoqué ce téléphone (Settings › Devices ›
+  Revoke). « Pair again » refait l'appairage ; « Forget this environment » le retire.
+- Caméra refusée : l'écran propose « Open Settings » ; « Paste link » et « Enter by hand »
+  restent disponibles. Sur le web sans caméra, seul « No camera here » s'affiche.
 
 Les liens `chef://` ne s'ouvrent pas depuis Expo Go (schéma `exp://`) : il faut un dev build
 (`npx expo run:ios` / `run:android`) pour tester l'ouverture directe d'un lien.
