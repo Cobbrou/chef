@@ -24,6 +24,7 @@ const providerSections = [
   { harnessId: "codex", title: "Codex", always: true },
   { harnessId: "pi", title: "Pi", always: false },
   { harnessId: "omp", title: "OMP", always: false },
+  { harnessId: "opencode", title: "OpenCode", always: false },
   { harnessId: "opencode-acp", title: "OpenCode (ACP)", always: false },
 ] as const;
 
@@ -229,12 +230,9 @@ export function AgentAccountsSettings() {
                     const rowError = error?.target === account.id;
                     const busy = pending === account.id;
                     const open = expanded === account.id;
-                    const settings =
-                      account.harnessId === "claude"
-                        ? view.snapshot.agentAccountSettings.find(
-                            (item) => item.agentAccountId === account.id,
-                          )
-                        : undefined;
+                    const settings = view.snapshot.agentAccountSettings.find(
+                      (item) => item.agentAccountId === account.id,
+                    );
 
                     const subscriptionReady =
                       status?.authentication === "ready" && status.authKind === "subscription";
@@ -460,12 +458,14 @@ export function AgentAccountsSettings() {
                           )}
                           {settings && (
                             <>
-                              <AccountRuntimeSettings
-                                agentAccountId={account.id}
-                                settings={settings}
-                              />
+                              {account.harnessId === "claude" && (
+                                <AccountRuntimeSettings
+                                  agentAccountId={account.id}
+                                  settings={settings}
+                                />
+                              )}
                               <AccountDefaultSettings
-                                agentAccountId={account.id}
+                                account={account}
                                 harness={harnessName(account)}
                                 settings={settings}
                               />

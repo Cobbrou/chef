@@ -31,6 +31,11 @@ const agentManaged = [
   },
   { id: "omp", name: "OMP", help: "Uses OMP's own sign-in and model over ACP." },
   {
+    id: "opencode",
+    name: "OpenCode",
+    help: "Uses OpenCode's own sign-in and models through opencode serve.",
+  },
+  {
     id: "opencode-acp",
     name: "OpenCode (ACP)",
     help: "Uses OpenCode's own sign-in and model over ACP.",
