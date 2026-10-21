@@ -1,7 +1,9 @@
 import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
 import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
+import { IconCommits } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCommits";
 import { IconCupHot } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCupHot";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
+import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPencilSparkle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilSparkle";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import type { GenerationKind, Spending } from "@chef/domain";
@@ -68,6 +70,18 @@ const kinds: Record<
     icon: IconMagicWand,
     swatch: "bg-chart-2",
     describe: (count) => `${plural(count, "prompt")} polished`,
+  },
+  draft: {
+    label: "Draft assistant",
+    icon: IconNoteText,
+    swatch: "bg-chart-4",
+    describe: (count) => `${plural(count, "draft")} improved`,
+  },
+  "commit-message": {
+    label: "Commit messages",
+    icon: IconCommits,
+    swatch: "bg-chart-1",
+    describe: (count) => `${plural(count, "message")} written`,
   },
 };
 

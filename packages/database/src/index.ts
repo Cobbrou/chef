@@ -43,9 +43,13 @@ export type ActivityEvents = {
   cumulativeUsage: ReadonlyArray<RunUsageEvent>;
 };
 
+export const GenerationUsageKind = Schema.Literals(["rephrase", "draft", "commit-message"]);
+
+export type GenerationUsageKind = typeof GenerationUsageKind.Type;
+
 export type GenerationUsage = {
   threadUsage: ReadonlyArray<RunUsageEvent>;
-  rephrases: ReadonlyArray<{ createdAt: string; report: RunUsage }>;
+  standalone: ReadonlyArray<{ kind: GenerationUsageKind; createdAt: string; report: RunUsage }>;
 };
 
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
@@ -197,7 +201,7 @@ export interface Database {
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   approvalRules(repositoryId: string): Promise<ReadonlyArray<ApprovalRule>>;
   activityEvents(projectId: string | null, since: string): Promise<ActivityEvents>;
-  recordRephraseUsage(report: RunUsage): Promise<void>;
+  recordGenerationUsage(kind: GenerationUsageKind, report: RunUsage): Promise<void>;
   generationUsage(): Promise<GenerationUsage>;
   addApprovalRule(repositoryId: string, rule: ApprovalRule): Promise<void>;
   close(): Promise<void>;
@@ -612,8 +616,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           settings TEXT NOT NULL
         )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS rephrase_usage (
+            yield* sql`CREATE TABLE IF NOT EXISTS generation_usage (
           id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
           created_at TEXT NOT NULL,
           report TEXT NOT NULL
         )`;
@@ -676,6 +681,20 @@ export async function openDatabase(filename: string): Promise<Database> {
                 AND json_type(event, '$.context.mentions') IS NULL`;
 
               yield* sql`PRAGMA user_version = 4`;
+            }
+
+            if ((version?.user_version ?? 0) < 5) {
+              const [rephraseUsage] = yield* sql`SELECT name FROM sqlite_master
+                WHERE type = 'table' AND name = 'rephrase_usage'`;
+
+              if (rephraseUsage) {
+                yield* sql`INSERT INTO generation_usage (id, kind, created_at, report)
+                  SELECT id, 'rephrase', created_at, report FROM rephrase_usage`;
+
+                yield* sql`DROP TABLE rephrase_usage`;
+              }
+
+              yield* sql`PRAGMA user_version = 5`;
             }
 
             const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
@@ -2094,14 +2113,14 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    recordRephraseUsage: (report) =>
+    recordGenerationUsage: (kind, report) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const encoded = Schema.encodeSync(Schema.fromJsonString(RunUsage))(report);
 
-          yield* sql`INSERT INTO rephrase_usage (id, created_at, report)
-            VALUES (${randomUUID()}, ${new Date().toISOString()}, ${encoded})`;
+          yield* sql`INSERT INTO generation_usage (id, kind, created_at, report)
+            VALUES (${randomUUID()}, ${kind}, ${new Date().toISOString()}, ${encoded})`;
         }),
       ),
     generationUsage: () =>
@@ -2115,8 +2134,12 @@ export async function openDatabase(filename: string): Promise<Database> {
               WHERE json_extract(event, '$.type') = 'run-usage'
               ORDER BY thread_id, sequence`;
 
-              const rephrases = yield* sql<{ createdAt: string; report: string }>`SELECT
-                created_at AS createdAt, report FROM rephrase_usage ORDER BY created_at`;
+              const standalone = yield* sql<{
+                kind: string;
+                createdAt: string;
+                report: string;
+              }>`SELECT
+                kind, created_at AS createdAt, report FROM generation_usage ORDER BY created_at`;
 
               return {
                 threadUsage: usage.flatMap((row) => {
@@ -2126,12 +2149,16 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                   return event.type === "run-usage" ? [event] : [];
                 }),
-                // SAFETY: skip reports this build cannot read; they only feed estimates.
-                rephrases: rephrases.flatMap((row) =>
+                // SAFETY: skip rows this build cannot read; they only feed estimates.
+                standalone: standalone.flatMap((row) =>
                   Option.toArray(
-                    Schema.decodeUnknownOption(Schema.fromJsonString(RunUsage))(row.report).pipe(
-                      Option.map((report) => ({ createdAt: row.createdAt, report })),
-                    ),
+                    Option.all({
+                      kind: Schema.decodeUnknownOption(GenerationUsageKind)(row.kind),
+                      createdAt: Option.some(row.createdAt),
+                      report: Schema.decodeUnknownOption(Schema.fromJsonString(RunUsage))(
+                        row.report,
+                      ),
+                    }),
                   ),
                 ),
               };

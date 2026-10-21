@@ -4,11 +4,16 @@ import { describe, expect, test } from "bun:test";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { Effect, Option, Stream } from "effect";
+import { Effect, Exit, Fiber, Option, Schedule, Stream } from "effect";
 
 import { runAgent, type AgentApprovalDecision, type AgentRequest } from "../src/agents";
 import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
-import type { OpenSessionInput } from "../src/engines/Engine";
+import {
+  EngineTurnFailed,
+  type GenerateInput,
+  type GenerationProgress,
+  type OpenSessionInput,
+} from "../src/engines/Engine";
 import { attempt, runPromise } from "../src/errors";
 import { processTable } from "../src/processes";
 import {
@@ -347,4 +352,112 @@ describe("runAgent over the engine registry", () => {
       "This Chef build has no conversation adapter for codex.",
     );
   });
+});
+
+function generateInput(executable: string, cwd: string, scenario: ControlledScenario) {
+  const progress: GenerationProgress[] = [];
+  const input: GenerateInput = {
+    kind: "rephrase",
+    executable,
+    environment: process.env,
+    launchArguments: [],
+    workspace: { cwd, additionalDirectories: [] },
+    options: { model: null, effort: null, autoCompactWindow: null },
+    prompt: JSON.stringify(scenario),
+    schema: { type: "object" },
+    tools: ["Read"],
+    toolDenial: { message: "Only Read.", interrupt: true },
+    progress: (event) => Effect.sync(() => progress.push(event)),
+  };
+
+  return { input, progress };
+}
+
+describe("Claude Code one-shot generate", () => {
+  test("returns the structured output with the last usage and reports progress as it happens", () =>
+    withControlledExecutable(async (executable, directory) => {
+      const { input, progress } = generateInput(executable, directory, {
+        steps: [text("Ignored by one-shot generations.")],
+        result: { structured_output: { prompt: "Clean up the readme." }, total_cost_usd: 0.02 },
+      });
+
+      const result = await runPromise(claudeCodeDriver.generate(input));
+
+      expect(result.structuredOutput).toEqual({ prompt: "Clean up the readme." });
+      expect(result.usage?.costUsd).toBe(0.02);
+      expect(result.sessionId).toEqual(expect.any(String));
+      expect(progress).toEqual([
+        { type: "generation.started", sessionId: null },
+        { type: "usage.reported", report: result.usage!, sessionId: result.sessionId },
+      ]);
+    }));
+
+  for (const [toolName, decision] of [
+    ["Read", "allow"],
+    ["Bash", "deny"],
+  ] as const)
+    test(`${decision === "allow" ? "allows a listed tool" : "denies other tools"} (${toolName})`, () =>
+      withControlledExecutable(async (executable, directory) => {
+        const { input } = generateInput(executable, directory, {
+          decision,
+          steps: [permission("tool", toolName, {})],
+          result: { structured_output: { prompt: "Done." } },
+        });
+
+        const result = await runPromise(claudeCodeDriver.generate(input));
+
+        expect(result.structuredOutput).toEqual({ prompt: "Done." });
+      }));
+
+  test("a failing progress report stops the CLI and fails the generation with that error", () =>
+    withControlledExecutable(async (executable, directory) => {
+      const cli = await recordingPids(directory, executable);
+      const failure = new Error("Chef could not record usage.");
+      const { input } = generateInput(cli.wrapper, directory, {
+        steps: [text("Some text.")],
+      });
+
+      const outcome = await runPromise(
+        claudeCodeDriver
+          .generate({
+            ...input,
+            environment: { ...process.env, CHEF_TEST_PIDS: cli.pids },
+            progress: (event) =>
+              event.type === "usage.reported" ? Effect.fail(failure) : Effect.void,
+          })
+          .pipe(Effect.flip),
+      );
+
+      expect(outcome).toEqual(new EngineTurnFailed({ cause: failure }));
+      expect(await cli.running()).toEqual([]);
+    }));
+
+  test("interrupting the generation stops the CLI", () =>
+    withControlledExecutable(async (executable, directory) => {
+      const cli = await recordingPids(directory, executable);
+      const { input } = generateInput(cli.wrapper, directory, {
+        holdOpen: true,
+        steps: [text("Still thinking.")],
+      });
+
+      const exit = await runPromise(
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(
+            claudeCodeDriver.generate({
+              ...input,
+              environment: { ...process.env, CHEF_TEST_PIDS: cli.pids },
+            }),
+          );
+
+          yield* attempt(() => readFile(cli.pids, "utf8")).pipe(
+            Effect.retry(Schedule.spaced("10 millis")),
+          );
+
+          return yield* Fiber.interrupt(fiber).pipe(Effect.andThen(Fiber.await(fiber)));
+        }),
+      );
+
+      expect(Exit.hasInterrupts(exit)).toBe(true);
+      expect(await cli.running()).toEqual([]);
+    }));
 });

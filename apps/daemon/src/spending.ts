@@ -1,11 +1,17 @@
-import type { GenerationUsage } from "@chef/database";
-import type { GenerationKind, RunUsage, Spending } from "@chef/domain";
+import type { GenerationUsage, GenerationUsageKind } from "@chef/database";
+import { GenerationKind, type RunUsage, type Spending } from "@chef/domain";
 
 const kinds = {
   response: "reply",
   metadata: "title",
   delegation: "delegation",
 } as const satisfies Record<GenerationUsage["threadUsage"][number]["phase"], GenerationKind>;
+
+const standaloneKinds = {
+  rephrase: "rephrase",
+  draft: "draft",
+  "commit-message": "commit-message",
+} as const satisfies Record<GenerationUsageKind, GenerationKind>;
 
 const tokenFields = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 
@@ -70,14 +76,15 @@ export function spending(
     sessions.set(key, session);
   }
 
-  usage.rephrases.forEach((rephrase, index) => {
-    count("rephrase", String(index));
+  usage.standalone.forEach((generation, index) => {
+    const kind = standaloneKinds[generation.kind];
+    count(kind, String(index));
 
-    if (since === null || rephrase.createdAt < since) since = rephrase.createdAt;
-    const session: Session = { kind: "rephrase", threadId: null, costUsd: 0, models: new Map() };
+    if (since === null || generation.createdAt < since) since = generation.createdAt;
+    const session: Session = { kind, threadId: null, costUsd: 0, models: new Map() };
 
-    keepCumulativeMaximum(session, rephrase.report);
-    sessions.set(`rephrase:${index}`, session);
+    keepCumulativeMaximum(session, generation.report);
+    sessions.set(`standalone:${index}`, session);
   });
 
   const kindCosts = new Map<GenerationKind, number>();
@@ -113,7 +120,7 @@ export function spending(
   return {
     costUsd,
     since,
-    generations: (["reply", "title", "delegation", "rephrase"] as const).map((kind) => ({
+    generations: GenerationKind.literals.map((kind) => ({
       kind,
       costUsd: kindCosts.get(kind) ?? 0,
       count: generations.get(kind)?.size ?? 0,
