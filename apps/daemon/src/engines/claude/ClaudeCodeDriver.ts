@@ -1,4 +1,5 @@
 import type { EngineDriver } from "../Engine";
+import { generateWithClaude } from "./ClaudeGenerate";
 import { openClaudeSession } from "./ClaudeSession";
 
 export const claudeCodeDriver: EngineDriver = {
@@ -26,4 +27,5 @@ export const claudeCodeDriver: EngineDriver = {
     tools: { mcpInjection: true, structuredOutput: true, images: true, restrictTools: true },
   },
   openSession: openClaudeSession,
+  generate: generateWithClaude,
 };

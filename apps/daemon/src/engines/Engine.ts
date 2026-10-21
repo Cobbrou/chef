@@ -133,6 +133,39 @@ export interface EngineSession {
   readonly resumeToken: Effect.Effect<Option.Option<ResumeToken>>;
 }
 
+export type GenerateKind = "title" | "rephrase" | "draft" | "commit-message";
+
+export type GenerationProgress = Extract<
+  EngineEvent,
+  { readonly type: "generation.started" | "usage.reported" }
+>;
+
+export interface GenerateInput {
+  readonly kind: GenerateKind;
+  readonly executable: string;
+  readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly launchArguments: readonly string[];
+  readonly workspace: { readonly cwd: string; readonly additionalDirectories: string[] };
+  readonly options: {
+    readonly model: AgentRequest["model"];
+    readonly effort: AgentRequest["effort"];
+    readonly autoCompactWindow: number | null;
+  };
+  readonly prompt: string;
+  readonly images?: ReadonlyArray<AgentImage>;
+  readonly systemPrompt?: string;
+  readonly schema: NonNullable<AgentRequest["schema"]>;
+  readonly tools: readonly string[];
+  readonly toolDenial: { readonly message: string; readonly interrupt?: boolean };
+  readonly progress: (event: GenerationProgress) => Effect.Effect<void, unknown>;
+}
+
+export interface GenerateResult {
+  readonly structuredOutput: unknown;
+  readonly usage: RunUsage | null;
+  readonly sessionId: string | null;
+}
+
 export interface EngineDriver {
   readonly kind: EngineKind;
   readonly displayName: string;
@@ -140,4 +173,5 @@ export interface EngineDriver {
   readonly openSession: (
     input: OpenSessionInput,
   ) => Effect.Effect<EngineSession, EngineError, Scope.Scope>;
+  readonly generate: (input: GenerateInput) => Effect.Effect<GenerateResult, EngineError>;
 }
