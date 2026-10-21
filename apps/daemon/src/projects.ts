@@ -384,6 +384,7 @@ export function withRepositories(
       const prepared = results.flatMap((result) =>
         Result.isSuccess(result) ? [result.success] : [],
       );
+
       const releaseAll = Effect.forEach(prepared, (item) => item.release, { discard: true }).pipe(
         Effect.andThen(
           createdDirectory === undefined
