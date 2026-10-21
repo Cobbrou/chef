@@ -7,6 +7,7 @@ import { worktreeFolderName, type Repository, type ThreadWorkspace } from "@chef
 import { Effect, Result, Option } from "effect";
 
 import { attempt, noneOnErrorCode, runPromise } from "./errors";
+import { withoutGitEnvironment } from "./processes";
 import { RepositoryError } from "./projects";
 
 function git(directory: string, args: string[], signal?: AbortSignal): Promise<string> {
@@ -14,11 +15,7 @@ function git(directory: string, args: string[], signal?: AbortSignal): Promise<s
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const child = spawn("git", ["-C", directory, ...args], {
     env: {
-      ...Object.fromEntries(
-        Object.entries(process.env).filter(
-          ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
-        ),
-      ),
+      ...withoutGitEnvironment(process.env),
       GIT_TERMINAL_PROMPT: "0",
     },
     stdio: ["ignore", "pipe", "ignore"],

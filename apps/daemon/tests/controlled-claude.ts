@@ -5,8 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
 
-import type { AgentResult } from "../src/agents";
-import { runClaude } from "../src/claude";
+import { runAgent, type AgentRequest, type AgentResult } from "../src/agents";
 import { attempt, runPromise } from "../src/errors";
 
 export type WireInput =
@@ -49,6 +48,7 @@ type WireEvent =
 
 export type WireMessage =
   | { type: "stream_event"; parent_tool_use_id: string | null; event: WireEvent }
+  | { type: "system"; subtype: string; [key: string]: WireInput }
   | { type: "assistant"; parent_tool_use_id: string | null; message: AssistantPayload }
   | {
       type: "user";
@@ -84,15 +84,17 @@ export type WireMessage =
 
 export interface ControlledScenario {
   steps: WireMessage[];
+  later?: WireMessage[];
   holdOpen?: boolean;
   decision?: "allow" | "deny";
   concurrent?: boolean;
   result?: { readonly [key: string]: WireInput };
 }
 
-type Request = Parameters<typeof runClaude>[0];
-
-type Callbacks = Pick<Request, "onToolActivity" | "onText" | "onSession" | "onApproval" | "signal">;
+type Callbacks = Pick<
+  AgentRequest,
+  "onToolActivity" | "onText" | "onSession" | "onApproval" | "onUsage" | "signal"
+>;
 
 export function withControlledExecutable<T>(
   use: (executable: string, directory: string) => Promise<T>,
@@ -135,7 +137,7 @@ export function withControlledClaude<T>(
     return runPromise(
       attempt(() =>
         use((scenario, callbacks = {}) =>
-          runClaude({
+          runAgent({
             harnessId: "claude",
             executable,
             environment: process.env,

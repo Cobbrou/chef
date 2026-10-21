@@ -30,7 +30,7 @@ const WireStep = Schema.Union([
   }),
   Schema.StructWithRest(
     Schema.Struct({
-      type: Schema.Literals(["stream_event", "assistant", "user", "tool_progress"]),
+      type: Schema.Literals(["stream_event", "assistant", "user", "tool_progress", "system"]),
     }),
     [JsonObject],
   ),
@@ -42,6 +42,7 @@ const Scenario = Schema.Struct({
   decision: Schema.optional(Schema.Literals(["allow", "deny"])),
   concurrent: Schema.optional(Schema.Boolean),
   result: Schema.optional(JsonObject),
+  later: Schema.optional(Schema.Array(WireStep)),
 });
 
 const Prompt = Schema.Struct({ prompt: Schema.String });
@@ -151,27 +152,38 @@ async function run(message) {
     prompt.split(/\n\n(?:User prompt|Delegated task):\n/).at(-1),
   );
 
-  const answers = [];
   const expectDecision = (response) => {
     if (response.subtype !== "success" || response.response?.behavior !== scenario.decision)
       throw new Error("The official SDK returned an unexpected permission decision.");
   };
 
-  for (const step of scenario.steps) {
-    if (step.type === "control_request") {
-      const answer = new Promise((resolve) => pending.set(step.request_id, resolve));
+  const play = async (steps) => {
+    const answers = [];
 
-      output(step);
+    for (const step of steps) {
+      if (step.type === "control_request") {
+        const answer = new Promise((resolve) => pending.set(step.request_id, resolve));
 
-      if (step.request.subtype !== "can_use_tool") await answer;
-      else if (scenario.concurrent) answers.push(answer);
-      else expectDecision(await answer);
-    } else output(step);
+        output(step);
+
+        if (step.request.subtype !== "can_use_tool") await answer;
+        else if (scenario.concurrent) answers.push(answer);
+        else expectDecision(await answer);
+      } else output(step);
+    }
+
+    for (const response of await Promise.all(answers)) expectDecision(response);
+  };
+
+  await play(scenario.steps);
+
+  if (scenario.holdOpen) return;
+  complete(undefined, scenario.result);
+
+  if (scenario.later) {
+    await play(scenario.later);
+    complete();
   }
-
-  for (const response of await Promise.all(answers)) expectDecision(response);
-
-  if (!scenario.holdOpen) complete(undefined, scenario.result);
 }
 
 const input = readline.createInterface({ input: process.stdin });

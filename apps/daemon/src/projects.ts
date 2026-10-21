@@ -7,6 +7,7 @@ import type { RepositorySource, RequestField } from "@chef/protocol";
 import { Result, Effect, Match, Option } from "effect";
 
 import { attempt, isSystemError, noneOnErrorCode, runPromise } from "./errors";
+import { withoutGitEnvironment } from "./processes";
 import { execute, giteaCloneCommand, repositoryFromForge } from "./tools";
 
 export class RepositoryError extends Error {
@@ -21,11 +22,7 @@ export class RepositoryError extends Error {
 
 function gitEnvironment(): NodeJS.ProcessEnv {
   return {
-    ...Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
-      ),
-    ),
+    ...withoutGitEnvironment(process.env),
     GIT_TERMINAL_PROMPT: "0",
     GH_PROMPT_DISABLED: "1",
     GCM_INTERACTIVE: "never",

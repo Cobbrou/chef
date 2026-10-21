@@ -12,6 +12,7 @@ import type {
 import { Effect, Result } from "effect";
 
 import { attempt, hasErrorCode, runPromise } from "./errors";
+import { withoutGitEnvironment } from "./processes";
 import { RepositoryError } from "./projects";
 import { execute } from "./tools";
 
@@ -35,11 +36,7 @@ export async function git(
       signal,
       killSignal: "SIGKILL",
       env: {
-        ...Object.fromEntries(
-          Object.entries(process.env).filter(
-            ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
-          ),
-        ),
+        ...withoutGitEnvironment(process.env),
         GIT_OPTIONAL_LOCKS: "0",
         GIT_TERMINAL_PROMPT: "0",
         GCM_INTERACTIVE: "never",
