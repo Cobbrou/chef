@@ -22,6 +22,16 @@ const harnessNames: Readonly<Record<HarnessId, string>> = {
   "opencode-acp": "OpenCode (ACP)",
 };
 
+const harnessBinaries: Readonly<Record<HarnessId, string>> = {
+  claude: "claude",
+  codex: "codex",
+  opencode: "opencode",
+  amp: "amp",
+  pi: "pi",
+  omp: "omp",
+  "opencode-acp": "opencode",
+};
+
 export interface DetectedEngine {
   id: HarnessId;
   name: string;
@@ -156,6 +166,11 @@ export function harnessName(id: HarnessId): string {
   return Object.hasOwn(harnessNames, id) ? harnessNames[id] : id;
 }
 
+export function harnessBinary(id: HarnessId): string {
+  // SAFETY: only own keys; an inherited key like `constructor` must not resolve to a binary.
+  return Object.hasOwn(harnessBinaries, id) ? harnessBinaries[id] : id;
+}
+
 export function detectExecutable({
   id,
   name,
@@ -181,7 +196,7 @@ export function detectExecutable({
       let executable: string | null = null;
       let version: string | null = null;
 
-      for (const path of binaryCandidates(binaryPath ?? id, directories)) {
+      for (const path of binaryCandidates(binaryPath ?? harnessBinary(id), directories)) {
         const installation = yield* attempt(async () => {
           const candidate = await realpath(path);
 

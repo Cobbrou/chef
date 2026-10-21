@@ -14,6 +14,7 @@ import {
 import type { ForgePage, ForgeQuery } from "@chef/protocol";
 import { Effect, Option, Schema } from "effect";
 
+import { harnessBinary } from "./engines/EngineDetect";
 import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
 
 export const execute = promisify(execFile);
@@ -42,9 +43,11 @@ function latestRelease(name: string): Effect.Effect<string | null> {
 }
 
 export function updateHarness(id: HarnessId): Promise<ReadonlyArray<LocalTool>> {
+  const binary = harnessBinary(id);
+
   return runPromise(
     attempt(() =>
-      execute(id, [id === "opencode" ? "upgrade" : "update"], {
+      execute(binary, [binary === "opencode" ? "upgrade" : "update"], {
         timeout: 170_000,
         maxBuffer: 1024 * 1024,
         encoding: "utf8",
