@@ -11,6 +11,7 @@ import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
 import { ConversationManager } from "../../src/conversations";
+import { deltaCoalescing } from "../../src/conversations/EventProjector";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
 import {
@@ -36,6 +37,22 @@ type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 type RunStatus = Extract<ConversationEvent, { type: "run-status" }>;
 
 const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
+
+const killedCli = "Claude Code process terminated by signal SIGKILL";
+
+// SAFETY: cancelling kills the CLI, then closes the SDK query; whichever the SDK notices first decides the message, so the golden records one of the two and any other message still fails.
+const stoppedCli: ReadonlySet<string> = new Set([
+  killedCli,
+  "Claude Code ended without completing this turn. Check authentication and try again.",
+]);
+
+const canonicalStop = (event: ConversationEvent): ConversationEvent =>
+  event.type === "run-status" &&
+  event.status === "cancelled" &&
+  event.message !== null &&
+  stoppedCli.has(event.message)
+    ? { ...event, message: killedCli }
+    : event;
 
 function canUseTool(
   callId: string,
@@ -97,6 +114,8 @@ class Conversations {
         snapshotChanged: async () => undefined,
         reportError: (cause) => this.failures.push(cause),
       },
+      // SAFETY: the production size with a window that never elapses here, so wire timing cannot split a coalesced delta; TestClock tests cover the window.
+      { window: "1 hour", size: deltaCoalescing.size },
     );
   }
 
@@ -551,7 +570,7 @@ await runPromise(
                       planMode: thread?.planMode,
                     },
                     session: await database.conversationSession(threadId),
-                    events,
+                    events: events.map(canonicalStop),
                   },
                   directory,
                 );

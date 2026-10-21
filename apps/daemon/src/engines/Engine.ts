@@ -72,9 +72,10 @@ export type EngineEvent =
       readonly requestId: EngineRequestId;
       readonly request: AgentApprovalRequest;
     }
+  | { readonly type: "generation.started"; readonly sessionId: string | null }
   | {
       readonly type: "usage.reported";
-      readonly report: RunUsage | null;
+      readonly report: RunUsage;
       readonly sessionId: string | null;
     }
   | { readonly type: "turn.completed"; readonly structuredOutput: unknown };

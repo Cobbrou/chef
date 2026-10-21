@@ -116,21 +116,12 @@
         "createdAt": "<timestamp>",
         "type": "message-delta",
         "messageId": "<id-6>",
-        "text": "Checking "
+        "text": "Checking the pantry."
       },
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 12,
-        "createdAt": "<timestamp>",
-        "type": "message-delta",
-        "messageId": "<id-6>",
-        "text": "the pantry."
-      },
-      {
-        "threadId": "<id-1>",
-        "runId": "<id-3>",
-        "sequence": 13,
         "createdAt": "<timestamp>",
         "type": "tool-activity",
         "callId": "tool-bash",
@@ -141,7 +132,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 14,
+        "sequence": 13,
         "createdAt": "<timestamp>",
         "type": "tool-activity",
         "callId": "tool-bash",
@@ -154,7 +145,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 15,
+        "sequence": 14,
         "createdAt": "<timestamp>",
         "type": "tool-activity",
         "callId": "tool-read",
@@ -165,7 +156,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 16,
+        "sequence": 15,
         "createdAt": "<timestamp>",
         "type": "tool-activity",
         "callId": "tool-read",
@@ -178,7 +169,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 17,
+        "sequence": 16,
         "createdAt": "<timestamp>",
         "type": "tool-activity",
         "callId": "tool-bash",
@@ -191,7 +182,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 18,
+        "sequence": 17,
         "createdAt": "<timestamp>",
         "type": "tool-activity",
         "callId": "tool-read",
@@ -204,7 +195,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 19,
+        "sequence": 18,
         "createdAt": "<timestamp>",
         "type": "tool-activity",
         "callId": "tool-grep",
@@ -215,7 +206,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 20,
+        "sequence": 19,
         "createdAt": "<timestamp>",
         "type": "tool-activity",
         "callId": "tool-grep",
@@ -226,7 +217,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 21,
+        "sequence": 20,
         "createdAt": "<timestamp>",
         "type": "thinking-delta",
         "text": "Unstreamed reasoning."
@@ -234,7 +225,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 22,
+        "sequence": 21,
         "createdAt": "<timestamp>",
         "type": "message-delta",
         "messageId": "<id-6>",
@@ -243,7 +234,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 23,
+        "sequence": 22,
         "createdAt": "<timestamp>",
         "type": "run-usage",
         "phase": "response",
@@ -268,7 +259,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 24,
+        "sequence": 23,
         "createdAt": "<timestamp>",
         "type": "message-end",
         "messageId": "<id-6>"
@@ -276,7 +267,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-3>",
-        "sequence": 25,
+        "sequence": 24,
         "createdAt": "<timestamp>",
         "type": "run-status",
         "status": "completed",
@@ -285,7 +276,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 26,
+        "sequence": 25,
         "createdAt": "<timestamp>",
         "type": "message-start",
         "messageId": "<id-8>",
@@ -294,7 +285,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 27,
+        "sequence": 26,
         "createdAt": "<timestamp>",
         "type": "message-delta",
         "messageId": "<id-8>",
@@ -303,7 +294,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 28,
+        "sequence": 27,
         "createdAt": "<timestamp>",
         "type": "message-end",
         "messageId": "<id-8>"
@@ -311,7 +302,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 29,
+        "sequence": 28,
         "createdAt": "<timestamp>",
         "type": "run-status",
         "status": "preparing",
@@ -320,7 +311,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 30,
+        "sequence": 29,
         "createdAt": "<timestamp>",
         "type": "run-status",
         "status": "running",
@@ -329,7 +320,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 31,
+        "sequence": 30,
         "createdAt": "<timestamp>",
         "type": "run-usage",
         "phase": "response",
@@ -339,7 +330,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 32,
+        "sequence": 31,
         "createdAt": "<timestamp>",
         "type": "message-start",
         "messageId": "<id-9>",
@@ -348,7 +339,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 33,
+        "sequence": 32,
         "createdAt": "<timestamp>",
         "type": "message-delta",
         "messageId": "<id-9>",
@@ -357,7 +348,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 34,
+        "sequence": 33,
         "createdAt": "<timestamp>",
         "type": "run-usage",
         "phase": "response",
@@ -373,7 +364,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 35,
+        "sequence": 34,
         "createdAt": "<timestamp>",
         "type": "message-end",
         "messageId": "<id-9>"
@@ -381,7 +372,7 @@
       {
         "threadId": "<id-1>",
         "runId": "<id-7>",
-        "sequence": 36,
+        "sequence": 35,
         "createdAt": "<timestamp>",
         "type": "run-status",
         "status": "completed",

@@ -107,7 +107,13 @@ const openSession = (input: OpenSessionInput): Effect.Effect<EngineSession, neve
             onThinking: (text) => runPromise(deliver({ type: "reasoning.delta", text })),
             onToolActivity: (activity) => runPromise(deliver({ type: "tool.updated", activity })),
             onUsage: (report, sessionId) =>
-              runPromise(deliver({ type: "usage.reported", report, sessionId })),
+              runPromise(
+                deliver(
+                  report === null
+                    ? { type: "generation.started", sessionId }
+                    : { type: "usage.reported", report, sessionId },
+                ),
+              ),
             onApproval: (request) => runPromise(ask(request)),
           }),
         ).pipe(
