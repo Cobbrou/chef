@@ -159,7 +159,7 @@ describe("Claude Code engine driver", () => {
       expect(token).toEqual({ engine: "claude-code", value: token.value, cwd: directory });
       expect(events).toEqual([
         { type: "turn.started" },
-        { type: "usage.reported", report: null, sessionId: null },
+        { type: "generation.started", sessionId: null },
         { type: "session.ready", resumeToken: token },
         { type: "reasoning.delta", text: "Plan the shelves." },
         { type: "message.delta", text: "Shelving." },

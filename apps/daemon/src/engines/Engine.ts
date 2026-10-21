@@ -72,9 +72,11 @@ export type EngineEvent =
       readonly requestId: EngineRequestId;
       readonly request: AgentApprovalRequest;
     }
+  /** The engine starts generating; `sessionId` is the native session it resumes, if any. */
+  | { readonly type: "generation.started"; readonly sessionId: string | null }
   | {
       readonly type: "usage.reported";
-      readonly report: RunUsage | null;
+      readonly report: RunUsage;
       readonly sessionId: string | null;
     }
   | { readonly type: "turn.completed"; readonly structuredOutput: unknown };
