@@ -1,6 +1,7 @@
 import type { HarnessId } from "@chef/domain";
 import { Effect } from "effect";
 
+import { ompDriver, opencodeAcpDriver } from "./acp/AcpDriver";
 import { claudeCodeDriver } from "./claude/ClaudeCodeDriver";
 import { EngineUnavailable, type EngineDriver, type EngineKind } from "./Engine";
 
@@ -16,6 +17,8 @@ const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
 
 const drivers: Readonly<Record<EngineKind, EngineDriver>> = {
   "claude-code": claudeCodeDriver,
+  omp: ompDriver,
+  "opencode-acp": opencodeAcpDriver,
 };
 
 const driverOf = (harnessId: HarnessId): EngineDriver | null => {
@@ -26,6 +29,7 @@ const driverOf = (harnessId: HarnessId): EngineDriver | null => {
 };
 
 export const EngineRegistry = {
+  driver: (kind: EngineKind): EngineDriver => drivers[kind],
   get: (harnessId: HarnessId): Effect.Effect<EngineDriver, EngineUnavailable> => {
     const driver = driverOf(harnessId);
 
