@@ -46,7 +46,7 @@ if (values.offer) {
     }
 
     console.log(reply.link);
-    console.error(`One-time link, valid until ${reply.offer.expiresAt}.`);
+    console.error(`One-time link, valid until ${reply.offer.expiresAt}. Code: ${reply.shortCode}`);
   });
 
   socket.on("error", (error) => {
