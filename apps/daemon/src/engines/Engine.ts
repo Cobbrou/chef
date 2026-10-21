@@ -224,4 +224,6 @@ export interface EngineDriver {
   ) => Effect.Effect<EngineSession, EngineError, Scope.Scope>;
   readonly generate: (input: GenerateInput) => Effect.Effect<GenerateResult, EngineError>;
   readonly accounts: EngineAccounts;
+  // SAFETY: optional because only engines that keep processes beyond a Run (shared servers) need it; the daemon runs it on shutdown so those processes don't keep it alive.
+  readonly stop?: Effect.Effect<void>;
 }

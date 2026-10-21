@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
+import { delimiter } from "node:path";
 import { promisify } from "node:util";
 
 import {
@@ -8,31 +9,63 @@ import {
   type ForgeProvider,
   type ForgeSignIn,
   type ForgeStatus,
+  harnessTool,
   type HarnessId,
   type LocalTool,
 } from "@chef/domain";
 import type { ForgePage, ForgeQuery } from "@chef/protocol";
 import { Effect, Option, Schema } from "effect";
 
-import { harnessBinary } from "./engines/EngineDetect";
+import { installationDirectories } from "./engines/EngineDetect";
 import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
 
 export const execute = promisify(execFile);
 
 export class ToolError extends Error {}
 
-const harnessPackages: Partial<Record<LocalTool["id"], string>> = {
-  codex: "@openai/codex",
-  claude: "@anthropic-ai/claude-code",
-  opencode: "opencode-ai",
-  amp: "@sourcegraph/amp",
+// SAFETY: each entry is the CLI's own updater and the npm package that updater installs, so "update available" means the button will really install something. Pi's updater installs `@earendil-works/pi-coding-agent` (pi.dev reports the same package), OMP's updater installs the `latest` dist-tag of `@oh-my-pi/pi-coding-agent`, and `opencode upgrade` stays on the `opencode-ai` 1.x line unless `--major` is passed.
+const harnessReleases: Partial<
+  Record<LocalTool["id"], { readonly packageName: string; readonly update: readonly string[] }>
+> = {
+  codex: { packageName: "@openai/codex", update: ["update"] },
+  claude: { packageName: "@anthropic-ai/claude-code", update: ["update"] },
+  opencode: { packageName: "opencode-ai", update: ["upgrade"] },
+  amp: { packageName: "@sourcegraph/amp", update: ["update"] },
+  pi: {
+    packageName: "@earendil-works/pi-coding-agent",
+    update: ["update", "--self", "--no-approve"],
+  },
+  omp: { packageName: "@oh-my-pi/pi-coding-agent", update: ["update"] },
 };
+
+export interface ToolProbe {
+  readonly environment?: Readonly<Record<string, string | undefined>>;
+  readonly fetch?: (url: URL, init: RequestInit) => Promise<Response>;
+}
+
+function toolEnvironment(environment: Readonly<Record<string, string | undefined>>) {
+  return {
+    ...environment,
+    PATH: installationDirectories(environment.PATH).join(delimiter),
+    NO_COLOR: "1",
+  };
+}
+
+function npmRegistry(environment: Readonly<Record<string, string | undefined>>): string {
+  const configured = environment.NPM_CONFIG_REGISTRY ?? environment.npm_config_registry;
+
+  return (configured?.trim() || "https://registry.npmjs.org/").replace(/\/?$/, "/");
+}
 
 const NpmRelease = Schema.Struct({ version: Schema.String });
 
-function latestRelease(name: string): Effect.Effect<string | null> {
+function latestRelease(
+  name: string,
+  environment: Readonly<Record<string, string | undefined>>,
+  request: NonNullable<ToolProbe["fetch"]>,
+): Effect.Effect<string | null> {
   return attempt(async () => {
-    const response = await fetch(`https://registry.npmjs.org/${name}/latest`, {
+    const response = await request(new URL(`${name}/latest`, npmRegistry(environment)), {
       signal: AbortSignal.timeout(5000),
       headers: { accept: "application/json" },
     });
@@ -42,16 +75,23 @@ function latestRelease(name: string): Effect.Effect<string | null> {
   }).pipe(Effect.orElseSucceed(() => null));
 }
 
-export function updateHarness(id: HarnessId): Promise<ReadonlyArray<LocalTool>> {
-  const binary = harnessBinary(id);
+export function updateHarness(
+  harness: HarnessId,
+  probe: ToolProbe = {},
+): Promise<ReadonlyArray<LocalTool>> {
+  const id = harnessTool(harness);
+  const release = harnessReleases[id];
+
+  if (!release) return Promise.reject(new ToolError(`Chef can't update ${id}.`));
 
   return runPromise(
     attempt(() =>
-      execute(binary, [binary === "opencode" ? "upgrade" : "update"], {
+      execute(id, [...release.update], {
+        cwd: tmpdir(),
         timeout: 170_000,
         maxBuffer: 1024 * 1024,
         encoding: "utf8",
-        env: { ...process.env, NO_COLOR: "1", CI: "1" },
+        env: { ...toolEnvironment(probe.environment ?? process.env), CI: "1" },
       }),
     ).pipe(
       Effect.mapError((cause) => {
@@ -65,12 +105,14 @@ export function updateHarness(id: HarnessId): Promise<ReadonlyArray<LocalTool>> 
 
         return new ToolError(`Couldn't update ${id}.${reason ? ` ${reason}` : ""}`);
       }),
-      Effect.flatMap(() => attempt(() => listTools())),
+      Effect.flatMap(() => attempt(() => listTools(probe))),
     ),
   );
 }
 
-export function listTools(): Promise<ReadonlyArray<LocalTool>> {
+export function listTools(probe: ToolProbe = {}): Promise<ReadonlyArray<LocalTool>> {
+  const environment = probe.environment ?? process.env;
+  const request = probe.fetch ?? fetch;
   const tools = [
     { id: "git", category: "git" },
     { id: "gh", category: "forge" },
@@ -81,6 +123,8 @@ export function listTools(): Promise<ReadonlyArray<LocalTool>> {
     { id: "claude", category: "harness" },
     { id: "opencode", category: "harness" },
     { id: "amp", category: "harness" },
+    { id: "pi", category: "harness" },
+    { id: "omp", category: "harness" },
   ] as const;
 
   return runPromise(
@@ -89,10 +133,11 @@ export function listTools(): Promise<ReadonlyArray<LocalTool>> {
       (tool) =>
         attempt(() =>
           execute(tool.id, tool.id === "fj" ? ["version"] : ["--version"], {
+            cwd: tmpdir(),
             timeout: 5000,
             maxBuffer: 64 * 1024,
             encoding: "utf8",
-            env: { ...process.env, NO_COLOR: "1" },
+            env: toolEnvironment(environment),
           }),
         ).pipe(
           Effect.match({
@@ -113,10 +158,10 @@ export function listTools(): Promise<ReadonlyArray<LocalTool>> {
             }),
           }),
           Effect.flatMap((probed) => {
-            const npm = harnessPackages[probed.id];
+            const release = harnessReleases[probed.id];
 
-            return npm && probed.status === "installed"
-              ? latestRelease(npm).pipe(
+            return release && probed.status === "installed"
+              ? latestRelease(release.packageName, environment, request).pipe(
                   Effect.map((latestVersion) => ({ ...probed, latestVersion })),
                 )
               : Effect.succeed(probed);

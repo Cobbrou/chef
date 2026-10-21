@@ -50,6 +50,9 @@ export const EngineRegistry = {
   },
 
   find: driverOf,
+  stopAll: Effect.forEach(Object.values(drivers), (driver) => driver.stop ?? Effect.void, {
+    discard: true,
+  }),
 
   displayName: (harnessId: HarnessId): string =>
     driverOf(harnessId)?.displayName ?? harnessName(harnessId),

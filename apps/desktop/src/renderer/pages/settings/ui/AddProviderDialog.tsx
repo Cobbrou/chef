@@ -1,5 +1,3 @@
-import { IconClaudeai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClaudeai";
-import { IconOpenaiCodex } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenaiCodex";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -21,6 +19,7 @@ import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
+import { HarnessIcon } from "../../../shared/ui/harness-icon";
 import { ProviderSignIn } from "./ProviderSignIn";
 
 // SAFETY: these engines run on their own native sign-in and model, so Chef adds one account each and never signs in for them.
@@ -31,6 +30,11 @@ const agentManaged = [
     help: "Uses Pi's own providers. Configure them by running pi, then /login.",
   },
   { id: "omp", name: "OMP", help: "Uses OMP's own sign-in and model over ACP." },
+  {
+    id: "opencode",
+    name: "OpenCode",
+    help: "Uses OpenCode's own sign-in and models through opencode serve.",
+  },
   {
     id: "opencode-acp",
     name: "OpenCode (ACP)",
@@ -186,7 +190,7 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
                 aria-describedby={`${id}-claude-help`}
               />
               <Label htmlFor={`${id}-claude`} className="flex-1">
-                <IconClaudeai aria-hidden="true" />
+                <HarnessIcon harnessId="claude" aria-hidden="true" />
                 <span>
                   <span id={`${id}-claude-name`} className="block">
                     Claude Code
@@ -215,6 +219,7 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
                     aria-describedby={`${id}-${engine.id}-help`}
                   />
                   <Label htmlFor={`${id}-${engine.id}`} className="flex-1">
+                    <HarnessIcon harnessId={engine.id} aria-hidden="true" />
                     <span>
                       <span id={`${id}-${engine.id}-name`} className="block">
                         {engine.name}
@@ -239,7 +244,7 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
                 aria-describedby={`${id}-codex-help`}
               />
               <Label htmlFor={`${id}-codex`} className="flex-1">
-                <IconOpenaiCodex aria-hidden="true" />
+                <HarnessIcon harnessId="codex" aria-hidden="true" />
                 <span>
                   <span id={`${id}-codex-name`} className="block">
                     Codex
