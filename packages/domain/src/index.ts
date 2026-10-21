@@ -96,6 +96,48 @@ export const AgentAccount = Schema.Struct({
 
 export type AgentAccount = typeof AgentAccount.Type;
 
+export const EngineCapabilities = Schema.Struct({
+  session: Schema.Struct({
+    resume: Schema.Boolean,
+    resumeRequiresCwd: Schema.Boolean,
+    fork: Schema.Boolean,
+    list: Schema.Boolean,
+    process: Schema.Literals(["per-turn", "per-session", "shared-server"]),
+  }),
+  turns: Schema.Struct({ interrupt: Schema.Boolean, steer: Schema.Boolean, queue: Schema.Boolean }),
+  streaming: Schema.Struct({
+    text: Schema.Boolean,
+    reasoning: Schema.Boolean,
+    toolInput: Schema.Boolean,
+  }),
+  approvals: Schema.Struct({
+    enforcement: Schema.Literals(["native", "none"]),
+    command: Schema.Boolean,
+    fileEdit: Schema.Boolean,
+    questions: Schema.Boolean,
+    planMode: Schema.Boolean,
+  }),
+  options: Schema.Struct({
+    modelSelection: Schema.Boolean,
+    effort: Schema.Boolean,
+    fastMode: Schema.Boolean,
+    autoCompactWindow: Schema.Boolean,
+  }),
+  usage: Schema.Struct({
+    tokens: Schema.Boolean,
+    cost: Schema.Literals(["engine", "none"]),
+    quotaWindows: Schema.Boolean,
+  }),
+  tools: Schema.Struct({
+    mcpInjection: Schema.Boolean,
+    structuredOutput: Schema.Boolean,
+    images: Schema.Boolean,
+    restrictTools: Schema.Boolean,
+  }),
+});
+
+export type EngineCapabilities = typeof EngineCapabilities.Type;
+
 export const ModelId = Schema.String.check(Schema.isPattern(/^\S+$/), Schema.isMaxLength(256));
 
 export type ModelId = typeof ModelId.Type;

@@ -1,4 +1,9 @@
-import { query, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import {
+  query,
+  type ModelInfo,
+  type Query,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { AgentModel, EffortLevel, type AgentAccountUsage } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
@@ -115,38 +120,44 @@ export async function readClaudeModels(
 ): Promise<{ models: AgentModel[]; defaultModel: string | null } | null> {
   signal.throwIfAborted();
 
-  return probeClaude(executable, environment, cwd, signal, null, async (native) => {
-    const reported = await native.supportedModels();
-    const models: AgentModel[] = [];
+  return probeClaude(executable, environment, cwd, signal, null, async (native) =>
+    claudeModels(await native.supportedModels()),
+  );
+}
 
-    for (const model of reported) {
-      if (model.value === "default") continue;
+export function claudeModels(reported: ReadonlyArray<ModelInfo>): {
+  models: AgentModel[];
+  defaultModel: string | null;
+} {
+  const models: AgentModel[] = [];
 
-      const decoded = decodeAgentModel({
-        id: model.value,
-        name: model.displayName,
-        description: model.description,
-        fastMode: model.supportsFastMode ?? false,
-        reasoning: Boolean(model.supportsEffort || model.supportsAdaptiveThinking),
-        effortLevels: (model.supportedEffortLevels ?? []).filter(isEffortLevel),
-      });
+  for (const model of reported) {
+    if (model.value === "default") continue;
 
-      if (Option.isSome(decoded) && !models.some((item) => item.id === decoded.value.id))
-        models.push(decoded.value);
-    }
+    const decoded = decodeAgentModel({
+      id: model.value,
+      name: model.displayName,
+      description: model.description,
+      fastMode: model.supportsFastMode ?? false,
+      reasoning: Boolean(model.supportsEffort || model.supportsAdaptiveThinking),
+      effortLevels: (model.supportedEffortLevels ?? []).filter(isEffortLevel),
+    });
 
-    const harnessDefault = reported.find((model) => model.value === "default")?.resolvedModel;
-    const defaultModel = harnessDefault
-      ? reported.find(
-          (model) =>
-            model.value !== "default" &&
-            (model.resolvedModel ?? model.value) === harnessDefault &&
-            models.some((item) => item.id === model.value),
-        )?.value
-      : undefined;
+    if (Option.isSome(decoded) && !models.some((item) => item.id === decoded.value.id))
+      models.push(decoded.value);
+  }
 
-    return { models, defaultModel: defaultModel ?? null };
-  });
+  const harnessDefault = reported.find((model) => model.value === "default")?.resolvedModel;
+  const defaultModel = harnessDefault
+    ? reported.find(
+        (model) =>
+          model.value !== "default" &&
+          (model.resolvedModel ?? model.value) === harnessDefault &&
+          models.some((item) => item.id === model.value),
+      )?.value
+    : undefined;
+
+  return { models, defaultModel: defaultModel ?? null };
 }
 
 function probeClaude<T>(

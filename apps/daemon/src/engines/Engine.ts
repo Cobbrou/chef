@@ -1,4 +1,4 @@
-import type { RunUsage, ToolActivity } from "@chef/domain";
+import type { EngineCapabilities, RunUsage, ToolActivity } from "@chef/domain";
 import { Data, type Effect, type Option, type Scope, type Stream } from "effect";
 
 import type {
@@ -9,52 +9,14 @@ import type {
   AgentRequest,
 } from "../agents";
 
+export type { EngineCapabilities };
+
 export type EngineKind = "claude-code";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
   readonly value: string;
   readonly cwd?: string;
-}
-
-export interface EngineCapabilities {
-  readonly session: {
-    readonly resume: boolean;
-    readonly resumeRequiresCwd: boolean;
-    readonly fork: boolean;
-    readonly list: boolean;
-    readonly process: "per-turn" | "per-session" | "shared-server";
-  };
-  readonly turns: { readonly interrupt: boolean; readonly steer: boolean; readonly queue: boolean };
-  readonly streaming: {
-    readonly text: boolean;
-    readonly reasoning: boolean;
-    readonly toolInput: boolean;
-  };
-  readonly approvals: {
-    readonly enforcement: "native" | "none";
-    readonly command: boolean;
-    readonly fileEdit: boolean;
-    readonly questions: boolean;
-    readonly planMode: boolean;
-  };
-  readonly options: {
-    readonly modelSelection: boolean;
-    readonly effort: boolean;
-    readonly fastMode: boolean;
-    readonly autoCompactWindow: boolean;
-  };
-  readonly usage: {
-    readonly tokens: boolean;
-    readonly cost: "engine" | "none";
-    readonly quotaWindows: boolean;
-  };
-  readonly tools: {
-    readonly mcpInjection: boolean;
-    readonly structuredOutput: boolean;
-    readonly images: boolean;
-    readonly restrictTools: boolean;
-  };
 }
 
 export type EngineRequestId = string;

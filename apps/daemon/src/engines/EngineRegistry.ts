@@ -15,17 +15,25 @@ const drivers: Readonly<Record<EngineKind, EngineDriver>> = {
   "claude-code": claudeCodeDriver,
 };
 
+const driverOf = (harnessId: HarnessId): EngineDriver | null => {
+  // SAFETY: only own keys; an inherited key like `constructor` must not resolve to a driver.
+  const kind = Object.hasOwn(engines, harnessId) ? engines[harnessId] : null;
+
+  return kind ? drivers[kind] : null;
+};
+
 export const EngineRegistry = {
   get: (harnessId: HarnessId): Effect.Effect<EngineDriver, EngineUnavailable> => {
-    // SAFETY: only own keys; an inherited key like `constructor` must not resolve to a driver.
-    const kind = Object.hasOwn(engines, harnessId) ? engines[harnessId] : null;
+    const driver = driverOf(harnessId);
 
-    return kind
-      ? Effect.succeed(drivers[kind])
+    return driver
+      ? Effect.succeed(driver)
       : Effect.fail(
           new EngineUnavailable({
             message: `This Chef build has no conversation adapter for ${harnessId}.`,
           }),
         );
   },
+
+  find: driverOf,
 };
