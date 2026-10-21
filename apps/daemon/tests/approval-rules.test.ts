@@ -61,25 +61,31 @@ test("always-allowed requests stay remembered per Repository while unsafe or unm
 }, 70_000);
 
 test("agent configuration directories are never rememberable", async () => {
-  const directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-approval-agents-")));
+  await runPromise(
+    Effect.acquireUseRelease(
+      attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-approval-agents-")))),
+      (directory) =>
+        attempt(async () => {
+          const workspace = path.join(directory, "repo");
+          await mkdir(path.join(workspace, "src"), { recursive: true });
 
-  try {
-    const workspace = path.join(directory, "repo");
-    await mkdir(path.join(workspace, "src"), { recursive: true });
+          const scope = {
+            cwd: workspace,
+            workspaces: [
+              { repositoryId: "repo", repositoryName: "Repo", workspacePath: workspace },
+            ],
+          };
 
-    const scope = {
-      cwd: workspace,
-      workspaces: [{ repositoryId: "repo", repositoryName: "Repo", workspacePath: workspace }],
-    };
+          const edit = (file: string) =>
+            rememberableApproval(scope, { kind: "file-edit", path: path.join(workspace, file) });
 
-    const edit = (file: string) =>
-      rememberableApproval(scope, { kind: "file-edit", path: path.join(workspace, file) });
-
-    expect(await edit("src/stock.ts")).not.toBeNull();
-    expect(await edit(".claude/settings.json")).toBeNull();
-    expect(await edit(".codex/config.toml")).toBeNull();
-    expect(await edit("src/.codex/hooks.json")).toBeNull();
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+          expect(await edit("src/stock.ts")).not.toBeNull();
+          expect(await edit(".claude/settings.json")).toBeNull();
+          expect(await edit(".codex/config.toml")).toBeNull();
+          expect(await edit("src/.codex/hooks.json")).toBeNull();
+        }),
+      (directory) =>
+        attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+    ),
+  );
 });
