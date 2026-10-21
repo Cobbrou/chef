@@ -1,4 +1,5 @@
 import { IconClaudeai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClaudeai";
+import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
 import { IconOpenaiCodex } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenaiCodex";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
@@ -21,6 +22,7 @@ import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
+import { CustomAcpAgentForm } from "./CustomAcpAgentForm";
 import { ProviderSignIn } from "./ProviderSignIn";
 
 // SAFETY: these engines run on their own native sign-in and model, so Chef adds one account each and never signs in for them.
@@ -33,7 +35,7 @@ const agentManaged = [
   },
 ] as const;
 
-type Provider = "claude" | (typeof agentManaged)[number]["id"];
+type Provider = "claude" | "custom-acp" | (typeof agentManaged)[number]["id"];
 
 export function AddProviderDialog({
   disabled,
@@ -88,7 +90,7 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
   const [provider, setProvider] = useState<Provider | null>(null);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
-  const [stage, setStage] = useState<"provider" | "profile" | "connect">("provider");
+  const [stage, setStage] = useState<"provider" | "profile" | "connect" | "custom">("provider");
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -151,7 +153,9 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
             ? "Choose a provider to connect."
             : stage === "profile"
               ? "Name a separate Claude Code profile. A Claude subscription is required."
-              : "Sign in with your Claude subscription in the browser."}
+              : stage === "custom"
+                ? "Add any agent that speaks the Agent Client Protocol (ACP) over stdio."
+                : "Sign in with your Claude subscription in the browser."}
         </DialogDescription>
       </DialogHeader>
       {stage === "provider" ? (
@@ -163,7 +167,7 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
             aria-labelledby={`${id}-provider-label`}
             value={provider}
             onValueChange={(value) => {
-              if (value === "claude") setProvider(value);
+              if (value === "claude" || value === "custom-acp") setProvider(value);
               else {
                 const engine = agentManaged.find((item) => item.id === value);
 
@@ -227,6 +231,28 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
             })}
             <div className="flex items-center gap-3 rounded-lg border p-3">
               <RadioGroupItem
+                id={`${id}-custom-acp`}
+                value="custom-acp"
+                aria-labelledby={`${id}-custom-acp-name`}
+                aria-describedby={`${id}-custom-acp-help`}
+              />
+              <Label htmlFor={`${id}-custom-acp`} className="flex-1">
+                <IconConsole aria-hidden="true" />
+                <span>
+                  <span id={`${id}-custom-acp-name`} className="block">
+                    Custom ACP agent
+                  </span>
+                  <span
+                    id={`${id}-custom-acp-help`}
+                    className="mt-1 block text-xs font-normal text-muted-foreground"
+                  >
+                    Run your own ACP command, such as Gemini or Goose.
+                  </span>
+                </span>
+              </Label>
+            </div>
+            <div className="flex items-center gap-3 rounded-lg border p-3">
+              <RadioGroupItem
                 id={`${id}-codex`}
                 value="codex"
                 aria-labelledby={`${id}-codex-name`}
@@ -263,14 +289,40 @@ function ProviderForm({ onAdded }: { onAdded: (id: string, name: string) => void
                 const engine = agentManaged.find((item) => item.id === provider);
 
                 if (engine) void addAgentManaged(engine);
-                else setStage("profile");
+                else setStage(provider === "custom-acp" ? "custom" : "profile");
               }}
             >
               {adding && <Spinner />}
-              {provider === "claude" || !provider ? "Continue" : "Add"}
+              {provider === "claude" || provider === "custom-acp" || !provider ? "Continue" : "Add"}
             </Button>
           </DialogFooter>
         </>
+      ) : stage === "custom" ? (
+        <CustomAcpAgentForm
+          submitLabel="Add agent"
+          onSubmit={async ({ name: agentName, command, args, env }) => {
+            const { agentAccountId } = await desktop.createAgentAccount({
+              type: "create-custom-acp-agent",
+              name: agentName,
+              command,
+              args,
+              env: Object.fromEntries(
+                Object.entries(env).map(([key, value]) => [key, value ?? ""]),
+              ),
+            });
+
+            onAdded(agentAccountId, agentName);
+          }}
+          footer={(submit) => (
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setStage("provider")}>
+                Back
+              </Button>
+              <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+              {submit}
+            </DialogFooter>
+          )}
+        />
       ) : stage === "profile" ? (
         <form
           className="grid gap-4"

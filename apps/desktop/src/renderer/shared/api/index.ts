@@ -101,7 +101,7 @@ export const desktop = {
     return response.snapshot;
   },
   createAgentAccount: async (
-    command: Extract<SnapshotCommand, { type: "create-agent-account" }>,
+    command: Extract<SnapshotCommand, { type: "create-agent-account" | "create-custom-acp-agent" }>,
   ): Promise<{ agentAccountId: string; snapshot: Snapshot }> => {
     const response = await send(command);
 

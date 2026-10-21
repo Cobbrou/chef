@@ -1,4 +1,5 @@
 import { IconClaudeai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClaudeai";
+import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
 import { IconOpenaiCodex } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenaiCodex";
 import type { AgentAccount } from "@chef/domain";
 import { AccordionContent, AccordionItem, AccordionTrigger } from "@chef/ui/components/accordion";
@@ -84,6 +85,8 @@ export function ProviderAccount({
                   <IconClaudeai />
                 ) : account.harnessId === "codex" ? (
                   <IconOpenaiCodex />
+                ) : account.harnessId === "custom-acp" ? (
+                  <IconConsole />
                 ) : null}
               </span>
               <span className="min-w-0 flex-1">
