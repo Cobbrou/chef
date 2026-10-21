@@ -253,7 +253,9 @@ await runPromise(
 
             assert.equal(status.available, true, status.message ?? undefined);
             assert.equal(status.version, "fake-acp 1.0.0");
-            assert.match(status.message ?? "", /^Gemini uses its own sign-in/);
+            // SAFETY: this fake agent publishes no model list, so the session probe reports the sign-in as unverified, naming the agent by its own name.
+            assert.equal(status.authentication, "unknown");
+            assert.match(status.message ?? "", /^Gemini lists no models/);
 
             const brokenStatus = await accounts.status(broken);
 

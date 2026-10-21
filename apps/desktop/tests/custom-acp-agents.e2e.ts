@@ -79,7 +79,7 @@ test("a custom ACP agent is added from Add Provider, keeps its env values hidden
       window.getByRole("button", { name: "Account details for Gemini", exact: true }),
     ).toHaveAttribute("aria-expanded", "true");
 
-    await expect(window.getByText(/Gemini uses its own sign-in and model settings/)).toBeVisible({
+    await expect(window.getByText(/Gemini lists no models/)).toBeVisible({
       timeout: 20_000,
     });
 
