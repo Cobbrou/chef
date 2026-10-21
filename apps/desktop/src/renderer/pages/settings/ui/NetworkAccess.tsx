@@ -73,6 +73,8 @@ export function NetworkAccess({
   const options = networkOptions(listener, here);
   const warning = stopListeningWarning(access.devices, machineName);
 
+  const resync = () => void adapter.readListener().then(applyListener, () => undefined);
+
   const enable = async (next: ListenerChoice, url: string) => {
     const port = parsePort(portText);
 
@@ -111,6 +113,7 @@ export function NetworkAccess({
       );
     } catch (cause) {
       setProblem(listenerProblem(cause));
+      resync();
     } finally {
       setPending(false);
     }
@@ -134,6 +137,7 @@ export function NetworkAccess({
       );
     } catch (cause) {
       setProblem(listenerProblem(cause));
+      resync();
     } finally {
       setPending(false);
     }
@@ -148,6 +152,7 @@ export function NetworkAccess({
       setConfirmingStop(false);
     } catch (cause) {
       setProblem(listenerProblem(cause));
+      resync();
     } finally {
       setPending(false);
     }
@@ -177,7 +182,6 @@ export function NetworkAccess({
         {summary.address ? (
           <>
             Listening on <Mono>{summary.address}</Mono>
-            {summary.since && ` since ${summary.since}`}
           </>
         ) : (
           "Listening on the address set by CHEF_DAEMON_TCP"

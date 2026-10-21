@@ -1,28 +1,21 @@
 import type { CommandScope } from "@chef/protocol";
 
+import { desktop, RequestError } from "../../../shared/api";
 import {
   type Device,
   type ListenerSettings,
-  type PairingOffer,
   type PairingStarted,
   type RemoteAccess,
+  RemoteAccessError,
   type RemoteAccessEvent,
   type RemoteListener,
+  unsupportedMessage,
 } from "../model/devices";
-import {
-  remote04Refusal,
-  remote04Supported,
-  remote04Unsupported,
-  remote04Watch,
-  sendRemote04,
-} from "./remote-04";
 
 export type RemoteAccessAdapter = {
   load(): Promise<RemoteAccess>;
-  watch(
-    listener: (event: RemoteAccessEvent) => void,
-    pending: () => PairingOffer | null,
-  ): () => void;
+  watch(listener: (event: RemoteAccessEvent) => void): () => void;
+  readListener(): Promise<RemoteListener>;
   enableListener(settings: ListenerSettings): Promise<RemoteListener>;
   disableListener(): Promise<RemoteListener>;
   startPairing(scopes: ReadonlyArray<CommandScope>): Promise<PairingStarted>;
@@ -31,65 +24,102 @@ export type RemoteAccessAdapter = {
   revokeDevice(deviceId: string): Promise<ReadonlyArray<Device>>;
 };
 
-async function supported(): Promise<void> {
-  if (!(await remote04Supported()).pairing) throw remote04Refusal();
+const offline: RemoteListener = {
+  state: "off",
+  unreachableSince: null,
+  host: null,
+  port: null,
+  publicUrl: null,
+  url: null,
+  source: null,
+  saved: null,
+  staticToken: false,
+  candidates: [],
+};
+
+async function daemonPairs(): Promise<{ pairing: boolean; tcpListener: boolean }> {
+  const capabilities = (await desktop.connectionState()).environment?.capabilities;
+
+  return {
+    pairing: capabilities === undefined || capabilities.pairing === true,
+    tcpListener: capabilities?.["tcp-listener"] === true,
+  };
+}
+
+async function call<Value>(work: () => Promise<Value>): Promise<Value> {
+  if (!(await daemonPairs()).pairing)
+    throw new RemoteAccessError(unsupportedMessage, "unsupported");
+
+  return work().catch((cause: unknown) => {
+    if (cause instanceof RequestError)
+      throw new RemoteAccessError(cause.message, cause.code, cause.details);
+
+    throw cause;
+  });
 }
 
 async function load(): Promise<RemoteAccess> {
-  const capabilities = await remote04Supported();
+  const daemon = await daemonPairs();
 
-  if (!capabilities.pairing) return remote04Unsupported(capabilities.tcpListener);
-  const reply = await sendRemote04({ type: "remote-access" }, "remote-access");
+  if (!daemon.pairing)
+    return {
+      supported: false,
+      listener: daemon.tcpListener
+        ? { ...offline, state: "listening", source: "env", staticToken: true }
+        : offline,
+      offers: [],
+      devices: [],
+    };
 
-  return {
-    supported: true,
-    listener: reply.listener,
-    offers: reply.offers,
-    devices: reply.devices,
+  return { supported: true, ...(await call(desktop.remoteAccess)) };
+}
+
+function watch(listener: (event: RemoteAccessEvent) => void): () => void {
+  let stopped = false;
+
+  const reload = () =>
+    void load().then(
+      (access) => {
+        if (!stopped) listener({ type: "remote-access", access });
+      },
+      (cause: unknown) => {
+        if (!stopped)
+          listener({
+            type: "failed",
+            message: cause instanceof Error ? cause.message : "The request failed. Try again.",
+          });
+      },
+    );
+
+  const unsubscribePushes = desktop.onRemoteAccessChange((push) => {
+    if (push.type === "remote-listener-changed")
+      listener({ type: "listener-changed", listener: push.listener });
+    else if (push.type === "devices-changed")
+      listener({ type: "devices-changed", devices: push.devices });
+    else listener({ type: "pairing-changed", change: push.change });
+  });
+
+  const unsubscribeConnection = desktop.onConnectionChange(reload);
+
+  reload();
+
+  return () => {
+    stopped = true;
+    unsubscribePushes();
+    unsubscribeConnection();
   };
 }
 
 export const remoteAccess: RemoteAccessAdapter = {
   load,
-  watch: (listener, pending) => remote04Watch(load, listener, pending),
-  enableListener: async (settings) => {
-    await supported();
-
-    return (
-      await sendRemote04(
-        {
-          type: "enable-remote-listener",
-          host: settings.host,
-          port: settings.port,
-          publicUrl: settings.publicUrl,
-        },
-        "remote-listener",
-      )
-    ).listener;
-  },
-  disableListener: async () => {
-    await supported();
-
-    return (await sendRemote04({ type: "disable-remote-listener" }, "remote-listener")).listener;
-  },
-  startPairing: async (scopes) => {
-    await supported();
-    const reply = await sendRemote04({ type: "start-pairing", scopes }, "pairing-started");
-
-    return { offer: reply.offer, shortCode: reply.shortCode, link: reply.link };
-  },
+  watch,
+  readListener: () => call(desktop.remoteListener),
+  enableListener: (settings) => call(() => desktop.enableRemoteListener(settings)),
+  disableListener: () => call(desktop.disableRemoteListener),
+  startPairing: (scopes) => call(() => desktop.startPairing(scopes)),
   cancelPairing: async (pairingId) => {
-    await supported();
-    await sendRemote04({ type: "cancel-pairing", pairingId }, "pairing-offers");
+    await call(() => desktop.cancelPairing(pairingId));
   },
-  renameDevice: async (deviceId, name) => {
-    await supported();
-
-    return (await sendRemote04({ type: "rename-device", deviceId, name }, "devices")).devices;
-  },
-  revokeDevice: async (deviceId) => {
-    await supported();
-
-    return (await sendRemote04({ type: "revoke-device", deviceId }, "devices")).devices;
-  },
+  renameDevice: (deviceId, name) => call(() => desktop.renameDevice(deviceId, name)),
+  revokeDevice: (deviceId) => call(() => desktop.revokeDevice(deviceId)),
 };

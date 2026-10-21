@@ -1,57 +1,77 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { remoteAccess, type RemoteAccessAdapter } from "../api/remote-access";
-import type { Device, PairingChange, PairingOffer, RemoteAccess, RemoteListener } from "./devices";
+import {
+  type Device,
+  offersAfter,
+  type PairingChange,
+  type RemoteAccess,
+  type RemoteListener,
+} from "./devices";
 
 export type RemoteAccessLoad =
   | { readonly status: "loading" }
   | { readonly status: "failed"; readonly message: string }
   | { readonly status: "ready"; readonly access: RemoteAccess };
 
+function update(
+  previous: RemoteAccessLoad,
+  change: (access: RemoteAccess) => RemoteAccess,
+): RemoteAccessLoad {
+  return previous.status === "ready" ? { ...previous, access: change(previous.access) } : previous;
+}
+
 export function useRemoteAccess(adapter: RemoteAccessAdapter = remoteAccess) {
   const [load, setLoad] = useState<RemoteAccessLoad>({ status: "loading" });
-  const pending = useRef<PairingOffer | null>(null);
   const pairingListener = useRef<((change: PairingChange) => void) | null>(null);
 
   useEffect(
     () =>
-      adapter.watch(
-        (event) => {
-          if (event.type === "remote-access") setLoad({ status: "ready", access: event.access });
-          else if (event.type === "pairing-changed") pairingListener.current?.(event.change);
-          else
+      adapter.watch((event) => {
+        switch (event.type) {
+          case "remote-access":
+            setLoad({ status: "ready", access: event.access });
+            break;
+          case "listener-changed":
+            setLoad((previous) =>
+              update(previous, (access) => ({ ...access, listener: event.listener })),
+            );
+            break;
+          case "devices-changed":
+            setLoad((previous) =>
+              update(previous, (access) => ({ ...access, devices: event.devices })),
+            );
+            break;
+          case "pairing-changed":
+            setLoad((previous) =>
+              update(previous, (access) => ({
+                ...access,
+                offers: offersAfter(access.offers, event.change),
+              })),
+            );
+
+            pairingListener.current?.(event.change);
+            break;
+          case "failed":
             setLoad((previous) =>
               previous.status === "ready" ? previous : { status: "failed", message: event.message },
             );
-        },
-        () => pending.current,
-      ),
+        }
+      }),
     [adapter],
   );
 
   const applyListener = useCallback((listener: RemoteListener) => {
-    setLoad((previous) =>
-      previous.status === "ready"
-        ? { ...previous, access: { ...previous.access, listener } }
-        : previous,
-    );
+    setLoad((previous) => update(previous, (access) => ({ ...access, listener })));
   }, []);
 
   const applyDevices = useCallback((devices: ReadonlyArray<Device>) => {
-    setLoad((previous) =>
-      previous.status === "ready"
-        ? { ...previous, access: { ...previous.access, devices } }
-        : previous,
-    );
+    setLoad((previous) => update(previous, (access) => ({ ...access, devices })));
   }, []);
 
-  const trackPairing = useCallback(
-    (offer: PairingOffer | null, listener: ((change: PairingChange) => void) | null) => {
-      pending.current = offer;
-      pairingListener.current = listener;
-    },
-    [],
-  );
+  const trackPairing = useCallback((listener: ((change: PairingChange) => void) | null) => {
+    pairingListener.current = listener;
+  }, []);
 
   return { load, adapter, applyListener, applyDevices, trackPairing };
 }

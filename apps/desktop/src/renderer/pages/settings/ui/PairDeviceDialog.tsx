@@ -107,10 +107,7 @@ export function PairDeviceDialog({
   here: string;
   listener: RemoteListener;
   adapter: RemoteAccessAdapter;
-  trackPairing(
-    offer: PairingOffer | null,
-    listener: ((change: PairingChange) => void) | null,
-  ): void;
+  trackPairing(listener: ((change: PairingChange) => void) | null): void;
 }) {
   const [state, dispatch] = useReducer(pairingReducer, initialPairing);
   const now = useNow(open && state.stage === "offer");
@@ -121,10 +118,10 @@ export function PairDeviceDialog({
   }, [now, state.stage]);
 
   useEffect(() => {
-    trackPairing(offer, (change) => dispatch({ type: "change", change }));
+    trackPairing((change) => dispatch({ type: "change", change }));
 
-    return () => trackPairing(null, null);
-  }, [offer, trackPairing]);
+    return () => trackPairing(null);
+  }, [trackPairing]);
 
   const cancelOffer = () => {
     if (offer) void adapter.cancelPairing(offer.id).catch(() => undefined);

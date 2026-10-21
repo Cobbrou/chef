@@ -1,74 +1,27 @@
-import type { CommandScope } from "@chef/protocol";
+import {
+  type CommandScope,
+  type Device,
+  type DevicePlatform,
+  type ErrorCode,
+  type ErrorDetails,
+  isPrivateOverlayHost,
+  type ListenerCandidate,
+  type PairingChange,
+  type PairingOffer,
+  type RemoteListener,
+} from "@chef/protocol";
 
-export type DeviceOs = "ios" | "android" | "macos" | "windows" | "linux" | "web" | "other";
+export type {
+  Device,
+  ListenerSettings,
+  PairingChange,
+  PairingOffer,
+  RemoteListener,
+} from "@chef/protocol";
 
-export type DevicePlatform = {
-  readonly os: DeviceOs;
-  readonly osVersion?: string;
-  readonly model?: string;
-};
+export type DeviceOs = DevicePlatform["os"];
 
-export type Device = {
-  readonly id: string;
-  readonly name: string;
-  readonly scopes: ReadonlyArray<CommandScope>;
-  readonly clientKind: "desktop" | "mobile" | "cli" | null;
-  readonly platform: DevicePlatform | null;
-  readonly createdAt: string;
-  readonly lastSeenAt: string | null;
-  readonly lastSeenIp: string | null;
-  readonly online: boolean;
-};
-
-export type OverlayNetwork = "tailscale" | "netbird";
-
-export type ListenerCandidate = {
-  readonly host: string;
-  readonly kind: "loopback" | "overlay" | "lan";
-  readonly network: OverlayNetwork | null;
-  readonly interfaceName: string | null;
-  readonly label: string;
-  readonly domain?: string | null;
-};
-
-export type ListenerSettings = {
-  readonly host: string;
-  readonly port: number;
-  readonly publicUrl: string | null;
-};
-
-export type RemoteListener = {
-  readonly state: "off" | "listening" | "unreachable";
-  readonly unreachableSince: string | null;
-  readonly host: string | null;
-  readonly port: number | null;
-  readonly publicUrl: string | null;
-  readonly url: string | null;
-  readonly source: "env" | "settings" | null;
-  readonly saved: (ListenerSettings & { readonly enabled: boolean }) | null;
-  readonly staticToken: boolean;
-  readonly candidates: ReadonlyArray<ListenerCandidate>;
-  readonly since?: string | null;
-  readonly network?: OverlayNetwork | null;
-};
-
-export type PairingNetwork =
-  | "overlay-tailscale"
-  | "overlay-netbird"
-  | "overlay"
-  | "loopback-proxy"
-  | "localhost"
-  | "other";
-
-export type PairingOffer = {
-  readonly id: string;
-  readonly deviceName: string | null;
-  readonly scopes: ReadonlyArray<CommandScope>;
-  readonly url: string;
-  readonly network: PairingNetwork;
-  readonly createdAt: string;
-  readonly expiresAt: string;
-};
+export type OverlayNetwork = NonNullable<ListenerCandidate["network"]>;
 
 export type PairingStarted = {
   readonly offer: PairingOffer;
@@ -83,36 +36,16 @@ export type RemoteAccess = {
   readonly devices: ReadonlyArray<Device>;
 };
 
-export type PairingChange =
-  | { readonly status: "consumed"; readonly offer: PairingOffer; readonly device: Device }
-  | { readonly status: "expired" | "cancelled" | "locked"; readonly offer: PairingOffer };
-
 export type RemoteAccessEvent =
   | { readonly type: "remote-access"; readonly access: RemoteAccess }
+  | { readonly type: "listener-changed"; readonly listener: RemoteListener }
+  | { readonly type: "devices-changed"; readonly devices: ReadonlyArray<Device> }
   | { readonly type: "pairing-changed"; readonly change: PairingChange }
   | { readonly type: "failed"; readonly message: string };
 
-export type PortInUse = {
-  readonly kind: "port-in-use";
-  readonly host: string;
-  readonly port: number;
-  readonly pid: number | null;
-  readonly processName: string | null;
-};
+export type PortInUse = ErrorDetails;
 
-export type RemoteAccessErrorCode =
-  | "unsupported"
-  | "pairing-expired"
-  | "pairing-used"
-  | "pairing-cancelled"
-  | "pairing-locked"
-  | "device-unknown"
-  | "listener-disabled"
-  | "address-not-allowed"
-  | "unsafe-address"
-  | "port-in-use"
-  | "env-override"
-  | "invalid-url";
+export type RemoteAccessErrorCode = ErrorCode | "unsupported";
 
 export class RemoteAccessError extends Error {
   constructor(
@@ -403,9 +336,7 @@ function overlayOption(
       interfaceName: null,
     };
 
-  const where = candidate.interfaceName
-    ? `Interface ${candidate.interfaceName}${candidate.domain ? ` on ${candidate.domain}` : ""}. `
-    : "";
+  const where = candidate.interfaceName ? `Interface ${candidate.interfaceName}. ` : "";
 
   const tunnel = network === "netbird" ? "the WireGuard tunnel" : "the tailnet";
 
@@ -428,8 +359,6 @@ export function networkOptions(
   listener: RemoteListener,
   here = "this Mac",
 ): ReadonlyArray<NetworkOption> {
-  const lan = listener.candidates.find((entry) => entry.kind === "lan");
-
   return [
     overlayOption("netbird", listener.candidates, here),
     overlayOption("tailscale", listener.candidates, here),
@@ -445,12 +374,12 @@ export function networkOptions(
     {
       key: "lan",
       label: "Local network",
-      host: lan?.host ?? null,
+      host: null,
       selectable: false,
       badge: "Not offered",
       description:
         "A phone refuses plain http outside an overlay network. Put an https proxy in front instead.",
-      interfaceName: lan?.interfaceName ?? null,
+      interfaceName: null,
     },
   ];
 }
@@ -470,6 +399,15 @@ function optionFor(host: string, listener: RemoteListener): ListenerChoice["opti
   return candidate?.network ?? null;
 }
 
+export function listenerNetwork(listener: RemoteListener): OverlayNetwork | null {
+  if (!listener.host) return null;
+
+  return (
+    listener.candidates.find((entry) => entry.kind === "overlay" && entry.host === listener.host)
+      ?.network ?? null
+  );
+}
+
 export function initialChoice(listener: RemoteListener): ListenerChoice {
   const current = listener.state === "off" ? listener.saved : listener;
   const host = current?.host ?? null;
@@ -478,9 +416,6 @@ export function initialChoice(listener: RemoteListener): ListenerChoice {
   const known = host ? optionFor(host, listener) : null;
 
   if (known) return { option: known, port, publicUrl };
-
-  if (host && listener.state !== "off" && listener.network)
-    return { option: listener.network, port, publicUrl };
 
   const overlay = listener.candidates.find(
     (candidate) => candidate.kind === "overlay" && candidate.network !== null,
@@ -501,7 +436,6 @@ export type ListenerSummary =
   | {
       readonly kind: "listening";
       readonly address: string | null;
-      readonly since: string | null;
       readonly fromEnvironment: boolean;
     }
   | { readonly kind: "unreachable"; readonly text: string; readonly network: string };
@@ -513,7 +447,7 @@ export function listenerSummary(access: RemoteAccess, here = "this Mac"): Listen
     return { kind: "unsupported", text: `Off. ${unsupportedMessage}` };
 
   if (listener.state === "unreachable") {
-    const name = networkName(listener.network);
+    const name = networkName(listenerNetwork(listener));
     const gone = listener.host
       ? `${listener.host} is gone${listener.unreachableSince ? ` since ${formatClock(listener.unreachableSince)}` : ""}.`
       : "its address is gone.";
@@ -530,7 +464,6 @@ export function listenerSummary(access: RemoteAccess, here = "this Mac"): Listen
       kind: "listening",
       address:
         listener.host && listener.port !== null ? address(listener.host, listener.port) : null,
-      since: listener.since ? formatClock(listener.since) : null,
       fromEnvironment: listener.source === "env",
     };
 
@@ -556,7 +489,7 @@ export function reaches(listener: RemoteListener): { address: string; via: strin
   if (listener.publicUrl) return { address: listener.publicUrl, via: "through the https proxy" };
 
   if (!listener.host || listener.port === null) return null;
-  const option = optionFor(listener.host, listener) ?? listener.network ?? null;
+  const option = optionFor(listener.host, listener);
 
   return {
     address: address(listener.host, listener.port),
@@ -569,22 +502,11 @@ export function reaches(listener: RemoteListener): { address: string; via: strin
   };
 }
 
-const overlayDomains = [".ts.net", ".netbird.cloud", ".netbird.selfhosted"];
-
-export function isPrivateOverlayHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-
-  return (
-    host === "localhost" ||
-    host === "::1" ||
-    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
-    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(host) ||
-    overlayDomains.some((domain) => host.endsWith(domain))
-  );
-}
-
 export const unsafeAddressMessage =
   "A phone refuses plain http outside NetBird, Tailscale or localhost: the code would cross the network in clear. Use an https URL, like the one tailscale serve gives.";
+
+export const httpsProxyMessage =
+  "The proxy URL must use https, like https://studio.tail1234.ts.net.";
 
 export function publicUrlProblem(value: string): string | null {
   const trimmed = value.trim();
@@ -601,9 +523,9 @@ export function publicUrlProblem(value: string): string | null {
   if (url.protocol !== "https:" && url.protocol !== "http:")
     return "Enter a full URL, like https://studio.tail1234.ts.net.";
 
-  return url.protocol === "http:" && !isPrivateOverlayHost(url.hostname)
-    ? unsafeAddressMessage
-    : null;
+  if (url.protocol === "https:") return null;
+
+  return isPrivateOverlayHost(url.hostname) ? httpsProxyMessage : unsafeAddressMessage;
 }
 
 export type ListenerProblem = {
@@ -635,10 +557,7 @@ export function listenerProblem(cause: unknown): ListenerProblem {
     case "unsafe-address":
       return { field: "publicUrl", message: unsafeAddressMessage };
     case "invalid-url":
-      return {
-        field: "publicUrl",
-        message: "Enter a full URL, like https://studio.tail1234.ts.net.",
-      };
+      return { field: "publicUrl", message: httpsProxyMessage };
     case "env-override":
       return {
         field: "listener",
@@ -714,6 +633,7 @@ export function pairingReducer(state: PairingState, event: PairingEvent): Pairin
         : state;
     case "change": {
       if (state.stage !== "offer" || event.change.offer.id !== state.started.offer.id) return state;
+      if (event.change.status === "created") return state;
       if (event.change.status === "consumed")
         return { ...state, stage: "connected", device: event.change.device };
 
@@ -738,17 +658,11 @@ export function pendingOffer(state: PairingState): PairingOffer | null {
   return state.stage === "offer" ? state.started.offer : null;
 }
 
-export function pairingChangeFromPoll(
-  offer: PairingOffer,
-  before: ReadonlyArray<Device>,
-  after: RemoteAccess,
-  now: number,
-): PairingChange | null {
-  if (after.offers.some((entry) => entry.id === offer.id)) return null;
-  const known = new Set(before.map((device) => device.id));
-  const device = after.devices.find((entry) => !known.has(entry.id));
+export function offersAfter(
+  offers: ReadonlyArray<PairingOffer>,
+  change: PairingChange,
+): ReadonlyArray<PairingOffer> {
+  const others = offers.filter((offer) => offer.id !== change.offer.id);
 
-  if (device) return { status: "consumed", offer, device };
-
-  return { status: now >= Date.parse(offer.expiresAt) ? "expired" : "cancelled", offer };
+  return change.status === "created" ? [...others, change.offer] : others;
 }
