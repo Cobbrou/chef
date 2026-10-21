@@ -2113,6 +2113,635 @@
       pre.diff .dln {
         white-space: pre;
       }
+      .chat {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 0 16px;
+      }
+      .tr {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+      .tr-in {
+        width: 100%;
+        max-width: 768px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+        padding: 4px 0 16px;
+      }
+      .cmp-wrap {
+        flex: none;
+        padding: 2px 40px 12px;
+      }
+      .cmp-in {
+        width: 100%;
+        max-width: 768px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .umsg {
+        align-self: flex-end;
+        max-width: 92%;
+        background: var(--muted-bg);
+        border-radius: 14px;
+        padding: 6px 12px;
+        font: 400 14px/20px var(--font);
+      }
+      .amsg {
+        font: 400 14px/22px var(--font);
+        color: var(--fg);
+      }
+      .amsg p {
+        margin: 0;
+      }
+      .amsg p + p {
+        margin-top: 8px;
+      }
+      .app code,
+      .amsg code {
+        font: 400 12.5px var(--mono);
+        background: var(--muted-bg);
+        border-radius: 4px;
+        padding: 1px 4px;
+      }
+      /* AgentActivity (agentui) */
+      .aa {
+        font: 400 14px/20px var(--font);
+      }
+      .aa-h {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 28px;
+        font-weight: 500;
+        color: var(--mfg);
+      }
+      .aa-h .shm {
+        color: #6b6b6b;
+      }
+      .aa-l {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 8px 0;
+      }
+      .ar {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        min-height: 28px;
+        padding: 4px 6px;
+        border-radius: 6px;
+      }
+      .ar .sti {
+        margin-top: 2px;
+        width: 16px;
+        height: 16px;
+        display: grid;
+        place-items: center;
+        color: rgba(161, 161, 161, 0.7);
+        flex: none;
+      }
+      .ar .bd {
+        flex: 1;
+        min-width: 0;
+        color: rgba(250, 250, 250, 0.9);
+      }
+      .ar .l1 {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .ar .lb {
+        font: 400 12px/16px var(--font);
+        color: var(--mfg);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .ar .dt {
+        font: 400 12px/18px var(--mono);
+        color: var(--mfg);
+        overflow-wrap: anywhere;
+      }
+      .ar .ac {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        flex: none;
+        margin-top: -2px;
+      }
+      .ar.task {
+        background: rgba(255, 255, 255, 0.025);
+        box-shadow: inset 0 0 0 1px var(--line);
+        padding: 6px 6px 6px 8px;
+        margin: 2px 0;
+      }
+      .pulse {
+        position: relative;
+        width: 12px;
+        height: 12px;
+        display: grid;
+        place-items: center;
+      }
+      .pulse::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: rgba(250, 250, 250, 0.1);
+      }
+      .pulse::after {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: rgba(250, 250, 250, 0.6);
+      }
+      .ibx {
+        width: 24px;
+        height: 24px;
+        display: grid;
+        place-items: center;
+        border-radius: 6px;
+        color: var(--mfg);
+        flex: none;
+      }
+      .ibx.on {
+        background: var(--muted-bg);
+        color: var(--fg);
+      }
+      /* composer (components/ui/composer.tsx) */
+      .cmp {
+        border-radius: 24px;
+        border: 1px solid var(--line);
+        background: #1d1d1d;
+        box-shadow:
+          0 10px 15px -3px rgba(0, 0, 0, 0.3),
+          0 4px 6px -4px rgba(0, 0, 0, 0.3);
+      }
+      .cmp .in {
+        padding: 12px 16px 4px;
+        min-height: 52px;
+        font: 400 14px/20px var(--font);
+        color: #6e6e6e;
+      }
+      .cmp .in.val {
+        color: var(--fg);
+      }
+      .cmp .ft {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 48px;
+        padding: 0 10px 10px;
+      }
+      .cctl {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+      }
+      .cc {
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 8px;
+        border-radius: 8px;
+        font: 500 14px var(--font);
+        color: var(--mfg);
+        white-space: nowrap;
+      }
+      .csep {
+        width: 1px;
+        height: 16px;
+        background: var(--line);
+        margin: 0 2px;
+      }
+      .csub {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: var(--primary);
+        color: var(--primary-fg);
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+      .csub.stop {
+        background: var(--fg);
+        color: var(--bg);
+      }
+      .csub.dis {
+        opacity: 0.4;
+      }
+      /* ===== 0004 follow-up screens ===== */
+      /* dialog (components/ui/dialog.tsx, alert-dialog.tsx): rounded-xl bg-popover p-4 ring-1 ring-foreground/10; footer -mx-4 -mb-4 border-t bg-muted/50 p-4 */
+      .ovl {
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 5;
+      }
+      .dlg {
+        width: 540px;
+        background: var(--card);
+        border-radius: 14px;
+        box-shadow:
+          0 0 0 1px rgba(250, 250, 250, 0.1),
+          0 20px 40px rgba(0, 0, 0, 0.45);
+        padding: 16px 16px 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        font: 400 14px/20px var(--font);
+        color: var(--fg);
+      }
+      .dlg .dt-h {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+      }
+      .dlg .dt-ic {
+        width: 40px;
+        height: 40px;
+        border-radius: 8px;
+        background: var(--muted-bg);
+        display: grid;
+        place-items: center;
+        flex: none;
+        color: var(--fg);
+      }
+      .dlg h3 {
+        font: 500 16px/22px var(--font);
+        margin: 0;
+      }
+      .dlg .ds {
+        font: 400 14px/20px var(--font);
+        color: var(--mfg);
+        margin: 2px 0 0;
+      }
+      .dlg .dfoot {
+        margin: 2px -16px 0;
+        padding: 14px 16px;
+        border-top: 1px solid var(--line);
+        background: rgba(38, 38, 38, 0.5);
+        border-radius: 0 0 14px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 64px 1fr;
+        gap: 10px 12px;
+        align-items: start;
+      }
+      .kv > .kvk {
+        font: 500 12px/20px var(--font);
+        color: var(--mfg);
+      }
+      .kv > .kvv {
+        min-width: 0;
+        font: 400 13px/20px var(--font);
+      }
+      .kv .kvs {
+        font: 400 12px/16px var(--font);
+        color: var(--mfg);
+        margin-top: 1px;
+      }
+      .av {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #3f3f46;
+        color: var(--fg);
+        display: inline-grid;
+        place-items: center;
+        font: 600 10px var(--font);
+        flex: none;
+      }
+      .pv {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--main);
+      }
+      .pv-h {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        font: 400 12px/16px var(--font);
+        color: var(--mfg);
+        border-bottom: 1px solid var(--line);
+      }
+      .pv-b {
+        padding: 10px 12px;
+        font: 400 13px/19px var(--font);
+        color: #e5e5e5;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .pv-b .rpl {
+        font: 400 12.5px/18px var(--font);
+        color: var(--mfg);
+      }
+      .pv-r {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        font: 400 12.5px/18px var(--font);
+        color: var(--mfg);
+        border-top: 1px solid var(--line);
+      }
+      /* popover (components/ui/popover.tsx): rounded-lg bg-popover p-2.5 shadow-md ring-1 */
+      .pop {
+        position: absolute;
+        z-index: 4;
+        background: var(--card);
+        border-radius: 10px;
+        box-shadow:
+          0 0 0 1px rgba(250, 250, 250, 0.1),
+          0 12px 28px rgba(0, 0, 0, 0.5);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        font: 400 13px/19px var(--font);
+      }
+      .pop .ph {
+        font: 500 14px/20px var(--font);
+      }
+      .tarea {
+        min-height: 60px;
+        border: 1px solid var(--input);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.045);
+        padding: 7px 10px;
+        font: 400 13px/19px var(--font);
+        color: var(--fg);
+      }
+      .tarea.ph {
+        color: #6e6e6e;
+      }
+      .tarea.focus {
+        border-color: #71717a;
+        box-shadow: 0 0 0 3px rgba(113, 113, 122, 0.35);
+      }
+      .qchips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .chp {
+        height: 24px;
+        display: inline-flex;
+        align-items: center;
+        padding: 0 9px;
+        border-radius: 99px;
+        border: 1px solid var(--line);
+        font: 400 12px var(--font);
+        color: var(--mfg);
+        white-space: nowrap;
+      }
+      .chp.on {
+        border-color: var(--input);
+        background: var(--muted-bg);
+        color: var(--fg);
+      }
+      .caret {
+        display: inline-block;
+        width: 1.5px;
+        height: 16px;
+        background: var(--fg);
+        vertical-align: -3px;
+        margin-left: 1px;
+      }
+      /* dropdown menu (dropdown-menu.tsx): rounded-lg bg-popover p-1 shadow-md ring-1; items rounded-md px-1.5 py-1 text-sm */
+      .dd-menu {
+        position: absolute;
+        z-index: 4;
+        background: var(--card);
+        border-radius: 10px;
+        box-shadow:
+          0 0 0 1px rgba(250, 250, 250, 0.1),
+          0 12px 28px rgba(0, 0, 0, 0.5);
+        padding: 4px;
+        display: flex;
+        flex-direction: column;
+      }
+      .dd-lbl {
+        padding: 6px 8px 4px;
+        font: 500 12px/16px var(--font);
+        color: var(--mfg);
+      }
+      .dd-it {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: 6px;
+        font: 400 14px/20px var(--font);
+        color: var(--fg);
+      }
+      .dd-it.on {
+        background: var(--muted-bg);
+      }
+      .dd-it .sx {
+        flex: 1;
+        min-width: 0;
+      }
+      .dd-it .dd2 {
+        font: 400 12px/16px var(--font);
+        color: var(--mfg);
+        margin-top: 1px;
+      }
+      .dd-it .src {
+        font: 400 11.5px/20px var(--mono);
+        color: var(--mfg);
+        white-space: nowrap;
+      }
+      .dd-sep {
+        height: 1px;
+        background: var(--line);
+        margin: 4px -4px;
+      }
+      /* memory list */
+      .mrow {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 12px 16px;
+      }
+      .mrow .sx {
+        flex: 1;
+        min-width: 0;
+      }
+      .mrow .mt {
+        font: 400 14px/20px var(--font);
+        color: var(--fg);
+      }
+      .mrow .mm {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 4px;
+        font: 400 12px/16px var(--font);
+        color: var(--mfg);
+      }
+      .mrow .mm .d {
+        color: #5a5a5a;
+      }
+      .mrow.cur {
+        background: rgba(255, 255, 255, 0.03);
+      }
+      .tag {
+        height: 20px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 7px;
+        border-radius: 6px;
+        background: #27272a;
+        font: 500 11.5px/1 var(--font);
+        color: var(--fg);
+        white-space: nowrap;
+      }
+      .tabs {
+        display: inline-flex;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 10px;
+        background: var(--muted-bg);
+      }
+      .tabs span {
+        height: 26px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 10px;
+        border-radius: 7px;
+        font: 500 13px var(--font);
+        color: var(--mfg);
+      }
+      .tabs span.on {
+        background: #0a0a0a;
+        color: var(--fg);
+        box-shadow: 0 0 0 1px var(--line);
+      }
+      .tabs span .c {
+        font-weight: 400;
+        color: var(--mfg);
+        font-variant-numeric: tabular-nums;
+      }
+      .dpv {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        background: #0a0a0a;
+      }
+      .dpv .ph2 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--line);
+        font: 400 12px var(--font);
+        color: var(--mfg);
+        background: var(--main);
+      }
+      /* reasoning view */
+      .ro {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        font: 400 12.5px/18px var(--font);
+        color: var(--mfg);
+      }
+      .mcp {
+        display: inline-flex;
+        align-items: center;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 5px;
+        background: #27272a;
+        font: 400 11px/1 var(--mono);
+        color: var(--fg);
+      }
+      /* home (HomePage, NewThreadComposer) */
+      .hm {
+        flex: 1;
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .ntc {
+        position: relative;
+        width: 768px;
+        margin: 0 auto;
+        padding: 208px 24px 24px;
+      }
+      .ntc h1 {
+        margin: 0 0 24px;
+        text-align: center;
+        font: 600 30px/36px var(--font);
+        letter-spacing: -0.025em;
+      }
+      .ntc h1 .isel {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border-bottom: 1px dashed rgba(250, 250, 250, 0.35);
+      }
+      .wso {
+        margin: 0 24px;
+        border: 1px solid var(--line);
+        border-top: 0;
+        border-radius: 0 0 16px 16px;
+        background: rgba(255, 255, 255, 0.015);
+        padding: 4px 8px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .wso .w {
+        height: 24px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 8px;
+        border-radius: 6px;
+        font: 500 12px var(--font);
+        color: var(--mfg);
+      }
+      .cc.on {
+        background: var(--muted-bg);
+        color: var(--fg);
+      }
     </style>
   </head>
   <body>
@@ -2600,9 +3229,11 @@
       <div class="board-title">Review pane: states</div>
       <div class="board-sub">
         Same pane as the Thread screen, at its real width (575 px in a 1440 window), cropped at 560
-        px. Completed with findings is the Thread screen itself.
+        px. Completed with findings is the Thread screen itself. Live states need the chef-review
+        tools, so they run on Claude Code here; Codex appears in finished states and in its
+        fallback.
       </div>
-      <div class="st-grid">
+      <div class="st-grid" style="grid-template-columns: repeat(3, 575px)">
         <!-- 1. no review -->
         <div class="st-cell">
           <div class="app pc">
@@ -2656,7 +3287,7 @@
                   ><span class="bt out"><i data-c="IconStop" data-s="14"></i>Cancel</span>
                 </div>
                 <div class="rv-meta" style="margin-top: 2px">
-                  reviewer<span class="d">·</span>Codex<span class="d">·</span>GPT-5 Codex<span
+                  reviewer<span class="d">·</span>Claude Code<span class="d">·</span>Opus 5.5<span
                     class="d"
                     >·</span
                   >medium<span class="d">·</span>tree
@@ -2730,7 +3361,7 @@
                   ><span class="bt out"><i data-c="IconStop" data-s="14"></i>Cancel</span>
                 </div>
                 <div class="rv-meta" style="margin-top: 2px">
-                  reviewer<span class="d">·</span>Codex<span class="d">·</span>GPT-5 Codex<span
+                  reviewer<span class="d">·</span>Claude Code<span class="d">·</span>Opus 5.5<span
                     class="d"
                     >·</span
                   >medium<span class="d">·</span>tree
@@ -3014,7 +3645,7 @@
                   >
                 </div>
                 <div class="rv-meta" style="margin-top: 2px">
-                  reviewer<span class="d">·</span>Codex<span class="d">·</span>GPT-5 Codex<span
+                  reviewer<span class="d">·</span>Claude Code<span class="d">·</span>Opus 5.5<span
                     class="d"
                     >·</span
                   >medium<span class="d">·</span>stopped after 3 min
@@ -3027,8 +3658,8 @@
                   style="color: var(--red); margin-top: 1px"
                 ></i>
                 <div style="flex: 1">
-                  <b>The review failed.</b> The Codex session ended before the scan finished (exit
-                  137). No finding was recorded.
+                  <b>The review failed.</b> The Claude Code session ended before the scan finished
+                  (exit 137). No finding was recorded.
                 </div>
                 <span class="bt out" style="margin-top: -2px"
                   ><i data-c="IconArrowRotateClockwise" data-s="14"></i>Retry</span
@@ -3084,8 +3715,59 @@
             </div>
           </div>
           <div class="st-cap">
-            <b>Fallback engine.</b> Without chef-review tools the pane says what is lost, live
+            <b>Fallback engine, Pi.</b> Without chef-review tools the pane says what is lost, live
             state, and what still holds.
+          </div>
+        </div>
+
+        <!-- 9. fallback (Codex) -->
+        <div class="st-cell">
+          <div class="app pc">
+            <div data-use="#t-review-head"></div>
+            <div class="p-body" style="display: flex; flex-direction: column; gap: 12px">
+              <div>
+                <div style="display: flex; align-items: center; gap: 8px">
+                  <h2 class="h2" style="flex: 1">Review</h2>
+                  <span class="bt ghost m"
+                    ><i data-c="IconBrain" data-s="14"></i>View reasoning</span
+                  ><span class="bt out"><i data-c="IconStop" data-s="14"></i>Cancel</span>
+                </div>
+                <div class="rv-meta" style="margin-top: 2px">
+                  reviewer<span class="d">·</span>Codex<span class="d">·</span>GPT-5 Codex<span
+                    class="d"
+                    >·</span
+                  >medium<span class="d">·</span>tree
+                  <span class="mono" style="font-size: 11.5px">a1b2c3d</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px">
+                  <div class="prog" style="flex: 1"><i style="width: 45%"></i></div>
+                  <span class="rv-meta tab-num">Budget 45% · 9 of 20 min</span>
+                </div>
+              </div>
+              <div class="note warn">
+                <i
+                  data-c="IconQuestionmarkCircle"
+                  data-s="16"
+                  style="color: var(--amber); margin-top: 1px"
+                ></i>
+                <div>
+                  <b>chef-review tools: not verified on Codex.</b> The reviewer ends with a JSON
+                  report. Findings and their repros arrive together when the review ends; Chef
+                  checks each repro before showing it.
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px; font: 500 13px var(--font)">
+                <span class="dm"
+                  ><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span
+                >Reviewing<span class="m" style="font-weight: 400"
+                  >· no live finding state on this engine</span
+                >
+              </div>
+            </div>
+          </div>
+          <div class="st-cap">
+            <b>Fallback engine, Codex.</b> Same words as Settings › Agents › reviewer: the tools are
+            not verified, so there is no live state, only the final report.
           </div>
         </div>
       </div>
@@ -3635,8 +4317,12 @@
                         <div class="fx" style="gap: 14px">
                           <span style="color: var(--fg); font-weight: 500">Codex</span
                           ><span style="display: flex; gap: 5px; align-items: center"
-                            ><i data-c="IconCheckmark1" data-s="14" style="color: var(--green)"></i
-                            >chef-review tools</span
+                            ><i
+                              data-c="IconQuestionmarkCircle"
+                              data-s="14"
+                              style="color: var(--amber)"
+                            ></i
+                            >chef-review tools: not verified</span
                           ><span style="display: flex; gap: 5px; align-items: center"
                             ><i data-c="IconCircleInfo" data-s="14"></i>Tool restriction: partial
                             (sandbox)</span
@@ -3644,6 +4330,11 @@
                             ><i data-c="IconCheckmark1" data-s="14" style="color: var(--green)"></i
                             >Native approvals</span
                           >
+                        </div>
+                        <div class="dd" style="margin-top: 6px">
+                          MCP injection on Codex is not verified yet. If it fails, the reviewer ends
+                          with a JSON report: same findings and repros, but they arrive together at
+                          the end, with no live state.
                         </div>
                       </div>
                     </div>
@@ -3755,6 +4446,1112 @@
         </div>
       </div>
       <div class="cap"><b>Settings › Agents › reviewer.</b></div>
+    </div>
+
+    <!-- ================= D6. Publish to PR: confirmation ================= -->
+    <div class="shot" id="publish">
+      <div class="app">
+        <div data-clone="#d1 > .app"></div>
+        <div class="ovl">
+          <div class="dlg" style="width: 560px">
+            <div class="dt-h">
+              <span class="dt-ic"><i data-c="IconGithub" data-s="22"></i></span>
+              <div style="flex: 1; min-width: 0">
+                <h3>Publish 1 finding to pull request #134?</h3>
+                <p class="ds">
+                  Chef posts one review comment on GitHub, in your name. Everyone who can see the
+                  repository can read it, and Chef can't take it back.
+                </p>
+              </div>
+            </div>
+            <div class="kv">
+              <div class="kvk">Where</div>
+              <div class="kvv">
+                <div style="display: flex; align-items: center; gap: 6px">
+                  <i data-c="IconPullRequest" data-s="14" style="color: var(--green)"></i
+                  ><span class="mono" style="font-size: 12.5px">Romariin/chef</span
+                  ><span class="m tab-num">#134</span
+                  ><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis"
+                    >Fix pagination offset in thread messages</span
+                  >
+                </div>
+                <div class="kvs">
+                  Open,
+                  <span class="mono" style="font-size: 11.5px">fix/pagination-offset</span> into
+                  <span class="mono" style="font-size: 11.5px">main</span>. Comment on line 120 of
+                  <span class="mono" style="font-size: 11.5px">apps/daemon/src/threads.ts</span>.
+                </div>
+              </div>
+              <div class="kvk">As</div>
+              <div class="kvv">
+                <div style="display: flex; align-items: center; gap: 6px">
+                  <span class="av">R</span><span style="font-weight: 500">Romariin</span
+                  ><span class="m">your GitHub account, signed in with gh on mac-maison</span>
+                </div>
+                <div class="kvs">
+                  The comment starts with "Chef Review" so readers know it came from the reviewer,
+                  not from you by hand.
+                </div>
+              </div>
+              <div class="kvk">What</div>
+              <div class="kvv" style="display: flex; flex-direction: column; gap: 8px">
+                <div class="kvs" style="margin: 0; font-size: 12.5px; line-height: 18px">
+                  A review of type <b style="color: var(--fg); font-weight: 500">Comment</b>. It
+                  never approves and never requests changes.
+                </div>
+                <div class="pv">
+                  <div class="pv-h">
+                    <i data-c="IconBubbleText" data-s="14"></i
+                    ><span class="mono" style="font-size: 11.5px; color: var(--fg)"
+                      >threads.ts:120</span
+                    ><span style="margin-left: auto">Preview</span>
+                  </div>
+                  <div class="pv-b">
+                    <div>
+                      <b style="font-weight: 600">Chef Review</b>
+                      <span class="m">· Major · Correctness</span>
+                    </div>
+                    <div style="font-weight: 500">Last row of every page is dropped</div>
+                    <div>
+                      With <span class="mono" style="font-size: 11.5px">limit = 20</span> and 45
+                      messages, page 1 returns 19 rows; message 20 is never shown.
+                    </div>
+                    <div class="rpl">
+                      <i
+                        data-c="IconChevronRight"
+                        data-s="12"
+                        style="display: inline-block; vertical-align: -2px"
+                      ></i>
+                      Repro:
+                      <span class="mono" style="font-size: 11.5px"
+                        >bun test .chef-review/f_12/pagination.test.ts</span
+                      >, fails with exit 1
+                    </div>
+                  </div>
+                  <div class="pv-r">
+                    <i data-c="IconMinusSmall" data-s="14"></i
+                    ><span style="flex: 1; min-width: 0"
+                      >Not published:
+                      <span style="color: var(--fg)"
+                        >Refresh runs one git diff per changed file</span
+                      >, Minor, below the Major threshold for chef.</span
+                    >
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="note warn">
+              <i
+                data-c="IconExclamationTriangle"
+                data-s="16"
+                style="color: var(--amber); margin-top: 1px"
+              ></i>
+              <div>
+                <b>This can't be undone from Chef.</b> The comment stays on the pull request until
+                someone deletes it on GitHub. When the finding is resolved, Chef resolves the
+                comment's thread.
+              </div>
+            </div>
+            <div class="dfoot">
+              <span class="bt out md">Cancel</span
+              ><span class="bt pri md"
+                ><i data-c="IconGithub" data-s="16"></i>Publish 1 comment</span
+              >
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>Publish to PR.</b> Where, as whom, exactly what, and what is left out, before anything
+        leaves Chef.
+      </div>
+    </div>
+
+    <!-- ================= D7. Review pane: Remember, Dismiss, published ================= -->
+    <template id="t-rv-top">
+      <div>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <h2 class="h2" style="flex: 1">Review</h2>
+          <span class="bt ghost m"><i data-c="IconBrain" data-s="14"></i>View reasoning</span
+          ><span class="bgroup"
+            ><span class="bt out"
+              ><i data-c="IconArrowRotateClockwise" data-s="14"></i>Review again</span
+            ><span class="bt out"><i data-c="IconChevronBottom" data-s="14"></i></span
+          ></span>
+        </div>
+        <div class="rv-meta" style="margin-top: 2px">
+          reviewer<span class="d">·</span>Codex<span class="d">·</span>GPT-5 Codex<span class="d"
+            >·</span
+          >medium<span class="d">·</span>6 min<span class="d">·</span>$0.41<span class="d">·</span
+          >tree <span class="mono" style="font-size: 11.5px">a1b2c3d</span>
+        </div>
+      </div>
+    </template>
+    <template id="t-rv-confirmed-rows">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div class="grh">
+          <h4>Confirmed</h4>
+          <span class="c">2</span>
+        </div>
+        <div class="fl">
+          <div class="fi">
+            <div class="fh">
+              <i data-c="IconExclamationTriangle" data-s="16" class="sev-major"></i
+              ><span class="t">Last row of every page is dropped</span
+              ><span class="loc">Major · threads.ts:120</span
+              ><i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+            </div>
+          </div>
+          <div class="fi">
+            <div class="fh">
+              <i data-c="IconExclamationTriangle" data-s="16" class="sev-minor"></i
+              ><span class="t">Refresh runs one git diff per changed file</span
+              ><span class="loc">Minor · changes.ts:88</span
+              ><i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <div class="shot" id="actions">
+      <div class="board-title">Review pane: what writes memory</div>
+      <div class="board-sub">
+        Same pane as the Thread screen, at its real width (575 px in a 1440 window), cropped at 560
+        px. Memory is written only by what the user does here: a note, or the reason given when
+        dismissing.
+      </div>
+      <div class="st-grid" style="grid-template-columns: repeat(3, 575px)">
+        <!-- 1. Remember, typing -->
+        <div class="st-cell">
+          <div class="app pc">
+            <div data-use="#t-review-head"></div>
+            <div class="p-body" style="display: flex; flex-direction: column; gap: 12px">
+              <div data-use="#t-rv-top"></div>
+              <div data-use="#t-rv-confirmed-rows"></div>
+              <div class="grh">
+                <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                <h4>Unverifiable</h4>
+                <span class="c">1</span>
+              </div>
+              <div class="grh">
+                <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                <h4>Ruled out</h4>
+                <span class="c">3</span>
+              </div>
+            </div>
+            <div class="pfoot" style="flex-direction: column; align-items: stretch; gap: 8px">
+              <div class="tarea focus" style="min-height: 0">
+                Remember: pagination cursors in the daemon are row offsets, never page numbers<span
+                  class="caret"
+                ></span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px">
+                <span class="fx" style="flex: 1">Note for future reviews of chef. Applies to</span
+                ><span class="sel" style="height: 24px; font-size: 12px"
+                  ><span class="mono" style="font-size: 11.5px">apps/daemon/**</span
+                  ><i data-c="IconChevronBottom" data-s="12" style="color: var(--mfg)"></i></span
+                ><span class="bt pri">Remember</span>
+              </div>
+            </div>
+          </div>
+          <div class="st-cap">
+            <b>Remember, typing.</b> The field sits at the bottom of the pane; the selection bar
+            takes its place while findings are selected. The path scope defaults to the reviewed
+            files; Enter saves.
+            <span class="mono" style="font-size: 13px">/review remember</span> in the composer does
+            the same.
+          </div>
+        </div>
+
+        <!-- 2. Remember, saved -->
+        <div class="st-cell">
+          <div class="app pc">
+            <div data-use="#t-review-head"></div>
+            <div class="p-body" style="display: flex; flex-direction: column; gap: 12px">
+              <div data-use="#t-rv-top"></div>
+              <div data-use="#t-rv-confirmed-rows"></div>
+              <div class="grh">
+                <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                <h4>Unverifiable</h4>
+                <span class="c">1</span>
+              </div>
+              <div class="grh">
+                <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                <h4>Ruled out</h4>
+                <span class="c">3</span>
+              </div>
+            </div>
+            <div class="pfoot" style="flex-direction: column; align-items: stretch; gap: 8px">
+              <div class="note" style="align-items: center">
+                <i data-c="IconBrain" data-s="16" style="color: var(--mfg)"></i>
+                <div style="flex: 1">
+                  <b>Saved to review memory.</b> Used from the next review of chef, on
+                  <span class="mono" style="font-size: 11.5px">apps/daemon/**</span>.
+                </div>
+                <span class="bt ghost xs">Undo</span><span class="bt ghost xs">Edit</span>
+              </div>
+              <div class="tarea ph" style="min-height: 0">
+                Remember: something future reviews should know
+              </div>
+            </div>
+          </div>
+          <div class="st-cap">
+            <b>Remember, saved.</b> The note is confirmed in place, with Undo and a way to the
+            memory editor. The field is empty again.
+          </div>
+        </div>
+
+        <!-- 3. Dismiss reason -->
+        <div class="st-cell">
+          <div class="app pc" style="position: relative">
+            <div data-use="#t-review-head"></div>
+            <div class="p-body" style="display: flex; flex-direction: column; gap: 12px">
+              <div data-use="#t-rv-top"></div>
+              <div class="grh">
+                <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                <h4>Confirmed</h4>
+                <span class="c">2</span>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <div class="grh">
+                  <h4>Unverifiable</h4>
+                  <span class="c">1</span>
+                </div>
+                <div class="fl">
+                  <div class="fi">
+                    <div class="fh">
+                      <i data-c="IconQuestionmarkCircle" data-s="16" style="color: var(--mfg)"></i
+                      ><span class="t">Old clients can send a cursor past the last row</span
+                      ><i
+                        data-c="IconChevronRight"
+                        data-s="14"
+                        style="color: var(--mfg); transform: rotate(90deg)"
+                      ></i>
+                    </div>
+                    <div class="fb">
+                      <div class="fx">
+                        <span class="sev-major" style="font-weight: 500">Major</span
+                        ><span class="d">·</span>Correctness<span class="d">·</span
+                        ><span class="mono" style="color: var(--fg); font-size: 11.5px"
+                          >apps/daemon/src/threads.ts:117</span
+                        >
+                      </div>
+                      <div>
+                        <div class="lbl">Why unverifiable</div>
+                        <div class="txt">
+                          Needs production data (Sentry). No data source on this profile.
+                        </div>
+                      </div>
+                      <div class="acts">
+                        <span class="bt ghost">Re-verify</span
+                        ><span class="bt ghost" style="background: var(--muted-bg)">Dismiss…</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="pop" style="left: 96px; top: 326px; width: 452px; gap: 8px">
+              <div class="ph">Why dismiss this finding?</div>
+              <div class="tarea focus" style="min-height: 0">
+                Desktop 0.3 never shipped the cursor API, so no client sends a cursor past the
+                end<span class="caret"></span>
+              </div>
+              <div class="qchips">
+                <span class="chp">Intended behaviour</span><span class="chp">Not reachable</span
+                ><span class="chp">Out of scope</span>
+              </div>
+              <div class="fx" style="align-items: flex-start; flex-wrap: nowrap">
+                <i data-c="IconBrain" data-s="14" style="margin-top: 1px"></i
+                ><span>Saved to review memory as Ignore: future reviews skip this.</span>
+              </div>
+              <div style="display: flex; justify-content: flex-end; gap: 6px">
+                <span class="bt out">Cancel</span><span class="bt pri">Dismiss</span>
+              </div>
+            </div>
+          </div>
+          <div class="st-cap">
+            <b>Dismiss, with a reason.</b> A popover on the button keeps the finding in view. The
+            reason is required: Dismiss stays disabled while the field is empty. Chips fill it in
+            one click.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="shot" id="pubstates">
+      <div class="board-title">Publish to PR: around the confirmation</div>
+      <div class="board-sub">
+        Same pane, same width. Publish to PR only appears when a selected confirmed finding reaches
+        the notification threshold (Major by default).
+      </div>
+      <div class="st-grid" style="grid-template-columns: repeat(2, 575px)">
+        <!-- 1. nothing to publish -->
+        <div class="st-cell">
+          <div class="app pc">
+            <div data-use="#t-review-head"></div>
+            <div class="p-body" style="display: flex; flex-direction: column; gap: 12px">
+              <div data-use="#t-rv-top"></div>
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <div class="grh">
+                  <h4>Confirmed</h4>
+                  <span class="c">1</span>
+                </div>
+                <div class="fl">
+                  <div class="fi">
+                    <div class="fh">
+                      <span class="chk on"><i data-c="IconCheckmark1" data-s="12"></i></span
+                      ><i data-c="IconExclamationTriangle" data-s="16" class="sev-minor"></i
+                      ><span class="t">Refresh runs one git diff per changed file</span
+                      ><span class="loc">Minor · changes.ts:88</span
+                      ><i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="grh">
+                <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                <h4>Ruled out</h4>
+                <span class="c">3</span>
+              </div>
+            </div>
+            <div class="pfoot">
+              <span class="chk on"><i data-c="IconCheckmark1" data-s="12"></i></span
+              ><span style="font-size: 13px; color: var(--mfg); flex: 1"
+                >1 confirmed selected · below Major, not publishable</span
+              >
+              <span class="bt pri"
+                ><i data-c="IconPaperPlaneTopRight" data-s="14"></i>Send 1 to coder</span
+              >
+            </div>
+          </div>
+          <div class="st-cap">
+            <b>Nothing to publish.</b> No confirmed finding reaches the threshold, so there is no
+            Publish to PR button; the footer says why.
+          </div>
+        </div>
+
+        <!-- 2. After publishing -->
+        <div class="st-cell">
+          <div class="app pc">
+            <div data-use="#t-review-head"></div>
+            <div class="p-body" style="display: flex; flex-direction: column; gap: 12px">
+              <div data-use="#t-rv-top"></div>
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <div class="grh">
+                  <h4>Confirmed</h4>
+                  <span class="c">2</span>
+                </div>
+                <div class="fl">
+                  <div class="fi">
+                    <div class="fh">
+                      <span class="chk"></span
+                      ><i data-c="IconExclamationTriangle" data-s="16" class="sev-major"></i
+                      ><span class="t">Last row of every page is dropped</span
+                      ><span class="tag"><i data-c="IconGithub" data-s="12"></i>On #134</span
+                      ><span class="loc">Major · threads.ts:120</span
+                      ><i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                    </div>
+                  </div>
+                  <div class="fi">
+                    <div class="fh">
+                      <span class="chk"></span
+                      ><i data-c="IconExclamationTriangle" data-s="16" class="sev-minor"></i
+                      ><span class="t">Refresh runs one git diff per changed file</span
+                      ><span class="loc">Minor · changes.ts:88</span
+                      ><i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="grh">
+                <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                <h4>Unverifiable</h4>
+                <span class="c">1</span>
+              </div>
+              <div class="grh">
+                <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                <h4>Ruled out</h4>
+                <span class="c">3</span>
+              </div>
+            </div>
+            <div class="pfoot">
+              <i data-c="IconCheckmark1" data-s="14" style="color: var(--green)"></i
+              ><span style="font-size: 13px; color: var(--mfg); flex: 1"
+                >Published 1 comment to <span style="color: var(--fg)">#134</span> as Romariin ·
+                14:32</span
+              >
+              <span class="bt ghost"
+                ><i data-c="IconSquareArrowTopRight" data-s="14"></i>View on GitHub</span
+              >
+            </div>
+          </div>
+          <div class="st-cap">
+            <b>After publishing.</b> The footer says what went out, where and as whom, with a link.
+            The published finding carries a tag; its GitHub thread is resolved when the finding is.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= D8. Review memory editor ================= -->
+    <template id="t-memory">
+      <div class="app">
+        <div data-use="#t-sb-settings"></div>
+        <div class="inset">
+          <div class="titlebar">
+            <span class="ib"><i data-c="f-IconSidebarSimpleLeftWide" data-s="16"></i></span>
+            <div style="display: flex; gap: 4px">
+              <span class="ptab">Fix pagination</span><span class="ptab on">reviewer</span>
+            </div>
+          </div>
+          <main class="main">
+            <div class="set">
+              <div style="padding: 12px 16px 0">
+                <span class="bk"><i data-c="IconArrowLeft" data-s="14"></i>reviewer</span>
+              </div>
+              <section class="set-sec" style="padding-top: 28px">
+                <header style="display: flex; align-items: flex-start; gap: 12px">
+                  <div style="flex: 1; min-width: 0">
+                    <h1 class="set-h1">Review memory</h1>
+                    <p class="set-desc" style="margin-bottom: 0">
+                      For chef, kept by the daemon on mac-maison. Each review gets up to 4 KiB:
+                      entries matching the changed paths first, then the most recently used.
+                    </p>
+                  </div>
+                  <span class="bt md out"><i data-c="IconPlusMedium" data-s="16"></i>Add note</span>
+                </header>
+                <div style="display: flex; align-items: center; gap: 12px; margin-top: 24px">
+                  <span class="tabs"
+                    ><span class="on">All <span class="c">14</span></span
+                    ><span>Ignored <span class="c">9</span></span
+                    ><span>Bug patterns <span class="c">3</span></span
+                    ><span>Notes <span class="c">2</span></span></span
+                  >
+                  <span
+                    class="inp"
+                    style="margin-left: auto; width: 220px; gap: 6px; color: #6e6e6e"
+                    ><i data-c="IconMagnifyingGlass" data-s="14"></i>Search</span
+                  >
+                </div>
+                <div class="card" style="margin-top: 12px">
+                  <div class="mrow cur">
+                    <div class="sx">
+                      <div class="mt">
+                        Pagination cursors in the daemon are row offsets, never page numbers.
+                      </div>
+                      <div class="mm">
+                        <span class="tag">Note</span
+                        ><span class="mono" style="font-size: 11.5px">apps/daemon/**</span
+                        ><span class="d">·</span>Added in Fix pagination, today<span class="d"
+                          >·</span
+                        >Not used yet
+                      </div>
+                    </div>
+                    <span class="bt out"
+                      ><i data-c="IconFileText" data-s="14"></i>Promote to rule</span
+                    ><span class="ib"><i data-c="IconDotGrid1x3Horizontal" data-s="16"></i></span>
+                  </div>
+                  <div class="mrow">
+                    <div class="sx">
+                      <div class="mt">
+                        No client sends a cursor past the last row: desktop 0.3 never shipped the
+                        cursor API.
+                      </div>
+                      <div class="mm">
+                        <span class="tag">Ignore</span
+                        ><span class="mono" style="font-size: 11.5px"
+                          >apps/daemon/src/threads.ts</span
+                        ><span class="d">·</span>Dismissed in Fix pagination, today<span class="d"
+                          >·</span
+                        >Not used yet
+                      </div>
+                    </div>
+                    <span class="ib"><i data-c="IconDotGrid1x3Horizontal" data-s="16"></i></span>
+                  </div>
+                  <div class="mrow">
+                    <div class="sx">
+                      <div class="mt">Off-by-one when a page end is clamped to the row count.</div>
+                      <div class="mm">
+                        <span class="tag">Bug pattern</span
+                        ><span class="mono" style="font-size: 11.5px">apps/daemon/src/**</span
+                        ><span class="d">·</span>From "Last row of every page is dropped", resolved
+                        after Send to coder<span class="d">·</span>Used in 2 reviews
+                      </div>
+                    </div>
+                    <span class="ib"><i data-c="IconDotGrid1x3Horizontal" data-s="16"></i></span>
+                  </div>
+                  <div
+                    class="mrow"
+                    style="
+                      flex-direction: column;
+                      align-items: stretch;
+                      gap: 10px;
+                      background: rgba(255, 255, 255, 0.02);
+                    "
+                  >
+                    <div class="tarea" style="min-height: 0">
+                      Generated files under packages/contracts/gen are never edited by hand; don't
+                      report them.
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px">
+                      <span class="sel" style="width: 120px"
+                        >Ignore<i
+                          data-c="IconChevronBottom"
+                          data-s="14"
+                          style="color: var(--mfg)"
+                        ></i></span
+                      ><span class="inp" style="flex: 1"
+                        ><span class="mono" style="font-size: 12px"
+                          >packages/contracts/gen/**</span
+                        ></span
+                      ><span class="bt ghost">Cancel</span><span class="bt pri">Save</span>
+                    </div>
+                    <div class="fx">
+                      Dismissed in Migrate daemon to Effect 4, 12 Oct<span class="d">·</span>Used in
+                      7 reviews<span class="d">·</span>Editing
+                    </div>
+                  </div>
+                  <div class="mrow">
+                    <div class="sx">
+                      <div class="mt">
+                        <span class="mono" style="font-size: 12.5px">console.log</span> in
+                        <span class="mono" style="font-size: 12.5px">scripts/</span> is intentional
+                        output, not leftover debugging.
+                      </div>
+                      <div class="mm">
+                        <span class="tag">Ignore</span
+                        ><span class="mono" style="font-size: 11.5px">scripts/**</span
+                        ><span class="d">·</span>Dismissed in Release notes 0.4, 18 Oct<span
+                          class="d"
+                          >·</span
+                        >Used in 3 reviews
+                      </div>
+                    </div>
+                    <span class="ib"><i data-c="IconDotGrid1x3Horizontal" data-s="16"></i></span>
+                  </div>
+                  <div class="mrow">
+                    <div class="sx">
+                      <div class="mt">
+                        Every Effect handler logs with
+                        <span class="mono" style="font-size: 12.5px">Effect.log</span>, never
+                        <span class="mono" style="font-size: 12.5px">console</span>.
+                      </div>
+                      <div class="mm">
+                        <span class="tag">Note</span
+                        ><span class="mono" style="font-size: 11.5px">apps/daemon/**</span
+                        ><span class="d">·</span>Promoted: sent to the coder of Migrate daemon to
+                        Effect 4, 14 Oct<span class="d">·</span>Used in 5 reviews
+                      </div>
+                    </div>
+                    <span class="ib"><i data-c="IconDotGrid1x3Horizontal" data-s="16"></i></span>
+                  </div>
+                  <div class="mrow">
+                    <div class="sx"><div class="mt" style="color: var(--mfg)">8 more</div></div>
+                  </div>
+                </div>
+                <div class="fx" style="margin-top: 12px">
+                  14 of 200 entries. Past 200, the least used go first.<span class="d">·</span>Last
+                  review used 2.9 of 4 KiB.
+                </div>
+              </section>
+            </div>
+          </main>
+          <div data-use="#t-quota"></div>
+        </div>
+      </div>
+    </template>
+
+    <div class="shot" id="memory">
+      <div data-use="#t-memory"></div>
+      <div class="cap">
+        <b>Review memory.</b> Every entry says where it came from and whether it is used. One is
+        being edited; the selected one can be promoted to a rule.
+      </div>
+    </div>
+
+    <!-- ================= D9. Promote to rule ================= -->
+    <div class="shot" id="promote">
+      <div class="app">
+        <div data-use="#t-memory"></div>
+        <div class="ovl">
+          <div class="dlg" style="width: 560px">
+            <div class="dt-h">
+              <span class="dt-ic"><i data-c="IconFileText" data-s="22"></i></span>
+              <div style="flex: 1; min-width: 0">
+                <h3>Promote to a rule in .chef/review.md?</h3>
+                <p class="ds">
+                  A rule is versioned with the code, so every review of chef reads it, on every
+                  machine. Chef asks a coder to make the change, like any other code change.
+                </p>
+              </div>
+            </div>
+            <div class="dpv">
+              <div class="ph2">
+                <i data-c="IconFileText" data-s="14"></i
+                ><span class="mono" style="font-size: 11.5px; color: var(--fg)"
+                  >.chef/review.md</span
+                ><span style="margin-left: auto">Proposed change</span>
+              </div>
+              <pre
+                class="diff"
+                style="margin: 0"
+              ><span class="dln"><span class="mk"></span><span class="ln">8</span><span class="sg"> </span><span>## What matters</span></span><span class="dln"><span class="mk"></span><span class="ln">9</span><span class="sg"> </span><span>- A page returns exactly `limit` rows when enough exist.</span></span><span class="dln a"><span class="mk"></span><span class="ln">10</span><span class="sg">+</span><span>- Pagination cursors in apps/daemon are row offsets,</span></span><span class="dln a"><span class="mk"></span><span class="ln">11</span><span class="sg">+</span><span>  never page numbers.</span></span></pre>
+            </div>
+            <div class="kv">
+              <div class="kvk">Send to</div>
+              <div class="kvv">
+                <span class="sel" style="width: 100%"
+                  ><span style="display: flex; align-items: center; gap: 6px"
+                    ><i data-c="IconPullRequest" data-s="14" style="color: var(--green)"></i>Fix
+                    pagination<span class="m">· current Thread · Claude Code</span></span
+                  ><i data-c="IconChevronBottom" data-s="14" style="color: var(--mfg)"></i
+                ></span>
+                <div class="kvs" style="margin-top: 6px">
+                  Sent as a follow-up message. Queued if a Run is in progress. The rule applies once
+                  it is on <span class="mono" style="font-size: 11.5px">main</span>.
+                </div>
+              </div>
+            </div>
+            <div class="fx">The memory entry is kept. Remove it once the rule is merged.</div>
+            <div class="dfoot">
+              <span class="bt out md">Cancel</span
+              ><span class="bt pri md"
+                ><i data-c="IconPaperPlaneTopRight" data-s="16"></i>Send to coder</span
+              >
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>Promote to rule.</b> The exact line, the file, and the Thread that will write it.
+      </div>
+    </div>
+
+    <!-- ================= D9. View reasoning: reviewer transcript, separate ================= -->
+    <div class="shot" id="reasoning">
+      <div class="app">
+        <div data-use="#t-sb-thread"></div>
+        <div class="inset">
+          <div data-use="#t-titlebar"></div>
+          <main class="main">
+            <div data-use="#t-wbhead"></div>
+            <div class="split">
+              <section class="pane" style="flex: 1">
+                <header class="p-head">
+                  <span class="ib"><i data-c="IconDotGrid2x3" data-s="16"></i></span>
+                  <div class="ptabs">
+                    <div class="pt"><i data-c="IconChatBubble7" data-s="14"></i>Chat</div>
+                    <div class="pt">
+                      <i data-c="IconDifferenceModified" data-s="14"></i>Changes 1
+                    </div>
+                    <div class="pt on">
+                      <i data-c="IconBrain" data-s="14"></i>Reviewer reasoning
+                    </div>
+                  </div>
+                  <span class="ib"><i data-c="IconPlusMedium" data-s="16"></i></span>
+                  <span class="ib" style="margin-left: auto"
+                    ><i data-c="IconDotGrid1x3Horizontal" data-s="16"></i
+                  ></span>
+                </header>
+                <div
+                  class="p-body"
+                  style="display: flex; flex-direction: column; gap: 12px; padding: 12px 20px 0"
+                >
+                  <div>
+                    <div class="rv-meta">
+                      Fix pagination<span class="d">›</span
+                      ><span style="color: var(--fg)">Review r_7</span>
+                    </div>
+                    <div class="rv-meta" style="margin-top: 2px">
+                      reviewer<span class="d">·</span>Codex<span class="d">·</span>GPT-5 Codex<span
+                        class="d"
+                        >·</span
+                      >medium<span class="d">·</span>6 min<span class="d">·</span>$0.41<span
+                        class="d"
+                        >·</span
+                      >41 tool calls<span class="d">·</span>ended 14:20
+                    </div>
+                  </div>
+                  <div class="ro">
+                    <i data-c="IconLock" data-s="14"></i
+                    ><span style="flex: 1"
+                      >Read-only. This is the reviewer's own session; nothing here goes to the
+                      coder's chat.</span
+                    >
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 12px; max-width: 720px">
+                    <div class="ar" style="padding: 0">
+                      <span class="sti"><i data-c="IconShieldSearch" data-s="14"></i></span>
+                      <div class="bd">
+                        <div class="l1">
+                          Prompt from Chef<span class="lb"
+                            >Review tree a1b2c3d against main · 3 files · budget 8 findings, 20
+                            min</span
+                          >
+                        </div>
+                      </div>
+                      <div class="ac"><span class="bt ghost xs m">Show</span></div>
+                    </div>
+                    <div class="amsg">
+                      <p>Reading the diff, then the three changed files in full.</p>
+                    </div>
+                    <div class="aa">
+                      <div class="aa-h">
+                        <span>Explored</span><span class="shm">· 3 tools</span
+                        ><i
+                          data-c="IconChevronBottom"
+                          data-s="14"
+                          style="transform: rotate(180deg); color: rgba(161, 161, 161, 0.7)"
+                        ></i>
+                      </div>
+                      <div class="aa-l" style="padding: 4px 0">
+                        <div class="ar">
+                          <span class="sti"><i data-i="check" data-s="16" data-w="1.8"></i></span>
+                          <div class="bd">
+                            <div class="l1">Bash<span class="lb">Completed</span></div>
+                            <div class="dt">git diff main...a1b2c3d --stat</div>
+                          </div>
+                        </div>
+                        <div class="ar">
+                          <span class="sti"><i data-i="check" data-s="16" data-w="1.8"></i></span>
+                          <div class="bd">
+                            <div class="l1">Read<span class="lb">Completed</span></div>
+                            <div class="dt">apps/daemon/src/threads.ts</div>
+                          </div>
+                        </div>
+                        <div class="ar">
+                          <span class="sti"><i data-i="check" data-s="16" data-w="1.8"></i></span>
+                          <div class="bd">
+                            <div class="l1">Grep<span class="lb">Completed</span></div>
+                            <div class="dt">Search: listThreadMessages\(</div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="amsg">
+                      <p>
+                        Six suspicions. Verifying the major ones first. For the page end: with 45
+                        messages and <code>limit = 20</code>,
+                        <code>end = Math.min(offset + limit - 1, total)</code> stops one row short,
+                        so page 1 should return 19 rows. Writing a test that asks for 20.
+                      </p>
+                    </div>
+                    <div class="aa">
+                      <div class="aa-h">
+                        <span>Verified 1 finding</span><span class="shm">· 2 tools</span
+                        ><i
+                          data-c="IconChevronBottom"
+                          data-s="14"
+                          style="transform: rotate(180deg); color: rgba(161, 161, 161, 0.7)"
+                        ></i>
+                      </div>
+                      <div class="aa-l" style="padding: 4px 0">
+                        <div class="ar">
+                          <span class="sti"><i data-i="check" data-s="16" data-w="1.8"></i></span>
+                          <div class="bd">
+                            <div class="l1">Write<span class="lb">Completed</span></div>
+                            <div class="dt">
+                              .chef-review/f_12/pagination.test.ts <span class="add">+24</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="ar">
+                          <span class="sti"><i data-i="check" data-s="16" data-w="1.8"></i></span>
+                          <div class="bd">
+                            <div class="l1">Bash<span class="lb">Completed · exit 1</span></div>
+                            <div class="dt">bun test .chef-review/f_12/pagination.test.ts</div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="amsg">
+                      <p>
+                        Fails as predicted: expected 20 rows, received 19. Confirmed with that
+                        repro.
+                      </p>
+                    </div>
+                    <div class="ar" style="padding: 0">
+                      <span class="sti"><i data-c="IconCodeBrackets" data-s="14"></i></span>
+                      <div class="bd">
+                        <div class="l1">
+                          Final report<span class="lb">JSON · 6 findings · checked by Chef</span>
+                        </div>
+                        <div class="dt" style="font-family: var(--font); font-size: 12.5px">
+                          2 confirmed with repros, 1 unverifiable, 3 ruled out.
+                        </div>
+                      </div>
+                      <div class="ac"><span class="bt ghost xs m">Show</span></div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <div class="handle"></div>
+              <section class="pane" style="width: 575px; flex: none">
+                <div data-use="#t-review-head"></div>
+                <div class="p-body" style="display: flex; flex-direction: column; gap: 12px">
+                  <div>
+                    <div style="display: flex; align-items: center; gap: 8px">
+                      <h2 class="h2" style="flex: 1">Review</h2>
+                      <span class="bt ghost" style="background: var(--muted-bg)"
+                        ><i data-c="IconBrain" data-s="14"></i>View reasoning</span
+                      ><span class="bgroup"
+                        ><span class="bt out"
+                          ><i data-c="IconArrowRotateClockwise" data-s="14"></i>Review again</span
+                        ><span class="bt out"><i data-c="IconChevronBottom" data-s="14"></i></span
+                      ></span>
+                    </div>
+                    <div class="rv-meta" style="margin-top: 2px">
+                      reviewer<span class="d">·</span>Codex<span class="d">·</span>GPT-5 Codex<span
+                        class="d"
+                        >·</span
+                      >medium<span class="d">·</span>6 min<span class="d">·</span>$0.41<span
+                        class="d"
+                        >·</span
+                      >tree <span class="mono" style="font-size: 11.5px">a1b2c3d</span>
+                    </div>
+                  </div>
+                  <p class="sum" style="margin: 0">
+                    Two real bugs in the pagination change, both reproduced. Three suspicions were
+                    ruled out by running the existing tests.
+                  </p>
+                  <div data-use="#t-rv-confirmed-rows"></div>
+                  <div class="grh">
+                    <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                    <h4>Unverifiable</h4>
+                    <span class="c">1</span>
+                  </div>
+                  <div class="grh">
+                    <i data-c="IconChevronRight" data-s="14" style="color: var(--mfg)"></i>
+                    <h4>Ruled out</h4>
+                    <span class="c">3</span>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </main>
+          <div data-use="#t-quota"></div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>View reasoning.</b> The reviewer's transcript opens as its own pane, read-only, next to
+        the findings.
+      </div>
+    </div>
+
+    <!-- ================= D10. New thread: choosing the Thread agent (step 12) ================= -->
+    <template id="t-sb-new">
+      <aside class="sbar">
+        <div class="sb-head">
+          <div class="logo"><span data-logo></span>chef.</div>
+        </div>
+        <nav class="sb-grp" style="gap: 4px">
+          <div class="mb on"><i data-c="IconEditSmall1" data-s="16"></i>New thread</div>
+          <div class="mb">
+            <i data-c="IconPullRequest" data-s="16"></i>Pull requests &amp; issues
+          </div>
+          <div class="mb"><i data-c="IconNoteText" data-s="16"></i>Drafts</div>
+          <div class="mb"><i data-c="IconPieChart1" data-s="16"></i>Analytics</div>
+          <div class="mb"><i data-c="IconSettingsGear2" data-s="16"></i>Settings</div>
+        </nav>
+        <div class="sb-grp" style="padding-top: 0">
+          <div class="sb-lbl">
+            Projects<span class="ib xs" style="color: var(--fg)"
+              ><i data-c="IconPlusMedium" data-s="12"></i
+            ></span>
+          </div>
+          <div class="mb">
+            <i data-c="IconFolder1" data-s="16" style="color: var(--mfg)"></i>chef<i
+              data-c="IconChevronRight"
+              class="chev"
+              data-s="6"
+              style="transform: rotate(90deg)"
+            ></i>
+          </div>
+          <div class="sbsub">
+            <div class="mb">
+              <i data-c="IconPullRequest" data-s="14" style="color: var(--green)"></i
+              ><span class="nme">Fix pagination</span><span class="br">fix/pagination-offset</span
+              ><span class="tm"
+                ><span
+                  class="sev-major"
+                  style="display: flex; align-items: center; gap: 3px; font-weight: 500"
+                  ><i data-c="IconExclamationTriangle" data-s="12"></i>2</span
+                ></span
+              >
+            </div>
+            <div class="mb">
+              <i data-c="IconPullRequest" data-s="14" style="color: rgba(250, 250, 250, 0.5)"></i
+              ><span class="nme">Agents and Reviewer RFC</span
+              ><span class="br">docs/rfc-agents-reviewer</span><span class="tm">2h</span>
+            </div>
+            <div class="mb">
+              <i data-c="IconForkCode" data-s="14"></i
+              ><span class="nme">Migrate daemon to Effect 4</span><span class="br">effect-4</span
+              ><span class="tm">1d</span>
+            </div>
+            <div class="mb">
+              <i data-c="IconForkCode" data-s="14"></i
+              ><span class="nme">Fix worktree fetch on stale base</span
+              ><span class="br">fix/worktree-fetch</span><span class="tm">2d</span>
+            </div>
+            <div class="mb">
+              <i data-c="IconHome" data-s="14"></i><span class="nme">Release notes 0.4</span
+              ><span class="br">main</span><span class="tm">3d</span>
+            </div>
+          </div>
+          <div class="mb" style="margin-top: 4px">
+            <i data-c="IconFolder1" data-s="16" style="color: var(--mfg)"></i>holis-web<i
+              data-c="IconChevronRight"
+              class="chev"
+              data-s="6"
+            ></i>
+          </div>
+          <div class="mb">
+            <i data-c="IconFolder1" data-s="16" style="color: var(--mfg)"></i>infra<i
+              data-c="IconChevronRight"
+              class="chev"
+              data-s="6"
+            ></i>
+          </div>
+        </div>
+      </aside>
+    </template>
+
+    <div class="shot" id="newthread">
+      <div class="app">
+        <div data-use="#t-sb-new"></div>
+        <div class="inset">
+          <div class="titlebar">
+            <span class="ib"><i data-c="f-IconSidebarSimpleLeftWide" data-s="16"></i></span>
+            <div style="display: flex; gap: 4px">
+              <span class="ptab on">New thread</span><span class="ptab">Fix pagination</span>
+            </div>
+          </div>
+          <main class="main">
+            <div class="hm">
+              <section class="ntc">
+                <h1>
+                  What are we cooking today in
+                  <span class="isel"
+                    >chef<i data-c="IconChevronDownSmall" data-s="20" style="color: var(--mfg)"></i
+                  ></span>
+                  ?
+                </h1>
+                <div style="position: relative">
+                  <div class="cmp" style="position: relative; z-index: 1">
+                    <div class="in val">
+                      Add a migration that backfills
+                      <span style="font-family: var(--mono); font-size: 12.5px"
+                        >threads.agent_name</span
+                      >
+                      for existing rows
+                    </div>
+                    <div class="ft">
+                      <div class="cctl">
+                        <span class="cc on"
+                          ><i data-c="IconRobot" data-s="16"></i>Default<i
+                            data-c="IconChevronDownSmall"
+                            data-s="16"
+                            style="color: var(--mfg)"
+                          ></i></span
+                        ><span class="csep"></span
+                        ><span class="cc" style="color: var(--fg)"
+                          ><i data-c="IconClaudeai" data-s="16"></i>Opus 5.5<i
+                            data-c="IconChevronDownSmall"
+                            data-s="16"
+                            style="color: var(--mfg)"
+                          ></i></span
+                        ><span class="csep"></span
+                        ><span class="cc"><i data-c="IconBrain" data-s="16"></i>Medium</span
+                        ><span class="cc"><i data-c="IconShield" data-s="16"></i>Ask</span
+                        ><span class="cc" style="width: 28px; padding: 0; justify-content: center"
+                          ><i data-c="IconPlan" data-s="16"></i
+                        ></span>
+                      </div>
+                      <span class="csub"><i data-c="IconArrowUp" data-s="16"></i></span>
+                    </div>
+                  </div>
+                  <div class="wso">
+                    <span class="w"
+                      ><i data-c="IconBranch" data-s="14"></i>New worktree<i
+                        data-c="IconChevronDownSmall"
+                        data-s="14"
+                      ></i></span
+                    ><span class="w"
+                      ><i data-c="IconBranch" data-s="14"></i>main<i
+                        data-c="IconChevronDownSmall"
+                        data-s="14"
+                      ></i
+                    ></span>
+                  </div>
+                  <div class="dd-menu" style="left: 8px; top: 110px; width: 420px">
+                    <div class="dd-lbl">Agent for this Thread</div>
+                    <div class="dd-it">
+                      <span style="width: 16px; display: grid; place-items: center; margin-top: 2px"
+                        ><i data-c="IconCheckmark1" data-s="14"></i
+                      ></span>
+                      <div class="sx">
+                        <div>Default</div>
+                        <div class="dd2">
+                          Your account settings. Model, effort and approvals from the composer.
+                        </div>
+                      </div>
+                    </div>
+                    <div class="dd-sep"></div>
+                    <div class="dd-it on">
+                      <span style="width: 16px"></span>
+                      <div class="sx">
+                        <div>migrations-sql</div>
+                        <div class="dd2">
+                          Writes SQLite migrations in packages/database. Claude Code · inherits the
+                          model · Ask
+                        </div>
+                      </div>
+                      <span class="src">.chef</span>
+                    </div>
+                    <div class="dd-it">
+                      <span style="width: 16px"></span>
+                      <div class="sx">
+                        <div>code-reviewer</div>
+                        <div class="dd2">
+                          Imported from Claude Code, standard fields only. The rest comes from the
+                          composer.
+                        </div>
+                      </div>
+                      <span class="src">.claude</span>
+                    </div>
+                    <div class="dd-it">
+                      <span style="width: 16px"></span>
+                      <div class="sx">
+                        <div>perso-docs</div>
+                        <div class="dd2">
+                          Writes and updates docs only. Claude Code · Sonnet 4.5 · low
+                        </div>
+                      </div>
+                      <span class="src">user</span>
+                    </div>
+                    <div class="dd-sep"></div>
+                    <div class="dd-it" style="color: var(--mfg)">
+                      <span style="width: 16px; display: grid; place-items: center; margin-top: 2px"
+                        ><i data-c="IconSettingsGear2" data-s="14"></i
+                      ></span>
+                      <div class="sx">Manage agents</div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </main>
+          <div data-use="#t-quota"></div>
+        </div>
+      </div>
+      <div class="cap">
+        <b>New thread, choosing the agent.</b> Worker profiles of the project, with their source.
+        Picking one fills engine, model, effort and approvals from the profile; the controls show
+        them. The reviewer is not listed: it is not a Thread agent.
+      </div>
     </div>
 
     <!-- ================= M. Mobile (RFC 0003 app) ================= -->
@@ -4256,6 +6053,58 @@
           '<path d="M14.0039 5L4.00077 15C2.61969 16.3806 2.61951 18.6195 4.00038 20.0004C5.38094 21.381 7.61921 21.3811 8.99999 20.0008L19.0039 10M14.0039 5L19.0039 10M14.0039 5L13 4M19.0039 10L20 11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M6.75 13H15.25" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M20 6H20.01" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M19 2.5C19 2.77614 18.7761 3 18.5 3C18.2239 3 18 2.77614 18 2.5C18 2.22386 18.2239 2 18.5 2C18.7761 2 19 2.22386 19 2.5Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M18.3984 2.5H18.5984" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
         IconWarningSign:
           '<path d="M3 20L3.75 17M3.75 17L6.4319 6.27239C6.76578 4.93689 7.96573 4 9.34233 4H14.6577C16.0343 4 17.2342 4.93689 17.5681 6.27239L20.25 17M3.75 17H20.25M20.25 17L21 20M9 4H13.7981C15.4245 4 16.6179 5.52847 16.2234 7.10634L13 20" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconAgent:
+          '<circle cx="12" cy="6" r="2.5" stroke="currentColor" stroke-width="2"></circle><circle cx="6" cy="18" r="2.5" stroke="currentColor" stroke-width="2"></circle><circle cx="18" cy="18" r="2.5" stroke="currentColor" stroke-width="2"></circle><path d="M12 8.5V12M12 12H9C7.34315 12 6 13.3431 6 15V15.5M12 12H15C16.6569 12 18 13.3431 18 15V15.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconEyeOpen:
+          '<path d="M15 12C15 13.6569 13.6569 15 12 15C10.3431 15 9 13.6569 9 12C9 10.3431 10.3431 9 12 9C13.6569 9 15 10.3431 15 12Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M21.2246 10.6522C16.4094 3.11588 7.59077 3.11597 2.77557 10.6523C2.25157 11.4724 2.25157 12.5277 2.77557 13.3478C7.59077 20.8841 16.4094 20.884 21.2246 13.3477C21.7486 12.5276 21.7486 11.4723 21.2246 10.6522Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconOpenaiCodex:
+          '<path fill-rule="evenodd" clip-rule="evenodd" d="M9.37088 2.18576C11.1759 1.70239 13.0087 2.19059 14.3229 3.32227C16.0284 2.99798 17.8626 3.49276 19.1849 4.81496C20.5066 6.13684 21 7.96945 20.6766 9.67409C21.8096 10.9886 22.2977 12.823 21.8141 14.629C21.3301 16.4355 19.9888 17.7788 18.35 18.3506C17.7783 19.9889 16.4362 21.3295 14.6302 21.8138C12.8243 22.2976 10.9899 21.8091 9.67535 20.6763C7.97048 21.0002 6.13741 20.5067 4.81526 19.1846C3.49332 17.8624 2.99758 16.0289 3.32161 14.3235C2.18976 13.0088 1.70243 11.1746 2.18606 9.36962C2.67009 7.56414 4.00987 6.21916 5.64825 5.647C6.22058 4.009 7.56548 2.66963 9.37088 2.18576ZM12.9805 13.4704C12.4393 13.4707 12.0002 13.9097 12.0001 14.4509C12.0001 14.9922 12.4392 15.4311 12.9805 15.4313H15.9219C16.4633 15.4313 16.9023 14.9924 16.9023 14.4509C16.9022 13.9095 16.4633 13.4704 15.9219 13.4704H12.9805ZM9.40918 9.04408C9.13045 8.58016 8.52809 8.42952 8.06394 8.70801C7.60003 8.98663 7.44965 9.5891 7.72787 10.0533L8.89502 11.9998L7.72787 13.9463C7.44943 14.4104 7.60008 15.0128 8.06394 15.2915C8.52819 15.5701 9.13053 15.4196 9.40918 14.9555L10.8798 12.5044C11.0661 12.1939 11.0661 11.8057 10.8798 11.4952L9.40918 9.04408Z" fill="currentColor"></path>',
+        IconPlan:
+          '<circle cx="17.5" cy="6.5" r="2.5" stroke="currentColor" stroke-width="2"></circle><circle cx="6.5" cy="17.5" r="2.5" stroke="currentColor" stroke-width="2"></circle><path d="M15 6.5H9.94627C7.90133 6.5 7.17446 9.20626 8.9442 10.2309L15.0558 13.7692C16.8255 14.7937 16.0987 17.5 14.0537 17.5H9" stroke="currentColor" stroke-width="2"></path>',
+        IconShield:
+          '<path d="M20 7.17737C20 6.32338 19.4578 5.56361 18.6502 5.286L12.9752 3.33524C12.3432 3.11799 11.6568 3.11799 11.0248 3.33524L5.34984 5.286C4.54224 5.56361 4 6.32338 4 7.17737V11.9123C4 16.8848 8 19 12 21.1579C16 19 20 16.8848 20 11.9123V7.17737Z" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="round"></path>',
+        IconChevronDownSmall:
+          '<path d="M8 10L10.9393 12.9393C11.5251 13.5251 12.4749 13.5251 13.0607 12.9393L16 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconCheckmark1Small:
+          '<path d="M8 13L11 16L16 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconMagnifyingGlass:
+          '<path d="M11 18C14.866 18 18 14.866 18 11C18 7.13401 14.866 4 11 4C7.13401 4 4 7.13401 4 11C4 14.866 7.13401 18 11 18Z" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path><path d="M20 20L16.05 16.05" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>',
+        IconPencilLine:
+          '<path d="M19.6213 4.12135L19.8787 4.37872C21.0503 5.55029 21.0503 7.44978 19.8787 8.62136L8.37868 20.1214C7.81607 20.684 7.05301 21 6.25736 21H3V17.7427C3 16.947 3.31607 16.184 3.87868 15.6214L15.3787 4.12136C16.5503 2.94978 18.4497 2.94978 19.6213 4.12135Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M14 21H21" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>',
+        IconGithub:
+          '<path d="M12 1.95068C17.525 1.95068 22 6.42568 22 11.9507C21.9995 14.0459 21.3419 16.0883 20.1198 17.7902C18.8977 19.4922 17.1727 20.768 15.1875 21.4382C14.6875 21.5382 14.5 21.2257 14.5 20.9632C14.5 20.6257 14.5125 19.5507 14.5125 18.2132C14.5125 17.2757 14.2 16.6757 13.8375 16.3632C16.0625 16.1132 18.4 15.2632 18.4 11.4257C18.4 10.3257 18.0125 9.43818 17.375 8.73818C17.475 8.48818 17.825 7.46318 17.275 6.08818C17.275 6.08818 16.4375 5.81318 14.525 7.11318C13.725 6.88818 12.875 6.77568 12.025 6.77568C11.175 6.77568 10.325 6.88818 9.525 7.11318C7.6125 5.82568 6.775 6.08818 6.775 6.08818C6.225 7.46318 6.575 8.48818 6.675 8.73818C6.0375 9.43818 5.65 10.3382 5.65 11.4257C5.65 15.2507 7.975 16.1132 10.2 16.3632C9.9125 16.6132 9.65 17.0507 9.5625 17.7007C8.9875 17.9632 7.55 18.3882 6.65 16.8757C6.4625 16.5757 5.9 15.8382 5.1125 15.8507C4.275 15.8632 4.775 16.3257 5.125 16.5132C5.55 16.7507 6.0375 17.6382 6.15 17.9257C6.35 18.4882 7 19.5632 9.5125 19.1007C9.5125 19.9382 9.525 20.7257 9.525 20.9632C9.525 21.2257 9.3375 21.5257 8.8375 21.4382C6.8458 20.7752 5.11342 19.502 3.88611 17.799C2.65881 16.096 1.9989 14.0498 2 11.9507C2 6.42568 6.475 1.95068 12 1.95068Z" fill="currentColor"></path>',
+        IconUser:
+          '<path d="M7.75 20C6.09315 20 4.69455 18.6232 5.20302 17.0463C6.12257 14.1946 8.42872 12 12 12C15.5713 12 17.8774 14.1946 18.797 17.0463C19.3055 18.6232 17.9069 20 16.25 20H7.75Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path><circle cx="12" cy="7.75" r="4.25" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></circle>',
+        IconTrashCan:
+          '<path d="M5 6.5L5.80734 18.2064C5.91582 19.7794 7.22348 21 8.80023 21H15.1998C16.7765 21 18.0842 19.7794 18.1927 18.2064L19 6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 11V16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M14 11V16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M3.5 6H20.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M8.07092 5.74621C8.42348 3.89745 10.0485 2.5 12 2.5C13.9515 2.5 15.5765 3.89745 15.9291 5.74621" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconPencil:
+          '<path d="M13.5 5.99997L15.25 4.24997C16.4926 3.00733 18.5074 3.00733 19.75 4.24997C20.9926 5.49261 20.9926 7.50733 19.75 8.74997L18 10.5L7.79289 20.7071C7.60536 20.8946 7.351 21 7.08579 21H3V16.9142C3 16.649 3.10536 16.3946 3.29289 16.2071L13.5 5.99997Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M13.5 6L18 10.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconBookmark:
+          '<path d="M19 19.9948V6C19 4.34315 17.6569 3 16 3H8C6.34315 3 5 4.34315 5 6V19.9948C5 20.8047 5.91243 21.2787 6.57503 20.813L10.2749 18.2125C11.3099 17.485 12.6901 17.485 13.7251 18.2125L17.425 20.813C18.0876 21.2787 19 20.8047 19 19.9948Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconNote1:
+          '<path d="M4 7C4 5.34315 5.34315 4 7 4H17C18.6569 4 20 5.34315 20 7V14.7574C20 15.553 19.6839 16.3161 19.1213 16.8787L16.8787 19.1213C16.3161 19.6839 15.553 20 14.7574 20H7C5.34315 20 4 18.6569 4 17V7Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M15 20V18C15 16.3431 16.3431 15 18 15H20" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconMinusSmall:
+          '<path d="M7 12H17" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>',
+        IconBubbleText:
+          '<path d="M14.9998 8.99999H8.99976M14.9998 13H8.99976M11.9977 20.5358L14.7377 18.2657C14.9171 18.1171 15.1427 18.0358 15.3757 18.0358L17.002 18.0358C18.6588 18.0358 20.002 16.6926 20.002 15.0358V7C20.002 5.34314 18.6588 4 17.0019 4L7.00195 4.00002C5.3451 4.00002 4.00195 5.34317 4.00195 7.00002V15.0358C4.00195 16.6926 5.3451 18.0358 7.00195 18.0358H8.65157C8.8865 18.0358 9.11393 18.1185 9.29398 18.2694L11.9977 20.5358Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconArrowRightCircle:
+          '<path d="M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M8 12H16M16 12L13 9M16 12L13 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconPaperclip2:
+          '<path d="M7 9V16C7 18.7614 9.23858 21 12 21C14.7614 21 17 18.7614 17 16V5.5C17 4.11929 15.8807 3 14.5 3C13.1193 3 12 4.11929 12 5.5V15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconAt:
+          '<path d="M16.7368 19.6541C15.361 20.5073 13.738 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12C21 13.9262 20.0428 15.9154 17.8101 15.7125C15.9733 15.5455 14.6512 13.8737 14.9121 12.0479L15.4274 8.5M14.8581 12.4675C14.559 14.596 12.8066 16.1093 10.9442 15.8476C9.08175 15.5858 7.81444 13.6481 8.11358 11.5196C8.41272 9.39109 10.165 7.87778 12.0275 8.13953C13.8899 8.40128 15.1573 10.339 14.8581 12.4675Z" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>',
+        IconGlobe:
+          '<path d="M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z" stroke="currentColor" stroke-width="2" stroke-linecap="square"></path><path d="M12 21C10.067 21 8.5 16.9706 8.5 12C8.5 7.02944 10.067 3 12 3C13.933 3 15.5 7.02944 15.5 12C15.5 16.9706 13.933 21 12 21Z" stroke="currentColor" stroke-width="2" stroke-linecap="square"></path><path d="M21 12H3" stroke="currentColor" stroke-width="2" stroke-linecap="square"></path>',
+        IconPin:
+          '<path d="M4 20L8 16M5.02911 13.0291L10.9709 18.9709C12.7694 20.7694 15.8496 19.6542 16.0799 17.1212L16.354 14.1055C16.4452 13.103 17.0331 12.213 17.9194 11.7357L19.4499 10.9116C21.2192 9.95887 21.5699 7.56988 20.1489 6.14888L17.8511 3.85112C16.4301 2.43013 14.0411 2.78076 13.0884 4.55014L12.2643 6.08057C11.787 6.96692 10.897 7.55481 9.8945 7.64595L6.87882 7.92011C4.34575 8.15039 3.23057 11.2306 5.02911 13.0291Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconCircleCheck:
+          '<path d="M15 9.5L10.5 15L8.5 13M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconCodeBrackets:
+          '<path d="M10 20L14 4M18 8.00004L19.9775 9.75781C21.32 10.9512 21.32 13.0489 19.9775 14.2423L18 16M6 16L4.02251 14.2423C2.67996 13.0489 2.67996 10.9512 4.02251 9.75781L6 8.00004" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>',
+        IconPeople:
+          '<path d="M15.5 6.5C15.5 8.433 13.933 10 12 10C10.067 10 8.5 8.433 8.5 6.5C8.5 4.567 10.067 3 12 3C13.933 3 15.5 4.567 15.5 6.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path><path d="M11.9997 13C9.02123 13 6.67402 14.5539 5.43304 16.8621C4.59593 18.4191 6.02717 20 7.79494 20H16.2044C17.9722 20 19.4034 18.4191 18.5663 16.8621C17.3254 14.5539 14.9781 13 11.9997 13Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>',
+        IconSparkle:
+          '<path fill-rule="evenodd" clip-rule="evenodd" d="M21 12.5C14.75 12.5 12 15.4028 12 22C12 15.4028 9.25 12.5 3 12.5C9.25 12.5 12 9.59722 12 3C12 9.59722 14.75 12.5 21 12.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>',
       };
       const LOGO =
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 635 635" width="24" height="24">\n\n\n<g transform="translate(0 17.5)">\n\n  <path fill="#FFFFFF" d="M 544 81 L 525 72 L 513 68 L 497 65 L 479 64 L 449 68 L 432 51 L 410 35 L 394 27 L 376 21 L 357 18 L 332 18 L 315 21 L 288 30 L 274 37 L 257 48 L 231 71 L 220 84 L 207 103 L 184 105 L 162 110 L 130 122 L 106 135 L 76 158 L 53 183 L 40 202 L 32 217 L 23 241 L 19 258 L 18 296 L 21 313 L 26 329 L 36 350 L 50 370 L 68 388 L 89 403 L 109 413 L 122 417 L 124 419 L 155 517 L 167 536 L 180 549 L 191 557 L 211 567 L 234 574 L 257 578 L 313 579 L 364 572 L 420 558 L 461 544 L 499 528 L 524 515 L 547 500 L 565 485 L 579 469 L 590 451 L 597 432 L 600 417 L 600 391 L 596 371 L 587 347 L 575 305 L 592 283 L 605 257 L 609 245 L 613 225 L 614 201 L 612 183 L 607 163 L 599 143 L 592 130 L 577 109 L 561 93 Z"/>\n  <path fill="#080808" d="M 532 111 L 551 127 L 566 147 L 574 163 L 579 178 L 583 202 L 581 228 L 575 248 L 563 270 L 557 278 L 541 294 L 547 321 L 569 391 L 569 416 L 562 437 L 552 452 L 527 475 L 505 489 L 477 503 L 431 521 L 402 530 L 365 539 L 322 546 L 270 547 L 234 541 L 218 535 L 201 525 L 187 511 L 181 500 L 169 457 L 148 392 L 119 383 L 91 366 L 71 346 L 62 333 L 55 318 L 50 301 L 48 286 L 50 261 L 58 235 L 65 221 L 77 203 L 102 177 L 112 169 L 129 158 L 147 149 L 169 141 L 190 136 L 206 134 L 225 134 L 232 121 L 244 104 L 265 82 L 289 65 L 308 56 L 322 52 L 334 50 L 354 50 L 374 54 L 387 59 L 409 73 L 428 92 L 437 105 L 466 97 L 487 96 L 505 99 L 517 103 Z"/>\n  <path fill="#FFFFFF" d="M 520 157 L 512 150 L 502 144 L 489 140 L 473 139 L 458 142 L 445 147 L 434 153 L 416 166 L 411 149 L 404 133 L 394 118 L 379 104 L 366 97 L 351 93 L 336 93 L 322 96 L 300 107 L 281 124 L 265 147 L 251 179 L 229 176 L 212 176 L 190 179 L 164 187 L 143 198 L 128 209 L 110 228 L 101 242 L 95 255 L 90 276 L 90 289 L 95 308 L 109 329 L 125 342 L 138 349 L 150 353 L 178 358 L 207 447 L 229 428 L 270 404 L 311 386 L 348 373 L 392 361 L 447 351 L 490 349 L 516 353 L 504 313 L 498 289 L 497 279 L 508 271 L 526 251 L 534 236 L 539 219 L 539 197 L 537 188 L 529 169 Z"/>\n  <path fill="#FFFFFF" d="M 530 394 L 529 391 L 523 385 L 511 380 L 499 378 L 463 378 L 425 383 L 366 397 L 319 413 L 293 424 L 260 441 L 237 456 L 223 469 L 219 475 L 217 485 L 219 490 L 225 496 L 232 499 L 247 502 L 272 502 L 327 494 L 373 483 L 437 462 L 464 451 L 494 436 L 510 426 L 526 411 L 530 403 Z"/>\n  <path fill="#080808" d="M 280 255 L 291 255 L 297 258 L 301 262 L 314 283 L 330 315 L 340 340 L 340 346 L 337 353 L 328 361 L 315 362 L 309 359 L 305 355 L 293 326 L 282 304 L 267 280 L 266 271 L 268 265 L 273 259 Z"/>\n  <path fill="#080808" d="M 412 226 L 421 230 L 428 240 L 428 252 L 426 259 L 424 283 L 426 323 L 424 329 L 419 335 L 412 339 L 406 340 L 395 336 L 388 327 L 386 315 L 385 281 L 387 256 L 390 239 L 398 229 L 406 226 Z"/>\n  <path fill="#080808" d="M 195 317 L 203 313 L 212 313 L 216 315 L 240 341 L 255 362 L 261 373 L 261 383 L 253 393 L 245 396 L 234 393 L 228 387 L 208 358 L 191 340 L 188 330 L 190 323 Z"/>\n\n</g></svg>';
@@ -4265,10 +6114,12 @@
         '<svg width="17" height="12" viewBox="0 0 17 12"><path d="M8.5 2.3c2.4 0 4.6.9 6.2 2.5l1.2-1.2C13.9 1.6 11.3.5 8.5.5S3.1 1.6 1.1 3.6l1.2 1.2C3.9 3.2 6.1 2.3 8.5 2.3z" fill="currentColor"/><path d="M8.5 5.8c1.4 0 2.8.6 3.8 1.5l1.2-1.2c-1.3-1.3-3.1-2.1-5-2.1s-3.7.8-5 2.1l1.2 1.2c1-.9 2.4-1.5 3.8-1.5z" fill="currentColor"/><path d="M8.5 9.2c.6 0 1.1.2 1.5.6L8.5 11.3 7 9.8c.4-.4.9-.6 1.5-.6z" fill="currentColor"/></svg>' +
         '<svg width="28" height="13" viewBox="0 0 28 13"><rect x=".5" y=".5" width="24" height="12" rx="3.8" stroke="currentColor" stroke-opacity=".4" fill="none"/><rect x="2" y="2" width="21" height="9" rx="2.5" fill="currentColor"/><path d="M26 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2z" fill="currentColor" fill-opacity=".45"/></svg>' +
         '</div></div><div class="island"></div><div class="home"></div>';
-      document.querySelectorAll("[data-use]").forEach((el) => {
-        const t = document.querySelector(el.dataset.use);
-        el.replaceWith(t.content.cloneNode(true));
-      });
+      for (let k = 0; k < 5; k++) {
+        document.querySelectorAll("[data-use]").forEach((el) => {
+          const t = document.querySelector(el.dataset.use);
+          el.replaceWith(t.content.cloneNode(true));
+        });
+      }
       document.querySelectorAll(".screen").forEach((s) => {
         if (!s.hasAttribute("data-nosb")) s.insertAdjacentHTML("afterbegin", SB);
       });

@@ -134,7 +134,7 @@ Un **agent** est un profil qui configure une session moteur : rôle, instruction
 Deux usages en v1 :
 
 - **Reviewer** (`role: reviewer`) : lancé par Chef sur un diff, il produit des findings. C'est le seul agent intégré.
-- **Agent de Thread** (`role: worker`) : on choisit un profil en créant un Thread (par exemple « migrations-sql » ou « front-react »). Ses instructions et ses réglages remplacent les défauts du compte. Ça vient en fin de plan (étape 12).
+- **Agent de Thread** (`role: worker`) : on choisit un profil en créant un Thread (par exemple « migrations-sql » ou « front-react »). Ses instructions et ses réglages remplacent les défauts du compte. Ça vient en fin de plan (étape 12, maquette au §7.7).
 
 ### 4.2 Format de fichier
 
@@ -202,7 +202,7 @@ Pour personnaliser le Reviewer d'un repo, on crée `.chef/agents/reviewer.md`. L
 | mcp                    | `mcpServers`, plus le serveur `chef-review` pour le Reviewer (§5.5) | `tools.mcpInjection`, sinon repli (§5.8)    |
 | permissions            | règles de l'`ApprovalBroker` et chemins protégés                    | `approvals.enforcement = native` pour `ask` |
 
-Si une capacité manque, le daemon **ne fait pas semblant**. Il renvoie une erreur typée (`EngineOptionUnsupported`) ou applique un repli documenté, et l'éditeur d'agent l'affiche (§7.3).
+Si une capacité manque, le daemon **ne fait pas semblant**. Il renvoie une erreur typée (`EngineOptionUnsupported`) ou applique un repli documenté, et l'éditeur d'agent l'affiche (§7.6).
 
 ---
 
@@ -409,10 +409,10 @@ On garde trois niveaux plutôt que les P0–P3 de Codex : le P3 (« nice to have
   - **« Ignorer… »** avec une raison courte obligatoire : `dismissed`, et une entrée de mémoire est créée (§5.10).
   - **« Re-vérifier »** : relance la vérification de ce seul finding.
   - **« Relire à nouveau »** : relecture incrémentale, sur ce qui a changé depuis le dernier arbre relu, avec toute la branche comme contexte (comme Capy).
-- **Transcript du reviewer** : accessible depuis le panneau (« Voir le raisonnement »), dans une vue de conversation **séparée**, pour ne pas polluer le chat du coder.
+- **Transcript du reviewer** : accessible depuis le panneau (« Voir le raisonnement »), dans une vue de conversation **séparée**, pour ne pas polluer le chat du coder (§7.4).
 - **Liste des Threads** : un badge sur la ligne (« 2 confirmés », ou « relu, rien à signaler »).
 - **Flux d'activité** (RFC 0001, §5.5) : nouveaux kinds `review-completed` et `review-findings`, avec le deep link `chef://env/<env>/thread/<id>?pane=review`. Le notifier ntfy n'envoie que si au moins un finding est au-dessus du seuil.
-- **GitHub, en option** : un bouton « Publier sur la PR ». Il poste une review GitHub (`gh api repos/{owner}/{repo}/pulls/{n}/reviews`, `event: COMMENT`, jamais `APPROVE` ni `REQUEST_CHANGES`) **au nom de l'utilisateur**, avec un commentaire inline par finding `confirmed` au-dessus du seuil et la repro dans un bloc `<details>`. Chef garde l'id du fil, pour le résoudre quand le finding passe en `resolved`. Pas de publication automatique en v1 (NG3).
+- **GitHub, en option** : un bouton « Publier sur la PR ». Il poste une review GitHub (`gh api repos/{owner}/{repo}/pulls/{n}/reviews`, `event: COMMENT`, jamais `APPROVE` ni `REQUEST_CHANGES`) **au nom de l'utilisateur**, avec un commentaire inline par finding `confirmed` au-dessus du seuil et la repro dans un bloc `<details>`. Chef garde l'id du fil, pour le résoudre quand le finding passe en `resolved`. Pas de publication automatique en v1 (NG3). Confirmation au §7.5.
 
 ### 5.8 Multi-moteurs
 
@@ -448,7 +448,7 @@ Une mémoire **par repository** (clé `remoteKey`, RFC 0001), stockée dans la b
 | `note`        | L'utilisateur écrit « Retiens : … » dans le panneau, ou `/review remember …` dans le composer. | Contexte ajouté tel quel.                                                          |
 
 - Injection : au plus 4 KiB par relecture. D'abord les entrées dont le glob de chemin correspond aux fichiers modifiés, puis les plus récemment utilisées.
-- Visible et éditable dans Settings > Agents > Reviewer > Mémoire. Au plus 200 entrées par repo, les moins utilisées partent d'abord.
+- Visible et éditable dans Settings > Agents > Reviewer > Mémoire (§7.6). Au plus 200 entrées par repo, les moins utilisées partent d'abord.
 - **« Promouvoir en règle »** : une entrée peut devenir une ligne de `.chef/review.md`. Chef envoie la modification au coder du Thread courant, comme un changement de code ordinaire, et la règle est ensuite partagée par le repo.
 
 ---
@@ -531,9 +531,12 @@ Le panneau Review est un pane `review` du workbench, avec le même en-tête d'on
 - **Périmée** : le worktree du coder a changé depuis l'arbre relu. Bandeau « The code changed since this review · [Review the changes] ».
 - **Sautée** : « Automatic review skipped: quota at 86% · [Review anyway] ».
 - **Échec** : erreur typée du moteur (RFC 0002) et bouton « Retry ».
-- **Moteur en repli** (Pi, §5.8) : avertissement « Pi runs commands without asking », pas d'état en direct, les findings arrivent à la fin.
+- **Moteur en repli, Pi** (§5.8) : avertissement « Pi runs commands without asking », pas d'état en direct, les findings arrivent à la fin.
+- **Moteur en repli, Codex** (§5.8) : « chef-review tools: not verified on Codex », comme dans Settings (§7.6). Le reviewer termine par le rapport JSON : pas d'état en direct, et les findings et leurs repros arrivent tous à la fin.
 
-![Les huit états du panneau Review](assets/0004-agents/review-states.png)
+Les états en direct (scan, vérification) supposent les outils `chef-review` : la planche les montre sur Claude Code. Codex n'y apparaît que dans des états terminés et dans son repli.
+
+![Les neuf états du panneau Review](assets/0004-agents/review-states.png)
 
 ### 7.2 Carte de finding
 
@@ -543,7 +546,35 @@ Une carte s'ouvre sur place dans la liste, comme un fichier dans Changes. La sé
 
 Variantes : `ruled-out` montre la raison et la sortie de la repro qui passe ; `unverifiable` montre la raison et un bouton « Re-verify » ; `dismissed` montre qui l'a ignoré, la raison, l'entrée de mémoire créée et « Reopen » ; `resolved` montre la même repro, qui passe désormais.
 
-### 7.3 Settings > Agents
+### 7.3 Ignorer et « Retiens » : ce qui écrit la mémoire
+
+![Panneau Review : saisie « Remember: », note enregistrée, raison d'Ignorer](assets/0004-agents/remember-dismiss.png)
+
+- **« Retiens : … »** : un champ en bas du panneau, à la place de la barre de sélection quand aucun finding n'est coché. Un texte qui commence par « Remember: » devient une entrée `note`. La portée de chemins vaut par défaut les fichiers relus et se change avant d'enregistrer. Après l'enregistrement, une ligne le confirme sur place, avec « Undo » et un lien vers l'éditeur (§7.6). `/review remember …` dans le composer fait la même chose.
+- **« Ignorer… »** ouvre un popover ancré au bouton, pour garder le finding sous les yeux. La raison est obligatoire : « Dismiss » reste désactivé tant que le champ est vide, et des puces courantes la remplissent en un clic. Le popover dit ce que l'action écrit : une entrée `ignore` dans la mémoire du repo, que les relectures suivantes respectent (§5.10).
+
+### 7.4 Voir le raisonnement
+
+![Transcript du reviewer ouvert comme pane, en lecture seule, à côté du panneau Review](assets/0004-agents/reviewer-reasoning.png)
+
+« View reasoning » ouvre le transcript de la session du reviewer comme un pane du workbench, à côté du panneau Review, avec les mêmes composants que le chat (messages, groupes d'outils). Il est en lecture seule et n'a pas de composer : rien ne passe dans le chat du coder (§5.7). L'exemple tourne sur Codex, dont l'injection MCP n'est pas vérifiée (§5.8). Il se termine donc par le rapport JSON du repli, validé par Chef. Sur un moteur qui a les outils `chef-review`, `report_finding`, `record_evidence` et `resolve_finding` apparaissent comme des lignes d'outil dans la même liste.
+
+### 7.5 Publier sur la PR
+
+![Confirmation « Publish to PR » : où, sous quelle identité, quoi, ce qui n'est pas publié, irréversible](assets/0004-agents/publish-to-pr.png)
+
+La publication est la seule action du Reviewer qui sort de Chef. Elle passe donc toujours par une confirmation, qui dit :
+
+- **où** : le repo, la PR (numéro, titre, branches) et les lignes commentées ;
+- **sous quelle identité** : le compte GitHub de l'utilisateur, connecté avec `gh` sur l'environnement du Thread, et le préfixe « Chef Review » de chaque commentaire (Q4) ;
+- **quoi** : une review de type `COMMENT`, jamais `APPROVE` ni `REQUEST_CHANGES`, avec l'aperçu de chaque commentaire inline et la repro repliée dans `<details>`. Les findings sélectionnés sous le seuil sont listés comme non publiés ;
+- **que c'est définitif** : Chef ne peut pas retirer le commentaire, seul GitHub le peut. Chef résout le fil quand le finding passe `resolved`.
+
+![Autour de la confirmation : rien à publier, après publication](assets/0004-agents/publish-states.png)
+
+Sans finding confirmé au-dessus du seuil dans la sélection, il n'y a pas de bouton « Publish to PR » (pas de bouton grisé) : la barre dit pourquoi. Après publication, la barre dit ce qui est parti, où et sous quel compte, avec un lien. Le finding publié porte un repère « On #134 ».
+
+### 7.6 Settings > Agents
 
 ![Settings > Agents : agents du repo, fichier invalide, agents utilisateur](assets/0004-agents/settings-agents.png)
 
@@ -551,7 +582,23 @@ Variantes : `ruled-out` montre la raison et la sortie de la repro qui passe ; `u
 
 Un agent de repo s'édite dans son fichier (« Open file »). Le formulaire n'écrit que dans les profils utilisateur et dans `review_settings`. Chef ne réécrit jamais en silence un fichier versionné. La page suit le motif des pages Projects : une liste, puis une page par agent avec un lien de retour.
 
-### 7.4 Mobile (RFC 0003)
+Pour Codex, la page reprend le §5.8 : les outils `chef-review` sont marqués « not verified », pas « supportés ». Une ligne explique le repli : les mêmes findings et repros, mais tous à la fin, sans état en direct.
+
+![Settings > Agents > reviewer > Memory : entrées par type, source, usage, édition en place](assets/0004-agents/review-memory.png)
+
+L'éditeur de mémoire (§5.10) liste les entrées du repo avec leur type, leur portée de chemins, leur origine (Thread et action qui les ont créées) et leur usage (« Used in 2 reviews », « Not used yet »). Une entrée s'édite en place (texte, type, portée). Le pied de liste donne le plafond (200 entrées) et le budget consommé par la dernière relecture (sur 4 KiB).
+
+![« Promote to rule » : la ligne ajoutée à .chef/review.md et le Thread qui l'écrira](assets/0004-agents/promote-rule.png)
+
+« Promote to rule » montre la modification exacte de `.chef/review.md` et le Thread qui la fera, par défaut le Thread courant. Chef l'envoie comme un message de suivi, mis en file si un Run tourne, et la règle s'applique une fois sur `main`. L'entrée de mémoire est gardée. On la retire une fois la règle mergée.
+
+### 7.7 Nouveau Thread : choix de l'agent
+
+![Composer de nouveau Thread, menu « Agent for this Thread » ouvert](assets/0004-agents/thread-agent.png)
+
+Étape 12 du plan. Le composer de nouveau Thread gagne un contrôle « Agent », avant le modèle. Le menu liste les profils `worker` du projet avec leur source (`.chef`, `.claude`, `user`) et une ligne de description. « Default » reprend les réglages du compte. Choisir un profil remplit le moteur, le modèle, l'effort et les approbations du composer avec ses valeurs. Le Reviewer n'y figure pas, puisque ce n'est pas un agent de Thread. Le choix est enregistré dans `threads.agent_name`.
+
+### 7.8 Mobile (RFC 0003)
 
 | Review                                                            | Finding                                                                | Notification                                                                            |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
