@@ -8,7 +8,6 @@ import {
   type ConversationStatus,
   defaultThreadLayout,
   defaultThreadName,
-  type EffortLevel,
   type MessageAttachment,
   type MessageContext,
   mentionedRepositoryId,
@@ -21,10 +20,11 @@ import type { PromptContext, SendMessageCommand, StartConversationCommand } from
 import { Effect, Schema } from "effect";
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts";
-import { runEngineTurn, type AgentImage, type AgentRequest } from "./agents";
+import { runEngineTurn, type AgentImage } from "./agents";
 import type { ApprovalScope } from "./approval-rules";
 import { ApprovalBroker, type ApprovalRun } from "./conversations/ApprovalBroker";
 import { AttachmentService } from "./conversations/AttachmentService";
+import { DelegationService } from "./conversations/DelegationService";
 import {
   makeEventProjector,
   type Coalescing,
@@ -77,39 +77,7 @@ const titleSchema = {
   },
 };
 
-interface ChildLaunch {
-  executable: string;
-  environment: ResolvedAgentAccount["environment"];
-  model: string | null;
-  effort: EffortLevel | null;
-  fastMode: boolean;
-  launchArguments: readonly string[];
-  autoCompactWindow: number | null;
-  cwd: string;
-  directories: string[];
-  protectedDirectories: readonly string[];
-  approvalScope: ApprovalScope;
-  context: string;
-}
-
-// SAFETY: keep a Set; object lookup would treat inherited keys like `constructor` as granted tools.
-const delegableTools: ReadonlySet<string> = new Set([
-  "Read",
-  "Grep",
-  "Glob",
-  "Bash",
-  "Edit",
-  "Write",
-]);
-
-const readOnlyTools = ["Read", "Grep", "Glob"] as const;
-
-const maxActiveChildren = 2;
-
-const delegationTaskLimit = 8000;
-const delegationResultLimit = 8000;
-
-interface LiveRun extends ApprovalRun<LiveRun> {
+export interface LiveRun extends ApprovalRun<LiveRun> {
   finished: Promise<void>;
   events: Promise<void>;
   parent?: LiveRun;
@@ -131,6 +99,7 @@ export class ConversationManager {
   private readonly attachments: AttachmentService;
   private readonly prompts: PromptAssembler;
   private readonly approvals: ApprovalBroker<LiveRun>;
+  private readonly delegations: DelegationService;
 
   constructor(
     private readonly database: Database,
@@ -147,6 +116,19 @@ export class ConversationManager {
       run: (threadId) => this.runs.get(threadId),
       emit: (run, events) => this.emit(run, events),
       snapshotChanged: () => this.callbacks.snapshotChanged(),
+    });
+
+    this.delegations = new DelegationService({
+      database,
+      coalescing,
+      runTurn: runEngineTurn,
+      closing: () => this.closing,
+      permission: (run, policy) => this.approvals.permission(run, policy),
+      emit: (run, events) => this.emit(run, events),
+      serialize: (run, work) => this.serialize(run, work),
+      track: (run, update) => this.track(run, update),
+      publish: (event) => this.callbacks.publish(event),
+      reportError: (cause) => this.callbacks.reportError(cause),
     });
   }
 
@@ -794,7 +776,7 @@ export class ConversationManager {
             resume: session?.sessionId ?? null,
             signal: run.controller.signal,
             protectedDirectories,
-            delegate: this.delegation(run, {
+            delegate: this.delegations.delegation(run, {
               executable: agent.executable,
               environment: agent.environment,
               model,
@@ -844,159 +826,6 @@ export class ConversationManager {
                 ).slice(0, 4096),
               },
             ]);
-          }),
-        ),
-      ),
-    );
-  }
-
-  private delegation(parent: LiveRun, launch: ChildLaunch): NonNullable<AgentRequest["delegate"]> {
-    return {
-      description: `Delegate a self-contained task to a child run that Chef supervises; the user approves each delegation. The child works in the same workspaces with the same approvals. tools defaults to read-only (${readOnlyTools.join(", ")}) and may only list ${[...delegableTools].join(", ")}. At most ${maxActiveChildren} children run at once, and children cannot delegate. Returns the child's final answer.`,
-      run: (task, tools, signal) =>
-        this.delegate(parent, launch, task, tools ?? readOnlyTools, signal),
-    };
-  }
-
-  private async delegate(
-    parent: LiveRun,
-    launch: ChildLaunch,
-    task: string,
-    tools: readonly string[],
-    signal: AbortSignal | undefined,
-  ): Promise<{ text: string; isError: boolean }> {
-    const refuse = (text: string) => ({ text, isError: true });
-
-    if (parent.ended || parent.controller.signal.aborted)
-      return refuse("The delegating run has stopped.");
-
-    if (!task.trim() || task.length > delegationTaskLimit)
-      return refuse(`Describe the delegated task in 1 to ${delegationTaskLimit} characters.`);
-
-    const refusedTools = tools.filter((name) => !delegableTools.has(name));
-
-    if (refusedTools.length || new Set(tools).size !== tools.length)
-      return refuse(
-        `Delegated runs may only use ${[...delegableTools].join(", ")}, each once. Refused: ${refusedTools.join(", ") || "duplicate tools"}.`,
-      );
-
-    if ([...parent.children.values()].filter((item) => !item.ended).length >= maxActiveChildren)
-      return refuse(
-        `At most ${maxActiveChildren} delegated runs can be active at once. Wait for one to finish, then delegate again.`,
-      );
-
-    const finished = Promise.withResolvers<void>();
-    const child: LiveRun = {
-      id: randomUUID(),
-      thread: parent.thread,
-      controller: new AbortController(),
-      approvals: new Map(),
-      finished: finished.promise,
-      events: Promise.resolve(),
-      parent,
-      children: new Map(),
-      ended: false,
-      status: "running",
-    };
-
-    parent.children.set(child.id, child);
-    const stop = () => child.controller.abort(new ConversationError("The delegating run stopped."));
-    parent.controller.signal.addEventListener("abort", stop, { once: true });
-    signal?.addEventListener("abort", stop, { once: true });
-    const messageId = randomUUID();
-    const approve = this.approvals.permission(child, {
-      scope: launch.approvalScope,
-      protectedDirectories: launch.protectedDirectories,
-    });
-
-    const projector = makeEventProjector({
-      messageId,
-      phase: "delegation",
-      replyLimit: delegationResultLimit,
-      emit: (events) => attempt(() => this.emit(child, events)),
-      approve: (approval) => attempt(() => approve(approval)),
-      coalescing: this.coalescing,
-    });
-
-    let recorded = false;
-
-    return runPromise(
-      attempt(async () => {
-        await this.serialize(child, async () => {
-          const events = await this.database.beginChildRun(
-            child.thread.id,
-            parent.id,
-            child.id,
-            task,
-            tools,
-          );
-
-          recorded = true;
-
-          for (const event of events) this.callbacks.publish(event);
-        });
-
-        await runEngineTurn(
-          {
-            harnessId: parent.thread.harnessId!,
-            executable: launch.executable,
-            environment: launch.environment,
-            model: launch.model,
-            effort: launch.effort,
-            fastMode: launch.fastMode,
-            // SAFETY: a child delegated while its parent plans stays read-only, like its parent.
-            planMode: parent.thread.planMode,
-            launchArguments: launch.launchArguments,
-            autoCompactWindow: launch.autoCompactWindow,
-            cwd: launch.cwd,
-            directories: launch.directories,
-            protectedDirectories: launch.protectedDirectories,
-            resume: null,
-            signal: child.controller.signal,
-            tools,
-            prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this task and reply with your result.\n\nDelegated task:\n${task}`,
-          },
-          projector.run,
-        );
-
-        const reply = projector.reply();
-
-        if (reply.started) await this.emit(child, [{ type: "message-end", messageId }]);
-        await this.emit(child, [{ type: "run-status", status: "completed", message: null }]);
-
-        return {
-          text: reply.text || "The delegated run finished without a reply.",
-          isError: false,
-        };
-      }).pipe(
-        Effect.catch((cause) => {
-          const message = (
-            cause instanceof Error ? cause.message : "The delegated run stopped unexpectedly."
-          ).slice(0, 4096);
-
-          if (!recorded) return Effect.succeed(refuse(message));
-          const status = child.controller.signal.aborted
-            ? this.closing
-              ? "interrupted"
-              : "cancelled"
-            : "failed";
-
-          return attempt(() =>
-            this.emit(child, [
-              ...(projector.reply().started ? [{ type: "message-end" as const, messageId }] : []),
-              { type: "run-status", status, message },
-            ]),
-          ).pipe(Effect.ignore, Effect.as(refuse(`The delegated run ${status}: ${message}`)));
-        }),
-        Effect.ensuring(
-          Effect.sync(() => {
-            void this.track(child, () => {
-              child.ended = true;
-              parent.controller.signal.removeEventListener("abort", stop);
-              signal?.removeEventListener("abort", stop);
-              parent.children.delete(child.id);
-              finished.resolve();
-            }).catch((cause: unknown) => this.callbacks.reportError(cause));
           }),
         ),
       ),
