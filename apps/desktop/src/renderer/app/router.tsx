@@ -80,6 +80,11 @@ const generalRoute = createRoute({
   path: "general",
 });
 
+const devicesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "devices",
+});
+
 const appearanceRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "appearance",
@@ -140,6 +145,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute.addChildren([
     settingsIndexRoute,
     generalRoute,
+    devicesRoute,
     appearanceRoute,
     rephraseRoute,
     skillsRoute,

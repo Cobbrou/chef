@@ -14,6 +14,7 @@ import {
   AgentAccountsSettings,
   AppearanceSettings,
   ArchivedThreadsSettings,
+  DevicesSettings,
   ForgesSettings,
   GeneralSettings,
   ProjectSettings,
@@ -46,6 +47,8 @@ export function renderPage(match: PageMatch) {
       return <AnalyticsPage />;
     case "/settings/general":
       return <GeneralSettings />;
+    case "/settings/devices":
+      return <DevicesSettings />;
     case "/settings/appearance":
       return <AppearanceSettings />;
     case "/settings/rephrase":
