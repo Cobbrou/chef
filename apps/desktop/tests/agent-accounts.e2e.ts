@@ -1477,7 +1477,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           "node",
           [
             "-e",
-            `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { console.log(JSON.stringify(db.prepare("SELECT id AS threadId, harness_session_id AS sessionId, harness_session_cwd AS cwd FROM threads WHERE id IN (?, ?) ORDER BY id").all(process.argv[2], process.argv[3]))); } finally { db.close(); }`,
+            `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { console.log(JSON.stringify(db.prepare("SELECT id AS threadId, json_extract(resume_token, '$.value') AS sessionId, json_extract(resume_token, '$.cwd') AS cwd FROM threads WHERE id IN (?, ?) ORDER BY id").all(process.argv[2], process.argv[3]))); } finally { db.close(); }`,
             path.join(desktop.dataDirectory, "chef.sqlite"),
             threadA,
             threadB,
@@ -1491,7 +1491,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         "node",
         [
           "-e",
-          `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { db.prepare("UPDATE threads SET harness_session_id = ? WHERE id = ?").run(process.argv[3], process.argv[2]); } finally { db.close(); }`,
+          `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { db.prepare("UPDATE threads SET resume_token = json_set(resume_token, '$.value', ?) WHERE id = ?").run(process.argv[3], process.argv[2]); } finally { db.close(); }`,
           path.join(desktop.dataDirectory, "chef.sqlite"),
           id,
           session,
