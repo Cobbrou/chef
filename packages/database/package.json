@@ -12,9 +12,11 @@
   "dependencies": {
     "@chef/domain": "workspace:*",
     "@effect/sql-sqlite-node": "4.0.5",
+    "better-sqlite3": "^12.6.2",
     "effect": "4.0.5"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.15.0",
     "typescript": "^5.9.0"
   }
