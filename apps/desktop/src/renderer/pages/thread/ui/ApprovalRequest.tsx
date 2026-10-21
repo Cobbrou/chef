@@ -26,11 +26,11 @@ import { ResponseMarkdown } from "../../../shared/ui/markdown";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
-const DelegationInput = Schema.parseJson(
+const DelegationInput = Schema.fromJsonString(
   Schema.Struct({ task: Schema.String, tools: Schema.optional(Schema.Array(Schema.String)) }),
 );
 
-const ToolInput = Schema.parseJson(
+const ToolInput = Schema.fromJsonString(
   Schema.Struct({
     command: Schema.optional(Schema.String),
     description: Schema.optional(Schema.String),
@@ -122,7 +122,7 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
           }),
         catch: (failure) => failure,
       }).pipe(
-        Effect.catchAll((failure) =>
+        Effect.catch((failure) =>
           Effect.sync(() => {
             if (mounted.current) {
               setPending(undefined);
