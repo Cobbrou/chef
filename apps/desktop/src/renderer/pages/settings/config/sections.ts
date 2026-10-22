@@ -1,6 +1,7 @@
 import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
 import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import { IconCircleHalfFill } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleHalfFill";
+import { IconDevices } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDevices";
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
@@ -9,6 +10,7 @@ import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-st
 
 export const settingsSections = [
   { to: "/settings/general", label: "General", icon: IconSettingsGear2 },
+  { to: "/settings/devices", label: "Devices", icon: IconDevices },
   { to: "/settings/appearance", label: "Appearance", icon: IconCircleHalfFill },
   { to: "/settings/projects", label: "Projects", icon: IconFolders },
   { to: "/settings/accounts", label: "Provider", icon: IconServer },

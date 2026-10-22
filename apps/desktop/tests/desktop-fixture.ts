@@ -16,6 +16,7 @@ interface DesktopFixture {
   dataDirectory: string;
   projectsDirectory: string;
   launch(environment?: Record<string, string | undefined>): Promise<Page>;
+  application(): ElectronApplication;
   resize(width: number, height: number, zoomFactor?: number): Promise<void>;
   screenshot(destination: string, clip?: Locator): Promise<void>;
   captureExternalLinks(run: (opened: () => Promise<string[]>) => Promise<void>): Promise<string[]>;
@@ -218,6 +219,11 @@ export async function withDesktop(
         await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false");
 
         return window;
+      },
+      application: () => {
+        if (!app) throw new Error("Desktop is not running");
+
+        return app;
       },
       resize: async (width, height, zoomFactor = 1) => {
         if (!app) throw new Error("Desktop is not running");

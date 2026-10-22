@@ -35,6 +35,7 @@ const allowed = {
     "@chef/protocol",
     "@chef/client-runtime/connection",
     "@chef/client-runtime/links",
+    "@chef/client-runtime/pairing",
     "@chef/client-runtime/transcript",
   ],
   "packages/client-runtime": ["@chef/domain", "@chef/protocol"],

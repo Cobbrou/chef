@@ -183,6 +183,19 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
+      if (
+        response.type === "pairing-changed" ||
+        response.type === "devices-changed" ||
+        response.type === "remote-listener-changed"
+      ) {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:remote-access-changed", response);
+        }
+
+        return;
+      }
+
       if (response.type === "agent-account-login-changed") {
         for (const window of BrowserWindow.getAllWindows()) {
           if (!window.webContents.isDestroyed())

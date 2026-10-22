@@ -1,5 +1,6 @@
 import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
 import { IconCompassRound } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCompassRound";
+import { IconDevices } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDevices";
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
@@ -14,6 +15,7 @@ import {
   AgentAccountsSettings,
   AppearanceSettings,
   ArchivedThreadsSettings,
+  DevicesSettings,
   ForgesSettings,
   GeneralSettings,
   ProjectSettings,
@@ -46,6 +48,8 @@ export function renderPage(match: PageMatch) {
       return <AnalyticsPage />;
     case "/settings/general":
       return <GeneralSettings />;
+    case "/settings/devices":
+      return <DevicesSettings />;
     case "/settings/appearance":
       return <AppearanceSettings />;
     case "/settings/rephrase":
@@ -79,6 +83,7 @@ export function pageTitle(match: PageMatch, view: DesktopView) {
   if (match.routeId === "/pull-requests") return "Pull requests & issues";
   if (match.routeId === "/drafts") return "Drafts";
   if (match.routeId === "/analytics") return "Analytics";
+  if (match.routeId === "/settings/devices") return "Devices";
 
   return match.routeId.startsWith("/settings") ? "Settings" : "Page not found";
 }
@@ -95,9 +100,11 @@ export function PageIcon({ match }: { match: PageMatch }) {
             ? IconNoteText
             : match.routeId === "/analytics"
               ? IconPieChart1
-              : match.routeId.startsWith("/settings")
-                ? IconSettingsGear2
-                : IconCompassRound;
+              : match.routeId === "/settings/devices"
+                ? IconDevices
+                : match.routeId.startsWith("/settings")
+                  ? IconSettingsGear2
+                  : IconCompassRound;
 
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }

@@ -2,6 +2,7 @@ export { settingsSections } from "./config/sections";
 export { AgentAccountsSettings } from "./ui/AgentAccountsSettings";
 export { AppearanceSettings } from "./ui/AppearanceSettings";
 export { ArchivedThreadsSettings } from "./ui/ArchivedThreadsSettings";
+export { DevicesSettings } from "./ui/DevicesSettings";
 export { ForgesSettings } from "./ui/ForgesSettings";
 export { GeneralSettings } from "./ui/GeneralSettings";
 export { ProjectSettings } from "./ui/ProjectSettings";
