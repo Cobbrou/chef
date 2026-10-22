@@ -11,6 +11,7 @@ const stateColors: Record<TransportState, string> = {
   offline: colors.mutedForeground,
   incompatible: colors.destructive,
   unauthorized: colors.destructive,
+  revoked: colors.destructive,
 };
 
 const stateLabels: Record<TransportState, string> = {
@@ -20,6 +21,7 @@ const stateLabels: Record<TransportState, string> = {
   offline: "Offline",
   incompatible: "Update needed",
   unauthorized: "Token refused",
+  revoked: "Device removed",
 };
 
 export function StatusDot({ color }: { readonly color: string }) {

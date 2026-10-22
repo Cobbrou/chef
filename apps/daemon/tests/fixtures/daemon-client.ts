@@ -11,6 +11,7 @@ export type Sent = Command | { readonly type: "hello"; readonly protocolVersion:
 
 export type DaemonClient = {
   readonly pushes: ReadonlyArray<Response>;
+  readonly closed: Promise<number>;
   readonly request: (command: Sent) => Effect.Effect<Response, Error>;
   readonly close: () => void;
 };
@@ -30,14 +31,17 @@ async function stopDaemon(daemon: ChildProcess): Promise<void> {
   await exited;
 }
 
-function open(create: () => WebSocket): Promise<DaemonClient> {
+export function open(create: () => WebSocket): Promise<DaemonClient> {
   const { promise, resolve, reject } = Promise.withResolvers<DaemonClient>();
   const socket = create();
   const pushes: Array<Response> = [];
   const pending = new Map<string, PromiseWithResolvers<Response>>();
+  const closed = Promise.withResolvers<number>();
   let next = 0;
 
-  socket.on("close", () => {
+  socket.on("close", (code) => {
+    closed.resolve(code);
+
     for (const reply of pending.values())
       reply.reject(new Error("The daemon closed the connection"));
 
@@ -62,6 +66,7 @@ function open(create: () => WebSocket): Promise<DaemonClient> {
   socket.once("open", () =>
     resolve({
       pushes,
+      closed: closed.promise,
       request: (command) =>
         Effect.tryPromise({
           try: () => {

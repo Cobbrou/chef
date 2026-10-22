@@ -65,6 +65,25 @@ export type ConversationRunContext = Omit<MessageContext, "attachments"> & {
 
 export type DraftContent = Pick<Draft, "title" | "body">;
 
+export type StoredDevice = {
+  readonly id: string;
+  readonly name: string;
+  readonly scopes: ReadonlyArray<string>;
+  readonly clientKind: string | null;
+  readonly platform: string | null;
+  readonly createdAt: string;
+  readonly lastSeenAt: string | null;
+  readonly lastSeenIp: string | null;
+  readonly revokedAt: string | null;
+};
+
+export type StoredRemoteListener = {
+  readonly enabled: boolean;
+  readonly host: string;
+  readonly port: number;
+  readonly publicUrl: string | null;
+};
+
 export class AgentAccountDisabledError extends Error {
   readonly field = "account";
 
@@ -218,6 +237,17 @@ export interface Database {
   recordGenerationUsage(kind: GenerationUsageKind, report: RunUsage): Promise<void>;
   generationUsage(): Promise<GenerationUsage>;
   addApprovalRule(repositoryId: string, rule: ApprovalRule): Promise<void>;
+  devices(): Promise<ReadonlyArray<StoredDevice>>;
+  deviceByTokenHash(tokenHash: string): Promise<StoredDevice | null>;
+  createDevice(device: StoredDevice, tokenHash: string): Promise<void>;
+  renameDevice(deviceId: string, name: string): Promise<boolean>;
+  revokeDevice(deviceId: string): Promise<boolean>;
+  markDeviceSeen(
+    deviceId: string,
+    seen: { readonly at: string; readonly ip: string | null; readonly unseenSince: string },
+  ): Promise<boolean>;
+  remoteListener(): Promise<StoredRemoteListener | null>;
+  setRemoteListener(listener: StoredRemoteListener): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -227,6 +257,27 @@ const DraftContent = Draft.mapFields(Struct.pick(["title", "body"]));
 
 function decodeDraftContent(input: DraftContent): DraftContent {
   return Schema.decodeUnknownSync(DraftContent)({ ...input, title: input.title.trim() });
+}
+
+type DeviceRow = {
+  id: string;
+  name: string;
+  scopes: string;
+  clientKind: string | null;
+  platform: string | null;
+  createdAt: string;
+  lastSeenAt: string | null;
+  lastSeenIp: string | null;
+  revokedAt: string | null;
+};
+
+const deviceColumns = `id, name, scopes, client_kind AS clientKind, platform, created_at AS createdAt,
+  last_seen_at AS lastSeenAt, last_seen_ip AS lastSeenIp, revoked_at AS revokedAt`;
+
+const StoredDeviceScopes = Schema.fromJsonString(Schema.Array(Schema.String));
+
+function storedDevice(row: DeviceRow): StoredDevice {
+  return { ...row, scopes: Schema.decodeUnknownSync(StoredDeviceScopes)(row.scopes) };
 }
 
 export async function openDatabase(filename: string): Promise<Database> {
@@ -662,6 +713,28 @@ export async function openDatabase(filename: string): Promise<Database> {
           updated_at TEXT NOT NULL,
           launched_thread_id TEXT REFERENCES threads(id),
           launched_at TEXT
+        )`;
+
+            // SAFETY: idempotent and outside user_version, so this table never competes for a version number with another branch.
+            yield* sql`CREATE TABLE IF NOT EXISTS devices (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          scopes TEXT NOT NULL,
+          client_kind TEXT,
+          platform TEXT,
+          token_hash TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL,
+          last_seen_at TEXT,
+          last_seen_ip TEXT,
+          revoked_at TEXT
+        )`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS remote_listener (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+          host TEXT NOT NULL,
+          port INTEGER NOT NULL,
+          public_url TEXT
         )`;
 
             const draftColumns = yield* sql<{ name: string }>`PRAGMA table_info(drafts)`;
@@ -2411,6 +2484,95 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           if (rows.length === 0)
             return yield* Effect.fail(new Error("Repository no longer exists"));
+        }),
+      ),
+    devices: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<DeviceRow>`SELECT ${sql.unsafe(deviceColumns)} FROM devices
+            WHERE revoked_at IS NULL ORDER BY created_at, id`;
+
+          return rows.map(storedDevice);
+        }),
+      ),
+    deviceByTokenHash: (tokenHash) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<DeviceRow>`SELECT ${sql.unsafe(deviceColumns)} FROM devices
+            WHERE token_hash = ${tokenHash}`;
+
+          return row ? storedDevice(row) : null;
+        }),
+      ),
+    createDevice: (device, tokenHash) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO devices
+            (id, name, scopes, client_kind, platform, token_hash, created_at, last_seen_at, last_seen_ip)
+            VALUES (${device.id}, ${device.name.trim()}, ${JSON.stringify(device.scopes)},
+              ${device.clientKind}, ${device.platform}, ${tokenHash}, ${device.createdAt},
+              ${device.lastSeenAt}, ${device.lastSeenIp})`;
+        }),
+      ),
+    renameDevice: (deviceId, name) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE devices SET name = ${name.trim()}
+            WHERE id = ${deviceId} AND revoked_at IS NULL RETURNING id`;
+
+          return rows.length > 0;
+        }),
+      ),
+    revokeDevice: (deviceId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE devices SET revoked_at = ${new Date().toISOString()}
+            WHERE id = ${deviceId} AND revoked_at IS NULL RETURNING id`;
+
+          return rows.length > 0;
+        }),
+      ),
+    markDeviceSeen: (deviceId, seen) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`UPDATE devices SET last_seen_at = ${seen.at}, last_seen_ip = ${seen.ip}
+            WHERE id = ${deviceId} AND revoked_at IS NULL
+              AND (last_seen_at IS NULL OR last_seen_at < ${seen.unseenSince}
+                OR last_seen_ip IS NOT ${seen.ip})
+            RETURNING id`;
+
+          return rows.length > 0;
+        }),
+      ),
+    remoteListener: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{
+            enabled: number;
+            host: string;
+            port: number;
+            publicUrl: string | null;
+          }>`SELECT enabled, host, port, public_url AS publicUrl FROM remote_listener WHERE singleton = 1`;
+
+          return row ? { ...row, enabled: row.enabled === 1 } : null;
+        }),
+      ),
+    setRemoteListener: (listener) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO remote_listener (singleton, enabled, host, port, public_url)
+            VALUES (1, ${listener.enabled ? 1 : 0}, ${listener.host}, ${listener.port}, ${listener.publicUrl})
+            ON CONFLICT(singleton) DO UPDATE SET enabled = excluded.enabled, host = excluded.host,
+              port = excluded.port, public_url = excluded.public_url`;
         }),
       ),
     close: () => runtime.dispose(),

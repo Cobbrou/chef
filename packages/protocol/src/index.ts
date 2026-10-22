@@ -516,9 +516,193 @@ export const Capabilities = Schema.Record(
 
 export type Capabilities = typeof Capabilities.Type;
 
+export const DeviceName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(64));
+
+export type DeviceName = typeof DeviceName.Type;
+
+export const DeviceScopes = Schema.Array(CommandScope).check(
+  Schema.isMaxLength(CommandScope.literals.length),
+);
+
+export const DevicePlatform = Schema.Struct({
+  os: Schema.Literals(["ios", "android", "macos", "windows", "linux", "web", "other"]),
+  osVersion: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  model: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+});
+
+export type DevicePlatform = typeof DevicePlatform.Type;
+
+export const Device = Schema.Struct({
+  id: UUID,
+  name: DeviceName,
+  scopes: Schema.Array(CommandScope),
+  clientKind: Schema.NullOr(ClientKind),
+  platform: Schema.NullOr(DevicePlatform),
+  createdAt: Schema.String,
+  lastSeenAt: Schema.NullOr(Schema.String),
+  lastSeenIp: Schema.NullOr(Schema.String),
+  online: Schema.Boolean,
+});
+
+export type Device = typeof Device.Type;
+
+export const PairingNetwork = Schema.Literals([
+  "overlay-tailscale",
+  "overlay-netbird",
+  "overlay",
+  "loopback-proxy",
+  "localhost",
+  "other",
+]);
+
+export type PairingNetwork = typeof PairingNetwork.Type;
+
+export const pairingTtlSeconds = { default: 300, min: 30, max: 3600 } as const;
+
+export const PairingOffer = Schema.Struct({
+  id: UUID,
+  deviceName: Schema.NullOr(DeviceName),
+  scopes: Schema.Array(CommandScope),
+  url: Schema.String,
+  network: PairingNetwork,
+  createdAt: Schema.String,
+  expiresAt: Schema.String,
+});
+
+export type PairingOffer = typeof PairingOffer.Type;
+
+export const PairingPreview = Schema.Struct({
+  environmentId: Schema.String,
+  machine: Machine,
+  url: Schema.String,
+  network: PairingNetwork,
+  scopes: Schema.Array(CommandScope),
+  deviceName: Schema.NullOr(DeviceName),
+  expiresAt: Schema.String,
+});
+
+export type PairingPreview = typeof PairingPreview.Type;
+
+export const PairingChange = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("created"), offer: PairingOffer }),
+  Schema.Struct({ status: Schema.Literal("consumed"), offer: PairingOffer, device: Device }),
+  Schema.Struct({ status: Schema.Literal("expired"), offer: PairingOffer }),
+  Schema.Struct({ status: Schema.Literal("cancelled"), offer: PairingOffer }),
+  Schema.Struct({ status: Schema.Literal("locked"), offer: PairingOffer }),
+]);
+
+export type PairingChange = typeof PairingChange.Type;
+
+export const ListenerCandidate = Schema.Struct({
+  host: Schema.String,
+  kind: Schema.Literals(["loopback", "overlay"]),
+  network: Schema.NullOr(Schema.Literals(["tailscale", "netbird"])),
+  interfaceName: Schema.NullOr(Schema.String),
+  label: Schema.String,
+});
+
+export type ListenerCandidate = typeof ListenerCandidate.Type;
+
+export const ListenerSettings = Schema.Struct({
+  host: Schema.String,
+  port: Schema.Int,
+  publicUrl: Schema.NullOr(Schema.String),
+});
+
+export type ListenerSettings = typeof ListenerSettings.Type;
+
+export const RemoteListener = Schema.Struct({
+  state: Schema.Literals(["off", "listening", "unreachable"]),
+  unreachableSince: Schema.NullOr(Schema.String),
+  host: Schema.NullOr(Schema.String),
+  port: Schema.NullOr(Schema.Int),
+  publicUrl: Schema.NullOr(Schema.String),
+  url: Schema.NullOr(Schema.String),
+  source: Schema.NullOr(Schema.Literals(["env", "settings"])),
+  saved: Schema.NullOr(Schema.Struct({ ...ListenerSettings.fields, enabled: Schema.Boolean })),
+  staticToken: Schema.Boolean,
+  candidates: Schema.Array(ListenerCandidate),
+});
+
+export type RemoteListener = typeof RemoteListener.Type;
+
+const ListenerPort = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(65535),
+);
+
+export const RemoteAccessCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("remote-access") }),
+  Schema.Struct({ type: Schema.Literal("remote-listener") }),
+  Schema.Struct({
+    type: Schema.Literal("enable-remote-listener"),
+    host: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255)),
+    port: ListenerPort,
+    publicUrl: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048)))),
+  }),
+  Schema.Struct({ type: Schema.Literal("disable-remote-listener") }),
+  Schema.Struct({
+    type: Schema.Literal("start-pairing"),
+    scopes: Schema.optional(DeviceScopes),
+    deviceName: Schema.optional(Schema.NullOr(DeviceName)),
+    ttlSeconds: Schema.optional(Schema.Int),
+    url: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048)))),
+  }),
+  Schema.Struct({ type: Schema.Literal("cancel-pairing"), pairingId: UUID }),
+  Schema.Struct({ type: Schema.Literal("pairing-preview") }),
+  Schema.Struct({
+    type: Schema.Literal("pair-device"),
+    deviceName: DeviceName,
+    scopes: Schema.optional(DeviceScopes),
+    platform: Schema.optional(DevicePlatform),
+  }),
+  Schema.Struct({ type: Schema.Literal("list-devices") }),
+  Schema.Struct({ type: Schema.Literal("rename-device"), deviceId: UUID, name: DeviceName }),
+  Schema.Struct({ type: Schema.Literal("revoke-device"), deviceId: UUID }),
+]);
+
+export type RemoteAccessCommand = typeof RemoteAccessCommand.Type;
+
+export const ErrorCode = Schema.Literals([
+  "hello-required",
+  "forbidden",
+  "rate-limited",
+  "scope-not-delegable",
+  "invalid-ttl",
+  "pairing-unknown",
+  "pairing-expired",
+  "pairing-used",
+  "pairing-cancelled",
+  "pairing-locked",
+  "revoked",
+  "token-refused",
+  "device-unknown",
+  "listener-disabled",
+  "address-not-allowed",
+  "unsafe-address",
+  "port-in-use",
+  "env-override",
+  "invalid-url",
+]);
+
+export type ErrorCode = typeof ErrorCode.Type;
+
+export const ErrorDetails = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("port-in-use"),
+    host: Schema.String,
+    port: Schema.Int,
+    pid: Schema.NullOr(Schema.Int),
+    processName: Schema.NullOr(Schema.String),
+  }),
+]);
+
+export type ErrorDetails = typeof ErrorDetails.Type;
+
 export const Command = Schema.Union([
   HelloCommand,
   SnapshotCommand,
+  RemoteAccessCommand,
   SkillCommand,
   CreateProjectCommand,
   ConversationCommand,
@@ -622,8 +806,12 @@ export type Command = typeof Command.Type;
 
 export const Request = Schema.Struct({ id: Schema.String, command: Command });
 
-export const commandScopes: { readonly [Type in Command["type"]]: CommandScope } = {
+export type CommandRequirement = CommandScope | "pairing";
+
+export const commandScopes: { readonly [Type in Command["type"]]: CommandRequirement } = {
   hello: "read",
+  "pairing-preview": "pairing",
+  "pair-device": "pairing",
   snapshot: "read",
   conversation: "read",
   "agent-account-status": "read",
@@ -710,6 +898,15 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandScope }
   "update-skills": "admin",
   "remove-skill": "admin",
   "update-harness": "admin",
+  "remote-access": "admin",
+  "remote-listener": "admin",
+  "enable-remote-listener": "admin",
+  "disable-remote-listener": "admin",
+  "start-pairing": "admin",
+  "cancel-pairing": "admin",
+  "list-devices": "admin",
+  "rename-device": "admin",
+  "revoke-device": "admin",
 };
 
 export const allCommandScopes: ReadonlyArray<CommandScope> = CommandScope.literals;
@@ -917,6 +1114,8 @@ export const Response = Schema.Union([
     message: Schema.String,
     field: Schema.optional(RequestField),
     sourceIndex: Schema.optional(Schema.Int),
+    code: Schema.optional(ErrorCode),
+    details: Schema.optional(ErrorDetails),
   }),
   Schema.Struct({
     id: Schema.String,
@@ -931,6 +1130,52 @@ export const Response = Schema.Union([
   Schema.Struct({ id: Schema.String, type: Schema.Literal("terminal-ack") }),
   Schema.Struct({ type: Schema.Literal("terminal-event"), event: TerminalEvent }),
   Schema.Struct({ type: Schema.Literal("snapshot-changed"), snapshot: Snapshot }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("remote-access"),
+    listener: RemoteListener,
+    offers: Schema.Array(PairingOffer),
+    devices: Schema.Array(Device),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("remote-listener"),
+    listener: RemoteListener,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("pairing-started"),
+    offer: PairingOffer,
+    secret: Schema.String,
+    shortCode: Schema.String,
+    link: Schema.String,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("pairing-preview"),
+    preview: PairingPreview,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("pairing-offers"),
+    offers: Schema.Array(PairingOffer),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("device-paired"),
+    device: Device,
+    token: Schema.String,
+    environmentId: Schema.String,
+    machine: Machine,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("devices"),
+    devices: Schema.Array(Device),
+  }),
+  Schema.Struct({ type: Schema.Literal("pairing-changed"), change: PairingChange }),
+  Schema.Struct({ type: Schema.Literal("devices-changed"), devices: Schema.Array(Device) }),
+  Schema.Struct({ type: Schema.Literal("remote-listener-changed"), listener: RemoteListener }),
 ]);
 
 export type Response = typeof Response.Type;
@@ -942,7 +1187,10 @@ export type Reply = Exclude<
       | "snapshot-changed"
       | "terminal-event"
       | "conversation-event"
-      | "agent-account-login-changed";
+      | "agent-account-login-changed"
+      | "pairing-changed"
+      | "devices-changed"
+      | "remote-listener-changed";
   }
 >;
 
@@ -953,7 +1201,14 @@ export const pushScopes: { readonly [Type in Push["type"]]: CommandScope } = {
   "conversation-event": "read",
   "terminal-event": "terminal",
   "agent-account-login-changed": "admin",
+  "pairing-changed": "admin",
+  "devices-changed": "admin",
+  "remote-listener-changed": "admin",
 };
+
+export function isPush(response: Response): response is Push {
+  return Object.hasOwn(pushScopes, response.type);
+}
 
 export const decodeRequest = Schema.decodeUnknownSync(Request);
 export const decodeResponse = Schema.decodeUnknownSync(Response);
@@ -962,5 +1217,50 @@ export const decodeCommand = Schema.decodeUnknownSync(Command);
 export const decodeHelloVersion = Schema.decodeUnknownOption(
   Schema.Struct({ id: Schema.String, type: Schema.Literal("hello"), protocolVersion: Schema.Int }),
 );
+
+export const pairingSecretPrefix = "cps_";
+export const deviceTokenPrefix = "cdt_";
+export const shortCodeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+const shortCodeAliases: Readonly<Record<string, string>> = { I: "1", L: "1", O: "0" };
+
+export function normalizeShortCode(value: string): string | null {
+  const compact = value
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]/g, "")
+    .replace(/[ILO]/g, (letter) => shortCodeAliases[letter] ?? letter);
+
+  if (compact.length !== 8 || [...compact].some((char) => !shortCodeAlphabet.includes(char)))
+    return null;
+
+  return `${compact.slice(0, 4)}-${compact.slice(4)}`;
+}
+
+export const defaultOverlayDomains: readonly string[] = ["ts.net", "netbird.cloud"];
+
+function matchesDomain(host: string, domain: string): boolean {
+  const suffix = domain
+    .trim()
+    .toLowerCase()
+    .replace(/^\*?\./, "");
+
+  return suffix !== "" && (host === suffix || host.endsWith(`.${suffix}`));
+}
+
+export function isPrivateOverlayHost(
+  hostname: string,
+  overlayDomains: readonly string[] = [],
+): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+
+  return (
+    host === "localhost" ||
+    host === "::1" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    [...defaultOverlayDomains, ...overlayDomains].some((domain) => matchesDomain(host, domain))
+  );
+}
 
 export const compatibleProtocol = (version: number): boolean => version === protocolVersion;

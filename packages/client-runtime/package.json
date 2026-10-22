@@ -6,6 +6,7 @@
   "exports": {
     "./connection": "./src/connection.ts",
     "./links": "./src/links.ts",
+    "./pairing": "./src/pairing.ts",
     "./transcript": "./src/transcript.ts"
   },
   "scripts": {

@@ -9,11 +9,10 @@ import {
 
 import packageJson from "../package.json" with { type: "json" };
 import { EngineRegistry } from "./engines/EngineRegistry";
-import type { RemoteListenerConfig } from "./remote";
 
 export const daemonVersion = packageJson.version;
 
-export function capabilities(remote: RemoteListenerConfig | null): Capabilities {
+export function capabilities(tcpListening: boolean): Capabilities {
   const engines = HarnessId.literals.filter((harness) => EngineRegistry.find(harness) !== null);
 
   return {
@@ -24,15 +23,17 @@ export function capabilities(remote: RemoteListenerConfig | null): Capabilities 
     "terminal-replay": true,
     "agent-account-login": true,
     "request-payload-limit": requestPayloadLimit,
-    "tcp-listener": remote !== null,
-    "ws-ticket": remote !== null,
+    "tcp-listener": tcpListening,
+    "ws-ticket": tcpListening,
+    pairing: true,
+    "listener-control": true,
   };
 }
 
 export function helloReply(
   id: string,
   machine: Machine,
-  remote: RemoteListenerConfig | null,
+  tcpListening: boolean,
   scopes: ReadonlyArray<CommandScope>,
   environment: NodeJS.ProcessEnv,
 ): HelloReply {
@@ -43,7 +44,7 @@ export function helloReply(
     daemonVersion,
     environmentId: machine.id,
     machine,
-    capabilities: capabilities(remote),
+    capabilities: capabilities(tcpListening),
     managed: environment.CHEF_DAEMON_MANAGED === "1",
     scopes,
   };

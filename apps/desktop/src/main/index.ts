@@ -10,6 +10,7 @@ import {
   type DaemonEnvironment,
   decodeCommand,
   decodeResponse,
+  isPush,
   protocolVersion,
   type Reply,
   type Request,
@@ -190,6 +191,8 @@ function connectOnce(): Promise<WebSocket> {
 
         return;
       }
+
+      if (isPush(response)) return;
 
       if (
         response.type === "snapshot" ||
