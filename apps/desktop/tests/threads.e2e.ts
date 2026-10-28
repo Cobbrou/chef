@@ -405,6 +405,130 @@ test("Thread header identifies only its actual workspaces, never its Project as 
   });
 });
 
+test("Thread header offers Stop agent only while no Chat composer is visible, and stops the run once", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const gate = path.join(desktop.directory, "header-stop");
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_GATE: gate,
+    });
+
+    const selected = await project(window, []);
+    const threadId = await start(window, selected, "fixture:approval-gated", []);
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+
+    const header = window.locator("header").filter({
+      has: window.getByRole("button", { name: "Add pane", exact: true }),
+    });
+
+    const headerStop = header.getByRole("button", { name: "Stop agent", exact: true });
+    const stops = window.getByRole("button", { name: "Stop agent", exact: true });
+    const conversation = window.getByRole("region", { name: "Thread conversation", exact: true });
+    const composerStop = conversation.getByRole("button", { name: "Stop agent", exact: true });
+    const addPaneButton = header.getByRole("button", { name: "Add pane", exact: true });
+    const shot = (name: string) => desktop.screenshot(test.info().outputPath(`${name}.png`));
+    const expectHeaderStop = async () => {
+      await expect(headerStop).toBeEnabled();
+      await expect(stops).toHaveCount(1);
+      await expect
+        .poll(() =>
+          headerStop.evaluate((node) => {
+            const wrapper = getComputedStyle(node.parentElement!);
+
+            return [wrapper.opacity, wrapper.transitionProperty, wrapper.transitionDuration];
+          }),
+        )
+        .toEqual(["1", "all", "0.15s"]);
+    };
+
+    const expectComposerStop = async () => {
+      await expect(composerStop).toBeEnabled();
+      await expect(headerStop).toHaveCount(0);
+      await expect(stops).toHaveCount(1);
+    };
+
+    await expect(conversation).toBeVisible();
+
+    await expectComposerStop();
+    await shot("header-stop-chat-open");
+
+    const anchor = await addPaneButton.boundingBox();
+    const fade = header
+      .getByRole("button", { name: "Stop agent", exact: true, includeHidden: true })
+      .locator("..");
+
+    const watchFade = () =>
+      fade.evaluate((node) => {
+        node.dataset.fade = "";
+        node.addEventListener("transitionrun", (event) => {
+          // SAFETY: the DOM dispatches transitionrun as a TransitionEvent.
+          node.dataset.fade += ` ${(event as TransitionEvent).propertyName}`;
+        });
+      });
+
+    await watchFade();
+
+    const closeChat = window.getByRole("button", { name: "Close tab: Chat", exact: true });
+
+    await closeChat.focus();
+    await closeChat.press("Enter");
+
+    await expect(conversation).toHaveCount(0);
+
+    await expectHeaderStop();
+
+    await expect(fade).toHaveAttribute("data-fade", /\bopacity\b/);
+    expect(await addPaneButton.boundingBox()).toEqual(anchor);
+
+    await shot("header-stop-chat-closed");
+    await watchFade();
+    await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Reopen Chat", exact: true }).click();
+    await expectComposerStop();
+
+    await expect(fade).toHaveAttribute("data-fade", /\bopacity\b/);
+    expect(await addPaneButton.boundingBox()).toEqual(anchor);
+
+    await paneAction(window, "Chat", "Split right");
+
+    await expect(window.getByRole("region", { name: /pane$/ })).toHaveCount(2);
+
+    await expectComposerStop();
+    await shot("header-stop-split");
+    await paneAction(window, "Chat", "Close pane");
+
+    await expect(window.getByRole("region", { name: /pane$/ })).toHaveCount(1);
+    await expect(conversation).toHaveCount(0);
+
+    await expectHeaderStop();
+    await shot("header-stop-pane-closed");
+
+    await headerStop.click({ clickCount: 3 });
+
+    await finished(window, threadId, "cancelled");
+
+    await expect(stops).toHaveCount(0);
+    expect(
+      (await events(window, threadId)).filter(
+        (event) => event.type === "run-status" && event.status === "cancelled",
+      ),
+    ).toHaveLength(1);
+
+    await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Reopen Chat", exact: true }).click();
+
+    await expect(stops).toHaveCount(0);
+    await expect(
+      conversation.getByRole("button", { name: "Send message", exact: true }),
+    ).toBeVisible();
+  });
+});
+
 test("Thread changes read external edits from the selected workspace and never retain another Thread's diff", async () => {
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);
@@ -2800,9 +2924,10 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
           ).toBeVisible();
 
           expect(await events(window, threadId)).toEqual(transcript);
-          expect((await snapshot(window)).threads.find((item) => item.id === threadId)).toEqual(
-            thread,
-          );
+
+          const resumed = (await snapshot(window)).threads.find((item) => item.id === threadId);
+
+          expect({ ...resumed, lastReadAt: after.lastReadAt }).toEqual(after);
         },
         catch: (error) => error,
       }).pipe(
@@ -2918,10 +3043,10 @@ test("controlled CLI: a Project's base branch is where new worktrees start", asy
       location.hash = `/settings/projects/${id}`;
     }, created.id);
 
-    const base = window.getByRole("combobox", { name: "Base branch", exact: true });
+    const base = window.getByRole("combobox", { name: "Base branch of engine", exact: true });
 
-    await expect(base).toHaveText("Git default (main)");
     await expect(base).toBeEnabled();
+    await expect(base).toHaveText("main (default)");
 
     await base.click();
     await window.getByRole("option", { name: "dev", exact: true }).click();
@@ -3654,6 +3779,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       await expect(region.getByText("Child working until stopped.", { exact: true })).toBeVisible();
 
     await window.getByRole("button", { name: "Stop agent", exact: true }).click();
+
     await finished(window, threadId, "cancelled");
 
     const alive = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
@@ -4862,6 +4988,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
             }
           }
 
+          await desktop.resize(1280, 900);
           await review.focus();
           await expectReachableWithoutScrolling(review);
           await review.press("Enter");
@@ -5149,6 +5276,14 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
       conversation.getByRole("button", { name: "Attach files", exact: true }),
     ).toBeFocused();
 
+    const rephrase = conversation.getByRole("button", { name: "Rephrase prompt", exact: true });
+
+    await expect(rephrase).toBeVisible();
+
+    await window.keyboard.press("Tab");
+
+    await expect(rephrase).toBeFocused();
+
     await window.keyboard.press("Tab");
 
     await expect(conversation.getByRole("button", { name: /^Model: / })).toBeFocused();
@@ -5165,6 +5300,12 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
 
     await expect(
       conversation.getByRole("button", { name: "Approval mode: Ask", exact: true }),
+    ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
+    await expect(
+      conversation.getByRole("button", { name: "Plan mode", exact: true }),
     ).toBeFocused();
 
     await window.keyboard.press("Tab");
