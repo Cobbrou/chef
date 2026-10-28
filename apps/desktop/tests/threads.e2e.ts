@@ -2919,8 +2919,8 @@ test("controlled CLI: a Project's base branch is where new worktrees start", asy
 
     const base = window.getByRole("combobox", { name: "Base branch of engine", exact: true });
 
-    await expect(base).toHaveText("Git default (main)");
     await expect(base).toBeEnabled();
+    await expect(base).toHaveText("main (default)");
 
     await base.click();
     await window.getByRole("option", { name: "dev", exact: true }).click();
