@@ -8,7 +8,35 @@ export type PullRequestForge = "github" | "gitlab";
 export const httpsUrl = (url: string | null): string | null =>
   url && URL.canParse(url) && new URL(url).protocol === "https:" ? url : null;
 
-export function parseForgeRemote(remote: string): Option.Option<ForgeRemote> {
+export type GlabSubfolders = ReadonlyMap<string, string>;
+
+function subfolderPrefix(hostname: string, subfolders: GlabSubfolders): string | undefined {
+  const value = subfolders.get(hostname.toLowerCase());
+
+  if (!value) return undefined;
+  const prefix = value.replace(/^\/+|\/+$/g, "");
+
+  return prefix || undefined;
+}
+
+function pathWithoutSubfolder(path: string, subfolder: string | undefined): string {
+  const normalized = path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
+
+  if (!subfolder) return normalized;
+  const prefix = subfolder.replace(/^\/+|\/+$/g, "");
+  const lower = normalized.toLowerCase();
+  const head = prefix.toLowerCase();
+
+  if (lower === head) return "";
+  if (lower.startsWith(`${head}/`)) return normalized.slice(prefix.length + 1);
+
+  return normalized;
+}
+
+export function parseForgeRemote(
+  remote: string,
+  subfolders: GlabSubfolders = new Map(),
+): Option.Option<ForgeRemote> {
   const scp = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/)(.+)$/.exec(remote);
   const location = scp
     ? { hostname: scp[1] ?? "", path: scp[2] ?? "" }
@@ -16,16 +44,17 @@ export function parseForgeRemote(remote: string): Option.Option<ForgeRemote> {
       ? { hostname: new URL(remote).hostname, path: new URL(remote).pathname }
       : undefined;
 
-  const segments = location?.path
-    .replace(/^\/+|\/+$/g, "")
-    .replace(/\.git$/, "")
-    .split("/");
+  if (!location) return Option.none();
+  const hostname = location.hostname.toLowerCase();
+  const segments = pathWithoutSubfolder(location.path, subfolderPrefix(hostname, subfolders)).split(
+    "/",
+  );
 
-  const name = segments?.at(-1);
+  const name = segments.at(-1);
 
-  return location && segments && name && segments.length >= 2 && segments.every(Boolean)
+  return name && segments.length >= 2 && segments.every(Boolean)
     ? Option.some({
-        hostname: location.hostname.toLowerCase(),
+        hostname,
         owner: segments.slice(0, -1).join("/"),
         name,
       })
@@ -57,9 +86,10 @@ export function forgeProviderForHost(
 export function pullRequestForge(
   hostname: string,
   provider: ForgeProvider | null,
+  glabHosts: ReadonlyArray<string> = [],
 ): PullRequestForge | null {
   if (hostname === "github.com") return "github";
-  const forge = provider ?? forgeProviderForHost(hostname);
+  const forge = provider ?? forgeProviderForHost(hostname, glabHosts);
 
   return forge === "github" || forge === "gitlab" ? forge : null;
 }

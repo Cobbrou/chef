@@ -20,7 +20,7 @@ import {
 import { gitlabLookup } from "./gitlab-merge-requests";
 import { RepositoryError } from "./projects";
 import { inspectThreadCheckout } from "./threads";
-import { execute } from "./tools";
+import { execute, glabSubfolders, readGlabHosts } from "./tools";
 
 type Result = WorkspacePullRequest["result"];
 
@@ -265,10 +265,16 @@ function branchHead(
       }),
     ).pipe(Effect.option);
 
-    return Option.flatMap(url, ({ stdout }) => parseForgeRemote(stdout.trim())).pipe(
+    const glab = yield* attempt(() => readGlabHosts()).pipe(Effect.orElseSucceed(() => []));
+    const glabHosts = glab.map((host) => host.hostname);
+    const subfolders = glabSubfolders(glab);
+
+    return Option.flatMap(url, ({ stdout }) => parseForgeRemote(stdout.trim(), subfolders)).pipe(
       Option.flatMap((target) =>
         Option.map(
-          Option.fromNullishOr(pullRequestForge(target.hostname, repository?.provider ?? null)),
+          Option.fromNullishOr(
+            pullRequestForge(target.hostname, repository?.provider ?? null, glabHosts),
+          ),
           (forge) => ({ ...target, forge, remote, ref }),
         ),
       ),

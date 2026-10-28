@@ -74,3 +74,39 @@ test.each([
 ] as const)("pullRequestForge(%s, %p) is %p", (hostname, provider, expected) => {
   expect(pullRequestForge(hostname, provider)).toBe(expected);
 });
+
+test.each([
+  [
+    "https://git.company.com/gitlab/grp/proj.git",
+    [["git.company.com", "gitlab"]],
+    { hostname: "git.company.com", owner: "grp", name: "proj" },
+  ],
+  [
+    "https://git.company.com/apps/gitlab/team/lib.git",
+    [["git.company.com", "apps/gitlab"]],
+    { hostname: "git.company.com", owner: "team", name: "lib" },
+  ],
+  [
+    "git@git.company.com:gitlab/grp/proj.git",
+    [["git.company.com", "/gitlab/"]],
+    { hostname: "git.company.com", owner: "grp", name: "proj" },
+  ],
+  [
+    "https://git.company.com/gitlab/grp/proj.git",
+    [],
+    { hostname: "git.company.com", owner: "gitlab/grp", name: "proj" },
+  ],
+] as const)("parseForgeRemote strips relative_url_root for %s", (remote, entries, expected) => {
+  expect(Option.getOrNull(parseForgeRemote(remote, new Map(entries)))).toEqual(expected);
+});
+
+test("parseForgeRemote ignores a remote that is only the subfolder", () => {
+  expect(
+    Option.isNone(
+      parseForgeRemote(
+        "https://git.company.com/gitlab.git",
+        new Map([["git.company.com", "gitlab"]]),
+      ),
+    ),
+  ).toBe(true);
+});

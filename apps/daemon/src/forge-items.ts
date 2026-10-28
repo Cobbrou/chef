@@ -10,6 +10,7 @@ import {
 } from "./forge-remote";
 import { gitlabForgeItems } from "./gitlab-merge-requests";
 import { failureKind, graphql } from "./pull-requests";
+import { glabSubfolders, readGlabHosts } from "./tools";
 
 const Author = Schema.NullOr(Schema.Struct({ login: Schema.String }));
 
@@ -208,19 +209,25 @@ function searchHost(
   );
 }
 
-export function forgeItems(projects: ReadonlyArray<Project>): Promise<ForgeItems> {
+export async function forgeItems(projects: ReadonlyArray<Project>): Promise<ForgeItems> {
   const owners = new Map<string, string>();
   const hosts = new Map<string, PullRequestForge>();
+  const glab = await readGlabHosts();
+  const glabHosts = glab.map((host) => host.hostname);
+  const subfolders = glabSubfolders(glab);
 
   for (const project of projects) {
     if (project.archivedAt !== null) continue;
 
     for (const repository of project.repositories) {
-      const remote = Option.flatMap(Option.fromNullishOr(repository.remoteUrl), parseForgeRemote);
+      const remote = Option.flatMap(Option.fromNullishOr(repository.remoteUrl), (url) =>
+        parseForgeRemote(url, subfolders),
+      );
 
       if (Option.isNone(remote)) continue;
       const { hostname } = remote.value;
-      const forge = hosts.get(hostname) ?? pullRequestForge(hostname, repository.provider);
+      const forge =
+        hosts.get(hostname) ?? pullRequestForge(hostname, repository.provider, glabHosts);
 
       if (!forge) continue;
       const key = remoteKey(`${hostname}/${remote.value.owner}/${remote.value.name}`);
