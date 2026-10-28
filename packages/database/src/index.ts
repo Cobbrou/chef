@@ -2687,6 +2687,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             name: input.name.trim(),
             position: 0,
           });
+
           yield* sql`INSERT INTO bots (id, name, title, description,
               instructions, image, harness_id, agent_account_id, model, effort, approval_mode,
               skills_json, mcp_servers_json, availability_json, position, created_at, archived_at)
