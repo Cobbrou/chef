@@ -2689,17 +2689,22 @@ export async function openDatabase(filename: string): Promise<Database> {
             position: 0,
           });
 
-          yield* sql`INSERT INTO bots (id, name, title, description,
-              instructions, image, harness_id, agent_account_id, model, effort, approval_mode,
-              skills_json, mcp_servers_json, availability_json, position, created_at, archived_at)
-            SELECT ${bot.id}, ${bot.name}, ${bot.title}, ${bot.description}, ${bot.instructions},
-              ${bot.image}, ${bot.harnessId}, ${bot.agentAccountId}, ${bot.model}, ${bot.effort},
-              ${bot.approvalMode}, ${JSON.stringify(bot.skills)}, ${JSON.stringify(bot.mcpServers)},
-              ${JSON.stringify(bot.availability)}, COALESCE(MAX(position) + 1, 0), ${bot.createdAt},
-              ${bot.archivedAt}
-            FROM bots`;
+          // SAFETY: the position read and the insert share one transaction so concurrent creates can't both take MAX(position) + 1. No UNIQUE(position): archived bots keep theirs and may share it with active ones.
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`INSERT INTO bots (id, name, title, description,
+                  instructions, image, harness_id, agent_account_id, model, effort, approval_mode,
+                  skills_json, mcp_servers_json, availability_json, position, created_at, archived_at)
+                SELECT ${bot.id}, ${bot.name}, ${bot.title}, ${bot.description}, ${bot.instructions},
+                  ${bot.image}, ${bot.harnessId}, ${bot.agentAccountId}, ${bot.model}, ${bot.effort},
+                  ${bot.approvalMode}, ${JSON.stringify(bot.skills)}, ${JSON.stringify(bot.mcpServers)},
+                  ${JSON.stringify(bot.availability)}, COALESCE(MAX(position) + 1, 0), ${bot.createdAt},
+                  ${bot.archivedAt}
+                FROM bots`;
 
-          return (yield* readBot(bot.id))!;
+              return (yield* readBot(bot.id))!;
+            }),
+          );
         }),
       ),
     updateBot: (botId, patch) =>

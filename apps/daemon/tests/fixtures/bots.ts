@@ -97,6 +97,7 @@ await Effect.runPromise(
             });
 
             assert.ok(third.type === "bot");
+            assert.equal(third.bot.position, 2, "positions stay dense");
 
             const reordered = snapshotOf(
               yield* client.request({
