@@ -165,12 +165,14 @@ export function ThreadWorkbench({
   }
 
   function focusPane(id: string) {
-    requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      // showSingleton may be revealing a nested target (e.g. approval); don't steal focus.
+      if (pendingFocus.current) return;
       hosts.current
         .get(id)
         ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], button:not(:disabled)')
-        ?.focus(),
-    );
+        ?.focus();
+    });
   }
 
   function reveal(
@@ -266,6 +268,9 @@ export function ThreadWorkbench({
   }
 
   function showSingleton(kind: "chat" | "pull-request", targetId?: string) {
+    // Set before layout mutations so any focusPane rAF scheduled by addPane/showTab skips.
+    if (targetId) pendingFocus.current = targetId;
+
     const current = latest.current;
     const currentVisible = visiblePaneIds(current);
     const tab = current.panes.findLast((item) => item.kind === kind);
@@ -290,8 +295,6 @@ export function ThreadWorkbench({
       else addTab(group.id, kind);
       if (!targetId) focusPane(group.id);
     }
-
-    if (targetId) pendingFocus.current = targetId;
   }
 
   useLayoutEffect(() => {
@@ -304,13 +307,18 @@ export function ThreadWorkbench({
       const node = document.getElementById(targetId);
 
       if (node && !node.closest("[hidden], [inert]")) {
-        pendingFocus.current = undefined;
         node.scrollIntoView({ block: "start", behavior: "instant" });
         node.focus({ preventScroll: true });
+        // Keep pendingFocus through the next frame so focusPane rAFs scheduled during
+        // addPane/showTab (which run after layout effects) still see it and skip.
+        requestAnimationFrame(() => {
+          if (pendingFocus.current === targetId) pendingFocus.current = undefined;
+        });
         return;
       }
 
-      if (++attempts < 12) requestAnimationFrame(tryFocus);
+      if (++attempts < 24) requestAnimationFrame(tryFocus);
+      else if (pendingFocus.current === targetId) pendingFocus.current = undefined;
     };
 
     tryFocus();
