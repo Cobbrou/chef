@@ -181,6 +181,13 @@ export const openPiSession = (
     const scope = yield* Effect.scope;
     const queue = yield* Queue.unbounded<Envelope>();
     const version = yield* readPiVersion(input.executable, input.environment);
+
+    if (!/(\d+)\.(\d+)\.(\d+)/.exec(version))
+      return yield* new EngineUnavailable({
+        message:
+          "Chef couldn't read this Pi's version (`pi --version`), so it won't open a session. Install a supported Pi or fix the binary.",
+      });
+
     const connection = yield* connectPi({
       executable: input.executable,
       args: piLaunchArguments(input, version),

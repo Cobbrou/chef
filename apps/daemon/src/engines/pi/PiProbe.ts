@@ -14,7 +14,7 @@ import {
 } from "../EngineDetect";
 import { connectPi, type PiConnection } from "./PiRpc";
 
-export const supportedPiVersions = ">=0.73.1 <1.0.0 || >=1.3.0 <2.0.0";
+export const supportedPiVersions = ">=0.73.1 <2.0.0";
 
 export interface PiInstallation {
   readonly executable: string;
@@ -66,7 +66,7 @@ export function supportedPiVersion(version: string): boolean {
 
   if (major === 0) return minor > 73 || (minor === 73 && patch >= 1);
 
-  return major === 1 && minor >= 3;
+  return major === 1;
 }
 
 export function piSupportsNoApprove(version: string): boolean {

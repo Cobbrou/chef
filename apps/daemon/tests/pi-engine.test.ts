@@ -11,6 +11,7 @@ import { runAgent } from "../src/agents";
 import {
   EngineProtocolError,
   EngineTurnFailed,
+  EngineUnavailable,
   type EngineEvent,
   type OpenSessionInput,
 } from "../src/engines/Engine";
@@ -386,6 +387,25 @@ describe("Pi engine session", () => {
       expect(await pi.log()).toEqual([]);
     }));
 
+  test("refuses to open when Pi's version is empty or unreadable", () =>
+    withControlledPi(async (pi) => {
+      const empty = await opening({
+        ...piSessionInput(pi),
+        environment: { ...piSessionInput(pi).environment, CHEF_PI_VERSION: "" },
+      });
+
+      const garbage = await opening({
+        ...piSessionInput(pi),
+        environment: { ...piSessionInput(pi).environment, CHEF_PI_VERSION: "not-a-version" },
+      });
+
+      expect(empty).toBeInstanceOf(EngineUnavailable);
+      expect(garbage).toBeInstanceOf(EngineUnavailable);
+      expect(String(empty)).toContain("couldn't read this Pi's version");
+      expect(String(garbage)).toContain("couldn't read this Pi's version");
+      expect(await pi.log()).toEqual([]);
+    }));
+
   test("the shared option check refuses ask approvals, plan mode and fast mode for Pi", () => {
     const requested: RequestedEngineOptions = {
       effort: "high",
@@ -713,7 +733,7 @@ describe("Pi driver", () => {
       expect(old).toMatchObject({
         available: false,
         version: "0.9.2",
-        message: "Pi 0.9.2 is not supported; Chef supports Pi >=0.73.1 <1.0.0 || >=1.3.0 <2.0.0.",
+        message: "Pi 0.9.2 is not supported; Chef supports Pi >=0.73.1 <2.0.0.",
       });
 
       expect(refusing).toMatchObject({ available: false, version: "1.3.0" });
