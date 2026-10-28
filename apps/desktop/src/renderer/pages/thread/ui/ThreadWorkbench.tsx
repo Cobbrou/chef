@@ -99,7 +99,7 @@ export function ThreadWorkbench({
   children: (workbench: { showPullRequests(): void }) => ReactNode;
   prompt?: ThreadPrompt;
   costDetails?: ReactNode;
-  runStatus?: (showChat: (targetId: string) => void) => ReactNode;
+  runStatus?: (showChat: (targetId: string) => void, composerVisible: boolean) => ReactNode;
   workspaceSummary?: ReactNode;
   workspaceReason?: string;
   changesRevision?: string;
@@ -121,6 +121,12 @@ export function ThreadWorkbench({
   const addButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<string | undefined>(undefined);
   const visible = visiblePaneIds(layout);
+  const composerVisible = layout.groups.some(
+    (group) =>
+      visible.has(group.id) &&
+      layout.panes.some((pane) => pane.kind === "chat" && pane.id === group.activeTabId),
+  );
+
   const terminals = sessions.filter(
     (session): session is TerminalSession => session.kind === "terminal",
   );
@@ -470,11 +476,11 @@ export function ThreadWorkbench({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2">
         <div className="min-w-48 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-h-7 min-w-0 items-center gap-2">
             <h1 className="min-w-0 truncate text-sm font-semibold" title={thread.name}>
               {thread.name}
             </h1>
-            {runStatus?.((targetId) => showSingleton("chat", targetId))}
+            {runStatus?.((targetId) => showSingleton("chat", targetId), composerVisible)}
           </div>
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Link

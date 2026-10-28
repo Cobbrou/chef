@@ -212,7 +212,7 @@ function ConversationWorkspace({
         />
       }
       workspaceSummary={<WorkspaceSummary thread={thread} project={project} />}
-      runStatus={(showChat) => (
+      runStatus={(showChat, composerVisible) => (
         <>
           <span role="status" className="sr-only">
             {conversation.loading
@@ -233,7 +233,11 @@ function ConversationWorkspace({
             </Button>
           )}
           {(active || stopping) && (
-            <span className="inline-flex transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none">
+            <span
+              aria-hidden={composerVisible || undefined}
+              inert={composerVisible}
+              className={`transition-all transition-discrete duration-150 ease-out starting:opacity-0 motion-reduce:transition-none ${composerVisible ? "hidden opacity-0" : "inline-flex opacity-100"}`}
+            >
               <Button
                 variant="ghost"
                 size="sm"
