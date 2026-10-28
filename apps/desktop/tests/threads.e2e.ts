@@ -5176,6 +5176,12 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
 
     await window.keyboard.press("Tab");
 
+    await expect(
+      conversation.getByRole("button", { name: "Plan mode", exact: true }),
+    ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
     await expect(followup).toBeFocused();
     await expect(tooltip).toBeVisible();
 
