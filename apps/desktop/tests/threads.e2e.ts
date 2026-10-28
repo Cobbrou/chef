@@ -4861,6 +4861,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
             }
           }
 
+          await desktop.resize(1280, 900);
           await review.focus();
           await expectReachableWithoutScrolling(review);
           await review.press("Enter");

@@ -302,7 +302,7 @@ export function ThreadWorkbench({
 
       if (node && !node.closest("[hidden], [inert]")) {
         pendingFocus.current = undefined;
-        node.scrollIntoView({ block: "nearest", behavior: "instant" });
+        node.scrollIntoView({ block: "start", behavior: "instant" });
         node.focus({ preventScroll: true });
         return;
       }
