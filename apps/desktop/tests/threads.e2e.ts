@@ -3652,7 +3652,10 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
     for (const region of await delegated.all())
       await expect(region.getByText("Child working until stopped.", { exact: true })).toBeVisible();
 
-    await window.getByRole("button", { name: "Stop agent", exact: true }).click();
+    await window
+      .locator("header")
+      .getByRole("button", { name: "Stop agent", exact: true })
+      .click();
     await finished(window, threadId, "cancelled");
 
     const alive = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
