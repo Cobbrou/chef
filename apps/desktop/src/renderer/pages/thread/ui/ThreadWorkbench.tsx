@@ -272,9 +272,11 @@ export function ThreadWorkbench({
     const owner = tab && current.groups.find((group) => group.tabIds.includes(tab.id));
 
     if (owner && tab) {
-      if (!currentVisible.has(owner.id)) reveal(owner.id);
+      if (!currentVisible.has(owner.id)) {
+        update(placePane(latest.current, owner.id, null, "right"));
+      }
       selectTab(owner.id, tab.id);
-      focusPane(owner.id);
+      if (!targetId) focusPane(owner.id);
     } else {
       let group = current.groups.find((item) => currentVisible.has(item.id));
 
@@ -286,6 +288,7 @@ export function ThreadWorkbench({
       if (!group) return;
       if (tab) showTab(group.id, tab);
       else addTab(group.id, kind);
+      if (!targetId) focusPane(group.id);
     }
 
     if (targetId) pendingFocus.current = targetId;
