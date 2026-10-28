@@ -279,6 +279,17 @@ export class TcpListener {
         ),
       );
 
+    // SAFETY: reject missing overlay addresses before bind. Some hosts (GHA) return
+    // EADDRINUSE instead of EADDRNOTAVAIL for an unassigned overlay IP, which would
+    // otherwise map to port-in-use.
+    if (!isLoopbackHost(address) && !hostPresent(address, this.interfaces()))
+      return Promise.reject(
+        new RemoteAccessError(
+          `${address} isn't an address of this computer right now. Check that the overlay network is up.`,
+          "address-not-allowed",
+        ),
+      );
+
     const advertised = publicUrl ? normalizeHttpUrl(publicUrl, ["https:"]) : null;
 
     return this.serialized(async () => {
