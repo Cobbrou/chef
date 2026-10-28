@@ -985,7 +985,9 @@ test("Thread usage preserves reported model costs across resume and exposes opti
 
         if (index < tokens.length) {
           await expect
-            .poll(async () => Number((await row.locator("dd").innerText()).replaceAll(",", "")))
+            .poll(async () =>
+              Number((await accessibleImageNames(row.locator("dd"))).join("").replaceAll(",", "")),
+            )
             .toBe(tokens[index]);
         }
       }
