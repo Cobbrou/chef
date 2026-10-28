@@ -491,6 +491,7 @@ await Effect.runPromise(
               yield* admin.request({ type: "remote-listener" }),
               "remote-listener",
             ).listener;
+
             assert.equal(stillUp.state, "listening", "a taken port keeps the current listener up");
             assert.equal(stillUp.port, paired.port);
             fallback.close();
