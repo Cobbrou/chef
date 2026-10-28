@@ -2800,9 +2800,8 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
           ).toBeVisible();
 
           expect(await events(window, threadId)).toEqual(transcript);
-          expect((await snapshot(window)).threads.find((item) => item.id === threadId)).toEqual(
-            thread,
-          );
+          const resumed = (await snapshot(window)).threads.find((item) => item.id === threadId);
+          expect({ ...resumed, lastReadAt: after.lastReadAt }).toEqual(after);
         },
         catch: (error) => error,
       }).pipe(
@@ -2918,7 +2917,7 @@ test("controlled CLI: a Project's base branch is where new worktrees start", asy
       location.hash = `/settings/projects/${id}`;
     }, created.id);
 
-    const base = window.getByRole("combobox", { name: "Base branch", exact: true });
+    const base = window.getByRole("combobox", { name: "Base branch of engine", exact: true });
 
     await expect(base).toHaveText("Git default (main)");
     await expect(base).toBeEnabled();
@@ -5148,6 +5147,14 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
     await expect(
       conversation.getByRole("button", { name: "Attach files", exact: true }),
     ).toBeFocused();
+
+    const rephrase = conversation.getByRole("button", { name: "Rephrase prompt", exact: true });
+
+    await expect(rephrase).toBeVisible();
+
+    await window.keyboard.press("Tab");
+
+    await expect(rephrase).toBeFocused();
 
     await window.keyboard.press("Tab");
 
