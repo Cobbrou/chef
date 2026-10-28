@@ -787,6 +787,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await harness.click();
     await picker.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
+    await expect(picker).toBeHidden();
     await expect(harness).toBeDisabled();
     await expect(harness).toHaveAccessibleName(/^Model: Claude/);
 
