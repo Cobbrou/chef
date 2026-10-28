@@ -24,6 +24,7 @@ import {
   piUsage,
   PiTurnOutcome,
 } from "./PiMessages";
+import { piWorkspaceDistrustArguments } from "./PiProbe";
 import {
   connectPi,
   type PiCommand,
@@ -31,7 +32,6 @@ import {
   type PiConnectionLost,
   type PiImage,
 } from "./PiRpc";
-import { piWorkspaceDistrustArguments } from "./PiProbe";
 
 const execFileAsync = promisify(execFile);
 
