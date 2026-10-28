@@ -38,15 +38,16 @@ await Effect.runPromise(
             const a = botOf(
               yield* client.request({ type: "create-bot", ...developer!, name: "A" }),
             );
+
             const b = botOf(
               yield* client.request({ type: "create-bot", ...developer!, name: "B" }),
             );
 
-            // B leads the order so a stale default on A would show once A comes back.
             yield* client.request({ type: "reorder-bots", botIds: [b.id, a.id] });
             const chosen = snapshotOf(
               yield* client.request({ type: "set-default-bot", botId: a.id }),
             );
+
             assert.equal(chosen.defaultBotId, a.id);
 
             const archived = snapshotOf(
@@ -105,7 +106,9 @@ await Effect.runPromise(
             assert.deepEqual(
               back.bots.map((bot) => bot.id),
               [ids.b, ids.a, ids.titled],
+              "B leads the order, so a stale default on A would show here",
             );
+
             assert.equal(back.defaultBotId, ids.b, "un-archiving doesn't restore the old default");
 
             const refusedName = (response: Response, message: string) => {
@@ -130,6 +133,7 @@ await Effect.runPromise(
               yield* client.request({ type: "archive-bot", botId: ids.b, archived: false }),
               "an archived bot can't come back under a taken name",
             );
+
             refusedName(
               yield* client.request({ type: "update-bot", botId: ids.titled, name: "a" }),
               "a rename can't take another bot's name",

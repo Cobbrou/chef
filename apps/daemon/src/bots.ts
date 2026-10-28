@@ -22,6 +22,7 @@ const claimingName = <A>(write: Promise<A>): Promise<A> =>
   write.catch((cause: unknown) => {
     if (cause instanceof BotNameTakenError)
       throw new BotError(cause.message, cause.field, "name-taken");
+
     throw cause;
   });
 

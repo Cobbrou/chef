@@ -806,7 +806,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             yield* sql`CREATE INDEX IF NOT EXISTS bots_position ON bots(position, id)`;
 
-            // @bot mentions resolve by name, so active names are unique regardless of case; archiving frees a name.
+            // SAFETY: @bot mentions resolve by name, so active names are unique regardless of case; archiving frees a name.
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS bots_active_name ON bots(lower(name))
             WHERE archived_at IS NULL`;
 
@@ -1098,13 +1098,16 @@ export async function openDatabase(filename: string): Promise<Database> {
     });
   });
 
-  const claimingBotName = Effect.catchIf(
-    (error: unknown) =>
-      SqlError.isSqlError(error) &&
-      error.reason._tag === "UniqueViolation" &&
-      error.reason.constraint.includes("bots_active_name"),
-    () => Effect.fail(new BotNameTakenError()),
-  );
+  const claimingBotName = <A, R>(effect: Effect.Effect<A, SqlError.SqlError, R>) =>
+    effect.pipe(
+      Effect.catchReason("SqlError", "UniqueViolation", (reason) =>
+        Effect.fail(
+          reason.constraint.includes("bots_active_name")
+            ? new BotNameTakenError()
+            : new SqlError.SqlError({ reason }),
+        ),
+      ),
+    );
 
   const readBots = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -2783,7 +2786,6 @@ export async function openDatabase(filename: string): Promise<Database> {
                 yield* sql`UPDATE bots SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
                   WHERE id = ${botId} RETURNING id`;
 
-              // Un-archiving never restores this preference; the first active bot stands in instead.
               yield* sql`UPDATE brigade_settings SET default_bot_id = NULL WHERE default_bot_id = ${botId}`;
 
               return rows.length !== 0;
