@@ -290,6 +290,36 @@ describe("Pi engine session", () => {
       expect((await pi.log()).filter((entry) => entry.type === "abort")).toHaveLength(1);
     }));
 
+  test("Stop still reports usage when get_session_stats answers after a slow window", () =>
+    withControlledPi(async (pi) => {
+      const reason = new Error("Run stopped by you.");
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_STATS_DELAY_MS: "2500",
+        },
+      };
+
+      const started = Date.now();
+      const { events, failure } = await turn(
+        input,
+        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
+        (session, event) =>
+          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
+      );
+
+      expect(failure).toBeInstanceOf(EngineTurnFailed);
+      expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
+      expect(events.slice(-2)).toEqual([
+        usage(false),
+        { type: "turn.completed", structuredOutput: undefined, status: "interrupted" },
+      ]);
+
+      expect(Date.now() - started).toBeGreaterThanOrEqual(2_400);
+      expect(Date.now() - started).toBeLessThan(6_000);
+    }));
+
   test("a Pi RPC that never answers fails within the request timeout and is killed", () =>
     withControlledPi(async (pi) => {
       const input = {
@@ -316,35 +346,41 @@ describe("Pi engine session", () => {
       expect(table.some((entry) => entry.pid === pid)).toBe(false);
     }));
 
-  test("Stop while get_session_stats never answers still ends the turn", () =>
-    withControlledPi(async (pi) => {
-      const reason = new Error("Run stopped by you.");
-      const input = {
-        ...piSessionInput(pi),
-        environment: {
-          ...piSessionInput(pi).environment,
-          CHEF_PI_SILENT: "get_session_stats",
-        },
-      };
+  test(
+    "Stop while get_session_stats never answers still ends the turn",
+    () =>
+      withControlledPi(async (pi) => {
+        const reason = new Error("Run stopped by you.");
+        const input = {
+          ...piSessionInput(pi),
+          environment: {
+            ...piSessionInput(pi).environment,
+            CHEF_PI_SILENT: "get_session_stats",
+          },
+        };
 
-      const started = Date.now();
-      const { events, failure } = await turn(
-        input,
-        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
-        (session, event) =>
-          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
-      );
+        const started = Date.now();
+        const { events, failure } = await turn(
+          input,
+          { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
+          (session, event) =>
+            event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
+        );
 
-      expect(failure).toBeInstanceOf(EngineTurnFailed);
-      expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
-      expect(events.at(-1)).toEqual({
-        type: "turn.completed",
-        structuredOutput: undefined,
-        status: "interrupted",
-      });
+        expect(failure).toBeInstanceOf(EngineTurnFailed);
+        expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
+        expect(events.at(-1)).toEqual({
+          type: "turn.completed",
+          structuredOutput: undefined,
+          status: "interrupted",
+        });
 
-      expect(Date.now() - started).toBeLessThan(15_000);
-    }));
+        expect(events.some((event) => event.type === "usage.reported")).toBe(false);
+        expect(Date.now() - started).toBeGreaterThanOrEqual(4_500);
+        expect(Date.now() - started).toBeLessThan(8_000);
+      }),
+    { timeout: 15_000 },
+  );
 
   test("Stop kills a Pi that ignores abort around the 3s grace", () =>
     withControlledPi(async (pi) => {

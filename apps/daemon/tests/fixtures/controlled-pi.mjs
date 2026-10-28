@@ -52,6 +52,7 @@ const models = [
 ];
 
 const silent = new Set((process.env.CHEF_PI_SILENT ?? "").split(",").filter(Boolean));
+const statsDelayMs = Number(process.env.CHEF_PI_STATS_DELAY_MS ?? 0);
 const waiting = new Map();
 let running = false;
 
@@ -165,6 +166,9 @@ async function handle(command) {
   log(command);
 
   if (silent.has(command.type)) return;
+
+  if (command.type === "get_session_stats" && statsDelayMs > 0)
+    await new Promise((resolve) => setTimeout(resolve, statsDelayMs));
 
   if (command.type === "extension_ui_response") return wake(`ui:${command.id}`, command);
 
