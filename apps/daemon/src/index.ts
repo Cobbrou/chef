@@ -904,8 +904,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           }
 
           if (command.type === "forge-items") {
-            const { projects, disabledForgeHosts } = yield* attempt(() => store.snapshot());
-            const items = yield* attempt(() => forgeItems(projects, disabledForgeHosts));
+            const { projects } = yield* attempt(() => store.snapshot());
+            const items = yield* attempt(() => forgeItems(projects));
 
             send({ id, type: "forge-items", forgeItems: items });
 
