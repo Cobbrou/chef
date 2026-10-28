@@ -153,7 +153,7 @@ function ConversationWorkspace({
         />
       }
       workspaceSummary={<WorkspaceSummary thread={thread} project={project} />}
-      runStatus={(showChat, chatVisible) => {
+      runStatus={(showChat) => {
         const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
 
         return (
@@ -176,7 +176,7 @@ function ConversationWorkspace({
                 Review approval
               </Button>
             )}
-            {active && !chatVisible && (
+            {active && (
               <Button
                 variant="secondary"
                 size="sm"

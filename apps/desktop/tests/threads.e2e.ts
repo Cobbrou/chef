@@ -4609,7 +4609,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           await desktop.screenshot(test.info().outputPath("thread-ui-native-start-pending.png"));
           await writeFile(`${versionGate}.released`, "");
 
-          const stop = window.getByRole("button", {
+          const stop = window.locator("header").getByRole("button", {
             name: "Stop agent",
             exact: true,
           });
