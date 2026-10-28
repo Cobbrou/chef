@@ -58,15 +58,11 @@ const decodeModels = Schema.decodeUnknownOption(PiModels);
 const thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 export function supportedPiVersion(version: string): boolean {
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(version);
+  const match = /(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]*)?)/.exec(version.trim());
 
-  if (!match) return false;
+  if (!match?.[1]) return false;
 
-  const [major, minor] = [Number(match[1]), Number(match[2])];
-
-  if (major === 0) return minor >= 79;
-
-  return major === 1;
+  return Bun.semver.satisfies(match[1], supportedPiVersions);
 }
 
 export function unsupportedPiVersionMessage(version: string): string {

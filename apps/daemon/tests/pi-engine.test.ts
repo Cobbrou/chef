@@ -201,6 +201,23 @@ describe("Pi engine session", () => {
       expect(await pi.log()).toEqual([]);
     }));
 
+  test("refuses to open on Pi 0.79.0-beta.1 (prerelease below 0.79.0)", () =>
+    withControlledPi(async (pi) => {
+      const refusal = await opening({
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_VERSION: "0.79.0-beta.1",
+        },
+      });
+
+      expect(refusal).toBeInstanceOf(EngineUnavailable);
+      expect(String(refusal)).toContain("Pi 0.79.0-beta.1 is not supported");
+      expect(String(refusal)).toContain(">=0.79.0");
+      expect(String(refusal)).toContain("Update Pi");
+      expect(await pi.log()).toEqual([]);
+    }));
+
   test("opens on Pi 0.79.0 with --no-approve and completes a turn", () =>
     withControlledPi(async (pi) => {
       const input = {

@@ -277,11 +277,13 @@ describe("Pi usage, models and options", () => {
   test.each([
     ["0.73.1", false],
     ["0.78.9", false],
+    ["0.79.0-beta.1", false],
     ["0.79.0", true],
     ["1.0.0", true],
     ["1.1.0", true],
     ["1.2.9", true],
     ["1.3.0", true],
+    ["1.4.0-rc.1", false],
     ["pi 1.12.4", true],
     ["2.0.0", false],
     ["unknown", false],
