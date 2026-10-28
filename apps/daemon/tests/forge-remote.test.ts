@@ -113,9 +113,18 @@ test("parseForgeRemote ignores a remote that is only the subfolder", () => {
 });
 
 test.each([
-  ["https://gitlab.example.org/group/app/-/merge_requests/1", "https://gitlab.example.org/group/app/-/merge_requests/1"],
-  ["http://127.0.0.1/group/app/-/merge_requests/1", "http://127.0.0.1/group/app/-/merge_requests/1"],
-  ["http://127.0.0.1:8929/root/chef-test/-/merge_requests/3", "http://127.0.0.1:8929/root/chef-test/-/merge_requests/3"],
+  [
+    "https://gitlab.example.org/group/app/-/merge_requests/1",
+    "https://gitlab.example.org/group/app/-/merge_requests/1",
+  ],
+  [
+    "http://127.0.0.1/group/app/-/merge_requests/1",
+    "http://127.0.0.1/group/app/-/merge_requests/1",
+  ],
+  [
+    "http://127.0.0.1:8929/root/chef-test/-/merge_requests/3",
+    "http://127.0.0.1:8929/root/chef-test/-/merge_requests/3",
+  ],
 ] as const)("httpsUrl keeps web link %s", (url, expected) => {
   expect(httpsUrl(url)).toBe(expected);
 });

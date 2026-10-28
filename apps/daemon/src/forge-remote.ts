@@ -6,11 +6,7 @@ export type ForgeRemote = { hostname: string; owner: string; name: string };
 export type PullRequestForge = "github" | "gitlab";
 
 export const httpsUrl = (url: string | null): string | null =>
-  url &&
-  URL.canParse(url) &&
-  ["https:", "http:"].includes(new URL(url).protocol)
-    ? url
-    : null;
+  url && URL.canParse(url) && ["https:", "http:"].includes(new URL(url).protocol) ? url : null;
 
 export type GlabSubfolders = ReadonlyMap<string, string>;
 
