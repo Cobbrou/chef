@@ -96,8 +96,7 @@ export const openAcpSession =
       const resumeToken = yield* Ref.make<Option.Option<ResumeToken>>(input.resume);
       const processes = yield* makeEngineProcessGroup;
       const interruption = new AbortController();
-      // SAFETY: bun 1.3.x can GC AbortSignal.reason for Error values before the turn
-      // reads it (CI); keep our own strong reference so Stop's message stays stable.
+      // SAFETY: bun 1.3.x can GC AbortSignal.reason for Error values before the turn reads it (CI); keep our own strong reference so Stop's message stays stable.
       let interruptReason: Error | undefined;
       const interrupted = (): Error => interruptReason ?? new Error("The turn was interrupted.");
 

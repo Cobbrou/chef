@@ -279,9 +279,7 @@ export class TcpListener {
         ),
       );
 
-    // SAFETY: reject missing overlay addresses before bind. Some hosts (GHA) return
-    // EADDRINUSE instead of EADDRNOTAVAIL for an unassigned overlay IP, which would
-    // otherwise map to port-in-use.
+    // SAFETY: reject missing overlay addresses before bind — some hosts (GHA) return EADDRINUSE instead of EADDRNOTAVAIL for an unassigned overlay IP, which would otherwise map to port-in-use.
     if (!isLoopbackHost(address) && !hostPresent(address, this.interfaces()))
       return Promise.reject(
         new RemoteAccessError(
