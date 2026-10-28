@@ -2736,12 +2736,26 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = archived
-            ? yield* sql`UPDATE bots SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
-                WHERE id = ${botId} RETURNING id`
-            : yield* sql`UPDATE bots SET archived_at = NULL WHERE id = ${botId} RETURNING id`;
 
-          return rows.length !== 0;
+          if (!archived) {
+            const rows =
+              yield* sql`UPDATE bots SET archived_at = NULL WHERE id = ${botId} RETURNING id`;
+
+            return rows.length !== 0;
+          }
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const rows =
+                yield* sql`UPDATE bots SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
+                  WHERE id = ${botId} RETURNING id`;
+
+              // Un-archiving never restores this preference; the first active bot stands in instead.
+              yield* sql`UPDATE brigade_settings SET default_bot_id = NULL WHERE default_bot_id = ${botId}`;
+
+              return rows.length !== 0;
+            }),
+          );
         }),
       ),
     reorderBots: (botIds) =>

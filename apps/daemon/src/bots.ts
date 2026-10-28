@@ -17,7 +17,7 @@ type CreateBot = Omit<Extract<BotCommand, { type: "create-bot" }>, "type">;
 
 const missingBot = () => new BotError("This bot no longer exists.");
 
-// SAFETY: a stored default can point at a bot archived since; the first active bot stands in so clients always get a usable default.
+// SAFETY: archiving clears a stored default, but older rows can still point at an archived bot; the first active bot stands in so clients always get a usable default.
 export function resolveDefaultBotId(
   stored: string | null,
   bots: ReadonlyArray<Pick<Bot, "id">>,
