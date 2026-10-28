@@ -76,9 +76,14 @@ async function openDefaultClaudeAccount(window: Page) {
   );
 
   if (!account) throw new Error("Expected the default Claude account");
-  await window
-    .getByRole("button", { name: `Account details for ${account.name}`, exact: true })
-    .click();
+  const accountDetails = window.getByRole("button", {
+    name: `Account details for ${account.name}`,
+    exact: true,
+  });
+
+  if ((await accountDetails.getAttribute("aria-expanded")) !== "true") await accountDetails.click();
+
+  await expect(accountDetails).toHaveAttribute("aria-expanded", "true");
 }
 
 test("Provider runtime and model settings reach the next Run and survive restart", async () => {

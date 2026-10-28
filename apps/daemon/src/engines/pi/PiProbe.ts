@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { delimiter } from "node:path";
 
 import { Effect, Option, Schema } from "effect";
+import { satisfies } from "semver";
 
 import { attempt } from "../../errors";
 import { EngineProtocolError } from "../Engine";
@@ -14,7 +15,7 @@ import {
 } from "../EngineDetect";
 import { connectPi, type PiConnection } from "./PiRpc";
 
-export const supportedPiVersions = ">=1.3.0 <2.0.0";
+export const supportedPiVersions = ">=0.79.0 <2.0.0";
 
 export interface PiInstallation {
   readonly executable: string;
@@ -58,13 +59,15 @@ const decodeModels = Schema.decodeUnknownOption(PiModels);
 const thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 export function supportedPiVersion(version: string): boolean {
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(version);
+  const match = /(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]*)?)/.exec(version.trim());
 
-  if (!match) return false;
+  if (!match?.[1]) return false;
 
-  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return satisfies(match[1], supportedPiVersions);
+}
 
-  return major === 1 && minor >= 3;
+export function unsupportedPiVersionMessage(version: string): string {
+  return `Pi ${version} is not supported; Chef needs Pi >=0.79.0 with --no-approve (project trust). Update Pi, then try again.`;
 }
 
 export function piModels({ models }: PiModels): ReadonlyArray<PiModel> {
@@ -157,7 +160,7 @@ export async function detectPi(
     return {
       ...detected,
       available: false,
-      message: `Pi ${version} is not supported; Chef supports Pi ${supportedPiVersions}.`,
+      message: unsupportedPiVersionMessage(version),
     };
 
   const probeEnvironment = {

@@ -7,7 +7,11 @@ const day = 24 * hour;
 const fullDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 
 export function formatCompactRelativeTime(timestamp: string, now: number): string {
-  const elapsed = now - Date.parse(timestamp);
+  const parsed = Date.parse(timestamp);
+
+  if (!Number.isFinite(parsed)) return "—";
+
+  const elapsed = now - parsed;
 
   if (elapsed < minute) return "now";
   if (elapsed < hour) return `${Math.floor(elapsed / minute)}m`;
@@ -23,7 +27,11 @@ export function formatCompactRelativeTime(timestamp: string, now: number): strin
 }
 
 export function formatFullDate(timestamp: string): string {
-  return fullDate.format(Date.parse(timestamp));
+  const ms = Date.parse(timestamp);
+
+  if (!Number.isFinite(ms)) return "Unknown";
+
+  return fullDate.format(ms);
 }
 
 let now = Date.now();

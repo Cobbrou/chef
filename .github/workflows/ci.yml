@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       TURBO_TELEMETRY_DISABLED: "1"
@@ -24,6 +24,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
+      # node-daemon fixtures spawn `node` (not bun) and load better-sqlite3 / node-pty.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
 
       - uses: actions/cache@v4
         with:
@@ -31,8 +35,9 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
-      # Lint and typecheck need no native builds or Electron binaries.
-      - run: bun install --frozen-lockfile --ignore-scripts
+      # Install scripts build native addons (node-pty, better-sqlite3). Lint/typecheck
+      # do not need them, but the daemon suite does — one install covers both.
+      - run: bun install --frozen-lockfile
 
       - name: Lint
         run: bun run lint
@@ -42,3 +47,12 @@ jobs:
 
       - name: Format check
         run: bun run format:check
+
+      # Bun's install scripts compile for Bun's ABI; fixtures that exec `node` need Node's.
+      - name: Rebuild native modules for Node
+        working-directory: apps/daemon
+        run: node tooling/native-modules.mjs
+
+      - name: Daemon tests
+        working-directory: apps/daemon
+        run: bun test
