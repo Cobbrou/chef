@@ -663,3 +663,95 @@ test("the inbox reports glab sign-in and missing CLI per GitLab host", async () 
     ],
   );
 });
+
+test("paginated GitLab lists survive multiple glab pages via ndjson", async () => {
+  const branches = Array.from({ length: 250 }, (_, index) => ({
+    name: index === 0 ? "main" : `branch-${String(index).padStart(3, "0")}`,
+  }));
+
+  await serve("ok", {
+    ...branchRoutes,
+    [`${host} projects/42/repository/branches`]: branches,
+  });
+
+  const names = await pullRequestBranches(
+    thread(),
+    [repository],
+    { repositoryId, number: 87 },
+    signal,
+  );
+
+  expect(names[0]).toBe("main");
+  expect(names).toHaveLength(250);
+  expect(names).toContain("branch-249");
+
+  const pageCalls = (await invocations()).filter((args) => args.includes("--paginate"));
+
+  expect(
+    pageCalls.some(
+      (args) =>
+        args.includes("--output") &&
+        args.includes("ndjson") &&
+        args.at(-1) === "projects/42/repository/branches?per_page=100",
+    ),
+  ).toBe(true);
+});
+
+test("merging waits while GitLab detailed_merge_status is still checking", async () => {
+  const checking = { ...mergeRequest, detailed_merge_status: "checking", head_pipeline: null };
+  const ready = { ...mergeRequest, detailed_merge_status: "mergeable", head_pipeline: null };
+
+  await serve("ok", {
+    [`${host} projects/group%2Fsub%2Fapp`]: mergeableProject,
+    [`${host} projects/42/merge_requests`]: [{ iid: 87, state: "opened", source_project_id: 42 }],
+    [`${host} projects/42/merge_requests/87`]: {
+      queue: [checking, checking, ready],
+    },
+    [`${host} PUT projects/42/merge_requests/87/merge`]: {
+      ...mergeRequest,
+      state: "merged",
+      head_pipeline: null,
+    },
+  });
+
+  const merged = await mergePullRequest(
+    thread(),
+    [repository],
+    { repositoryId, number: 87, headCommit: "abc123", method: "squash" },
+    signal,
+  );
+
+  expect(merged).toMatchObject({ number: 87, state: "merged" });
+  expect(await glabWrites()).toEqual([
+    [
+      "PUT",
+      "--raw-field",
+      "sha=abc123",
+      "--raw-field",
+      "squash=true",
+      "projects/42/merge_requests/87/merge",
+    ],
+  ]);
+});
+
+test("creating a merge request keeps an http:// self-hosted web_url", async () => {
+  const httpUrl = `http://127.0.0.1:8929/group/sub/app/-/merge_requests/87`;
+
+  await serve("ok", {
+    [`${host} projects/group%2Fsub%2Fapp`]: mergeableProject,
+    [`${host} POST projects/42/merge_requests`]: {
+      ...mergeRequest,
+      web_url: httpUrl,
+      head_pipeline: null,
+    },
+  });
+
+  const created = await createPullRequest(
+    thread(),
+    [repository],
+    { repositoryId, title: "Add login", body: "" },
+    signal,
+  );
+
+  expect(created.url).toBe(httpUrl);
+});

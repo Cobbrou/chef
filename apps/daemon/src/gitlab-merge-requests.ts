@@ -47,7 +47,7 @@ export const glabApi = (
         hostname,
         "--method",
         method,
-        ...(paginate ? ["--paginate"] : []),
+        ...(paginate ? ["--paginate", "--output", "ndjson"] : []),
         ...Object.entries(fields).flatMap(([key, value]) => ["--raw-field", `${key}=${value}`]),
         endpoint,
       ],
@@ -61,6 +61,14 @@ export const glabApi = (
     ),
   ).pipe(Effect.map(({ stdout }) => stdout));
 
+export function parseGlabNdjson(stdout: string): ReadonlyArray<unknown> {
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
 const glabJson = <A, I>(
   schema: Schema.Codec<A, I>,
   hostname: string,
@@ -68,7 +76,11 @@ const glabJson = <A, I>(
   request?: GlabRequest,
 ) =>
   glabApi(hostname, endpoint, request).pipe(
-    Effect.flatMap((stdout) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(stdout)),
+    Effect.flatMap((stdout) =>
+      request?.paginate
+        ? Schema.decodeUnknownEffect(schema)(parseGlabNdjson(stdout))
+        : Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(stdout),
+    ),
   );
 
 export function glabFailureKind(
@@ -455,6 +467,27 @@ export function gitlabUpdate(
   });
 }
 
+const mergeStatusAttempts = 8;
+const mergeStatusDelay = "500 millis";
+
+function awaitMergeable(hostname: string, projectId: number, number: number) {
+  return Effect.gen(function* () {
+    for (let attempt = 0; ; attempt++) {
+      const node = yield* glabJson(
+        MergeRequest,
+        hostname,
+        `projects/${projectId}/merge_requests/${number}`,
+      );
+
+      const status = node.detailed_merge_status ?? "";
+
+      if (!pendingMergeStatuses.has(status) || attempt + 1 >= mergeStatusAttempts) return node;
+
+      yield* Effect.sleep(mergeStatusDelay);
+    }
+  });
+}
+
 export function gitlabMerge(
   head: Head,
   command: { number: number; headCommit: string; method: PullRequestMergeMethod },
@@ -477,6 +510,8 @@ export function gitlabMerge(
           "repository",
         ),
       );
+
+    yield* awaitMergeable(head.hostname, target.id, command.number);
 
     const node = yield* glabJson(
       MergeRequest,
