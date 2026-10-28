@@ -46,12 +46,16 @@ export interface DetectedEngine {
 
 export function installationDirectories(inheritedPath: string | undefined): string[] {
   const home = homedir();
+  const inherited = (inheritedPath ?? "")
+    .split(delimiter)
+    .filter((entry) => entry && !entry.includes("cmux-cli-shims"));
+
+  // SAFETY: a daemon launched with CHEF_TOOLS_PATH_ONLY=1 sees exactly the tools on its PATH, so a test sandbox can't pick up CLIs installed on the host.
+  if (process.env.CHEF_TOOLS_PATH_ONLY === "1") return [...new Set(inherited)];
 
   return [
     ...new Set([
-      ...(inheritedPath ?? "")
-        .split(delimiter)
-        .filter((entry) => entry && !entry.includes("cmux-cli-shims")),
+      ...inherited,
       join(home, ".local/bin"),
       join(home, ".bun/bin"),
       join(home, ".cargo/bin"),

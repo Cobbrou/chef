@@ -488,7 +488,12 @@ test("Settings probes genuine available and missing tools without depending on u
     await mkdir(binaries);
     const git = await executablePath("git");
     await symlink(git, path.join(binaries, "git"));
-    const window = await desktop.launch({ PATH: binaries, CHEF_NODE_EXECUTABLE: process.execPath });
+    const window = await desktop.launch({
+      PATH: binaries,
+      CHEF_TOOLS_PATH_ONLY: "1",
+      CHEF_NODE_EXECUTABLE: process.execPath,
+    });
+
     await window.getByRole("link", { name: "Settings", exact: true }).click();
     await window.getByRole("link", { name: "Provider", exact: true }).click();
 
