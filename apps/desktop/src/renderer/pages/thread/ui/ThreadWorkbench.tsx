@@ -119,6 +119,7 @@ export function ThreadWorkbench({
   const parking = useRef<HTMLDivElement>(null);
   const contentHosts = useRef(new Map<string, HTMLDivElement>());
   const addButton = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<string | undefined>(undefined);
   const visible = visiblePaneIds(layout);
   const terminals = sessions.filter(
     (session): session is TerminalSession => session.kind === "terminal",
@@ -287,15 +288,30 @@ export function ThreadWorkbench({
       else addTab(group.id, kind);
     }
 
+    if (targetId) pendingFocus.current = targetId;
+  }
+
+  useLayoutEffect(() => {
+    const targetId = pendingFocus.current;
+
     if (!targetId) return;
-    requestAnimationFrame(() => {
+
+    let attempts = 0;
+    const tryFocus = () => {
       const node = document.getElementById(targetId);
 
-      if (!node || node.closest("[hidden], [inert]")) return;
-      node.scrollIntoView({ block: "start", behavior: "instant" });
-      node.focus({ preventScroll: true });
-    });
-  }
+      if (node && !node.closest("[hidden], [inert]")) {
+        pendingFocus.current = undefined;
+        node.scrollIntoView({ block: "nearest", behavior: "instant" });
+        node.focus({ preventScroll: true });
+        return;
+      }
+
+      if (++attempts < 12) requestAnimationFrame(tryFocus);
+    };
+
+    tryFocus();
+  }, [layout]);
 
   function closeTab(groupId: string, tabId: string) {
     const current = latest.current;
