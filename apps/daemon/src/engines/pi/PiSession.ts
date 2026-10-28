@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import {
   Cause,
   Data,
@@ -31,6 +34,7 @@ import {
   piUsage,
   PiTurnOutcome,
 } from "./PiMessages";
+import { supportedPiVersion, unsupportedPiVersionMessage } from "./PiProbe";
 import {
   connectPi,
   type PiCommand,
@@ -38,6 +42,8 @@ import {
   type PiConnectionLost,
   type PiImage,
 } from "./PiRpc";
+
+const execFileAsync = promisify(execFile);
 
 type Envelope = Data.TaggedEnum<{
   Event: { readonly event: EngineEvent };
@@ -86,7 +92,7 @@ export function piModelSelection(
 
 export function piLaunchArguments(input: OpenSessionInput): string[] {
   return [
-    // SAFETY: never trust workspace resources; a checkout's .pi extensions, settings or MCP servers would run unapproved code.
+    // SAFETY: never trust workspace resources; --no-approve is project trust (Pi >= 0.79).
     "--no-approve",
     ...(input.systemPrompt === undefined ? [] : ["--system-prompt", input.systemPrompt]),
     ...(input.tools === undefined
@@ -97,6 +103,24 @@ export function piLaunchArguments(input: OpenSessionInput): string[] {
     ...input.launchArguments,
   ];
 }
+
+const readPiVersion = (
+  executable: string,
+  environment: Readonly<Record<string, string | undefined>>,
+): Effect.Effect<string> =>
+  Effect.tryPromise({
+    try: async () => {
+      const { stdout, stderr } = await execFileAsync(executable, ["--version"], {
+        env: { ...environment },
+        timeout: 5_000,
+        maxBuffer: 64 * 1024,
+      });
+
+      // SAFETY: some Pi builds print --version on stderr when launched via the shebang.
+      return (stdout.trim() || stderr.trim()).split(/\r?\n/)[0] ?? "";
+    },
+    catch: () => new Error("Pi --version failed"),
+  }).pipe(Effect.orElseSucceed(() => ""));
 
 const piImages = (input: TurnInput): ReadonlyArray<PiImage> | undefined =>
   input.images?.map((image) => ({ type: "image", data: image.base64, mimeType: image.mediaType }));
@@ -168,6 +192,17 @@ export const openPiSession = (
     // SAFETY: Pi has no injection point for Chef's delegate MCP server, extra directories or protected paths; those inputs are dropped, and protected paths stay a prompt-level rule for Pi.
     const scope = yield* Effect.scope;
     const queue = yield* Queue.unbounded<Envelope>();
+    const version = yield* readPiVersion(input.executable, input.environment);
+
+    if (!/(\d+)\.(\d+)\.(\d+)/.exec(version))
+      return yield* new EngineUnavailable({
+        message:
+          "Chef couldn't read this Pi's version (`pi --version`), so it won't open a session. Install a supported Pi or fix the binary.",
+      });
+
+    if (!supportedPiVersion(version))
+      return yield* new EngineUnavailable({ message: unsupportedPiVersionMessage(version) });
+
     const connection = yield* connectPi({
       executable: input.executable,
       args: piLaunchArguments(input),

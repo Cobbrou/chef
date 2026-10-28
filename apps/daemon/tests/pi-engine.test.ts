@@ -184,6 +184,92 @@ describe("Pi engine session", () => {
       expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
     }));
 
+  test("refuses to open on Pi 0.73.1 with an update message", () =>
+    withControlledPi(async (pi) => {
+      const refusal = await opening({
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_VERSION: "0.73.1",
+        },
+      });
+
+      expect(refusal).toBeInstanceOf(EngineUnavailable);
+      expect(String(refusal)).toContain("Pi 0.73.1 is not supported");
+      expect(String(refusal)).toContain(">=0.79.0");
+      expect(String(refusal)).toContain("Update Pi");
+      expect(await pi.log()).toEqual([]);
+    }));
+
+  test("refuses to open on Pi 0.79.0-beta.1 (prerelease below 0.79.0)", () =>
+    withControlledPi(async (pi) => {
+      const refusal = await opening({
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_VERSION: "0.79.0-beta.1",
+        },
+      });
+
+      expect(refusal).toBeInstanceOf(EngineUnavailable);
+      expect(String(refusal)).toContain("Pi 0.79.0-beta.1 is not supported");
+      expect(String(refusal)).toContain(">=0.79.0");
+      expect(String(refusal)).toContain("Update Pi");
+      expect(await pi.log()).toEqual([]);
+    }));
+
+  test("opens on Pi 0.79.0 with --no-approve and completes a turn", () =>
+    withControlledPi(async (pi) => {
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_VERSION: "0.79.0",
+        },
+      };
+
+      const { events, failure } = await turn(input, {
+        steps: [assistantStart(), textDelta("Hello from 0.79."), assistantEnd()],
+      });
+
+      expect(failure).toBeUndefined();
+      expect(events.at(-1)).toEqual({
+        type: "turn.completed",
+        structuredOutput: undefined,
+        status: "completed",
+      });
+
+      const [launch] = await pi.log();
+
+      expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
+    }));
+
+  test("opens on Pi 1.1.0 with --no-approve and completes a turn", () =>
+    withControlledPi(async (pi) => {
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_VERSION: "1.1.0",
+        },
+      };
+
+      const { events, failure } = await turn(input, {
+        steps: [assistantStart(), textDelta("Hello from 1.1."), assistantEnd()],
+      });
+
+      expect(failure).toBeUndefined();
+      expect(events.at(-1)).toEqual({
+        type: "turn.completed",
+        structuredOutput: undefined,
+        status: "completed",
+      });
+
+      const [launch] = await pi.log();
+
+      expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
+    }));
+
   test("interrupt aborts Pi and ends the turn as interrupted with the caller's reason", () =>
     withControlledPi(async (pi) => {
       const reason = new Error("Run stopped by you.");
@@ -537,6 +623,25 @@ describe("Pi engine session", () => {
       expect(await pi.log()).toEqual([]);
     }));
 
+  test("refuses to open when Pi's version is empty or unreadable", () =>
+    withControlledPi(async (pi) => {
+      const empty = await opening({
+        ...piSessionInput(pi),
+        environment: { ...piSessionInput(pi).environment, CHEF_PI_VERSION: "" },
+      });
+
+      const garbage = await opening({
+        ...piSessionInput(pi),
+        environment: { ...piSessionInput(pi).environment, CHEF_PI_VERSION: "not-a-version" },
+      });
+
+      expect(empty).toBeInstanceOf(EngineUnavailable);
+      expect(garbage).toBeInstanceOf(EngineUnavailable);
+      expect(String(empty)).toContain("couldn't read this Pi's version");
+      expect(String(garbage)).toContain("couldn't read this Pi's version");
+      expect(await pi.log()).toEqual([]);
+    }));
+
   test("the shared option check refuses ask approvals, plan mode and fast mode for Pi", () => {
     const requested: RequestedEngineOptions = {
       effort: "high",
@@ -848,7 +953,7 @@ describe("Pi driver", () => {
       clearDetectionCache();
 
       const old = await piDriver.accounts.detect(
-        { ...process.env, CHEF_PI_VERSION: "0.9.2" },
+        { ...process.env, CHEF_PI_VERSION: "0.73.1" },
         pi.executable,
       );
 
@@ -863,8 +968,9 @@ describe("Pi driver", () => {
 
       expect(old).toMatchObject({
         available: false,
-        version: "0.9.2",
-        message: "Pi 0.9.2 is not supported; Chef supports Pi >=1.3.0 <2.0.0.",
+        version: "0.73.1",
+        message:
+          "Pi 0.73.1 is not supported; Chef needs Pi >=0.79.0 with --no-approve (project trust). Update Pi, then try again.",
       });
 
       expect(refusing).toMatchObject({ available: false, version: "1.3.0" });
