@@ -1692,7 +1692,10 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                       ? cause.field
                       : undefined,
                   sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,
-                  code: cause instanceof RemoteAccessError ? cause.code : undefined,
+                  code:
+                    cause instanceof RemoteAccessError || cause instanceof BotError
+                      ? cause.code
+                      : undefined,
                   details: cause instanceof RemoteAccessError ? cause.details : undefined,
                 });
               }),

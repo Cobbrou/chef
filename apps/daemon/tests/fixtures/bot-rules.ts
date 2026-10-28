@@ -108,6 +108,42 @@ await Effect.runPromise(
             );
             assert.equal(back.defaultBotId, ids.b, "un-archiving doesn't restore the old default");
 
+            const refusedName = (response: Response, message: string) => {
+              assert.ok(response.type === "error", `${message}: ${JSON.stringify(response)}`);
+              assert.equal(response.code, "name-taken", message);
+              assert.equal(response.field, "name", message);
+            };
+
+            refusedName(
+              yield* client.request({ type: "create-bot", ...developer!, name: " b " }),
+              "an active name is taken whatever its case",
+            );
+
+            yield* client.request({ type: "archive-bot", botId: ids.b, archived: true });
+            const reused = botOf(
+              yield* client.request({ type: "create-bot", ...developer!, name: "B" }),
+            );
+
+            assert.equal(reused.name, "B", "archiving frees a name");
+
+            refusedName(
+              yield* client.request({ type: "archive-bot", botId: ids.b, archived: false }),
+              "an archived bot can't come back under a taken name",
+            );
+            refusedName(
+              yield* client.request({ type: "update-bot", botId: ids.titled, name: "a" }),
+              "a rename can't take another bot's name",
+            );
+
+            const recased = snapshotOf(
+              yield* client.request({ type: "update-bot", botId: ids.titled, name: "TITLED" }),
+            );
+
+            assert.ok(
+              recased.bots.some((bot) => bot.name === "TITLED"),
+              "a bot can change the case of its own name",
+            );
+
             client.close();
           }),
         );

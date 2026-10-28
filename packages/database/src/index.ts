@@ -35,7 +35,7 @@ import {
   ThreadWorkspace,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, SqlError } from "effect/sql";
 
 import * as SqliteClient from "./sqlite-client";
 
@@ -90,6 +90,14 @@ export class AgentAccountDisabledError extends Error {
 
   constructor() {
     super("This agent account is disabled. Enable it in Provider settings to start a new run.");
+  }
+}
+
+export class BotNameTakenError extends Error {
+  readonly field = "name";
+
+  constructor() {
+    super("Another bot already uses this name. Pick a different name.");
   }
 }
 
@@ -798,6 +806,10 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             yield* sql`CREATE INDEX IF NOT EXISTS bots_position ON bots(position, id)`;
 
+            // @bot mentions resolve by name, so active names are unique regardless of case; archiving frees a name.
+            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS bots_active_name ON bots(lower(name))
+            WHERE archived_at IS NULL`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS brigade_settings (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           default_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL
@@ -1085,6 +1097,14 @@ export async function openDatabase(filename: string): Promise<Database> {
       platform: process.platform,
     });
   });
+
+  const claimingBotName = Effect.catchIf(
+    (error: unknown) =>
+      SqlError.isSqlError(error) &&
+      error.reason._tag === "UniqueViolation" &&
+      error.reason.constraint.includes("bots_active_name"),
+    () => Effect.fail(new BotNameTakenError()),
+  );
 
   const readBots = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -2690,9 +2710,10 @@ export async function openDatabase(filename: string): Promise<Database> {
           });
 
           // SAFETY: the position read and the insert share one transaction so concurrent creates can't both take MAX(position) + 1. No UNIQUE(position): archived bots keep theirs and may share it with active ones.
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              yield* sql`INSERT INTO bots (id, name, title, description,
+          return yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* sql`INSERT INTO bots (id, name, title, description,
                   instructions, image, harness_id, agent_account_id, model, effort, approval_mode,
                   skills_json, mcp_servers_json, availability_json, position, created_at, archived_at)
                 SELECT ${bot.id}, ${bot.name}, ${bot.title}, ${bot.description}, ${bot.instructions},
@@ -2702,9 +2723,10 @@ export async function openDatabase(filename: string): Promise<Database> {
                   ${bot.archivedAt}
                 FROM bots`;
 
-              return (yield* readBot(bot.id))!;
-            }),
-          );
+                return (yield* readBot(bot.id))!;
+              }),
+            )
+            .pipe(claimingBotName);
         }),
       ),
     updateBot: (botId, patch) =>
@@ -2712,19 +2734,20 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const current = yield* readBot(botId);
+          return yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const current = yield* readBot(botId);
 
-              if (!current) return null;
-              const bot = Schema.decodeUnknownSync(Bot)({
-                ...current,
-                ...patch,
-                name: (patch.name ?? current.name).trim(),
-                title: (patch.title ?? current.title).trim(),
-              });
+                if (!current) return null;
+                const bot = Schema.decodeUnknownSync(Bot)({
+                  ...current,
+                  ...patch,
+                  name: (patch.name ?? current.name).trim(),
+                  title: (patch.title ?? current.title).trim(),
+                });
 
-              yield* sql`UPDATE bots SET name = ${bot.name}, title = ${bot.title},
+                yield* sql`UPDATE bots SET name = ${bot.name}, title = ${bot.title},
                   description = ${bot.description}, instructions = ${bot.instructions},
                   image = ${bot.image}, harness_id = ${bot.harnessId},
                   agent_account_id = ${bot.agentAccountId}, model = ${bot.model},
@@ -2734,9 +2757,10 @@ export async function openDatabase(filename: string): Promise<Database> {
                   availability_json = ${JSON.stringify(bot.availability)}
                 WHERE id = ${botId}`;
 
-              return bot;
-            }),
-          );
+                return bot;
+              }),
+            )
+            .pipe(claimingBotName);
         }),
       ),
     setBotArchived: (botId, archived) =>
@@ -2746,7 +2770,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           if (!archived) {
             const rows =
-              yield* sql`UPDATE bots SET archived_at = NULL WHERE id = ${botId} RETURNING id`;
+              yield* sql`UPDATE bots SET archived_at = NULL WHERE id = ${botId} RETURNING id`.pipe(
+                claimingBotName,
+              );
 
             return rows.length !== 0;
           }

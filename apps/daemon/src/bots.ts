@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import type { BotPatch, Database } from "@chef/database";
+import { BotNameTakenError, type BotPatch, type Database } from "@chef/database";
 import type { Bot } from "@chef/domain";
-import type { BotCommand, RequestField } from "@chef/protocol";
+import type { BotCommand, ErrorCode, RequestField } from "@chef/protocol";
 
 export class BotError extends Error {
   constructor(
     message: string,
     readonly field?: RequestField,
+    readonly code?: ErrorCode,
   ) {
     super(message);
   }
@@ -16,6 +17,13 @@ export class BotError extends Error {
 type CreateBot = Omit<Extract<BotCommand, { type: "create-bot" }>, "type">;
 
 const missingBot = () => new BotError("This bot no longer exists.");
+
+const claimingName = <A>(write: Promise<A>): Promise<A> =>
+  write.catch((cause: unknown) => {
+    if (cause instanceof BotNameTakenError)
+      throw new BotError(cause.message, cause.field, "name-taken");
+    throw cause;
+  });
 
 // SAFETY: archiving clears a stored default, but older rows can still point at an archived bot; the first active bot stands in so clients always get a usable default.
 export function resolveDefaultBotId(
@@ -48,7 +56,7 @@ export class Bots {
 
     await this.checkAccount(bot);
 
-    return this.database.createBot(bot);
+    return claimingName(this.database.createBot(bot));
   }
 
   async update(botId: string, patch: BotPatch): Promise<void> {
@@ -57,11 +65,11 @@ export class Bots {
     if (!current) throw missingBot();
     await this.checkAccount({ ...current, ...patch });
 
-    if (!(await this.database.updateBot(botId, patch))) throw missingBot();
+    if (!(await claimingName(this.database.updateBot(botId, patch)))) throw missingBot();
   }
 
   async setArchived(botId: string, archived: boolean): Promise<void> {
-    if (!(await this.database.setBotArchived(botId, archived))) throw missingBot();
+    if (!(await claimingName(this.database.setBotArchived(botId, archived)))) throw missingBot();
   }
 
   async reorder(botIds: ReadonlyArray<string>): Promise<void> {

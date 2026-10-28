@@ -724,6 +724,7 @@ export const ErrorCode = Schema.Literals([
   "port-in-use",
   "env-override",
   "invalid-url",
+  "name-taken",
 ]);
 
 export type ErrorCode = typeof ErrorCode.Type;
