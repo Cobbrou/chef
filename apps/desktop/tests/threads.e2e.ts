@@ -2800,7 +2800,9 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
           ).toBeVisible();
 
           expect(await events(window, threadId)).toEqual(transcript);
+
           const resumed = (await snapshot(window)).threads.find((item) => item.id === threadId);
+
           expect({ ...resumed, lastReadAt: after.lastReadAt }).toEqual(after);
         },
         catch: (error) => error,
@@ -3656,6 +3658,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       .locator("header")
       .getByRole("button", { name: "Stop agent", exact: true })
       .click();
+
     await finished(window, threadId, "cancelled");
 
     const alive = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })

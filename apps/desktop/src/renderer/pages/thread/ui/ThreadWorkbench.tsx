@@ -166,7 +166,6 @@ export function ThreadWorkbench({
 
   function focusPane(id: string) {
     requestAnimationFrame(() => {
-      // showSingleton may be revealing a nested target (e.g. approval); don't steal focus.
       if (pendingFocus.current) return;
       hosts.current
         .get(id)
@@ -267,8 +266,13 @@ export function ThreadWorkbench({
     showTab(groupId, { id: crypto.randomUUID(), kind, repositoryId, sessionId: null });
   }
 
+  function releasePendingFocusNextFrame(targetId: string) {
+    requestAnimationFrame(() => {
+      if (pendingFocus.current === targetId) pendingFocus.current = undefined;
+    });
+  }
+
   function showSingleton(kind: "chat" | "pull-request", targetId?: string) {
-    // Set before layout mutations so any focusPane rAF scheduled by addPane/showTab skips.
     if (targetId) pendingFocus.current = targetId;
 
     const current = latest.current;
@@ -280,7 +284,9 @@ export function ThreadWorkbench({
       if (!currentVisible.has(owner.id)) {
         update(placePane(latest.current, owner.id, null, "right"));
       }
+
       selectTab(owner.id, tab.id);
+
       if (!targetId) focusPane(owner.id);
     } else {
       let group = current.groups.find((item) => currentVisible.has(item.id));
@@ -293,6 +299,7 @@ export function ThreadWorkbench({
       if (!group) return;
       if (tab) showTab(group.id, tab);
       else addTab(group.id, kind);
+
       if (!targetId) focusPane(group.id);
     }
   }
@@ -309,11 +316,8 @@ export function ThreadWorkbench({
       if (node && !node.closest("[hidden], [inert]")) {
         node.scrollIntoView({ block: "start", behavior: "instant" });
         node.focus({ preventScroll: true });
-        // Keep pendingFocus through the next frame so focusPane rAFs scheduled during
-        // addPane/showTab (which run after layout effects) still see it and skip.
-        requestAnimationFrame(() => {
-          if (pendingFocus.current === targetId) pendingFocus.current = undefined;
-        });
+        releasePendingFocusNextFrame(targetId);
+
         return;
       }
 
