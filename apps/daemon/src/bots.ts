@@ -1,0 +1,87 @@
+import { randomUUID } from "node:crypto";
+
+import type { BotPatch, Database } from "@chef/database";
+import type { Bot } from "@chef/domain";
+import type { BotCommand, RequestField } from "@chef/protocol";
+
+export class BotError extends Error {
+  constructor(
+    message: string,
+    readonly field?: RequestField,
+  ) {
+    super(message);
+  }
+}
+
+type CreateBot = Omit<Extract<BotCommand, { type: "create-bot" }>, "type">;
+
+const missingBot = () => new BotError("This bot no longer exists.");
+
+// SAFETY: a stored default can point at a bot archived since; the first active bot stands in so clients always get a usable default.
+export function resolveDefaultBotId(
+  stored: string | null,
+  bots: ReadonlyArray<Pick<Bot, "id">>,
+): string | null {
+  return bots.find((bot) => bot.id === stored)?.id ?? bots[0]?.id ?? null;
+}
+
+export class Bots {
+  constructor(private readonly database: Database) {}
+
+  list(): Promise<ReadonlyArray<Bot>> {
+    return this.database.bots();
+  }
+
+  async create(input: CreateBot): Promise<Bot> {
+    const bot = {
+      image: null,
+      agentAccountId: null,
+      model: null,
+      effort: null,
+      skills: [],
+      mcpServers: [],
+      ...input,
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      archivedAt: null,
+    };
+
+    await this.checkAccount(bot);
+
+    return this.database.createBot(bot);
+  }
+
+  async update(botId: string, patch: BotPatch): Promise<void> {
+    const current = await this.database.bot(botId);
+
+    if (!current) throw missingBot();
+    await this.checkAccount({ ...current, ...patch });
+
+    if (!(await this.database.updateBot(botId, patch))) throw missingBot();
+  }
+
+  async setArchived(botId: string, archived: boolean): Promise<void> {
+    if (!(await this.database.setBotArchived(botId, archived))) throw missingBot();
+  }
+
+  async reorder(botIds: ReadonlyArray<string>): Promise<void> {
+    if (!(await this.database.reorderBots(botIds)))
+      throw new BotError("The bot order must list every active bot exactly once.");
+  }
+
+  async setDefault(botId: string | null): Promise<void> {
+    if (!(await this.database.setDefaultBotId(botId)))
+      throw new BotError("This bot no longer exists or is archived.");
+  }
+
+  private async checkAccount(bot: Pick<Bot, "agentAccountId" | "harnessId">): Promise<void> {
+    if (bot.agentAccountId === null) return;
+    const account = (await this.database.snapshot()).agentAccounts.find(
+      (item) => item.id === bot.agentAccountId,
+    );
+
+    if (!account) throw new BotError("This agent account no longer exists.", "account");
+    if (account.harnessId !== bot.harnessId)
+      throw new BotError("This agent account belongs to another harness.", "account");
+  }
+}
