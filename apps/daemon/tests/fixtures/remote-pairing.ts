@@ -486,6 +486,7 @@ await Effect.runPromise(
             occupied.close();
 
             reply(yield* fallback.request({ type: "snapshot" }), "snapshot");
+
             const stillUp = reply(
               yield* admin.request({ type: "remote-listener" }),
               "remote-listener",
