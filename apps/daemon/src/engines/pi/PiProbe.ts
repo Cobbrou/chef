@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { delimiter } from "node:path";
 
 import { Effect, Option, Schema } from "effect";
+import { satisfies } from "semver";
 
 import { attempt } from "../../errors";
 import { EngineProtocolError } from "../Engine";
@@ -12,8 +13,6 @@ import {
   verifyContract,
   type DetectedEngine,
 } from "../EngineDetect";
-import { satisfies } from "semver";
-
 import { connectPi, type PiConnection } from "./PiRpc";
 
 export const supportedPiVersions = ">=0.79.0 <2.0.0";
