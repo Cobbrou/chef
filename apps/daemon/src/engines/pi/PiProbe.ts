@@ -12,6 +12,8 @@ import {
   verifyContract,
   type DetectedEngine,
 } from "../EngineDetect";
+import { satisfies } from "semver";
+
 import { connectPi, type PiConnection } from "./PiRpc";
 
 export const supportedPiVersions = ">=0.79.0 <2.0.0";
@@ -62,7 +64,7 @@ export function supportedPiVersion(version: string): boolean {
 
   if (!match?.[1]) return false;
 
-  return Bun.semver.satisfies(match[1], supportedPiVersions);
+  return satisfies(match[1], supportedPiVersions);
 }
 
 export function unsupportedPiVersionMessage(version: string): string {
