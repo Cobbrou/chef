@@ -119,7 +119,7 @@ export function SubscriptionQuotaWidget({
   const [open, setOpen] = useState(false);
   const [engaged, setEngaged] = useState(false);
   const [position, setPosition] = useState(0);
-  const subscriptions = quotas.filter(({ usage }) => usage?.status !== "not-applicable");
+  const subscriptions = quotas.filter(({ usage }) => usage?.status === "available");
   const slides = measuredSubscriptions(quotas);
   const index = slides.length > 0 ? position % slides.length : 0;
   const paused = open || engaged || slides.length < 2;
