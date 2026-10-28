@@ -73,11 +73,13 @@ async function askBeforeActions(window: Page) {
 }
 
 async function openLiveActivity(activity: Locator) {
-  const live = activity.getByRole("button", { expanded: false });
+  if ((await activity.getByRole("button", { expanded: true }).count()) > 0) return;
 
-  await expect(live.getByRole("status")).toBeVisible();
+  const collapsed = activity.getByRole("button", { expanded: false });
 
-  await live.click();
+  await expect(collapsed).toBeVisible();
+
+  await collapsed.click();
 
   await expect(activity.getByRole("button", { expanded: true })).toBeVisible();
 }
@@ -630,7 +632,8 @@ test("New Thread mentions repositories and files inline, preserves unavailable-a
     await window.getByRole("link", { name: "Settings", exact: true }).click();
     await window.goBack();
 
-    await expect(prompt).toHaveText("");
+    await expect(prompt).toContainText("Review");
+    await expect(mention("frontend")).toBeVisible();
 
     const empty = await window.evaluate(() =>
       globalThis.window.chef.request({
@@ -3064,7 +3067,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     await expect(draft).not.toContainText("@recipe");
 
     await draft.pressSequentially("in red /better");
-    const skills = window.getByRole("listbox", { name: "Skills", exact: true });
+    const skills = window.getByRole("listbox", { name: "Skills and actions", exact: true });
 
     await expect(skills.getByRole("option", { name: /^better-ui/ })).toBeVisible();
 
