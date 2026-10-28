@@ -1345,17 +1345,15 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
 
     await signInNatively(window, a.id);
-    await window.getByRole("button", { name: "Refresh providers", exact: true }).focus();
-    await window.keyboard.press("Enter");
+
+    await expect(startButton).toBeEnabled();
+    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
+    await expect(draft).toHaveText("Edited draft while this profile uses API billing");
 
     expect(await accountStatus(window, a.id)).toMatchObject({
       authentication: "ready",
       authKind: "subscription",
     });
-
-    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
-    await expect(draft).toHaveText("Edited draft while this profile uses API billing");
-    await expect(startButton).toBeEnabled();
 
     const markerA = `A_${randomUUID()}`;
     const markerB = `B_${randomUUID()}`;
