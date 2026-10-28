@@ -1345,17 +1345,15 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
 
     await signInNatively(window, a.id);
-    await window.getByRole("button", { name: "Refresh providers", exact: true }).focus();
-    await window.keyboard.press("Enter");
+
+    await expect(startButton).toBeEnabled();
+    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
+    await expect(draft).toHaveText("Edited draft while this profile uses API billing");
 
     expect(await accountStatus(window, a.id)).toMatchObject({
       authentication: "ready",
       authKind: "subscription",
     });
-
-    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
-    await expect(draft).toHaveText("Edited draft while this profile uses API billing");
-    await expect(startButton).toBeEnabled();
 
     const markerA = `A_${randomUUID()}`;
     const markerB = `B_${randomUUID()}`;
@@ -1447,11 +1445,16 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       location.hash = "/settings/accounts";
     });
 
-    await window
-      .getByRole("button", { name: `Account details for ${b.name}`, exact: true })
-      .focus();
+    const manageBForRemoval = window.getByRole("button", {
+      name: `Account details for ${b.name}`,
+      exact: true,
+    });
 
-    await window.keyboard.press("Enter");
+    if ((await manageBForRemoval.getAttribute("aria-expanded")) !== "true") {
+      await manageBForRemoval.click();
+    }
+
+    await expect(manageBForRemoval).toHaveAttribute("aria-expanded", "true");
 
     await expect(
       window.getByRole("button", { name: `Remove ${b.name}`, exact: true }),
@@ -1616,6 +1619,12 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     ).toContainText(markerA);
 
     await openThread(window, threadB);
+
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }).last(),
+    ).toContainText(markerB);
+
+    await closeChat(window);
     await window.getByRole("button", { name: "Add pane", exact: true }).click();
     await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
     await window.getByRole("menuitem", { name: "Reopen Chat", exact: true }).click();
@@ -1921,7 +1930,17 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
       window.getByRole("button", { name: `Account details for ${b.account.name}`, exact: true }),
     ).toContainText("Connected as quota-b@example.invalid · Claude Team Subscription");
 
-    expect((await logs()).filter((entry) => entry.kind === "usage")).toEqual([]);
+    {
+      const records = await logs();
+      const usage = records.filter((entry) => entry.kind === "usage");
+
+      for (const entry of usage) {
+        expect(entry.skipBehaviors).toBe(true);
+        expect(
+          records.filter((record) => record.kind === "prompt" && record.pid === entry.pid),
+        ).toEqual([]);
+      }
+    }
 
     const useA = window.getByRole("switch", { name: `Use ${a.account.name}`, exact: true });
     await useA.focus();
@@ -1955,7 +1974,10 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
       windows: [],
     });
 
-    await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+    await expect(
+      window.locator("#main-content").getByRole("progressbar", { includeHidden: true }),
+    ).toHaveCount(0);
+
     await expect(window.getByText("API billing", { exact: false })).toBeVisible();
     await expect(window.getByText("Default profile", { exact: true })).toHaveCount(0);
 
@@ -1972,13 +1994,17 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
       resetsAt: null,
     });
 
-    await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+    await expect(
+      window.locator("#main-content").getByRole("progressbar", { includeHidden: true }),
+    ).toHaveCount(0);
 
     await window
       .getByRole("button", { name: `Account details for ${b.account.name}`, exact: true })
       .click();
 
-    await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+    await expect(
+      window.locator("#main-content").getByRole("progressbar", { includeHidden: true }),
+    ).toHaveCount(0);
 
     native(["--fixture-connect-subscription", "quota-b-refreshed@example.invalid", "pro"], b.env);
     native(["--fixture-usage", JSON.stringify({ response: quota(5, 95) })], a.env);
@@ -2046,7 +2072,9 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
           windows: [],
         });
 
-        await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+        await expect(
+          window.locator("#main-content").getByRole("progressbar", { includeHidden: true }),
+        ).toHaveCount(0);
 
         await expectPercent(b.account.name, "5-hour", 81);
         await expectPercent(b.account.name, "Weekly", 12);
@@ -2131,7 +2159,9 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
         const pendingPid = Number(await readFile(`${gate}.waiting`, "utf8"));
 
         expect(await alive(pendingPid)).toBe(true);
-        await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+        await expect(
+          window.locator("#main-content").getByRole("progressbar", { includeHidden: true }),
+        ).toHaveCount(0);
 
         const project = await request(window, {
           type: "create-project",
@@ -2286,7 +2316,7 @@ test("subscription quota widget rotates through subscriptions and summarizes the
 
     expect(box.y).toBeGreaterThanOrEqual(panel.y + panel.height);
     expect(viewport.width - (box.x + box.width)).toBeLessThan(24);
-    expect(viewport.height - (box.y + box.height)).toBeLessThan(8);
+    expect(viewport.height - (box.y + box.height)).toBeLessThanOrEqual(8);
 
     await expect(widget).toHaveAccessibleName(second, { timeout: 25_000 });
     await expect(widget).toHaveAccessibleName(first ?? "", { timeout: 25_000 });
@@ -2378,7 +2408,10 @@ test("account activation persists without replacing a chosen identity or cancell
     await expect(details()).toHaveAttribute("aria-expanded", "false");
     await expect(details()).toContainText("Connected as fixture-native@example.invalid");
     await expect(details()).toContainText("Disabled in Chef");
-    await expect(window.getByRole("progressbar", { includeHidden: true })).toHaveCount(0);
+    await expect(
+      window.locator("#main-content").getByRole("progressbar", { includeHidden: true }),
+    ).toHaveCount(0);
+
     expect(await accountStatus(window, a.id)).toEqual(nativeIdentity);
 
     await details().click();

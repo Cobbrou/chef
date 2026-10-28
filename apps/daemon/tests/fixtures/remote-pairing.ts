@@ -482,11 +482,19 @@ await Effect.runPromise(
               JSON.stringify(inUse.details),
             );
 
-            yield* Effect.promise(() => fallback.closed);
+            // SAFETY: enable binds before unbind (#166), so a taken port keeps the current listener.
             occupied.close();
 
-            const off = reply(yield* admin.request({ type: "remote-listener" }), "remote-listener");
-            assert.equal(off.listener.state, "off", "a taken port leaves the listener off");
+            reply(yield* fallback.request({ type: "snapshot" }), "snapshot");
+
+            const stillUp = reply(
+              yield* admin.request({ type: "remote-listener" }),
+              "remote-listener",
+            ).listener;
+
+            assert.equal(stillUp.state, "listening", "a taken port keeps the current listener up");
+            assert.equal(stillUp.port, paired.port);
+            fallback.close();
 
             const reenabled = reply(
               yield* admin.request({

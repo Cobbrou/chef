@@ -96,10 +96,9 @@ export const openAcpSession =
       const resumeToken = yield* Ref.make<Option.Option<ResumeToken>>(input.resume);
       const processes = yield* makeEngineProcessGroup;
       const interruption = new AbortController();
-      const interrupted = (): Error =>
-        interruption.signal.reason instanceof Error
-          ? interruption.signal.reason
-          : new Error("The turn was interrupted.");
+      // SAFETY: bun 1.3.x can GC AbortSignal.reason for Error values before the turn reads it (CI); keep our own strong reference so Stop's message stays stable.
+      let interruptReason: Error | undefined;
+      const interrupted = (): Error => interruptReason ?? new Error("The turn was interrupted.");
 
       const approvals = new Map<string, Deferred.Deferred<AgentApprovalDecision, unknown>>();
       let state = initialAcpTurnState;
@@ -341,6 +340,7 @@ export const openAcpSession =
           Effect.sync(() => {
             if (interruption.signal.aborted) return;
 
+            interruptReason = reason;
             interruption.abort(reason);
             cancelTurn();
           }),
