@@ -482,9 +482,9 @@ await Effect.runPromise(
               JSON.stringify(inUse.details),
             );
 
-            // SAFETY: enable binds the new address before tearing down the current one (#166),
-            // so a taken port leaves the existing listener and its clients alone.
+            // SAFETY: enable binds before unbind (#166), so a taken port keeps the current listener.
             occupied.close();
+
             reply(yield* fallback.request({ type: "snapshot" }), "snapshot");
             const stillUp = reply(
               yield* admin.request({ type: "remote-listener" }),
