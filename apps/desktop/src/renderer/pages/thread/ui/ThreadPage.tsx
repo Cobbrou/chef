@@ -183,9 +183,9 @@ function ConversationWorkspace({
                 aria-label="Stop agent"
                 disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
                 onClick={() => {
-                  void desktop.cancelRun(thread.id).catch((failure) =>
-                    toast.error(userMessage(failure)),
-                  );
+                  void desktop
+                    .cancelRun(thread.id)
+                    .catch((failure) => toast.error(userMessage(failure)));
                 }}
               >
                 Stop agent
