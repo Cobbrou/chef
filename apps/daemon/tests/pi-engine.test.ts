@@ -5,12 +5,13 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 
 import type { AgentAccount } from "@chef/domain";
-import { Cause, Effect, Exit, Option, Stream } from "effect";
+import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import { runAgent } from "../src/agents";
 import {
   EngineProtocolError,
   EngineTurnFailed,
+  EngineUnavailable,
   type EngineEvent,
   type OpenSessionInput,
 } from "../src/engines/Engine";
@@ -51,6 +52,8 @@ const piAccount: AgentAccount = {
 };
 
 type During = (session: PiSession, event: EngineEvent) => Effect.Effect<void, unknown>;
+
+const decodePid = Schema.decodeUnknownOption(Schema.Number);
 
 const consume = (session: PiSession, scenario: PiScenario, during?: During) =>
   Effect.gen(function* () {
@@ -199,6 +202,206 @@ describe("Pi engine session", () => {
       ]);
 
       expect((await pi.log()).filter((entry) => entry.type === "abort")).toHaveLength(1);
+    }));
+
+  test("a Pi RPC that never answers fails within the request timeout and is killed", () =>
+    withControlledPi(async (pi) => {
+      const input = {
+        ...piSessionInput(pi),
+        environment: { ...piSessionInput(pi).environment, CHEF_PI_SILENT: "get_state" },
+      };
+
+      const started = Date.now();
+      const error = await runPromise(
+        Effect.scoped(Effect.flip(openPiSession(input, "300 millis"))),
+      );
+
+      expect(error).toBeInstanceOf(EngineUnavailable);
+      expect(error instanceof EngineUnavailable && error.message).toContain("get_state");
+      expect(Date.now() - started).toBeLessThan(5_000);
+
+      const launches = (await pi.log()).filter((entry) => entry.argv !== undefined);
+      const pid = launches[0]?.pid;
+
+      expect(typeof pid).toBe("number");
+
+      const table = await processTable();
+
+      expect(table.some((entry) => entry.pid === pid)).toBe(false);
+    }));
+
+  test("Stop while get_session_stats never answers still ends the turn", () =>
+    withControlledPi(async (pi) => {
+      const reason = new Error("Run stopped by you.");
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_SILENT: "get_session_stats",
+        },
+      };
+
+      const started = Date.now();
+      const { events, failure } = await turn(
+        input,
+        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
+        (session, event) =>
+          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
+      );
+
+      expect(failure).toBeInstanceOf(EngineTurnFailed);
+      expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
+      expect(events.at(-1)).toEqual({
+        type: "turn.completed",
+        structuredOutput: undefined,
+        status: "interrupted",
+      });
+
+      expect(Date.now() - started).toBeLessThan(15_000);
+    }));
+
+  test("Stop kills a Pi that ignores abort around the 3s grace", () =>
+    withControlledPi(async (pi) => {
+      const reason = new Error("Run stopped by you.");
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_SILENT: "abort",
+        },
+      };
+
+      const started = Date.now();
+      const { events, failure } = await turn(
+        input,
+        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
+        (session, event) =>
+          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
+      );
+
+      const elapsed = Date.now() - started;
+
+      expect(failure).toBeInstanceOf(EngineTurnFailed);
+      expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
+      expect(events.at(-1)).toEqual({
+        type: "turn.completed",
+        structuredOutput: undefined,
+        status: "interrupted",
+      });
+
+      expect(elapsed).toBeGreaterThanOrEqual(2_500);
+      expect(elapsed).toBeLessThan(5_000);
+
+      const launches = (await pi.log()).filter((entry) => entry.argv !== undefined);
+      const pid = Option.getOrThrow(decodePid(launches[0]?.pid));
+
+      expect((await processTable()).some((entry) => entry.pid === pid)).toBe(false);
+    }));
+
+  test("Stop does not kill a healthy Pi that finishes abort within ~1.5s", () =>
+    withControlledPi(async (pi) => {
+      const reason = new Error("Run stopped by you.");
+
+      const result = await runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* openPiSession(piSessionInput(pi));
+            const events: EngineEvent[] = [];
+            let failure: unknown;
+
+            yield* session.startTurn({
+              prompt: prompt({
+                steps: [
+                  assistantStart(),
+                  textDelta("Working."),
+                  { await: "abort", delayMs: 1_500 },
+                ],
+              }),
+            });
+
+            const started = Date.now();
+            const exit = yield* session.events.pipe(
+              Stream.tap((event) =>
+                Effect.gen(function* () {
+                  events.push(event);
+
+                  if (event.type === "message.delta") yield* session.interrupt(reason);
+                }),
+              ),
+              Stream.runDrain,
+              Effect.exit,
+            );
+
+            const elapsed = Date.now() - started;
+
+            if (Exit.isFailure(exit)) failure = Cause.squash(exit.cause);
+
+            const launches = (yield* Effect.promise(() => pi.log())).filter(
+              (entry) => entry.argv !== undefined,
+            );
+
+            const pid = Option.getOrThrow(decodePid(launches[0]?.pid));
+            const msPastAbortGrace = 3_500 - (Date.now() - started);
+
+            if (msPastAbortGrace > 0) yield* Effect.promise(() => Bun.sleep(msPastAbortGrace));
+
+            const table = yield* Effect.promise(() => processTable());
+            const survivedAbortGrace = table.some(
+              (entry) => entry.pid === pid && !entry.state.startsWith("Z"),
+            );
+
+            return { events, failure, elapsed, survivedAbortGrace, pid };
+          }),
+        ),
+      );
+
+      expect(result.failure).toBeInstanceOf(EngineTurnFailed);
+      expect(result.failure instanceof EngineTurnFailed && result.failure.cause).toBe(reason);
+      expect(result.events.at(-1)).toEqual({
+        type: "turn.completed",
+        structuredOutput: undefined,
+        status: "interrupted",
+      });
+
+      expect(result.elapsed).toBeGreaterThanOrEqual(1_200);
+      expect(result.elapsed).toBeLessThan(2_800);
+      expect(result.survivedAbortGrace).toBe(true);
+      expect((await pi.log()).filter((entry) => entry.type === "abort")).toHaveLength(1);
+    }));
+
+  test("a Stop while Pi is still opening ends runAgent with the reason", () =>
+    withControlledPi(async (pi) => {
+      const controller = new AbortController();
+      const reason = new Error("Run stopped by you.");
+
+      const environment = {
+        ...process.env,
+        CHEF_PI_LOG: pi.logFile,
+        CHEF_PI_SILENT: "get_state",
+      };
+
+      const running = runAgent({
+        harnessId: "pi",
+        executable: pi.executable,
+        environment,
+        model: null,
+        effort: null,
+        fastMode: false,
+        launchArguments: [],
+        autoCompactWindow: null,
+        prompt: prompt({ steps: [assistantStart(), assistantEnd()] }),
+        cwd: pi.directory,
+        directories: [],
+        resume: null,
+        signal: controller.signal,
+        onApproval: async () => ({ decision: "deny" as const }),
+      }).catch((cause: unknown) => cause);
+
+      while (!(await pi.log()).some((entry) => entry.type === "get_state")) await Bun.sleep(20);
+
+      controller.abort(reason);
+
+      expect(await running).toBe(reason);
     }));
 
   test("an assistant error ends the turn as failed with Pi's message", () =>
