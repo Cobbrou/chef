@@ -153,28 +153,47 @@ function ConversationWorkspace({
         />
       }
       workspaceSummary={<WorkspaceSummary thread={thread} project={project} />}
-      runStatus={(showChat) => (
-        <>
-          <span role="status" className="sr-only">
-            {conversation.loading
-              ? "Restoring conversation…"
-              : approval
-                ? statusLabels["awaiting-approval"]
-                : statusLabels[conversation.status]}
-          </span>
-          {approval && (
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label="Review pending approval"
-              disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
-              onClick={() => showChat(`approval-${approval.approvalId}`)}
-            >
-              Review approval
-            </Button>
-          )}
-        </>
-      )}
+      runStatus={(showChat, chatVisible) => {
+        const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
+
+        return (
+          <>
+            <span role="status" className="sr-only">
+              {conversation.loading
+                ? "Restoring conversation…"
+                : approval
+                  ? statusLabels["awaiting-approval"]
+                  : statusLabels[conversation.status]}
+            </span>
+            {approval && (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label="Review pending approval"
+                disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
+                onClick={() => showChat(`approval-${approval.approvalId}`)}
+              >
+                Review approval
+              </Button>
+            )}
+            {active && !chatVisible && (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label="Stop agent"
+                disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
+                onClick={() => {
+                  void desktop.cancelRun(thread.id).catch((failure) =>
+                    toast.error(userMessage(failure)),
+                  );
+                }}
+              >
+                Stop agent
+              </Button>
+            )}
+          </>
+        );
+      }}
     >
       {({ showPullRequests }) => (
         <ThreadConversation

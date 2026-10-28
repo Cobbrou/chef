@@ -99,7 +99,7 @@ export function ThreadWorkbench({
   children: (workbench: { showPullRequests(): void }) => ReactNode;
   prompt?: ThreadPrompt;
   costDetails?: ReactNode;
-  runStatus?: (showChat: (targetId: string) => void) => ReactNode;
+  runStatus?: (showChat: (targetId: string) => void, chatVisible: boolean) => ReactNode;
   workspaceSummary?: ReactNode;
   workspaceReason?: string;
   changesRevision?: string;
@@ -443,7 +443,7 @@ export function ThreadWorkbench({
             <h1 className="min-w-0 truncate text-sm font-semibold" title={thread.name}>
               {thread.name}
             </h1>
-            {runStatus?.((targetId) => showSingleton("chat", targetId))}
+            {runStatus?.((targetId) => showSingleton("chat", targetId), visible.has("chat"))}
           </div>
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Link
