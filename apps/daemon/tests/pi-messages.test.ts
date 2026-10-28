@@ -16,12 +16,7 @@ import {
   type PiRecord,
   type PiTurnState,
 } from "../src/engines/pi/PiMessages";
-import {
-  piModels,
-  piSupportsNoApprove,
-  piWorkspaceDistrustArguments,
-  supportedPiVersion,
-} from "../src/engines/pi/PiProbe";
+import { piModels, supportedPiVersion } from "../src/engines/pi/PiProbe";
 import { piLaunchArguments, piModelSelection } from "../src/engines/pi/PiSession";
 import {
   assistantEnd,
@@ -280,10 +275,11 @@ describe("Pi usage, models and options", () => {
   });
 
   test.each([
-    ["0.73.1", true],
-    ["0.73.0", false],
+    ["0.73.1", false],
+    ["0.78.9", false],
     ["0.79.0", true],
     ["1.0.0", true],
+    ["1.1.0", true],
     ["1.2.9", true],
     ["1.3.0", true],
     ["pi 1.12.4", true],
@@ -291,30 +287,6 @@ describe("Pi usage, models and options", () => {
     ["unknown", false],
   ] as const)("version %s supported: %s", (version, supported) => {
     expect(supportedPiVersion(version)).toBe(supported);
-  });
-
-  test.each([
-    ["0.73.1", false],
-    ["0.78.9", false],
-    ["0.79.0", true],
-    ["1.0.0", true],
-    ["1.2.9", true],
-    ["1.3.0", true],
-  ] as const)("version %s supports --no-approve: %s", (version, supported) => {
-    expect(piSupportsNoApprove(version)).toBe(supported);
-  });
-
-  test("workspace distrust uses discovery flags before --no-approve exists", () => {
-    expect(piWorkspaceDistrustArguments("0.73.1")).toEqual([
-      "--no-extensions",
-      "--no-skills",
-      "--no-prompt-templates",
-      "--no-themes",
-      "--no-context-files",
-    ]);
-
-    expect(piWorkspaceDistrustArguments("1.0.0")).toEqual(["--no-approve"]);
-    expect(piWorkspaceDistrustArguments("1.3.0")).toEqual(["--no-approve"]);
   });
 
   test("models are addressed as provider/model, splitting on the first slash", () => {
@@ -338,7 +310,7 @@ describe("Pi usage, models and options", () => {
       tools: [],
     };
 
-    expect(piLaunchArguments(input, "1.3.0")).toEqual([
+    expect(piLaunchArguments(input)).toEqual([
       "--no-approve",
       "--system-prompt",
       "Be brief.",
@@ -346,20 +318,6 @@ describe("Pi usage, models and options", () => {
       "--offline",
     ]);
 
-    expect(piLaunchArguments(input, "0.73.1")).toEqual([
-      "--no-extensions",
-      "--no-skills",
-      "--no-prompt-templates",
-      "--no-themes",
-      "--no-context-files",
-      "--system-prompt",
-      "Be brief.",
-      "--no-tools",
-      "--offline",
-    ]);
-
-    expect(piLaunchArguments({ ...input, tools: ["read", "grep"] }, "1.3.0")).toContain(
-      "read,grep",
-    );
+    expect(piLaunchArguments({ ...input, tools: ["read", "grep"] })).toContain("read,grep");
   });
 });

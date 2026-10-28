@@ -14,7 +14,7 @@ import {
 } from "../EngineDetect";
 import { connectPi, type PiConnection } from "./PiRpc";
 
-export const supportedPiVersions = ">=0.73.1 <2.0.0";
+export const supportedPiVersions = ">=0.79.0 <2.0.0";
 
 export interface PiInstallation {
   readonly executable: string;
@@ -62,35 +62,15 @@ export function supportedPiVersion(version: string): boolean {
 
   if (!match) return false;
 
-  const [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const [major, minor] = [Number(match[1]), Number(match[2])];
 
-  if (major === 0) return minor > 73 || (minor === 73 && patch >= 1);
+  if (major === 0) return minor >= 79;
 
   return major === 1;
 }
 
-export function piSupportsNoApprove(version: string): boolean {
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(version);
-
-  if (!match) return false;
-
-  const [major, minor] = [Number(match[1]), Number(match[2])];
-
-  if (major >= 1) return true;
-
-  return major === 0 && minor >= 79;
-}
-
-export function piWorkspaceDistrustArguments(version: string): string[] {
-  if (piSupportsNoApprove(version)) return ["--no-approve"];
-
-  return [
-    "--no-extensions",
-    "--no-skills",
-    "--no-prompt-templates",
-    "--no-themes",
-    "--no-context-files",
-  ];
+export function unsupportedPiVersionMessage(version: string): string {
+  return `Pi ${version} is not supported; Chef needs Pi >=0.79.0 with --no-approve (project trust). Update Pi, then try again.`;
 }
 
 export function piModels({ models }: PiModels): ReadonlyArray<PiModel> {
@@ -120,7 +100,7 @@ const probe = <A, E>(
     Effect.gen(function* () {
       const connection = yield* connectPi({
         executable: installation.executable,
-        args: ["--no-session", ...piWorkspaceDistrustArguments(installation.version)],
+        args: ["--no-session", "--no-approve"],
         cwd: tmpdir(),
         environment: input.environment,
       });
@@ -183,7 +163,7 @@ export async function detectPi(
     return {
       ...detected,
       available: false,
-      message: `Pi ${version} is not supported; Chef supports Pi ${supportedPiVersions}.`,
+      message: unsupportedPiVersionMessage(version),
     };
 
   const probeEnvironment = {

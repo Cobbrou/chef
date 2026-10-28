@@ -182,22 +182,38 @@ describe("Pi engine session", () => {
       expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
     }));
 
-  test("opens on Pi 0.73.1 without --no-approve and still completes a turn and Stop", () =>
+  test("refuses to open on Pi 0.73.1 with an update message", () =>
     withControlledPi(async (pi) => {
-      const input = {
+      const refusal = await opening({
         ...piSessionInput(pi),
         environment: {
           ...piSessionInput(pi).environment,
           CHEF_PI_VERSION: "0.73.1",
         },
+      });
+
+      expect(refusal).toBeInstanceOf(EngineUnavailable);
+      expect(String(refusal)).toContain("Pi 0.73.1 is not supported");
+      expect(String(refusal)).toContain(">=0.79.0");
+      expect(String(refusal)).toContain("Update Pi");
+      expect(await pi.log()).toEqual([]);
+    }));
+
+  test("opens on Pi 0.79.0 with --no-approve and completes a turn", () =>
+    withControlledPi(async (pi) => {
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_VERSION: "0.79.0",
+        },
       };
 
       const { events, failure } = await turn(input, {
-        steps: [assistantStart(), textDelta("Hello from 0.73.1."), assistantEnd()],
+        steps: [assistantStart(), textDelta("Hello from 0.79."), assistantEnd()],
       });
 
       expect(failure).toBeUndefined();
-      expect(events.some((event) => event.type === "message.delta")).toBe(true);
       expect(events.at(-1)).toEqual({
         type: "turn.completed",
         structuredOutput: undefined,
@@ -206,32 +222,33 @@ describe("Pi engine session", () => {
 
       const [launch] = await pi.log();
 
-      expect(launch?.argv).toEqual([
-        "--mode",
-        "rpc",
-        "--no-extensions",
-        "--no-skills",
-        "--no-prompt-templates",
-        "--no-themes",
-        "--no-context-files",
-      ]);
+      expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
+    }));
 
-      expect(launch?.argv).not.toContain("--no-approve");
+  test("opens on Pi 1.1.0 with --no-approve and completes a turn", () =>
+    withControlledPi(async (pi) => {
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_VERSION: "1.1.0",
+        },
+      };
 
-      const reason = new Error("Run stopped by you.");
-      const stopped = await turn(
-        input,
-        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
-        (session, event) =>
-          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
-      );
+      const { events, failure } = await turn(input, {
+        steps: [assistantStart(), textDelta("Hello from 1.1."), assistantEnd()],
+      });
 
-      expect(stopped.failure).toBeInstanceOf(EngineTurnFailed);
-      expect(stopped.events.at(-1)).toEqual({
+      expect(failure).toBeUndefined();
+      expect(events.at(-1)).toEqual({
         type: "turn.completed",
         structuredOutput: undefined,
-        status: "interrupted",
+        status: "completed",
       });
+
+      const [launch] = await pi.log();
+
+      expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
     }));
 
   test("interrupt aborts Pi and ends the turn as interrupted with the caller's reason", () =>
@@ -717,7 +734,7 @@ describe("Pi driver", () => {
       clearDetectionCache();
 
       const old = await piDriver.accounts.detect(
-        { ...process.env, CHEF_PI_VERSION: "0.9.2" },
+        { ...process.env, CHEF_PI_VERSION: "0.73.1" },
         pi.executable,
       );
 
@@ -732,8 +749,9 @@ describe("Pi driver", () => {
 
       expect(old).toMatchObject({
         available: false,
-        version: "0.9.2",
-        message: "Pi 0.9.2 is not supported; Chef supports Pi >=0.73.1 <2.0.0.",
+        version: "0.73.1",
+        message:
+          "Pi 0.73.1 is not supported; Chef needs Pi >=0.79.0 with --no-approve (project trust). Update Pi, then try again.",
       });
 
       expect(refusing).toMatchObject({ available: false, version: "1.3.0" });
