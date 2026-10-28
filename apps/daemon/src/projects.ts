@@ -7,6 +7,7 @@ import type { RepositorySource, RequestField } from "@chef/protocol";
 import { Result, Effect, Match, Option } from "effect";
 
 import { attempt, isSystemError, noneOnErrorCode, runPromise } from "./errors";
+import { forgeProviderForHost } from "./forge-remote";
 import { withoutGitEnvironment } from "./processes";
 import { execute, giteaCloneCommand, repositoryFromForge } from "./tools";
 
@@ -49,14 +50,7 @@ function remoteMetadata(
         url.password = "";
         url.search = "";
         url.hash = "";
-        const provider = Match.value(url.hostname).pipe(
-          Match.withReturnType<ForgeProvider | null>(),
-          Match.when("github.com", () => "github"),
-          Match.when("gitlab.com", () => "gitlab"),
-          Match.when("codeberg.org", () => "gitea"),
-          Match.when("gitea.com", () => "gitea"),
-          Match.orElse(() => null),
-        );
+        const provider = forgeProviderForHost(url.hostname);
 
         return {
           remoteUrl: url.href,
