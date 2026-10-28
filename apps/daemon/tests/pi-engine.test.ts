@@ -214,6 +214,7 @@ describe("Pi engine session", () => {
         "--no-themes",
         "--no-context-files",
       ]);
+
       expect(launch?.argv).not.toContain("--no-approve");
 
       const reason = new Error("Run stopped by you.");

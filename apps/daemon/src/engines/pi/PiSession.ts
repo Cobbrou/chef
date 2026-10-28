@@ -101,7 +101,7 @@ const readPiVersion = (
   Effect.tryPromise({
     try: async () => {
       const { stdout } = await execFileAsync(executable, ["--version"], {
-        env: environment as NodeJS.ProcessEnv,
+        env: { ...environment },
         timeout: 5_000,
         maxBuffer: 64 * 1024,
       });

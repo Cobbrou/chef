@@ -309,6 +309,7 @@ describe("Pi usage, models and options", () => {
       "--no-themes",
       "--no-context-files",
     ]);
+
     expect(piWorkspaceDistrustArguments("1.3.0")).toEqual(["--no-approve"]);
   });
 

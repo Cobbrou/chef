@@ -64,13 +64,11 @@ export function supportedPiVersion(version: string): boolean {
 
   const [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3])];
 
-  // 0.73.1+ (mariozechner) and 1.3+ (earendil). `--no-approve` only from 0.79 / 1.x.
   if (major === 0) return minor > 73 || (minor === 73 && patch >= 1);
 
   return major === 1 && minor >= 3;
 }
 
-/** `--no-approve` arrived with project trust in Pi 0.79.0; older builds reject the flag. */
 export function piSupportsNoApprove(version: string): boolean {
   const match = /(\d+)\.(\d+)\.(\d+)/.exec(version);
 
@@ -83,10 +81,6 @@ export function piSupportsNoApprove(version: string): boolean {
   return major === 0 && minor >= 79;
 }
 
-/**
- * Distrust project-local resources when launching Pi.
- * Prefer `--no-approve` when the CLI knows it; otherwise disable discovery flags that 0.73.x accepts.
- */
 export function piWorkspaceDistrustArguments(version: string): string[] {
   if (piSupportsNoApprove(version)) return ["--no-approve"];
 
