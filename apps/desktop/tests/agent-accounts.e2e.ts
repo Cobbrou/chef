@@ -1621,6 +1621,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     ).toContainText(markerA);
 
     await openThread(window, threadB);
+
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }).last(),
     ).toContainText(markerB);
@@ -1931,8 +1932,6 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
       window.getByRole("button", { name: `Account details for ${b.account.name}`, exact: true }),
     ).toContainText("Connected as quota-b@example.invalid · Claude Team Subscription");
 
-    // Status-bar quota widget may probe usage after Refresh; those probes must never
-    // start a conversation (skipBehaviors only, no prompt records for the same pid).
     {
       const records = await logs();
       const usage = records.filter((entry) => entry.kind === "usage");
@@ -1977,10 +1976,10 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
       windows: [],
     });
 
-    // Quota status-bar widget may render a Progress; account rows must not.
     await expect(
       window.locator("#main-content").getByRole("progressbar", { includeHidden: true }),
     ).toHaveCount(0);
+
     await expect(window.getByText("API billing", { exact: false })).toBeVisible();
     await expect(window.getByText("Default profile", { exact: true })).toHaveCount(0);
 
@@ -2414,6 +2413,7 @@ test("account activation persists without replacing a chosen identity or cancell
     await expect(
       window.locator("#main-content").getByRole("progressbar", { includeHidden: true }),
     ).toHaveCount(0);
+
     expect(await accountStatus(window, a.id)).toEqual(nativeIdentity);
 
     await details().click();
