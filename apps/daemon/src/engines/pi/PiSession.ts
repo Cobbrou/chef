@@ -1,7 +1,17 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { Cause, Data, Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
+import {
+  Cause,
+  Data,
+  type Duration,
+  Effect,
+  Option,
+  Queue,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 
 import {
   EngineProtocolError,
@@ -54,7 +64,7 @@ export interface PiSession extends EngineSession {
   readonly setOptions: (options: PiRunOptions) => Effect.Effect<void, EngineError>;
 }
 
-const abortGrace = "10 seconds";
+const abortGrace = "3 seconds";
 
 const SessionState = Schema.Struct({
   sessionId: Schema.String,
@@ -169,6 +179,7 @@ interface Turn {
 
 export const openPiSession = (
   input: OpenSessionInput,
+  requestTimeout?: Duration.Input,
 ): Effect.Effect<PiSession, EngineError, Scope.Scope> =>
   Effect.gen(function* () {
     // SAFETY: approval, plan and fast mode are refused upstream from the driver's capabilities; structured output has no capability check there.
@@ -197,6 +208,7 @@ export const openPiSession = (
       args: piLaunchArguments(input),
       cwd: input.workspace.cwd,
       environment: input.environment,
+      requestTimeout,
     });
 
     const opening = (command: PiCommand) =>
@@ -265,8 +277,25 @@ export const openPiSession = (
         state = endPiTurn(state);
 
         return Effect.gen(function* () {
+          // SAFETY: Stop must not hang on get_session_stats; after interrupt we only wait briefly, then move on.
           if (!lost) {
-            const stats = yield* Effect.option(connection.request({ type: "get_session_stats" }));
+            const statsRequest = connection.request({ type: "get_session_stats" });
+            const stats = yield* Effect.option(
+              current.interrupted
+                ? statsRequest.pipe(
+                    Effect.timeoutOrElse({
+                      duration: "2 seconds",
+                      orElse: () =>
+                        Effect.fail(
+                          new EngineProtocolError({
+                            message: "Pi did not answer get_session_stats after stop.",
+                          }),
+                        ),
+                    }),
+                  )
+                : statsRequest,
+            );
+
             const usage = Option.flatMap(stats, (response) =>
               Option.map(response.success ? decodeStats(response.data) : Option.none(), (decoded) =>
                 piUsage(decoded, {
@@ -436,19 +465,27 @@ export const openPiSession = (
           owner.interrupted = true;
           owner.reason = reason ?? new Error("Pi stopped the turn.");
 
-          return connection
-            .send({ type: "abort" })
-            .pipe(
-              Effect.andThen(
-                Effect.forkIn(
-                  Effect.sleep(abortGrace).pipe(
-                    Effect.andThen(finish(PiTurnOutcome.Interrupted(), owner)),
+          return connection.send({ type: "abort" }).pipe(
+            Effect.andThen(
+              Effect.forkIn(
+                Effect.sleep(abortGrace).pipe(
+                  Effect.andThen(
+                    Effect.suspend(() => {
+                      // SAFETY: only kill when Pi still has not settled; a slow-but-healthy abort must live.
+                      if (!owner || owner.finishing) return Effect.void;
+
+                      return finish(PiTurnOutcome.Interrupted(), owner).pipe(
+                        // SAFETY: if Pi ignores abort, killing the process is the last resort so the turn ends.
+                        Effect.andThen(Effect.ignore(connection.terminate)),
+                      );
+                    }),
                   ),
-                  scope,
                 ),
+                scope,
               ),
-              Effect.asVoid,
-            );
+            ),
+            Effect.asVoid,
+          );
         }),
       respond: () =>
         Effect.fail(
