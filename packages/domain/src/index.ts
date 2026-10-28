@@ -515,6 +515,7 @@ export type PullRequest = typeof PullRequest.Type;
 
 export const WorkspacePullRequest = Schema.Struct({
   repositoryId: UUID,
+  provider: Schema.NullOr(ForgeProvider),
   branch: Schema.NullOr(Schema.NonEmptyString),
   changed: Schema.Boolean,
   result: Schema.Union([
@@ -541,6 +542,7 @@ export type ForgeItemRelation = typeof ForgeItemRelation.Type;
 
 export const ForgeItem = Schema.Struct({
   kind: Schema.Literals(["pull-request", "issue"]),
+  provider: ForgeProvider,
   hostname: ForgeHostname,
   repository: Schema.String,
   projectId: Schema.NullOr(ProjectId),
