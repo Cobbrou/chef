@@ -509,11 +509,19 @@ export function ThreadConversation({
   project,
   conversation,
   pullRequests,
+  stop,
+  stopping,
+  stopReason,
+  stopError,
 }: {
   thread: Thread;
   project: Project;
   conversation: ConversationState;
   pullRequests?: ReactNode;
+  stop: () => void;
+  stopping: boolean;
+  stopReason?: string;
+  stopError?: string;
 }) {
   const { view, connectionLost } = useDesktopState();
   const account =
@@ -548,23 +556,10 @@ export function ThreadConversation({
       ? catalog.default.model
       : catalog.all.find((item) => item.id === selection.model);
 
-  const [stopping, setStopping] = useState(false);
-  const [stopError, setStopError] = useState<string>();
-  const cancelling = useRef(false);
   const active = isActive(conversation.status);
   const runningDelegations = conversation.entries.filter(
     (entry): entry is Delegation => entry.kind === "delegation" && isActive(entry.status),
   );
-
-  const stopReason = connectionLost
-    ? "Reconnect before stopping the agent."
-    : conversation.loading
-      ? "Restore conversation history before stopping the agent."
-      : conversation.error
-        ? "Restore the connection and conversation history before stopping the agent."
-        : stopping
-          ? "Waiting for the agent to stop."
-          : undefined;
 
   useEffect(() => {
     mounted.current = true;
@@ -600,41 +595,6 @@ export function ThreadConversation({
     setPrompt(projectIndependentValue);
     setAttachments([]);
   }, [thread.id]);
-
-  async function stop() {
-    if (
-      !active ||
-      connectionLost ||
-      conversation.loading ||
-      conversation.error ||
-      cancelling.current
-    )
-      return;
-
-    cancelling.current = true;
-    setStopping(true);
-    setStopError(undefined);
-
-    await Effect.runPromise(
-      Effect.tryPromise({
-        try: () => desktop.cancelRun(thread.id),
-        catch: (failure) => failure,
-      }).pipe(
-        Effect.catch((failure) =>
-          Effect.sync(() => {
-            if (mounted.current) setStopError(userMessage(failure));
-          }),
-        ),
-        Effect.ensuring(
-          Effect.sync(() => {
-            cancelling.current = false;
-
-            if (mounted.current) setStopping(false);
-          }),
-        ),
-      ),
-    );
-  }
 
   async function enableAccount() {
     if (enabling || !account) return;
