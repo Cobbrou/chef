@@ -466,6 +466,7 @@ test("Thread header offers Stop agent only while no Chat composer is visible, an
       fade.evaluate((node) => {
         node.dataset.fade = "";
         node.addEventListener("transitionrun", (event) => {
+          // SAFETY: the DOM dispatches transitionrun as a TransitionEvent.
           node.dataset.fade += ` ${(event as TransitionEvent).propertyName}`;
         });
       });
