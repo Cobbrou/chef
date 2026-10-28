@@ -55,9 +55,40 @@ await Effect.runPromise(
 
             assert.equal(archived.defaultBotId, b.id, "archiving the default falls back");
 
+            for (const title of ["", "   "]) {
+              const refused = yield* client.request({
+                type: "create-bot",
+                ...developer!,
+                name: "Untitled",
+                title,
+              });
+
+              assert.equal(
+                refused.type,
+                "error",
+                `a bot titled ${JSON.stringify(title)} is refused`,
+              );
+            }
+
+            for (const title of ["", "   "]) {
+              const refused = yield* client.request({ type: "update-bot", botId: b.id, title });
+              assert.equal(refused.type, "error", `a title can't become ${JSON.stringify(title)}`);
+            }
+
+            const titled = botOf(
+              yield* client.request({
+                type: "create-bot",
+                ...developer!,
+                name: "Titled",
+                title: "  Staff  ",
+              }),
+            );
+
+            assert.equal(titled.title, "Staff", "the title is trimmed");
+
             client.close();
 
-            return { a: a.id, b: b.id };
+            return { a: a.id, b: b.id, titled: titled.id };
           }),
         );
 
@@ -73,7 +104,7 @@ await Effect.runPromise(
 
             assert.deepEqual(
               back.bots.map((bot) => bot.id),
-              [ids.b, ids.a],
+              [ids.b, ids.a, ids.titled],
             );
             assert.equal(back.defaultBotId, ids.b, "un-archiving doesn't restore the old default");
 

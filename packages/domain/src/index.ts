@@ -967,7 +967,7 @@ export const McpServerName = Schema.String.check(Schema.isPattern(/\S/), Schema.
 export const Bot = Schema.Struct({
   id: BotId,
   name: BotName,
-  title: Schema.String.check(Schema.isMaxLength(botTitleLimit)),
+  title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(botTitleLimit)),
   description: Schema.String.check(Schema.isMaxLength(botDescriptionLimit)),
   instructions: Schema.String.check(Schema.isMaxLength(botInstructionsLimit)),
   image: Schema.NullOr(BotImage),

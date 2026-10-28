@@ -2685,6 +2685,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           const bot = Schema.decodeUnknownSync(Bot)({
             ...input,
             name: input.name.trim(),
+            title: input.title.trim(),
             position: 0,
           });
 
@@ -2715,6 +2716,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 ...current,
                 ...patch,
                 name: (patch.name ?? current.name).trim(),
+                title: (patch.title ?? current.title).trim(),
               });
 
               yield* sql`UPDATE bots SET name = ${bot.name}, title = ${bot.title},
