@@ -1,4 +1,15 @@
-import { Cause, Data, Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
+import {
+  Cause,
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Option,
+  Queue,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 
 import {
   EngineProtocolError,
@@ -27,6 +38,7 @@ import {
   type PiConnection,
   type PiConnectionLost,
   type PiImage,
+  type PiResponse,
 } from "./PiRpc";
 
 type Envelope = Data.TaggedEnum<{
@@ -49,6 +61,9 @@ export interface PiSession extends EngineSession {
 }
 
 const abortGrace = "10 seconds";
+
+// SAFETY: Stop stays bounded; the stats deadline starts at interrupt so late replies still count.
+const interruptStatsBudget = Duration.seconds(5);
 
 const SessionState = Schema.Struct({
   sessionId: Schema.String,
@@ -141,6 +156,8 @@ interface Turn {
   interrupted: boolean;
   reason: unknown;
   finishing: boolean;
+  interruptedAt: number | undefined;
+  pendingStats: Deferred.Deferred<Option.Option<PiResponse>> | undefined;
 }
 
 export const openPiSession = (
@@ -220,6 +237,34 @@ export const openPiSession = (
         events.map((event) => Envelope.Event({ event })),
       );
 
+    const awaitSessionStats = (current: Turn) =>
+      Effect.suspend(() => {
+        const pending = current.pendingStats;
+
+        if (pending) {
+          const wait = Deferred.await(pending);
+
+          if (!current.interrupted || current.interruptedAt === undefined) return wait;
+
+          if (Deferred.isDoneUnsafe(pending)) return wait;
+
+          const remaining =
+            Duration.toMillis(interruptStatsBudget) - (Date.now() - current.interruptedAt);
+
+          // SAFETY: Stop must not hang on get_session_stats; the budget started at interrupt.
+          if (remaining <= 0) return Effect.succeed(Option.none());
+
+          return wait.pipe(
+            Effect.timeoutOrElse({
+              duration: Duration.millis(remaining),
+              orElse: () => Effect.succeed(Option.none()),
+            }),
+          );
+        }
+
+        return Effect.option(connection.request({ type: "get_session_stats" }));
+      });
+
     // SAFETY: `expected` pins a late finisher (a prompt response, the abort grace) to its own turn, so it never ends a newer one.
     const finish = (outcome: PiTurnOutcome, expected?: Turn): Effect.Effect<void> =>
       Effect.suspend(() => {
@@ -231,7 +276,7 @@ export const openPiSession = (
 
         return Effect.gen(function* () {
           if (!lost) {
-            const stats = yield* Effect.option(connection.request({ type: "get_session_stats" }));
+            const stats = yield* awaitSessionStats(current);
             const usage = Option.flatMap(stats, (response) =>
               Option.map(response.success ? decodeStats(response.data) : Option.none(), (decoded) =>
                 piUsage(decoded, {
@@ -373,6 +418,8 @@ export const openPiSession = (
             interrupted: false,
             reason: undefined,
             finishing: false,
+            interruptedAt: undefined,
+            pendingStats: undefined,
           };
 
           turn = owner;
@@ -393,27 +440,35 @@ export const openPiSession = (
           ]).pipe(Effect.andThen(Effect.forkIn(prompt(turnInput, owner), scope)), Effect.asVoid);
         }),
       interrupt: (reason) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const owner = turn;
 
-          if (!owner || owner.finishing) return Effect.void;
+          if (!owner || owner.finishing) return;
 
           owner.interrupted = true;
           owner.reason = reason ?? new Error("Pi stopped the turn.");
+          owner.interruptedAt = Date.now();
 
-          return connection
-            .send({ type: "abort" })
-            .pipe(
-              Effect.andThen(
-                Effect.forkIn(
-                  Effect.sleep(abortGrace).pipe(
-                    Effect.andThen(finish(PiTurnOutcome.Interrupted(), owner)),
-                  ),
-                  scope,
-                ),
-              ),
+          // SAFETY: start get_session_stats with abort so finish can use a reply that arrives during grace.
+          const pending = yield* Deferred.make<Option.Option<PiResponse>>();
+          owner.pendingStats = pending;
+
+          yield* Effect.forkIn(
+            Effect.option(connection.request({ type: "get_session_stats" })).pipe(
+              Effect.flatMap((result) => Deferred.succeed(pending, result)),
               Effect.asVoid,
-            );
+            ),
+            scope,
+          );
+
+          yield* connection.send({ type: "abort" });
+
+          yield* Effect.forkIn(
+            Effect.sleep(abortGrace).pipe(
+              Effect.andThen(finish(PiTurnOutcome.Interrupted(), owner)),
+            ),
+            scope,
+          );
         }),
       respond: () =>
         Effect.fail(

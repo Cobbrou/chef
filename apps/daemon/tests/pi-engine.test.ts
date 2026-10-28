@@ -201,6 +201,72 @@ describe("Pi engine session", () => {
       expect((await pi.log()).filter((entry) => entry.type === "abort")).toHaveLength(1);
     }));
 
+  test("Stop still reports usage when get_session_stats answers after a slow window", () =>
+    withControlledPi(async (pi) => {
+      const reason = new Error("Run stopped by you.");
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_STATS_DELAY_MS: "2500",
+        },
+      };
+
+      const started = Date.now();
+      const { events, failure } = await turn(
+        input,
+        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
+        (session, event) =>
+          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
+      );
+
+      expect(failure).toBeInstanceOf(EngineTurnFailed);
+      expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
+      expect(events.slice(-2)).toEqual([
+        usage(false),
+        { type: "turn.completed", structuredOutput: undefined, status: "interrupted" },
+      ]);
+
+      expect(Date.now() - started).toBeGreaterThanOrEqual(2_400);
+      expect(Date.now() - started).toBeLessThan(6_000);
+    }));
+
+  test(
+    "Stop while get_session_stats never answers still ends the turn",
+    () =>
+      withControlledPi(async (pi) => {
+        const reason = new Error("Run stopped by you.");
+        const input = {
+          ...piSessionInput(pi),
+          environment: {
+            ...piSessionInput(pi).environment,
+            CHEF_PI_SILENT: "get_session_stats",
+          },
+        };
+
+        const started = Date.now();
+        const { events, failure } = await turn(
+          input,
+          { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
+          (session, event) =>
+            event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
+        );
+
+        expect(failure).toBeInstanceOf(EngineTurnFailed);
+        expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
+        expect(events.at(-1)).toEqual({
+          type: "turn.completed",
+          structuredOutput: undefined,
+          status: "interrupted",
+        });
+
+        expect(events.some((event) => event.type === "usage.reported")).toBe(false);
+        expect(Date.now() - started).toBeGreaterThanOrEqual(4_500);
+        expect(Date.now() - started).toBeLessThan(8_000);
+      }),
+    { timeout: 15_000 },
+  );
+
   test("an assistant error ends the turn as failed with Pi's message", () =>
     withControlledPi(async (pi) => {
       const { events, failure } = await turn(piSessionInput(pi), {
