@@ -181,6 +181,57 @@ describe("Pi engine session", () => {
       expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
     }));
 
+  test("opens on Pi 0.73.1 without --no-approve and still completes a turn and Stop", () =>
+    withControlledPi(async (pi) => {
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_VERSION: "0.73.1",
+        },
+      };
+
+      const { events, failure } = await turn(input, {
+        steps: [assistantStart(), textDelta("Hello from 0.73.1."), assistantEnd()],
+      });
+
+      expect(failure).toBeUndefined();
+      expect(events.some((event) => event.type === "message.delta")).toBe(true);
+      expect(events.at(-1)).toEqual({
+        type: "turn.completed",
+        structuredOutput: undefined,
+        status: "completed",
+      });
+
+      const [launch] = await pi.log();
+
+      expect(launch?.argv).toEqual([
+        "--mode",
+        "rpc",
+        "--no-extensions",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+      ]);
+      expect(launch?.argv).not.toContain("--no-approve");
+
+      const reason = new Error("Run stopped by you.");
+      const stopped = await turn(
+        input,
+        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
+        (session, event) =>
+          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
+      );
+
+      expect(stopped.failure).toBeInstanceOf(EngineTurnFailed);
+      expect(stopped.events.at(-1)).toEqual({
+        type: "turn.completed",
+        structuredOutput: undefined,
+        status: "interrupted",
+      });
+    }));
+
   test("interrupt aborts Pi and ends the turn as interrupted with the caller's reason", () =>
     withControlledPi(async (pi) => {
       const reason = new Error("Run stopped by you.");
@@ -661,7 +712,7 @@ describe("Pi driver", () => {
       expect(old).toMatchObject({
         available: false,
         version: "0.9.2",
-        message: "Pi 0.9.2 is not supported; Chef supports Pi >=1.3.0 <2.0.0.",
+        message: "Pi 0.9.2 is not supported; Chef supports Pi >=0.73.1 <1.0.0 || >=1.3.0 <2.0.0.",
       });
 
       expect(refusing).toMatchObject({ available: false, version: "1.3.0" });

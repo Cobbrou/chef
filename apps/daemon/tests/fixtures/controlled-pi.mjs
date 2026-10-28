@@ -12,6 +12,17 @@ if (process.env.CHEF_PI_RPC === "refuse") {
   process.exit(1);
 }
 
+const reportedVersion = process.env.CHEF_PI_VERSION ?? "1.3.0";
+const versionMatch = /(\d+)\.(\d+)\.(\d+)/.exec(reportedVersion);
+const major = versionMatch ? Number(versionMatch[1]) : 1;
+const minor = versionMatch ? Number(versionMatch[2]) : 3;
+const supportsNoApprove = major >= 1 || (major === 0 && minor >= 79);
+
+if (process.argv.includes("--no-approve") && !supportsNoApprove) {
+  console.error("Unknown option: --no-approve");
+  process.exit(1);
+}
+
 const log = (entry) => {
   if (process.env.CHEF_PI_LOG)
     appendFileSync(process.env.CHEF_PI_LOG, `${JSON.stringify(entry)}\n`);

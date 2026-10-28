@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import { Cause, Data, Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
 
 import {
@@ -28,6 +31,9 @@ import {
   type PiConnectionLost,
   type PiImage,
 } from "./PiRpc";
+import { piWorkspaceDistrustArguments } from "./PiProbe";
+
+const execFileAsync = promisify(execFile);
 
 type Envelope = Data.TaggedEnum<{
   Event: { readonly event: EngineEvent };
@@ -74,10 +80,10 @@ export function piModelSelection(
     : Option.none();
 }
 
-export function piLaunchArguments(input: OpenSessionInput): string[] {
+export function piLaunchArguments(input: OpenSessionInput, version: string): string[] {
   return [
     // SAFETY: never trust workspace resources; a checkout's .pi extensions, settings or MCP servers would run unapproved code.
-    "--no-approve",
+    ...piWorkspaceDistrustArguments(version),
     ...(input.systemPrompt === undefined ? [] : ["--system-prompt", input.systemPrompt]),
     ...(input.tools === undefined
       ? []
@@ -87,6 +93,23 @@ export function piLaunchArguments(input: OpenSessionInput): string[] {
     ...input.launchArguments,
   ];
 }
+
+const readPiVersion = (
+  executable: string,
+  environment: Readonly<Record<string, string | undefined>>,
+): Effect.Effect<string> =>
+  Effect.tryPromise({
+    try: async () => {
+      const { stdout } = await execFileAsync(executable, ["--version"], {
+        env: environment as NodeJS.ProcessEnv,
+        timeout: 5_000,
+        maxBuffer: 64 * 1024,
+      });
+
+      return stdout.trim().split(/\r?\n/)[0] ?? "";
+    },
+    catch: () => new Error("Pi --version failed"),
+  }).pipe(Effect.orElseSucceed(() => ""));
 
 const piImages = (input: TurnInput): ReadonlyArray<PiImage> | undefined =>
   input.images?.map((image) => ({ type: "image", data: image.base64, mimeType: image.mediaType }));
@@ -157,9 +180,10 @@ export const openPiSession = (
     // SAFETY: Pi has no injection point for Chef's delegate MCP server, extra directories or protected paths; those inputs are dropped, and protected paths stay a prompt-level rule for Pi.
     const scope = yield* Effect.scope;
     const queue = yield* Queue.unbounded<Envelope>();
+    const version = yield* readPiVersion(input.executable, input.environment);
     const connection = yield* connectPi({
       executable: input.executable,
-      args: piLaunchArguments(input),
+      args: piLaunchArguments(input, version),
       cwd: input.workspace.cwd,
       environment: input.environment,
     });
