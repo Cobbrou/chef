@@ -154,6 +154,7 @@ export function ThreadUsage({
       <PopoverContent
         align="end"
         className="max-h-(--available-height) w-80 max-w-(--available-width)"
+        style={{ "--number-flow-mask-width": 0 } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
       >
         <ScrollArea className="-m-2.5 flex min-h-0 flex-col">
           <div className="space-y-3 p-4">

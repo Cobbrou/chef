@@ -925,15 +925,38 @@ test("Thread usage preserves reported model costs across resume and exposes opti
         .filter({ has: window.getByText(model, { exact: true }) })
         .locator("dd");
 
+    const cdp = await window.context().newCDPSession(window);
+    const usd = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 4,
+    });
+
+    const accessibleImageNames = async (amount: Locator) => {
+      await amount.evaluate((element) => {
+        Object.assign(globalThis, { __chefUsdAmount: element });
+      });
+
+      const { result } = await cdp.send("Runtime.evaluate", {
+        expression: "globalThis.__chefUsdAmount",
+      });
+
+      const { nodes } = await cdp.send("Accessibility.queryAXTree", {
+        objectId: result.objectId,
+        role: "image",
+      });
+
+      return nodes.map((node) => String(node.name?.value ?? ""));
+    };
+
     const expectUsd = async (amount: Locator, expected: number) => {
       await expect(amount).toBeVisible();
       await expect
-        .poll(async () => {
-          const match = (await amount.innerText()).match(/\$([\d,]+(?:\.\d+)?)/);
-
-          return match ? Number(match[1]!.replaceAll(",", "")) : null;
-        })
-        .toBe(expected);
+        .poll(async () =>
+          (await accessibleImageNames(amount)).filter((name) => !name.endsWith("%")).join(""),
+        )
+        .toBe(usd.format(expected));
     };
 
     const metrics = [
@@ -965,7 +988,9 @@ test("Thread usage preserves reported model costs across resume and exposes opti
 
         if (index < tokens.length) {
           await expect
-            .poll(async () => Number((await row.locator("dd").innerText()).replaceAll(",", "")))
+            .poll(async () =>
+              Number((await accessibleImageNames(row.locator("dd"))).join("").replaceAll(",", "")),
+            )
             .toBe(tokens[index]);
         }
       }
