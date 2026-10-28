@@ -260,8 +260,9 @@ async function withTerminal(
       const [filename, threadId, projectId, repositoryId, workspacePath] = process.argv.slice(1);
       const db = new DatabaseSync(filename);
       db.exec('BEGIN');
-      db.prepare('INSERT INTO threads (id, project_id, name, mode, harness_id) VALUES (?, ?, ?, ?, NULL)')
-        .run(threadId, projectId, 'Terminal work', 'worktree');
+      const now = new Date().toISOString();
+      db.prepare('INSERT INTO threads (id, project_id, name, mode, harness_id, last_activity_at, last_read_at) VALUES (?, ?, ?, ?, NULL, ?, ?)')
+        .run(threadId, projectId, 'Terminal work', 'worktree', now, now);
       db.prepare('INSERT INTO thread_workspaces (thread_id, project_id, repository_id, branch, workspace_path) VALUES (?, ?, ?, ?, ?)')
         .run(threadId, projectId, repositoryId, 'feature/terminal', workspacePath);
       db.exec('COMMIT');

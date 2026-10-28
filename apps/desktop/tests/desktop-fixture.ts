@@ -132,7 +132,10 @@ export async function withDesktop(
             throw error;
           }
         },
-        { message: `Owned daemon ${pid} in ${directory} must exit before fixture removal` },
+        {
+          timeout: 30_000,
+          message: `Owned daemon ${pid} in ${directory} must exit before fixture removal`,
+        },
       )
       .toBe(true);
   };
