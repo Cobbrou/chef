@@ -5,13 +5,30 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import { botTemplates } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
 
 const projectId = randomUUID();
+
+const developer = {
+  name: "Dev",
+  title: "Software Developer",
+  description: "Builds features and fixes bugs across the codebase.",
+  instructions:
+    "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
+  image: null,
+  harnessId: "claude",
+  agentAccountId: null,
+  model: null,
+  effort: null,
+  approvalMode: "ask",
+  skills: [],
+  mcpServers: [],
+  availability: { type: "everywhere" },
+} as const;
+
 const Names = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 
 function rewindToVersion7(filename: string) {
@@ -87,7 +104,7 @@ await runPromise(
 
         assert.ok(await database.createAgentAccount(profile));
         const bot = await database.createBot({
-          ...botTemplates[0]!,
+          ...developer,
           id: randomUUID(),
           agentAccountId: profile.id,
           createdAt: new Date().toISOString(),

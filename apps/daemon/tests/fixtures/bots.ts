@@ -4,7 +4,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { botTemplates } from "@chef/domain";
 import type { Response } from "@chef/protocol";
 import { Effect, Schedule } from "effect";
 
@@ -14,7 +13,39 @@ const environment = { ...process.env };
 
 delete environment.CHEF_DAEMON_MANAGED;
 
-const [developer, , , devops] = botTemplates;
+const developer = {
+  name: "Dev",
+  title: "Software Developer",
+  description: "Builds features and fixes bugs across the codebase.",
+  instructions:
+    "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
+  image: null,
+  harnessId: "claude",
+  agentAccountId: null,
+  model: null,
+  effort: null,
+  approvalMode: "ask",
+  skills: [],
+  mcpServers: [],
+  availability: { type: "everywhere" },
+} as const;
+
+const devops = {
+  name: "Ops",
+  title: "DevOps Engineer",
+  description: "Handles infrastructure, deployments and CI.",
+  instructions:
+    "You are a DevOps engineer. Keep infrastructure reproducible and observable, prefer reversible changes, confirm before anything destructive or outward-facing, and never expose secrets in logs or output.",
+  image: null,
+  harnessId: "claude",
+  agentAccountId: null,
+  model: null,
+  effort: null,
+  approvalMode: "ask",
+  skills: [],
+  mcpServers: [],
+  availability: { type: "outside-projects" },
+} as const;
 
 const snapshotOf = (response: Response) => {
   assert.ok(response.type === "snapshot", JSON.stringify(response));
@@ -49,12 +80,12 @@ await Effect.runPromise(
             const watcher = yield* daemon.unix();
 
             const empty = snapshotOf(yield* client.request({ type: "snapshot" }));
-            assert.deepEqual(empty.bots, [], "templates are not seeded");
+            assert.deepEqual(empty.bots, [], "no bots seeded");
             assert.equal(empty.defaultBotId, null);
 
             const created = yield* client.request({
               type: "create-bot",
-              ...developer!,
+              ...developer,
               name: "  Dev  ",
             });
 
@@ -84,14 +115,14 @@ await Effect.runPromise(
 
             yield* nthPush(watcher, 2);
 
-            const ops = yield* client.request({ type: "create-bot", ...devops! });
+            const ops = yield* client.request({ type: "create-bot", ...devops });
             assert.ok(ops.type === "bot");
             assert.equal(ops.bot.position, 1, "a new bot goes last");
             assert.deepEqual(ops.bot.availability, { type: "outside-projects" });
 
             const third = yield* client.request({
               type: "create-bot",
-              ...developer!,
+              ...developer,
               name: "Third",
               availability: { type: "selected-projects", projectIds: [randomUUID()] },
             });
