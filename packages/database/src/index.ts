@@ -47,7 +47,12 @@ export type ActivityEvents = {
   cumulativeUsage: ReadonlyArray<RunUsageEvent>;
 };
 
-export const GenerationUsageKind = Schema.Literals(["rephrase", "draft", "commit-message"]);
+export const GenerationUsageKind = Schema.Literals([
+  "rephrase",
+  "draft",
+  "commit-message",
+  "cook-assistant",
+]);
 
 export type GenerationUsageKind = typeof GenerationUsageKind.Type;
 

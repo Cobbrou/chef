@@ -22,6 +22,9 @@ import {
   AgentAccountUsage,
   Bot,
   BotId,
+  CookAssistantTurn,
+  CookTranscriptMessage,
+  cookTranscriptMessageLimit,
   EffortLevel,
   EngineCapabilities,
   ApprovalMode,
@@ -400,6 +403,16 @@ export const GenerateCommitMessageCommand = Schema.Struct({
 });
 
 export type GenerateCommitMessageCommand = typeof GenerateCommitMessageCommand.Type;
+
+export const CookAssistantTurnCommand = Schema.Struct({
+  type: Schema.Literal("cook-assistant-turn"),
+  requestId: UUID,
+  transcript: Schema.Array(CookTranscriptMessage).check(
+    Schema.isMaxLength(cookTranscriptMessageLimit),
+  ),
+});
+
+export type CookAssistantTurnCommand = typeof CookAssistantTurnCommand.Type;
 
 export const RephrasedMention = Schema.Struct({
   start: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -835,6 +848,8 @@ export const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("cancel-draft-improvement"), requestId: UUID }),
   GenerateCommitMessageCommand,
   Schema.Struct({ type: Schema.Literal("cancel-commit-message"), requestId: UUID }),
+  CookAssistantTurnCommand,
+  Schema.Struct({ type: Schema.Literal("cancel-cook-assistant-turn"), requestId: UUID }),
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("update-harness"), harness: HarnessId }),
   Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: UUID }),
@@ -900,6 +915,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "cancel-draft-improvement": "operate",
   "generate-commit-message": "operate",
   "cancel-commit-message": "operate",
+  "cook-assistant-turn": "operate",
+  "cancel-cook-assistant-turn": "operate",
   "workspace-git": "git",
   "create-pull-request": "git",
   "update-pull-request": "git",
@@ -1159,6 +1176,12 @@ export const Response = Schema.Union([
     message: Schema.String.check(Schema.isMaxLength(65_536)),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("commit-message-cancelled") }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("cook-assistant-replied"),
+    turn: CookAssistantTurn,
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("cook-assistant-turn-cancelled") }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("error"),

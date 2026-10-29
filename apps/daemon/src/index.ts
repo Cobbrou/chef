@@ -27,6 +27,7 @@ import { BotError, Bots, resolveDefaultBotId } from "./bots";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { CommitMessageWriter } from "./commit-message";
 import { ConversationError, ConversationManager } from "./conversations";
+import { CookAssistant } from "./cook-assistant";
 import { DeviceRegistry, RemoteAccessError } from "./devices";
 import { DraftAssistant } from "./draft-assistant";
 import { EngineOptionUnsupported } from "./engines/EngineOptions";
@@ -570,6 +571,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     const rephraser = new PromptRephraser(store, dataDir, accounts, conversations);
     const draftAssistant = new DraftAssistant(store, dataDir, accounts);
     const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
+    const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
     async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
@@ -666,6 +668,11 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     yield* Scope.addFinalizer(
       scope,
       Effect.sync(() => commitMessages.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => cookAssistant.close()),
     );
 
     yield* Scope.addFinalizer(
@@ -1190,6 +1197,20 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           if (command.type === "cancel-commit-message") {
             commitMessages.cancel(command.requestId);
             send({ id, type: "commit-message-cancelled" });
+
+            return;
+          }
+
+          if (command.type === "cook-assistant-turn") {
+            const turn = yield* attempt(() => cookAssistant.turn(command));
+            send({ id, type: "cook-assistant-replied", turn });
+
+            return;
+          }
+
+          if (command.type === "cancel-cook-assistant-turn") {
+            cookAssistant.cancel(command.requestId);
+            send({ id, type: "cook-assistant-turn-cancelled" });
 
             return;
           }

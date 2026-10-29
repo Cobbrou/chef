@@ -739,6 +739,7 @@ export const GenerationKind = Schema.Literals([
   "rephrase",
   "draft",
   "commit-message",
+  "cook-assistant",
 ]);
 
 export type GenerationKind = typeof GenerationKind.Type;
@@ -987,6 +988,31 @@ export const Bot = Schema.Struct({
 });
 
 export type Bot = typeof Bot.Type;
+
+export const CookSheet = Bot.mapFields(Struct.omit(["id", "position", "createdAt", "archivedAt"]));
+
+export type CookSheet = typeof CookSheet.Type;
+
+export const cookAssistantQuestionLimit = 8;
+
+export const cookTranscriptMessageLimit = 24;
+
+export const cookTranscriptTextLimit = 4000;
+
+export const CookTranscriptMessage = Schema.Struct({
+  role: Schema.Literals(["user", "assistant"]),
+  text: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(cookTranscriptTextLimit)),
+});
+
+export type CookTranscriptMessage = typeof CookTranscriptMessage.Type;
+
+export const CookAssistantTurn = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("question"), question: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("sheet"), sheet: CookSheet }),
+  Schema.Struct({ type: Schema.Literal("disabled"), message: Schema.String }),
+]);
+
+export type CookAssistantTurn = typeof CookAssistantTurn.Type;
 
 export const ConversationEvent = Schema.Union([
   Schema.Struct({
