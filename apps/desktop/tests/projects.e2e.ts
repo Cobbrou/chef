@@ -39,6 +39,19 @@ async function executablePath(binary: string): Promise<string> {
   throw new Error(`The desktop test requires a real ${binary} executable`);
 }
 
+const e2eTools = path.resolve(__dirname, "..", "..", "..", ".e2e", "tools", "bin");
+
+async function e2eToolPath(binary: "tea" | "fj"): Promise<string | null> {
+  const candidate = path.join(e2eTools, binary);
+  const pinned = await Effect.runPromise(
+    Effect.isSuccess(Effect.tryPromise(() => access(candidate, constants.X_OK))),
+  );
+
+  if (pinned) return candidate;
+
+  return executablePath(binary).catch(() => null);
+}
+
 test("legacy Project migrates its repository without changing name, identity or saved destination", async () => {
   await withDesktop(async (desktop) => {
     const name = `legacy-${"long-name-".repeat(14)}`;
@@ -488,7 +501,12 @@ test("Settings probes genuine available and missing tools without depending on u
     await mkdir(binaries);
     const git = await executablePath("git");
     await symlink(git, path.join(binaries, "git"));
-    const window = await desktop.launch({ PATH: binaries, CHEF_NODE_EXECUTABLE: process.execPath });
+    const window = await desktop.launch({
+      PATH: binaries,
+      CHEF_TOOLS_PATH_ONLY: "1",
+      CHEF_NODE_EXECUTABLE: process.execPath,
+    });
+
     await window.getByRole("link", { name: "Settings", exact: true }).click();
     await window.getByRole("link", { name: "Provider", exact: true }).click();
 
@@ -762,10 +780,17 @@ for (const cli of ["tea", "fj"] as const) {
   const otherTitle = cli === "tea" ? "Forgejo" : "Gitea / Codeberg";
 
   test(`${cli} isolates its provider, hosts and accounts across pagination, clone and daemon restart`, async () => {
+    const executable = await e2eToolPath(cli);
+    const tea = cli === "fj" ? await e2eToolPath("tea") : executable;
+    test.skip(executable === null, `${cli} not installed: run scripts/e2e-tools.sh`);
+    test.skip(tea === null, "tea not installed: run scripts/e2e-tools.sh");
+
+    if (executable === null || tea === null) return;
+
     await withDesktop(async (desktop) => {
       const binaries = path.join(desktop.directory, "bin");
       await mkdir(binaries);
-      await symlink(await executablePath(cli), path.join(binaries, cli));
+      await symlink(executable, path.join(binaries, cli));
       await symlink(await executablePath("git"), path.join(binaries, "git"));
       const environment: Record<string, string> = {
         PATH: binaries,
@@ -1065,15 +1090,11 @@ for (const cli of ["tea", "fj"] as const) {
                 const url = urls[index];
 
                 if (url === undefined) throw new Error("Fixture host has no API URL");
-                await runCli(
-                  await executablePath(cli),
-                  ["--host", url, "auth", "add-token", account.token],
-                  {
-                    cwd: desktop.directory,
-                    env: { ...process.env, ...environment },
-                    timeout: 10000,
-                  },
-                );
+                await runCli(executable, ["--host", url, "auth", "add-token", account.token], {
+                  cwd: desktop.directory,
+                  env: { ...process.env, ...environment },
+                  timeout: 10000,
+                });
               }
             }
 
@@ -1229,7 +1250,7 @@ for (const cli of ["tea", "fj"] as const) {
               .click();
 
             if (cli === "fj") {
-              await symlink(await executablePath("tea"), path.join(binaries, "tea"));
+              await symlink(tea, path.join(binaries, "tea"));
               const configDirectory = path.join(desktop.directory, "config", "tea");
               await mkdir(configDirectory, { recursive: true });
               await writeFile(
