@@ -13,6 +13,7 @@ import {
   GenerationRequests,
   type GenerationRequestsConfig,
 } from "../src/conversations/GenerationRequests";
+import { cookAssistantRequests } from "../src/cook-assistant";
 import { draftRequests } from "../src/draft-assistant";
 import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
 import {
@@ -91,7 +92,7 @@ function usageLedger() {
 }
 
 describe("one-shot generation helper", () => {
-  for (const kind of ["rephrase", "draft", "commit-message"] as const)
+  for (const kind of ["rephrase", "draft", "commit-message", "cook-assistant"] as const)
     test(`records ${kind} usage under its own kind`, async () => {
       const { recorded, database } = usageLedger();
       const generate = makeGenerate(database, fakeEngines(completing));
@@ -315,6 +316,17 @@ const callers: [string, GenerationRequestsConfig, Expected][] = [
       stopped: "Stopped.",
       timedOut: "The AI took too long. Try again or pick a faster model.",
       failed: "Couldn't write a commit message. Try again.",
+    },
+  ],
+  [
+    "cook-assistant",
+    cookAssistantRequests,
+    {
+      timeout: 120_000,
+      busy: "The cook assistant is already answering.",
+      stopped: "Stopped.",
+      timedOut: "The AI took too long. Try again or pick a faster model.",
+      failed: "The cook assistant couldn't answer. Try again.",
     },
   ],
 ];
