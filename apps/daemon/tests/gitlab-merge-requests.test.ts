@@ -195,6 +195,9 @@ test("a Thread branch on a self-hosted GitLab subgroup finds its open merge requ
       { name: "deploy", status: "manual" },
       { name: "e2e", status: "running" },
     ],
+    [`${host} POST graphql`]: {
+      data: { project: { mergeRequest: { diffStatsSummary: { additions: 12, deletions: 4 } } } },
+    },
   });
 
   const [result] = await threadPullRequests(thread(), [repository], signal);
@@ -219,8 +222,8 @@ test("a Thread branch on a self-hosted GitLab subgroup finds its open merge requ
         mergeable: "mergeable",
         mergeState: "clean",
         mergeMethods: [],
-        additions: 0,
-        deletions: 0,
+        additions: 12,
+        deletions: 4,
         changedFiles: 3,
         checks: [
           { name: "lint", state: "success", url: `https://${host}/jobs/1` },
@@ -237,9 +240,27 @@ test("a Thread branch on a self-hosted GitLab subgroup finds its open merge requ
     "projects/42/merge_requests?source_branch=feature%2Flogin&state=all&order_by=created_at&sort=desc&per_page=100",
     "projects/42/pipelines/9/jobs?per_page=100",
   ]);
+
+  expect(
+    (await invocations())
+      .find((args) => args.at(-1) === "graphql")
+      ?.filter((arg) => !arg.startsWith("query=")),
+  ).toEqual([
+    "api",
+    "--hostname",
+    host,
+    "--method",
+    "POST",
+    "--raw-field",
+    "--raw-field",
+    "path=group/sub/app",
+    "--raw-field",
+    "iid=87",
+    "graphql",
+  ]);
 });
 
-test("a merge request whose jobs can't load falls back to one pipeline check", async () => {
+test("a merge request whose jobs and line stats can't load falls back to one pipeline check and no line counts", async () => {
   await serve("ok", {
     [`${host} projects/group%2Fsub%2Fapp`]: gitlabProject,
     [`${host} projects/42/merge_requests`]: [{ iid: 87, state: "merged", source_project_id: 42 }],
@@ -252,6 +273,9 @@ test("a merge request whose jobs can't load falls back to one pipeline check", a
     status: "found",
     pullRequest: {
       state: "merged",
+      additions: 0,
+      deletions: 0,
+      changedFiles: 3,
       checks: [{ name: "pipeline", state: "pending", url: mergeRequest.head_pipeline.web_url }],
     },
   });
@@ -304,7 +328,7 @@ const branchRoutes = {
 
 const glabWrites = async () =>
   (await invocations())
-    .filter((args) => args.includes("POST") || args.includes("PUT"))
+    .filter((args) => (args.includes("POST") || args.includes("PUT")) && args.at(-1) !== "graphql")
     .map((args) => args.slice(args.indexOf("--method") + 1));
 
 test("creating a GitLab merge request pushes the branch and opens it on the project", async () => {

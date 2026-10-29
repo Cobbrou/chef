@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Command, Reply } from "@chef/protocol";
@@ -76,28 +76,15 @@ const glabRoutes: ReadonlyArray<readonly [string, unknown]> = [
   [`issues?scope=created_by_me&${listQuery}`, []],
   [
     "projects/group%2Fsub%2Fbilling",
-    { id: 42, path_with_namespace: "group/sub/billing", default_branch: "main" },
-  ],
-  ["projects/42/merge_requests?", [{ iid: 87, state: "opened", source_project_id: 42 }]],
-  [
-    "projects/42/merge_requests/87",
     {
-      iid: 87,
-      title: "Add glab MR client",
-      description: "Mirrors the GitHub lookup through **glab**.",
-      web_url: `https://${host}/group/sub/billing/-/merge_requests/87`,
-      state: "opened",
-      draft: false,
-      target_project_id: 42,
-      target_branch: "main",
-      source_branch: "feat/glab-mr",
-      sha: "abc123",
-      has_conflicts: false,
-      detailed_merge_status: "mergeable",
-      changes_count: "3",
-      head_pipeline: { id: 9, project_id: 42, status: "success", web_url: null },
+      id: 42,
+      path_with_namespace: "group/sub/billing",
+      default_branch: "main",
+      merge_method: "merge",
+      squash_option: "default_on",
     },
   ],
+  ["projects/42/repository/branches", [{ name: "main" }, { name: "release" }]],
   [
     "projects/42/pipelines/9/jobs",
     [
@@ -137,26 +124,86 @@ const ghSearch = {
   ),
 };
 
-const fakeGlab = `#!/usr/bin/env node
+const fakeGlab = (statePath: string) => `#!/usr/bin/env node
+const fs = require("node:fs");
 const args = process.argv.slice(2);
 const routes = ${JSON.stringify(glabRoutes)};
+const statePath = ${JSON.stringify(statePath)};
+const state = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, "utf8")) : { writes: [] };
+const save = () => fs.writeFileSync(statePath, JSON.stringify(state));
+const method = args.includes("--method") ? args[args.indexOf("--method") + 1] : "GET";
+const fields = Object.fromEntries(
+  args.flatMap((arg, index) => {
+    if (args[index - 1] !== "--raw-field") return [];
+    const at = arg.indexOf("=");
+    return [[arg.slice(0, at), arg.slice(at + 1)]];
+  }),
+);
+const node = () => ({
+  iid: 87,
+  title: state.request.title,
+  description: state.request.description,
+  web_url: "https://${host}/group/sub/billing/-/merge_requests/87",
+  state: state.request.merged ? "merged" : "opened",
+  draft: false,
+  target_project_id: 42,
+  target_branch: state.request.target,
+  source_branch: state.request.source,
+  sha: "abc123",
+  has_conflicts: false,
+  detailed_merge_status: "mergeable",
+  changes_count: "3",
+  head_pipeline: { id: 9, project_id: 42, status: "success", web_url: null },
+});
+function reply(body) {
+  if (args.includes("--paginate") || args.includes("ndjson")) {
+    const rows = Array.isArray(body) ? body : [body];
+    process.stdout.write(rows.map((row) => JSON.stringify(row)).join("\\n") + (rows.length ? "\\n" : ""));
+  } else {
+    process.stdout.write(JSON.stringify(body));
+  }
+}
 if (args[0] === "--version" || args[0] === "version") {
   console.log("glab 1.125.0 (fixture)");
 } else if (args[0] === "auth") {
   process.stderr.write("${host}\\n  ✓ Logged in to ${host} as ada (/fixture/config.yml)\\n");
 } else {
   const endpoint = args.at(-1);
-  const route = routes.find(([prefix]) => endpoint.startsWith(prefix));
-  if (!route) {
-    process.stderr.write("glab: 404 Not Found (HTTP 404)\\n");
-    process.exit(1);
+  if (method !== "GET" && endpoint !== "graphql") {
+    state.writes.push({ method, endpoint, fields });
+    save();
   }
-  const body = route[1];
-  if (args.includes("--paginate") || args.includes("ndjson")) {
-    const rows = Array.isArray(body) ? body : [body];
-    process.stdout.write(rows.map((row) => JSON.stringify(row)).join("\\n") + (rows.length ? "\\n" : ""));
+  if (endpoint === "graphql") {
+    reply({ data: { project: { mergeRequest: { diffStatsSummary: { additions: 42, deletions: 7 } } } } });
+  } else if (method === "POST" && endpoint === "projects/42/merge_requests") {
+    state.request = {
+      title: fields.title,
+      description: fields.description,
+      target: fields.target_branch,
+      source: fields.source_branch,
+      merged: false,
+    };
+    save();
+    reply(node());
+  } else if (method === "PUT" && endpoint === "projects/42/merge_requests/87/merge") {
+    state.request.merged = true;
+    save();
+    reply(node());
+  } else if (method === "PUT" && endpoint === "projects/42/merge_requests/87") {
+    state.request = { ...state.request, title: fields.title, description: fields.description, target: fields.target_branch };
+    save();
+    reply(node());
+  } else if (endpoint.startsWith("projects/42/merge_requests?")) {
+    reply(state.request ? [{ iid: 87, state: state.request.merged ? "merged" : "opened", source_project_id: 42 }] : []);
+  } else if (endpoint === "projects/42/merge_requests/87" && state.request) {
+    reply(node());
   } else {
-    process.stdout.write(JSON.stringify(body));
+    const route = routes.find(([prefix]) => endpoint.startsWith(prefix));
+    if (!route) {
+      process.stderr.write("glab: 404 Not Found (HTTP 404)\\n");
+      process.exit(1);
+    }
+    reply(route[1]);
   }
 }
 `;
@@ -170,7 +217,7 @@ else if (args[0] === "api") process.stdout.write(${JSON.stringify(JSON.stringify
 else process.exit(1);
 `;
 
-test("GitLab merge requests show beside GitHub pull requests with their own badge, number and wording, and Settings switches only govern the repository picker", async () => {
+test("GitLab merge requests show beside GitHub pull requests with their own badge, number and wording, a Thread creates, edits and merges its merge request through glab, and Settings switches only govern the repository picker", async () => {
   await runEffect(
     Effect.tryPromise({
       try: () =>
@@ -178,8 +225,10 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           const forgeBin = path.join(desktop.directory, "forge-bin");
           await mkdir(forgeBin, { recursive: true });
 
+          const glabState = path.join(desktop.directory, "glab-state.json");
+
           for (const [name, script] of [
-            ["glab", fakeGlab],
+            ["glab", fakeGlab(glabState)],
             ["gh", fakeGh],
           ] as const) {
             await writeFile(path.join(forgeBin, name), script);
@@ -191,6 +240,15 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           const web = path.join(desktop.directory, "web");
           await repository(engine, "git@github.com:ada/engine.git");
           await repository(billing, `git@${host}:group/sub/billing.git`);
+          const published = path.join(desktop.directory, "billing-published.git");
+          execFileSync("git", ["init", "--bare", "--initial-branch=main", published]);
+          git(
+            billing,
+            "config",
+            `url.${published}.pushInsteadOf`,
+            `git@${host}:group/sub/billing.git`,
+          );
+
           await repository(web, "https://git.example.test/ada/web.git");
           const fixture = await installClaudeFixture(desktop.directory);
           const window = await desktop.launch({
@@ -287,7 +345,11 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           });
 
           if (started.type !== "conversation-started") throw new Error("Expected a conversation");
-          let workspaces: ReadonlyArray<{ workspacePath: string }> = [];
+          let workspaces: ReadonlyArray<{
+            repositoryId: string;
+            workspacePath: string;
+            branch: string | null;
+          }> = [];
 
           await expect
             .poll(async () => {
@@ -311,11 +373,15 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
             location.hash = `/threads/${id}`;
           }, started.threadId);
 
+          const billingId = project.repositories.find((item) => item.name === "billing")?.id;
+          const branch = workspaces.find((item) => item.repositoryId === billingId)?.branch;
+
+          if (!branch) throw new Error("Expected the billing Thread branch");
           const section = window.getByRole("region", { name: "Merge requests", exact: true });
 
           await expect(
-            section.getByRole("link", { name: "!87 Add glab MR client", exact: true }),
-          ).toHaveAttribute("href", `https://${host}/group/sub/billing/-/merge_requests/87`);
+            section.getByText("No merge request on GitLab yet.", { exact: true }),
+          ).toBeVisible();
 
           await expect(
             section.getByText(
@@ -326,22 +392,132 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
 
           await desktop.screenshot(test.info().outputPath("gitlab-thread-unknown-remote.png"));
 
+          await section.getByRole("button", { name: "Create merge request", exact: true }).click();
+          const form = section.getByRole("form", { name: "Create merge request", exact: true });
+
+          await expect(
+            form.getByText(
+              `Creating publishes this branch's current commits to group/sub/billing:${branch} with your Git credentials, then opens a merge request into group/sub/billing:main with glab.`,
+              { exact: true },
+            ),
+          ).toBeVisible();
+
+          await form.getByLabel("Title", { exact: true }).fill("Add glab MR client");
+          await form
+            .getByLabel("Description", { exact: true })
+            .fill("Mirrors the GitHub lookup through **glab**.");
+
+          await desktop.screenshot(test.info().outputPath("gitlab-create-mr.png"));
+          await form.getByRole("button", { name: "Create merge request", exact: true }).click();
+
+          await expect(
+            section.getByRole("link", { name: "!87 Add glab MR client", exact: true }),
+          ).toHaveAttribute("href", `https://${host}/group/sub/billing/-/merge_requests/87`);
+
+          expect(git(published, "rev-parse", `refs/heads/${branch}`)).toBe(
+            git(billing, "rev-parse", "main"),
+          );
+
           await section.getByRole("button", { name: "Details for !87", exact: true }).click();
           const pane = window.getByRole("region", { name: "Merge request details", exact: true });
           const article = pane.getByRole("article", { name: "Merge request !87", exact: true });
 
+          await expect(article.getByText("MR", { exact: true })).toBeVisible();
+          await expect(article.getByText("!87", { exact: true })).toBeVisible();
           await expect(article.getByRole("link", { name: "Open on GitLab" })).toBeVisible();
+          await expect(article.getByText("+42", { exact: true })).toBeVisible();
+          await expect(article.getByText("−7", { exact: true })).toBeVisible();
+          await expect(article.getByText("3 files changed", { exact: true })).toBeVisible();
           await expect(
             pane.getByRole("list", { name: "Checks for !87", exact: true }).getByRole("listitem"),
           ).toHaveText([/^lint\s*Passed$/, /^test\s*Passed$/]);
 
-          await expect(article.getByRole("button", { name: "Edit" })).toHaveCount(0);
-          await expect(article.getByRole("button", { name: /^Merge/ })).toHaveCount(0);
           await expect(
             window.getByRole("tab", { name: "Merge request", exact: true }),
           ).toBeVisible();
 
           await desktop.screenshot(test.info().outputPath("gitlab-mr-detail.png"));
+
+          await article.getByRole("button", { name: "Edit", exact: true }).click();
+          const dialog = window.getByRole("dialog", {
+            name: "Edit merge request !87",
+            exact: true,
+          });
+
+          const base = dialog.getByRole("combobox", { name: "Base branch", exact: true });
+
+          await expect(
+            dialog.getByText("Changes are saved to GitLab with your glab sign-in.", {
+              exact: true,
+            }),
+          ).toBeVisible();
+
+          await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue(
+            "Add glab MR client",
+          );
+
+          await expect(base).toBeEnabled();
+
+          await dialog.getByLabel("Title", { exact: true }).fill("Ship the glab MR client");
+          await base.fill("rel");
+          await dialog.page().getByRole("option", { name: "release", exact: true }).click();
+          await desktop.screenshot(test.info().outputPath("gitlab-edit-mr.png"));
+          await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+
+          await expect(dialog).toHaveCount(0);
+          await expect(
+            article.getByRole("heading", { name: "Ship the glab MR client", exact: true }),
+          ).toBeVisible();
+
+          await expect(
+            article.getByText("group/sub/billing:release", { exact: true }),
+          ).toBeVisible();
+
+          await desktop.screenshot(test.info().outputPath("gitlab-merge-mr.png"));
+          await article.getByRole("button", { name: "Merge MR", exact: true }).click();
+          const confirm = window.getByRole("alertdialog", {
+            name: "Merge !87 into release?",
+            exact: true,
+          });
+
+          await expect(confirm.getByRole("radio", { name: "Squash and merge" })).toBeChecked();
+
+          await confirm.getByRole("button", { name: "Squash and merge", exact: true }).click();
+
+          await expect(confirm).toHaveCount(0);
+          await expect(article.getByText("Merged", { exact: true })).toBeVisible();
+          await expect(article.getByRole("button", { name: "Merge MR", exact: true })).toHaveCount(
+            0,
+          );
+
+          const { writes } = JSON.parse(await readFile(glabState, "utf8"));
+
+          expect(writes).toEqual([
+            {
+              method: "POST",
+              endpoint: "projects/42/merge_requests",
+              fields: {
+                source_branch: branch,
+                target_branch: "main",
+                title: "Add glab MR client",
+                description: "Mirrors the GitHub lookup through **glab**.",
+              },
+            },
+            {
+              method: "PUT",
+              endpoint: "projects/42/merge_requests/87",
+              fields: {
+                title: "Ship the glab MR client",
+                description: "Mirrors the GitHub lookup through **glab**.",
+                target_branch: "release",
+              },
+            },
+            {
+              method: "PUT",
+              endpoint: "projects/42/merge_requests/87/merge",
+              fields: { sha: "abc123", squash: "true" },
+            },
+          ]);
 
           await window.evaluate(() => {
             location.hash = "/settings/forges";

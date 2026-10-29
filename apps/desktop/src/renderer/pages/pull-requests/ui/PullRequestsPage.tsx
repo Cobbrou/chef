@@ -39,7 +39,7 @@ import { groupItems, itemKey, matches, type ItemGroup, type ItemKind } from "../
 import { useForgeItems } from "../model/use-forge-items";
 import {
   ChecksIcon,
-  ForgeBadge,
+  ItemForgeBadge,
   itemReference,
   ItemStateIcon,
   LabelDot,
@@ -125,7 +125,7 @@ function ItemRow({
             </span>
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <ForgeBadge item={item} />
+            <ItemForgeBadge item={item} />
             <span className="truncate tabular-nums">{itemReference(item)}</span>
             {item.author && !item.relations.includes("authored") && (
               <>
