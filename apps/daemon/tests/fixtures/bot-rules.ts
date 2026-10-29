@@ -3,7 +3,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { botTemplates } from "@chef/domain";
 import type { Response } from "@chef/protocol";
 import { Effect } from "effect";
 
@@ -13,7 +12,22 @@ const environment = { ...process.env };
 
 delete environment.CHEF_DAEMON_MANAGED;
 
-const [developer] = botTemplates;
+const developer = {
+  name: "Dev",
+  title: "Software Developer",
+  description: "Builds features and fixes bugs across the codebase.",
+  instructions:
+    "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
+  image: null,
+  harnessId: "claude",
+  agentAccountId: null,
+  model: null,
+  effort: null,
+  approvalMode: "ask",
+  skills: [],
+  mcpServers: [],
+  availability: { type: "everywhere" },
+} as const;
 
 const snapshotOf = (response: Response) => {
   assert.ok(response.type === "snapshot", JSON.stringify(response));
@@ -35,13 +49,9 @@ await Effect.runPromise(
         const ids = yield* withDaemon(dataDir, environment, (daemon) =>
           Effect.gen(function* () {
             const client = yield* daemon.unix();
-            const a = botOf(
-              yield* client.request({ type: "create-bot", ...developer!, name: "A" }),
-            );
+            const a = botOf(yield* client.request({ type: "create-bot", ...developer, name: "A" }));
 
-            const b = botOf(
-              yield* client.request({ type: "create-bot", ...developer!, name: "B" }),
-            );
+            const b = botOf(yield* client.request({ type: "create-bot", ...developer, name: "B" }));
 
             yield* client.request({ type: "reorder-bots", botIds: [b.id, a.id] });
             const chosen = snapshotOf(
@@ -59,7 +69,7 @@ await Effect.runPromise(
             for (const title of ["", "   "]) {
               const refused = yield* client.request({
                 type: "create-bot",
-                ...developer!,
+                ...developer,
                 name: "Untitled",
                 title,
               });
@@ -79,7 +89,7 @@ await Effect.runPromise(
             const titled = botOf(
               yield* client.request({
                 type: "create-bot",
-                ...developer!,
+                ...developer,
                 name: "Titled",
                 title: "  Staff  ",
               }),
@@ -118,13 +128,13 @@ await Effect.runPromise(
             };
 
             refusedName(
-              yield* client.request({ type: "create-bot", ...developer!, name: " b " }),
+              yield* client.request({ type: "create-bot", ...developer, name: " b " }),
               "an active name is taken whatever its case",
             );
 
             yield* client.request({ type: "archive-bot", botId: ids.b, archived: true });
             const reused = botOf(
-              yield* client.request({ type: "create-bot", ...developer!, name: "B" }),
+              yield* client.request({ type: "create-bot", ...developer, name: "B" }),
             );
 
             assert.equal(reused.name, "B", "archiving frees a name");
