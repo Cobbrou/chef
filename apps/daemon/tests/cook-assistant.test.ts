@@ -68,7 +68,13 @@ function setup(
     accounts = [account("claude")],
     bots = [],
     timeout = cookAssistantRequests.timeout,
-  }: { accounts?: AgentAccount[]; bots?: Bot[]; timeout?: number } = {},
+    projects = [{ id: projectId, name: "Chef", archivedAt: null }],
+  }: {
+    accounts?: AgentAccount[];
+    bots?: Bot[];
+    timeout?: number;
+    projects?: { id: string; name: string; archivedAt: string | null }[];
+  } = {},
 ) {
   const prompts: GenerateInput[] = [];
   const resolved: string[] = [];
@@ -96,7 +102,7 @@ function setup(
       agentAccounts: accounts,
       bots,
       defaultBotId: bots[0]?.id ?? null,
-      projects: [{ id: projectId, name: "Chef", archivedAt: null }],
+      projects,
     }),
     recordGenerationUsage: async (kind: GenerationUsageKind, usage: RunUsage) => {
       recorded.push([kind, usage]);
@@ -198,6 +204,25 @@ describe("cook assistant turns", () => {
         mcpServers: [],
         availability: { type: "selected-projects", projectIds: [projectId] },
       },
+    });
+  });
+
+  test("offers no empty enum when there are no projects", async () => {
+    const { assistant, prompts } = setup(
+      answering({
+        type: "sheet",
+        question: null,
+        sheet: { ...proposedSheet, availability: { type: "everywhere", projectIds: [] } },
+      }),
+      { projects: [] },
+    );
+
+    const result = await assistant.turn(turn(opening));
+
+    expect(JSON.stringify(prompts[0]?.schema)).not.toContain('"enum":[]');
+    expect(result).toMatchObject({
+      type: "sheet",
+      sheet: { availability: { type: "everywhere" } },
     });
   });
 

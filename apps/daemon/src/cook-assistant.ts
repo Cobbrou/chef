@@ -102,6 +102,11 @@ const Reply = Schema.Struct({
   sheet: Schema.NullOr(ProposedSheet),
 });
 
+const projectIdsSchema = (projectIds: ReadonlyArray<string>): Schema.Json =>
+  projectIds.length
+    ? { type: "array", items: { type: "string", enum: [...projectIds] } }
+    : { type: "array", maxItems: 0, items: { type: "string" } };
+
 const sheetSchema = (harnessIds: ReadonlyArray<string>, projectIds: ReadonlyArray<string>) => ({
   type: "object",
   additionalProperties: false,
@@ -132,7 +137,7 @@ const sheetSchema = (harnessIds: ReadonlyArray<string>, projectIds: ReadonlyArra
             ? ["everywhere", "outside-projects", "selected-projects"]
             : ["everywhere", "outside-projects"],
         },
-        projectIds: { type: "array", items: { type: "string", enum: [...projectIds] } },
+        projectIds: projectIdsSchema(projectIds),
       },
     },
   },
