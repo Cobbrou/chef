@@ -205,12 +205,8 @@ export function WorkspaceStatusMessage({
 
 export function creatableBranches({
   result,
-  provider,
-}: Pick<WorkspacePullRequest, "result" | "provider">):
-  | { head: GitHubBranch; base: GitHubBranch }
-  | undefined {
-  return provider !== "gitlab" &&
-    result.status === "none" &&
+}: Pick<WorkspacePullRequest, "result">): { head: GitHubBranch; base: GitHubBranch } | undefined {
+  return result.status === "none" &&
     result.base !== null &&
     (result.base.repository !== result.head.repository || result.base.branch !== result.head.branch)
     ? { head: result.head, base: result.base }

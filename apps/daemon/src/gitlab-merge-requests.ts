@@ -145,6 +145,24 @@ const MergeRequest = Schema.Struct({
   head_pipeline: Schema.optional(Schema.NullOr(Pipeline)),
 });
 
+const DiffStats = Schema.Struct({
+  data: Schema.Struct({
+    project: Schema.NullOr(
+      Schema.Struct({
+        mergeRequest: Schema.NullOr(
+          Schema.Struct({
+            diffStatsSummary: Schema.NullOr(
+              Schema.Struct({ additions: Schema.Int, deletions: Schema.Int }),
+            ),
+          }),
+        ),
+      }),
+    ),
+  }),
+});
+
+type LineStats = { additions: number; deletions: number };
+
 const Job = Schema.Struct({
   name: Schema.String,
   status: Schema.String,
@@ -188,6 +206,7 @@ function mergeRequestMetadata(
   node: typeof MergeRequest.Type,
   target: typeof Project.Type,
   checks: ReadonlyArray<PullRequestCheck>,
+  { additions, deletions }: LineStats,
 ): Option.Option<PullRequest> {
   const url = httpsUrl(node.web_url);
   const status = node.detailed_merge_status ?? "";
@@ -217,8 +236,8 @@ function mergeRequestMetadata(
       : (mergeStates[status] ??
         (pendingMergeStatuses.has(status) || !status ? "unknown" : "blocked")),
     mergeMethods: mergeMethods(target),
-    additions: 0,
-    deletions: 0,
+    additions,
+    deletions,
     changedFiles: Number.parseInt(node.changes_count ?? "", 10) || 0,
     checks,
   }));
@@ -253,6 +272,26 @@ function pipelineChecks(
           })),
     ),
     Effect.orElseSucceed(() => [fallback]),
+  );
+}
+
+const diffStatsQuery = `query($path: ID!, $iid: String!) {
+  project(fullPath: $path) { mergeRequest(iid: $iid) { diffStatsSummary { additions deletions } } }
+}`;
+
+function lineStats(
+  hostname: string,
+  target: typeof Project.Type,
+  node: typeof MergeRequest.Type,
+): Effect.Effect<LineStats> {
+  return glabJson(DiffStats, hostname, "graphql", {
+    method: "POST",
+    fields: { query: diffStatsQuery, path: target.path_with_namespace, iid: String(node.iid) },
+  }).pipe(
+    Effect.map(
+      ({ data }) => data.project?.mergeRequest?.diffStatsSummary ?? { additions: 0, deletions: 0 },
+    ),
+    Effect.orElseSucceed(() => ({ additions: 0, deletions: 0 })),
   );
 }
 
@@ -300,9 +339,11 @@ function pullRequestFrom(
   node: typeof MergeRequest.Type,
   target: typeof Project.Type,
 ) {
-  return pipelineChecks(hostname, node).pipe(
-    Effect.flatMap((checks) =>
-      Option.match(mergeRequestMetadata(node, target, checks), {
+  return Effect.all([pipelineChecks(hostname, node), lineStats(hostname, target, node)], {
+    concurrency: "unbounded",
+  }).pipe(
+    Effect.flatMap(([checks, stats]) =>
+      Option.match(mergeRequestMetadata(node, target, checks, stats), {
         onNone: () =>
           Effect.fail(
             new RepositoryError(

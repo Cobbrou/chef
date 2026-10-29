@@ -26,10 +26,13 @@ import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { RepositoryIcon } from "../../../entities/repository";
 import { useAccountModels } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
+import { usePullRequestStore } from "../../../shared/model";
 import { useConversation } from "../model/use-conversation";
 import { useThreadPrompt } from "../model/use-thread-prompt";
+import { threadForge } from "../model/use-thread-pull-requests";
 import { statusLabels, ThreadConversation } from "./ThreadConversation";
 import { ThreadPullRequests } from "./ThreadPullRequests";
 import { ThreadUsage } from "./ThreadUsage";
@@ -292,6 +295,8 @@ function ConversationWorkspace({
 
 function WorkspaceSummary({ thread, project }: { thread: Thread; project: Project }) {
   const { connectionLost } = useDesktopState();
+  const pullRequests = usePullRequestStore((store) => store.threads[thread.id]?.pullRequests);
+  const forge = threadForge(thread, project.repositories, pullRequests);
   const [refresh, setRefresh] = useState(0);
   const [inspection, setInspection] = useState<{
     pending: boolean;
@@ -350,6 +355,9 @@ function WorkspaceSummary({ thread, project }: { thread: Thread; project: Projec
         aria-label={`Thread workspaces: ${summary}${showError ? ", refresh failed" : ""}`}
         className="flex min-w-0 items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
+        {(forge === "github" || forge === "gitlab") && (
+          <RepositoryIcon repository={{ provider: forge, avatarUrl: null }} />
+        )}
         <IconBranch aria-hidden="true" className="size-3 shrink-0" />
         <span className="truncate">{summary}</span>
         {showError && <span className="shrink-0 text-destructive">· Refresh failed</span>}

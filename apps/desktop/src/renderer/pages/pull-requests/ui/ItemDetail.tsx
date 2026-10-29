@@ -15,7 +15,7 @@ import { issuePrompt } from "../model/items";
 import {
   checksLabel,
   ChecksIcon,
-  ForgeBadge,
+  ItemForgeBadge,
   itemReference,
   ItemStateIcon,
   LabelDot,
@@ -55,7 +55,7 @@ export function ItemDetail({
         </Button>
         <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground max-lg:hidden">
           <ItemStateIcon item={item} className="size-3.5" />
-          <ForgeBadge item={item} />
+          <ItemForgeBadge item={item} />
           <span className="truncate tabular-nums">{reference}</span>
         </p>
         <Button variant="ghost" size="icon-sm" aria-label="Close details" onClick={onClose}>

@@ -20,6 +20,7 @@ import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useState, type ReactNode } from "react";
 
+import { ForgeBadge } from "../../../entities/repository";
 import { changeRequestReference, forgeCopy, type ForgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
@@ -142,20 +143,20 @@ function PullRequestDetails({
   const target = { threadId: thread.id, repositoryId: repository.id, pullRequest, provider };
   const copy = forgeCopy(provider);
   const reference = changeRequestReference(provider, pullRequest.number);
-  const managed = provider !== "gitlab";
 
   return (
     <article aria-label={`${copy.Request} ${reference}`} className="min-w-0 space-y-6">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
+          <ForgeBadge provider={provider} />
+          <span className="text-sm tabular-nums text-muted-foreground">{reference}</span>
           <Badge variant={pullRequest.state === "closed" ? "outline" : "secondary"}>
             <PullRequestStateIcon pullRequest={pullRequest} />
             {stateLabels[pullRequest.state]}
           </Badge>
-          <span className="text-sm tabular-nums text-muted-foreground">{reference}</span>
           <div className="ml-auto flex items-center gap-1">
             {refresh}
-            {open && managed && <EditPullRequestDialog {...target} />}
+            {open && <EditPullRequestDialog {...target} />}
             <Button
               variant="ghost"
               size="sm"
@@ -185,15 +186,11 @@ function PullRequestDetails({
                 : pullRequest.baseBranch}
             </span>
           </span>
-          {managed && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
-                <span className="text-diff-added-foreground">{`+${pullRequest.additions}`}</span>{" "}
-                <span className="text-diff-removed-foreground">{`−${pullRequest.deletions}`}</span>
-              </span>
-            </>
-          )}
+          <span aria-hidden="true">·</span>
+          <span className="tabular-nums">
+            <span className="text-diff-added-foreground">{`+${pullRequest.additions}`}</span>{" "}
+            <span className="text-diff-removed-foreground">{`−${pullRequest.deletions}`}</span>
+          </span>
           <span className="tabular-nums">
             {`${pullRequest.changedFiles} ${pullRequest.changedFiles === 1 ? "file" : "files"} changed`}
           </span>
@@ -208,7 +205,7 @@ function PullRequestDetails({
             prompt={prompt}
             onPromptSent={onPromptSent}
           />
-          {managed && <MergePullRequest {...target} onMerged={() => setMerged(true)} />}
+          <MergePullRequest {...target} onMerged={() => setMerged(true)} />
         </section>
       )}
       <section aria-label="Checks" className="space-y-2">
