@@ -83,6 +83,12 @@ const kinds: Record<
     swatch: "bg-chart-1",
     describe: (count) => `${plural(count, "message")} written`,
   },
+  "cook-assistant": {
+    label: "Cook assistant",
+    icon: IconAgents,
+    swatch: "bg-chart-5",
+    describe: (count) => `${plural(count, "answer")} toward a new cook`,
+  },
 };
 
 function plural(count: number, word: string, many = `${word}s`) {

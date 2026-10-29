@@ -11,6 +11,7 @@ const standaloneKinds = {
   rephrase: "rephrase",
   draft: "draft",
   "commit-message": "commit-message",
+  "cook-assistant": "cook-assistant",
 } as const satisfies Record<GenerationUsageKind, GenerationKind>;
 
 const tokenFields = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
