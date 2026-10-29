@@ -34,7 +34,13 @@ import { EngineRegistry } from "./engines/EngineRegistry";
 import { helloReply } from "./environment";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { forgeItems } from "./forge-items";
-import { assertSafeAdvertisedUrl, normalizeHttpUrl, pairingNetwork, TcpListener } from "./listener";
+import {
+  type ListenerOptions,
+  assertSafeAdvertisedUrl,
+  normalizeHttpUrl,
+  pairingNetwork,
+  TcpListener,
+} from "./listener";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import {
@@ -373,6 +379,16 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       });
     };
 
+    let listenerOptions: ListenerOptions = { staticToken: remoteAuth.staticToken !== null };
+
+    if (process.env.CHEF_DAEMON_LOOPBACK_ONLY === "1")
+      listenerOptions = {
+        ...listenerOptions,
+        interfaces: () => ({
+          lo: [{ address: "127.0.0.1", family: "IPv4" as const }],
+        }),
+      };
+
     const listener = new TcpListener(
       store,
       {
@@ -390,7 +406,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         changed: () => listenerChanged(),
         reportError: (cause) => reportError("daemon_tcp_failed", cause),
       },
-      { staticToken: remoteAuth.staticToken !== null },
+      listenerOptions,
     );
 
     const overlayDomains = (process.env.CHEF_DAEMON_OVERLAY_DOMAINS ?? "")

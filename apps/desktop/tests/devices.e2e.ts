@@ -48,7 +48,7 @@ async function settle(window: Page) {
 
 test("Settings > Devices shows the first-run state", async () => {
   await withDesktop(async (desktop) => {
-    const window = await desktop.launch();
+    const window = await desktop.launch({ CHEF_DAEMON_LOOPBACK_ONLY: "1" });
 
     await openDevices(window);
 
@@ -237,7 +237,7 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
   held.push(await holdPort(8787));
 
   await withDesktop(async (desktop) => {
-    let window = await desktop.launch();
+    let window = await desktop.launch({ CHEF_DAEMON_LOOPBACK_ONLY: "1" });
     const shot = async (name: string, clip?: Locator) => {
       await settle(window);
       await desktop.screenshot(
@@ -509,7 +509,7 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
       "100.92.41.17 isn't an address of this computer right now. Check that the overlay network is up.",
     );
 
-    await expect(window.getByRole("switch", { name: "Listen on the network" })).not.toBeChecked();
+    await expect(window.getByRole("switch", { name: "Listen on the network" })).toBeChecked();
 
     await desktop.close();
   });

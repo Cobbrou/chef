@@ -151,7 +151,13 @@ if (args[0] === "--version" || args[0] === "version") {
     process.stderr.write("glab: 404 Not Found (HTTP 404)\\n");
     process.exit(1);
   }
-  process.stdout.write(JSON.stringify(route[1]));
+  const body = route[1];
+  if (args.includes("--paginate") || args.includes("ndjson")) {
+    const rows = Array.isArray(body) ? body : [body];
+    process.stdout.write(rows.map((row) => JSON.stringify(row)).join("\\n") + (rows.length ? "\\n" : ""));
+  } else {
+    process.stdout.write(JSON.stringify(body));
+  }
 }
 `;
 

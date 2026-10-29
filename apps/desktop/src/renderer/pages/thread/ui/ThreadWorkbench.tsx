@@ -99,7 +99,7 @@ export function ThreadWorkbench({
   children: (workbench: { showPullRequests(): void }) => ReactNode;
   prompt?: ThreadPrompt;
   costDetails?: ReactNode;
-  runStatus?: (showChat: (targetId: string) => void) => ReactNode;
+  runStatus?: (showChat: (targetId: string) => void, composerVisible: boolean) => ReactNode;
   workspaceSummary?: ReactNode;
   workspaceReason?: string;
   changesRevision?: string;
@@ -119,7 +119,14 @@ export function ThreadWorkbench({
   const parking = useRef<HTMLDivElement>(null);
   const contentHosts = useRef(new Map<string, HTMLDivElement>());
   const addButton = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<string | undefined>(undefined);
   const visible = visiblePaneIds(layout);
+  const composerVisible = layout.groups.some(
+    (group) =>
+      visible.has(group.id) &&
+      layout.panes.some((pane) => pane.kind === "chat" && pane.id === group.activeTabId),
+  );
+
   const terminals = sessions.filter(
     (session): session is TerminalSession => session.kind === "terminal",
   );
@@ -164,12 +171,13 @@ export function ThreadWorkbench({
   }
 
   function focusPane(id: string) {
-    requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (pendingFocus.current) return;
       hosts.current
         .get(id)
         ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], button:not(:disabled)')
-        ?.focus(),
-    );
+        ?.focus();
+    });
   }
 
   function reveal(
@@ -264,16 +272,28 @@ export function ThreadWorkbench({
     showTab(groupId, { id: crypto.randomUUID(), kind, repositoryId, sessionId: null });
   }
 
+  function releasePendingFocusNextFrame(targetId: string) {
+    requestAnimationFrame(() => {
+      if (pendingFocus.current === targetId) pendingFocus.current = undefined;
+    });
+  }
+
   function showSingleton(kind: "chat" | "pull-request", targetId?: string) {
+    if (targetId) pendingFocus.current = targetId;
+
     const current = latest.current;
     const currentVisible = visiblePaneIds(current);
     const tab = current.panes.findLast((item) => item.kind === kind);
     const owner = tab && current.groups.find((group) => group.tabIds.includes(tab.id));
 
     if (owner && tab) {
-      if (!currentVisible.has(owner.id)) reveal(owner.id);
+      if (!currentVisible.has(owner.id)) {
+        update(placePane(latest.current, owner.id, null, "right"));
+      }
+
       selectTab(owner.id, tab.id);
-      focusPane(owner.id);
+
+      if (!targetId) focusPane(owner.id);
     } else {
       let group = current.groups.find((item) => currentVisible.has(item.id));
 
@@ -285,17 +305,34 @@ export function ThreadWorkbench({
       if (!group) return;
       if (tab) showTab(group.id, tab);
       else addTab(group.id, kind);
+
+      if (!targetId) focusPane(group.id);
     }
+  }
+
+  useLayoutEffect(() => {
+    const targetId = pendingFocus.current;
 
     if (!targetId) return;
-    requestAnimationFrame(() => {
+
+    let attempts = 0;
+    const tryFocus = () => {
       const node = document.getElementById(targetId);
 
-      if (!node || node.closest("[hidden], [inert]")) return;
-      node.scrollIntoView({ block: "start", behavior: "instant" });
-      node.focus({ preventScroll: true });
-    });
-  }
+      if (node && !node.closest("[hidden], [inert]")) {
+        node.scrollIntoView({ block: "start", behavior: "instant" });
+        node.focus({ preventScroll: true });
+        releasePendingFocusNextFrame(targetId);
+
+        return;
+      }
+
+      if (++attempts < 24) requestAnimationFrame(tryFocus);
+      else if (pendingFocus.current === targetId) pendingFocus.current = undefined;
+    };
+
+    tryFocus();
+  }, [layout]);
 
   function closeTab(groupId: string, tabId: string) {
     const current = latest.current;
@@ -439,11 +476,11 @@ export function ThreadWorkbench({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2">
         <div className="min-w-48 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-h-7 min-w-0 items-center gap-2">
             <h1 className="min-w-0 truncate text-sm font-semibold" title={thread.name}>
               {thread.name}
             </h1>
-            {runStatus?.((targetId) => showSingleton("chat", targetId))}
+            {runStatus?.((targetId) => showSingleton("chat", targetId), composerVisible)}
           </div>
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Link

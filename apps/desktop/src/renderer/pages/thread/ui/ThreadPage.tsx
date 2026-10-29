@@ -1,3 +1,4 @@
+import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop";
 import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import { isThreadUnread, type Project, type Session, type Thread } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
@@ -19,7 +20,9 @@ import {
   PopoverTrigger,
 } from "@chef/ui/components/popover";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
+import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -127,8 +130,64 @@ function ConversationWorkspace({
   const catalog = useAccountModels(thread.agentAccountId);
   const prompt = useThreadPrompt(thread, conversation);
   const { connectionLost } = useDesktopState();
-
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState<string>();
+  const cancelling = useRef(false);
+  const mounted = useRef(true);
+  const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
   const approval = conversation.approvals[0];
+  const stopReason = connectionLost
+    ? "Reconnect before stopping the agent."
+    : conversation.loading
+      ? "Restore conversation history before stopping the agent."
+      : conversation.error
+        ? "Restore the connection and conversation history before stopping the agent."
+        : stopping
+          ? "Waiting for the agent to stop."
+          : undefined;
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  async function stop() {
+    if (
+      !active ||
+      connectionLost ||
+      conversation.loading ||
+      conversation.error ||
+      cancelling.current
+    )
+      return;
+
+    cancelling.current = true;
+    setStopping(true);
+    setStopError(undefined);
+
+    await Effect.runPromise(
+      Effect.tryPromise({
+        try: () => desktop.cancelRun(thread.id),
+        catch: (failure) => failure,
+      }).pipe(
+        Effect.catch((failure) =>
+          Effect.sync(() => {
+            if (mounted.current) setStopError(userMessage(failure));
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            cancelling.current = false;
+
+            if (mounted.current) setStopping(false);
+          }),
+        ),
+      ),
+    );
+  }
 
   return (
     <ThreadWorkbench
@@ -153,7 +212,7 @@ function ConversationWorkspace({
         />
       }
       workspaceSummary={<WorkspaceSummary thread={thread} project={project} />}
-      runStatus={(showChat) => (
+      runStatus={(showChat, composerVisible) => (
         <>
           <span role="status" className="sr-only">
             {conversation.loading
@@ -173,6 +232,36 @@ function ConversationWorkspace({
               Review approval
             </Button>
           )}
+          {(active || stopping) && (
+            <span
+              aria-hidden={composerVisible || undefined}
+              inert={composerVisible}
+              className={`transition-all transition-discrete duration-150 ease-out starting:opacity-0 motion-reduce:transition-none ${composerVisible ? "hidden opacity-0" : "inline-flex opacity-100"}`}
+            >
+              <Button
+                variant="ghost"
+                size="sm"
+                title="Stop agent"
+                aria-label="Stop agent"
+                aria-busy={stopping || undefined}
+                aria-describedby={stopReason ? `header-stop-reason-${thread.id}` : undefined}
+                disabled={Boolean(stopReason)}
+                onClick={() => void stop()}
+              >
+                {stopping ? (
+                  <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+                ) : (
+                  <IconStop aria-hidden="true" className="size-3.5" />
+                )}
+                Stop agent
+              </Button>
+              {stopReason && (
+                <span id={`header-stop-reason-${thread.id}`} className="sr-only">
+                  {stopReason}
+                </span>
+              )}
+            </span>
+          )}
         </>
       )}
     >
@@ -181,6 +270,10 @@ function ConversationWorkspace({
           thread={thread}
           project={project}
           conversation={conversation}
+          stop={stop}
+          stopping={stopping}
+          stopReason={stopReason}
+          stopError={stopError}
           pullRequests={
             thread.workspaces.length > 0 && (
               <ThreadPullRequests

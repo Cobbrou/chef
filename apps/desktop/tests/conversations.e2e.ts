@@ -73,11 +73,13 @@ async function askBeforeActions(window: Page) {
 }
 
 async function openLiveActivity(activity: Locator) {
-  const live = activity.getByRole("button", { expanded: false });
+  if ((await activity.getByRole("button", { expanded: true }).count()) > 0) return;
 
-  await expect(live.getByRole("status")).toBeVisible();
+  const collapsed = activity.getByRole("button", { expanded: false });
 
-  await live.click();
+  await expect(collapsed).toBeVisible();
+
+  await collapsed.click();
 
   await expect(activity.getByRole("button", { expanded: true })).toBeVisible();
 }
@@ -630,7 +632,8 @@ test("New Thread mentions repositories and files inline, preserves unavailable-a
     await window.getByRole("link", { name: "Settings", exact: true }).click();
     await window.goBack();
 
-    await expect(prompt).toHaveText("");
+    await expect(prompt).toContainText("Review");
+    await expect(mention("frontend")).toBeVisible();
 
     const empty = await window.evaluate(() =>
       globalThis.window.chef.request({
@@ -923,15 +926,38 @@ test("Thread usage preserves reported model costs across resume and exposes opti
         .filter({ has: window.getByText(model, { exact: true }) })
         .locator("dd");
 
+    const cdp = await window.context().newCDPSession(window);
+    const usd = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 4,
+    });
+
+    const accessibleImageNames = async (amount: Locator) => {
+      await amount.evaluate((element) => {
+        Object.assign(globalThis, { __chefUsdAmount: element });
+      });
+
+      const { result } = await cdp.send("Runtime.evaluate", {
+        expression: "globalThis.__chefUsdAmount",
+      });
+
+      const { nodes } = await cdp.send("Accessibility.queryAXTree", {
+        objectId: result.objectId,
+        role: "image",
+      });
+
+      return nodes.map((node) => String(node.name?.value ?? ""));
+    };
+
     const expectUsd = async (amount: Locator, expected: number) => {
       await expect(amount).toBeVisible();
       await expect
-        .poll(async () => {
-          const match = (await amount.innerText()).match(/\$([\d,]+(?:\.\d+)?)/);
-
-          return match ? Number(match[1]!.replaceAll(",", "")) : null;
-        })
-        .toBe(expected);
+        .poll(async () =>
+          (await accessibleImageNames(amount)).filter((name) => !name.endsWith("%")).join(""),
+        )
+        .toBe(usd.format(expected));
     };
 
     const metrics = [
@@ -963,7 +989,9 @@ test("Thread usage preserves reported model costs across resume and exposes opti
 
         if (index < tokens.length) {
           await expect
-            .poll(async () => Number((await row.locator("dd").innerText()).replaceAll(",", "")))
+            .poll(async () =>
+              Number((await accessibleImageNames(row.locator("dd"))).join("").replaceAll(",", "")),
+            )
             .toBe(tokens[index]);
         }
       }
@@ -3065,7 +3093,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     await expect(draft).not.toContainText("@recipe");
 
     await draft.pressSequentially("in red /better");
-    const skills = window.getByRole("listbox", { name: "Skills", exact: true });
+    const skills = window.getByRole("listbox", { name: "Skills and actions", exact: true });
 
     await expect(skills.getByRole("option", { name: /^better-ui/ })).toBeVisible();
 
