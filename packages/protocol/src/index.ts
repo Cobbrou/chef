@@ -359,6 +359,7 @@ export const ConversationCommand = Schema.Union([
     after: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), threadId: UUID }),
+  Schema.Struct({ type: Schema.Literal("rewind-thread"), threadId: UUID, messageId: UUID }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
     threadId: UUID,
@@ -896,6 +897,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "start-conversation": "operate",
   "send-message": "operate",
   "cancel-run": "operate",
+  "rewind-thread": "operate",
   "respond-approval": "operate",
   "stage-attachment": "operate",
   "refresh-thread": "operate",

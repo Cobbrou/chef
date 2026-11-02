@@ -170,6 +170,7 @@ export const EngineCapabilities = Schema.Struct({
     resume: Schema.Boolean,
     resumeRequiresCwd: Schema.Boolean,
     fork: Schema.Boolean,
+    rewind: Schema.Boolean,
     list: Schema.Boolean,
     process: Schema.Literals(["per-turn", "per-session", "shared-server"]),
   }),
@@ -893,18 +894,29 @@ export const SkillsSource = Schema.String.check(
   Schema.isMaxLength(2048),
 );
 
+export const replyExcerptLimit = 600;
+
 export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("repository"), repositoryId: UUID }),
   Schema.Struct({ type: Schema.Literal("file"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
   Schema.Struct({ type: Schema.Literal("thread"), threadId: ThreadId }),
+  Schema.Struct({
+    type: Schema.Literal("message"),
+    messageId: UUID,
+    role: Schema.Literals(["user", "assistant"]),
+    excerpt: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(replyExcerptLimit + 1)),
+  }),
+  Schema.Struct({ type: Schema.Literal("attachment"), attachmentId: UUID }),
 ]);
 
 export type MentionTarget = typeof MentionTarget.Type;
 
 export function mentionedRepositoryId(target: MentionTarget): string | null {
-  return target.type === "skill" || target.type === "thread" ? null : target.repositoryId;
+  return target.type === "repository" || target.type === "file" || target.type === "folder"
+    ? target.repositoryId
+    : null;
 }
 
 export const PromptMention = Schema.Struct({
@@ -1083,9 +1095,26 @@ export const ConversationEvent = Schema.Union([
     task: Schema.String,
     tools: Schema.Array(Schema.String),
   }),
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("conversation-rewound"),
+    runIds: Schema.Array(UUID).check(Schema.isMinLength(1)),
+  }),
 ]);
 
 export type ConversationEvent = typeof ConversationEvent.Type;
+
+export function withoutRewoundRuns(
+  events: ReadonlyArray<ConversationEvent>,
+): ReadonlyArray<ConversationEvent> {
+  const rewound = new Set(
+    events.flatMap((event) => (event.type === "conversation-rewound" ? event.runIds : [])),
+  );
+
+  return rewound.size === 0
+    ? events
+    : events.filter((event) => event.type !== "conversation-rewound" && !rewound.has(event.runId));
+}
 
 export const TerminalSession = Schema.Struct({
   id: UUID,

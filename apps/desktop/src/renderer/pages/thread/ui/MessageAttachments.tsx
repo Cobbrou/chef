@@ -1,7 +1,11 @@
 import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
 import type { MessageAttachment, MessageImage } from "@chef/domain";
 import { Attachment, AttachmentMedia } from "@chef/ui/components/attachment";
-import { ComposerChip } from "@chef/ui/components/composer";
+import {
+  ComposerChip,
+  ComposerMention,
+  type ComposerMentionData,
+} from "@chef/ui/components/composer";
 import {
   Dialog,
   DialogContent,
@@ -11,7 +15,7 @@ import {
   DialogTrigger,
 } from "@chef/ui/components/dialog";
 import { Skeleton } from "@chef/ui/components/skeleton";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { desktop } from "../../../shared/api";
 import { formatByteSize } from "../../../shared/lib/format-bytes";
@@ -215,6 +219,28 @@ export function useResponseImages(
   return images.length > 0 ? render : undefined;
 }
 
+const fullImageClassName = "mx-auto max-h-160 max-w-full rounded-lg object-contain";
+
+function ImageDialogContent({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <DialogContent className="sm:max-w-5xl">
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>{description}</DialogDescription>
+      </DialogHeader>
+      {children}
+    </DialogContent>
+  );
+}
+
 function ResponseImage({ threadId, attachment, alt }: ThumbnailProps & { alt: string }) {
   const [preview, setPreview] = usePreview(threadId, attachment);
   const label = alt || attachment.name;
@@ -251,19 +277,54 @@ function ResponseImage({ threadId, attachment, alt }: ThumbnailProps & { alt: st
           className="max-h-96 max-w-full rounded-lg border border-border object-contain"
         />
       </DialogTrigger>
-      <DialogContent className="sm:max-w-5xl">
-        <DialogHeader>
-          <DialogTitle>{label}</DialogTitle>
-          <DialogDescription>
-            {attachment.name} · {formatByteSize(attachment.size)}
-          </DialogDescription>
-        </DialogHeader>
-        <img
-          src={preview.src}
-          alt={label}
-          className="mx-auto max-h-160 max-w-full rounded-lg object-contain"
-        />
-      </DialogContent>
+      <ImageDialogContent
+        title={label}
+        description={`${attachment.name} · ${formatByteSize(attachment.size)}`}
+      >
+        <img src={preview.src} alt={label} className={fullImageClassName} />
+      </ImageDialogContent>
     </Dialog>
+  );
+}
+
+export function ImageMention({
+  threadId,
+  attachment,
+  mention,
+}: ThumbnailProps & { mention: ComposerMentionData }) {
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = usePreview(threadId, attachment);
+
+  return (
+    <>
+      <ComposerMention
+        mention={mention}
+        role="button"
+        aria-label={`Open image ${attachment.name}`}
+        className="cursor-zoom-in"
+        onClick={() => setOpen(true)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          setOpen(true);
+        }}
+      />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <ImageDialogContent title={attachment.name} description={formatByteSize(attachment.size)}>
+          {preview.status === "ready" ? (
+            <img
+              src={preview.src}
+              alt={attachment.name}
+              onError={() => setPreview({ status: "error" })}
+              className={fullImageClassName}
+            />
+          ) : preview.status === "loading" ? (
+            <Skeleton className="mx-auto aspect-video w-full max-w-lg" />
+          ) : (
+            <p className="text-sm text-muted-foreground">The image preview is unavailable.</p>
+          )}
+        </ImageDialogContent>
+      </Dialog>
+    </>
   );
 }

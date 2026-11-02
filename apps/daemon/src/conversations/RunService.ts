@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import { AttachmentUnavailableError, type Database } from "@chef/database";
+import { AttachmentUnavailableError, ConversationRewindError, type Database } from "@chef/database";
 import {
   type ConversationEvent,
   type ConversationStatus,
@@ -171,6 +171,20 @@ export class RunService {
     await run.finished;
   }
 
+  async rewind(threadId: string, messageId: string): Promise<void> {
+    if (this.stopping) throw new ConversationError("The local service is shutting down.");
+
+    const rewound = await this.claim(threadId, () =>
+      this.database.rewindConversation(threadId, messageId).catch((cause: unknown) => {
+        throw cause instanceof ConversationRewindError
+          ? new ConversationError(cause.message)
+          : cause;
+      }),
+    );
+
+    this.callbacks.publish(rewound);
+  }
+
   respond(
     threadId: string,
     approvalId: string,
@@ -265,6 +279,14 @@ export class RunService {
 
     if (new Set(attachmentIds).size !== attachmentIds.length)
       throw new ConversationError("Attach each file once.", "attachment");
+
+    if (
+      mentions.some(
+        ({ target }) =>
+          target.type === "attachment" && !attachmentIds.includes(target.attachmentId),
+      )
+    )
+      throw new ConversationError("Mention only files attached to this message.", "attachment");
 
     const skillNames = [
       ...new Set(mentions.flatMap(({ target }) => (target.type === "skill" ? [target.name] : []))),
@@ -623,6 +645,8 @@ export class RunService {
             attempt(() =>
               this.database.setConversationSession(run.thread.id, token.value, workingDirectory),
             ),
+          checkpoint: (sessionId, checkpoint) =>
+            attempt(() => this.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
           coalescing: this.coalescing,
         });
 
@@ -646,6 +670,7 @@ export class RunService {
             cwd: workingDirectory,
             directories,
             resume: session?.sessionId ?? null,
+            resumeAt: session?.resumeAt ?? null,
             signal: run.controller.signal,
             protectedDirectories,
             delegate: delegable
