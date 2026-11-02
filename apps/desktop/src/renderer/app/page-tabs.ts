@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { moveItem } from "../shared/lib/move-item";
 import type { PageMatch } from "./router";
 
 export type PageTab = { id: string; key: string; href: string; match: PageMatch };
@@ -9,6 +10,7 @@ type PageTabsState = {
   activeId: string | null;
   visit(page: Omit<PageTab, "id">, replacesTab?: string): void;
   close(ids: ReadonlyArray<string>): PageTab | undefined;
+  move(id: string, toIndex: number): void;
   prune(keep: (tab: PageTab) => boolean): void;
 };
 
@@ -58,6 +60,17 @@ export const usePageTabsStore = create<PageTabsState>()((set, get) => ({
     set({ tabs: rest, activeId: next?.id ?? activeId });
 
     return next;
+  },
+
+  move(id, toIndex) {
+    const { tabs } = get();
+    const moved = moveItem(
+      tabs,
+      tabs.findIndex((tab) => tab.id === id),
+      toIndex,
+    );
+
+    if (moved !== tabs) set({ tabs: moved });
   },
 
   prune(keep) {

@@ -1,5 +1,7 @@
 import type { ThreadLayout, ThreadPane, ThreadSplit } from "@chef/domain";
 
+import { moveItem } from "../../../shared/lib/move-item";
+
 export type PanePlacement = "left" | "right" | "above" | "below";
 
 export function visiblePaneIds(layout: ThreadLayout): ReadonlySet<string> {
@@ -90,4 +92,23 @@ export function groupTitle(layout: ThreadLayout, id: string, pullRequestTitle?: 
   const tab = layout.panes.find((item) => item.id === group?.activeTabId);
 
   return tab ? paneTitle(tab, layout.panes, pullRequestTitle) : "New tab";
+}
+
+export function moveTab(
+  layout: ThreadLayout,
+  groupId: string,
+  tabId: string,
+  toIndex: number,
+): ThreadLayout {
+  const group = layout.groups.find((item) => item.id === groupId);
+
+  if (!group) return layout;
+  const tabIds = moveItem(group.tabIds, group.tabIds.indexOf(tabId), toIndex);
+
+  if (tabIds === group.tabIds) return layout;
+
+  return {
+    ...layout,
+    groups: layout.groups.map((item) => (item.id === groupId ? { ...item, tabIds } : item)),
+  };
 }
