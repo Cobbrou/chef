@@ -1,6 +1,5 @@
 import type { TerminalSession } from "@chef/domain";
 import { terminalInputLimit } from "@chef/protocol";
-import { Button } from "@chef/ui/components/button";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useId, useRef, useState } from "react";
@@ -13,34 +12,76 @@ import "@xterm/xterm/css/xterm.css";
 export function ThreadTerminal({
   session,
   opening,
+  error,
   onOpen,
 }: {
   session?: TerminalSession;
   opening: boolean;
+  error?: string;
   onOpen(): void;
 }) {
+  const started = useRef(false);
+  const region = useRef<HTMLElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
+  const start = () => {
+    started.current = true;
+    onOpen();
+  };
+
+  useEffect(() => {
+    if (!session && !started.current) start();
+  });
+
+  useEffect(() => {
+    const focused = document.activeElement;
+
+    if (
+      error &&
+      !opening &&
+      (focused === document.body ||
+        region.current?.parentElement?.closest("section")?.contains(focused))
+    )
+      retry.current?.focus();
+  }, [error, opening]);
+
   return (
     <section
+      ref={region}
       aria-label="Terminal"
       tabIndex={-1}
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       {!session && (
-        <>
-          <Button type="button" variant="outline" disabled={opening} onClick={onOpen}>
-            {opening ? "Opening terminal…" : "Open terminal"}
-          </Button>
-          <p className="text-sm text-muted-foreground">
-            Open an independent shell in this workspace. Closing its pane keeps it running.
-          </p>
-        </>
+        <div className="flex min-h-0 flex-1 flex-col items-start gap-1 bg-background px-2 py-1 font-mono text-sm text-foreground">
+          {opening && (
+            <p role="status" className="sr-only">
+              Opening terminal…
+            </p>
+          )}
+          {!opening && error && (
+            <>
+              <p role="alert" className="text-destructive">
+                {error}
+              </p>
+              <button
+                ref={retry}
+                type="button"
+                onClick={start}
+                className="text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                Press Enter to try again
+              </button>
+            </>
+          )}
+        </div>
       )}
       {session && (
         <TerminalView
           key={`${session.id}:${session.executionId}`}
           session={session}
           opening={opening}
-          onOpen={onOpen}
+          focusWhenReady={started.current}
+          onOpen={start}
         />
       )}
     </section>
@@ -50,10 +91,12 @@ export function ThreadTerminal({
 function TerminalView({
   session,
   opening,
+  focusWhenReady,
   onOpen,
 }: {
   session: TerminalSession;
   opening: boolean;
+  focusWhenReady: boolean;
   onOpen(): void;
 }) {
   const keyboardHintId = useId();
@@ -61,12 +104,14 @@ function TerminalView({
   const initialSession = useRef(session);
   const currentSession = useRef(session);
   const reconnect = useRef<(() => void) | null>(null);
+  const view = useRef<Terminal | null>(null);
+  const shownError = useRef<string | undefined>(undefined);
+  const enterAction = useRef<(() => void) | null>(null);
   const syncInputAvailability = useRef<(() => void) | null>(null);
   const [connection, setConnection] = useState<TerminalConnection>("replaying");
   const [status, setStatus] = useState({ status: session.status, exitCode: session.exitCode });
   const [error, setError] = useState(session.failure);
-  const [stopping, setStopping] = useState(false);
-  const mounted = useRef(true);
+  const focusOnReady = useRef(focusWhenReady);
 
   useEffect(() => {
     if (currentSession.current.status !== "running" && session.status === "running") return;
@@ -81,7 +126,6 @@ function TerminalView({
     const element = host.current;
 
     if (!element) return;
-    mounted.current = true;
     let active = true;
     let ready = false;
     let frame = 0;
@@ -99,18 +143,39 @@ function TerminalView({
     terminal.open(element);
     terminal.textarea?.setAttribute("aria-label", "Terminal input");
     terminal.textarea?.setAttribute("aria-describedby", keyboardHintId);
+    view.current = terminal;
+    let replaying = true;
+    let streamSession = initialSession.current;
+    let streamConnection: TerminalConnection = "replaying";
+    let notice = "";
+
+    const writeNotice = () => {
+      const text = terminalNotice(streamConnection, streamSession);
+
+      if (!text || notice === text) return;
+      notice = text;
+      terminal.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n`);
+    };
 
     const updateInputAvailability = () => {
-      const disabled = !ready || currentSession.current.status !== "running";
-      terminal.options.disableStdin = disabled;
+      terminal.options.disableStdin = !ready || currentSession.current.status !== "running";
 
-      if (terminal.textarea) terminal.textarea.disabled = disabled;
+      if (terminal.textarea) terminal.textarea.disabled = replaying;
     };
 
     syncInputAvailability.current = updateInputAvailability;
     updateInputAvailability();
 
     terminal.attachCustomKeyEventHandler((event) => {
+      if (event.key === "Enter" && terminal.options.disableStdin && enterAction.current) {
+        if (event.type === "keydown") {
+          event.preventDefault();
+          enterAction.current();
+        }
+
+        return false;
+      }
+
       if (
         event.key !== "Escape" ||
         !event.shiftKey ||
@@ -189,6 +254,8 @@ function TerminalView({
         });
       },
       session(next) {
+        streamSession = next;
+        writeNotice();
         currentSession.current = next;
         setStatus({ status: next.status, exitCode: next.exitCode });
 
@@ -198,6 +265,11 @@ function TerminalView({
       state(next) {
         const becameReady = !ready && next === "connected";
         ready = next === "connected";
+        replaying = next === "replaying";
+        streamConnection = next;
+
+        if (replaying) notice = "";
+        writeNotice();
         updateInputAvailability();
         setConnection(next);
 
@@ -205,6 +277,11 @@ function TerminalView({
           setError(currentSession.current.failure);
           lastSize = "";
           resize();
+
+          if (focusOnReady.current && currentSession.current.status === "running") {
+            focusOnReady.current = false;
+            terminal.focus();
+          }
         }
       },
       error(cause) {
@@ -240,7 +317,6 @@ function TerminalView({
 
     return () => {
       active = false;
-      mounted.current = false;
       syncInputAvailability.current = null;
       stream.dispose();
       input.dispose();
@@ -250,79 +326,80 @@ function TerminalView({
 
       for (const resolve of writes) resolve();
       writes.clear();
+      view.current = null;
       terminal.dispose();
     };
   }, [session.id, keyboardHintId]);
 
-  async function stop() {
-    setStopping(true);
-    setError(undefined);
+  const stopped = status.status !== "running";
+  const broken = connection === "error" || connection === "disconnected";
 
-    try {
-      await desktop.terminalCommand({ type: "terminate-terminal", sessionId: session.id });
-    } catch (cause) {
-      if (mounted.current) setError(userMessage(cause));
-    } finally {
-      if (mounted.current) setStopping(false);
-    }
-  }
+  useEffect(() => {
+    enterAction.current = broken
+      ? () => reconnect.current?.()
+      : stopped && !opening
+        ? onOpen
+        : null;
+  });
+
+  useEffect(() => {
+    const terminal = view.current;
+
+    if (!terminal || !error || shownError.current === error) return;
+    shownError.current = error;
+    terminal.write(`\r\n\x1b[31m[${error}]\x1b[0m\r\n`);
+  }, [error]);
 
   return (
     <div
       data-session-id={session.id}
       data-execution-id={session.executionId}
-      className="flex min-h-0 flex-1 flex-col gap-3"
+      className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p role="status" className="text-sm text-muted-foreground">
-          {status.status === "running"
-            ? "Running"
-            : status.status === "interrupted"
-              ? "Interrupted"
-              : `Exited${status.exitCode === null ? "" : ` (exit code ${status.exitCode})`}`}
-          {connection === "replaying" && " · Restoring terminal history…"}
-          {connection === "disconnected" && " · Disconnected; shell status may have changed"}
-          {connection === "error" && " · Terminal history unavailable"}
-        </p>
-        {status.status === "running" && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={stopping || connection !== "connected"}
-            onClick={() => void stop()}
-          >
-            {stopping ? "Stopping terminal…" : "Stop terminal"}
-          </Button>
-        )}
-        {status.status !== "running" && (
-          <Button type="button" variant="outline" disabled={opening} onClick={onOpen}>
-            {opening ? "Opening terminal…" : "Open new terminal"}
-          </Button>
-        )}
-        {(connection === "error" || connection === "disconnected") && (
-          <Button type="button" variant="outline" onClick={() => reconnect.current?.()}>
-            Reconnect terminal
-          </Button>
-        )}
-      </div>
+      <p role="status" className="sr-only">
+        {stopped || broken ? statusLabel(status, connection) : ""}
+      </p>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="sr-only">
           {error}
         </p>
       )}
       <div
         ref={host}
-        className="min-h-32 min-w-0 flex-1 overflow-hidden rounded-md border bg-background p-2 text-foreground"
+        className="min-h-32 min-w-0 flex-1 overflow-hidden bg-background px-2 py-1 text-foreground"
       />
-      <p id={keyboardHintId} className="text-xs text-muted-foreground">
-        Press Shift+Escape to leave terminal input and focus its controls. Tab and Escape go to the
-        shell.
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {status.status === "running"
-          ? "Leaving this thread keeps the shell running. Stop terminal ends this shell and its processes."
-          : "This shell has stopped. Its saved output remains available; opening a new terminal starts a new shell."}
+      <p id={keyboardHintId} className="sr-only">
+        Press Shift+Escape to leave terminal input. Tab and Escape go to the shell.
       </p>
     </div>
   );
+}
+
+function terminalNotice(connection: TerminalConnection, session: TerminalSession): string {
+  const reconnect = "Press Enter to reconnect.";
+  const restart = "Press Enter to start a new shell.";
+
+  if (connection === "disconnected") return `Disconnected from the shell. ${reconnect}`;
+  if (connection === "error") return `Couldn't restore the terminal history. ${reconnect}`;
+  if (connection !== "connected" || session.status === "running") return "";
+  if (session.status === "interrupted") return `Shell stopped. ${restart}`;
+
+  const code = session.exitCode === null ? "" : ` with code ${session.exitCode}`;
+
+  return `Process exited${code}. ${restart}`;
+}
+
+function statusLabel(
+  { status, exitCode }: Pick<TerminalSession, "status" | "exitCode">,
+  connection: TerminalConnection,
+): string {
+  const code = exitCode === null ? "" : ` (exit code ${exitCode})`;
+  const shell = { running: "Running", interrupted: "Interrupted", exited: `Exited${code}` }[status];
+
+  if (connection === "disconnected")
+    return `${shell} · Disconnected; shell status may have changed`;
+
+  if (connection === "error") return `${shell} · Terminal history unavailable`;
+
+  return shell;
 }

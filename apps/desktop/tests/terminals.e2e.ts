@@ -91,6 +91,11 @@ async function visibleOutput(window: Page, value: string): Promise<void> {
   await expect(window.locator(".xterm-accessibility-tree")).toContainText(value);
 }
 
+async function startNewShell(window: Page): Promise<void> {
+  await visibleOutput(window, "Press Enter to start a new shell.");
+  await window.getByRole("textbox", { name: "Terminal input", exact: true }).press("Enter");
+}
+
 async function sessionFor(window: Page, threadId: string): Promise<TerminalSession> {
   const sessions = (await snapshot(window)).sessions.filter(
     (item): item is TerminalSession => item.kind === "terminal" && item.threadId === threadId,
@@ -186,7 +191,11 @@ async function cleanupShells(pidFiles: Set<string>): Promise<void> {
 
 async function withTerminal(
   run: (fixture: TerminalFixture) => Promise<void>,
-  options: { unavailableShell?: boolean; inheritedGitCheckout?: boolean } = {},
+  options: {
+    unavailableShell?: boolean;
+    inheritedGitCheckout?: boolean;
+    beforeTerminal?: (fixture: TerminalFixture) => Promise<void>;
+  } = {},
 ): Promise<void> {
   await withDesktop(async (desktop) => {
     const environment: Record<string, string> = {
@@ -300,6 +309,7 @@ async function withTerminal(
             window.getByRole("heading", { name: thread.name, exact: true, level: 1 }),
           ).toBeVisible();
 
+          await options.beforeTerminal?.(fixture);
           await window.getByRole("button", { name: "Add pane", exact: true }).click();
           await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
 
@@ -331,10 +341,8 @@ async function withTerminal(
 }
 
 async function openTerminal(fixture: TerminalFixture): Promise<TerminalSession> {
-  await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
-
   await expect(
-    fixture.window.getByRole("button", { name: "Stop terminal", exact: true }),
+    fixture.window.getByRole("textbox", { name: "Terminal input", exact: true }),
   ).toBeEnabled();
 
   const pidFile = path.join(fixture.workspacePath, ".chef-shell.pid");
@@ -358,7 +366,7 @@ async function returnToThread(fixture: TerminalFixture): Promise<void> {
   }, fixture.thread.id);
 
   await expect(
-    fixture.window.getByRole("button", { name: "Stop terminal", exact: true }),
+    fixture.window.getByRole("textbox", { name: "Terminal input", exact: true }),
   ).toBeEnabled();
 }
 
@@ -423,7 +431,7 @@ test("terminal runs in its worktree, preserves shell state through navigation an
       await fixture.window.keyboard.press("Shift+Escape");
 
       await expect(
-        fixture.window.getByRole("button", { name: "Stop terminal", exact: true }),
+        fixture.window.getByRole("region", { name: "Terminal", exact: true }),
       ).toBeFocused();
 
       await expect
@@ -527,11 +535,14 @@ async function foregroundTree(fixture: TerminalFixture, command = ""): Promise<n
   return [shell, ...children];
 }
 
-test("Stop terminal kills the foreground job and its descendants, retains replay, and rejects further input", async () => {
+test("terminating a terminal kills the foreground job and its descendants, retains replay, and rejects further input", async () => {
   await withTerminal(async (fixture) => {
     const session = await openTerminal(fixture);
     const pids = await foregroundTree(fixture);
-    await fixture.window.getByRole("button", { name: "Stop terminal", exact: true }).click();
+
+    expect(
+      await request(fixture.window, { type: "terminate-terminal", sessionId: session.id }),
+    ).toMatchObject({ type: "terminal-ack" });
 
     await expect
       .poll(() => running(pids), {
@@ -539,9 +550,7 @@ test("Stop terminal kills the foreground job and its descendants, retains replay
       })
       .toEqual([]);
 
-    await expect(
-      fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
-    ).toBeEnabled();
+    await visibleOutput(fixture.window, "Press Enter to start a new shell.");
 
     await expect(
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
@@ -584,17 +593,11 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
       location.hash = `/threads/${id}`;
     }, fixture.thread.id);
 
-    await expect(
-      fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
-    ).toBeEnabled();
+    await visibleOutput(fixture.window, "Press Enter to start a new shell.");
 
     await expect(
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
     ).toContainText("Interrupted");
-
-    await expect(
-      fixture.window.getByRole("button", { name: "Stop terminal", exact: true }),
-    ).toHaveCount(0);
 
     await visibleOutput(fixture.window, "CHEF_READY");
 
@@ -604,7 +607,7 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
       exitCode: null,
     });
 
-    await fixture.window.getByRole("button", { name: "Open new terminal", exact: true }).click();
+    await startNewShell(fixture.window);
     await input(
       fixture.window,
       `printf '%s\\n' "$$" > ${quote(path.join(fixture.workspacePath, ".chef-shell.pid"))}; printf '%s%s\\n' 'CHEF_' 'NEW_EXECUTION'`,
@@ -662,9 +665,7 @@ test("a killed daemon recovers stale running Sessions as interrupted exactly onc
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
     ).toContainText("Interrupted");
 
-    await expect(
-      fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
-    ).toBeEnabled();
+    await visibleOutput(fixture.window, "Press Enter to start a new shell.");
 
     await visibleOutput(fixture.window, "CHEF_READY");
 
@@ -712,18 +713,13 @@ for (const failure of [
   },
 ]) {
   test(`${failure.name} surfaces a safe error without a fake running Session`, async () => {
+    let moved: string | undefined;
+
     await withTerminal(
       async (fixture) => {
-        const moved = path.join(fixture.directory, "temporarily-unavailable-workspace");
-
-        if (!failure.unavailableShell) await rename(fixture.workspacePath, moved);
         await runEffect(
           Effect.tryPromise({
             try: async () => {
-              await fixture.window
-                .getByRole("button", { name: "Open terminal", exact: true })
-                .click();
-
               await expect(
                 fixture.window
                   .getByRole("region", { name: "Terminal 1 pane", exact: true })
@@ -732,13 +728,19 @@ for (const failure of [
 
               expect((await snapshot(fixture.window)).sessions).toEqual([]);
               await expect(
-                fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+                fixture.window.getByRole("button", {
+                  name: "Press Enter to try again",
+                  exact: true,
+                }),
               ).toBeEnabled();
 
               await fixture.window.reload();
 
               await expect(
-                fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+                fixture.window.getByRole("button", {
+                  name: "Press Enter to try again",
+                  exact: true,
+                }),
               ).toBeEnabled();
 
               expect((await snapshot(fixture.window)).sessions).toEqual([]);
@@ -747,65 +749,107 @@ for (const failure of [
           }).pipe(
             Effect.ensuring(
               Effect.promise(async () => {
-                if (!failure.unavailableShell) await rename(moved, fixture.workspacePath);
+                if (moved) await rename(moved, fixture.workspacePath);
               }),
             ),
           ),
         );
       },
-      { unavailableShell: failure.unavailableShell },
+      {
+        unavailableShell: failure.unavailableShell,
+        beforeTerminal: async (fixture) => {
+          if (failure.unavailableShell) return;
+          moved = path.join(fixture.directory, "temporarily-unavailable-workspace");
+          await rename(fixture.workspacePath, moved);
+        },
+      },
     );
   });
 }
 
 test("a stored worktree redirected to the primary checkout is rejected without a Session or primary-checkout writes", async () => {
-  await withTerminal(async (fixture) => {
-    const moved = path.join(fixture.directory, "original-thread-workspace");
-    const originalContent = await readFile(path.join(fixture.repository, "README.txt"));
-    const originalEntries = (await readdir(fixture.repository)).sort();
-    await rename(fixture.workspacePath, moved);
-    let linked = false;
+  let moved: string | undefined;
+  let linked = false;
+  let originalContent: Buffer | undefined;
+  let originalEntries: string[] = [];
 
-    await runEffect(
-      Effect.tryPromise({
-        try: async () => {
-          await symlink(fixture.repository, fixture.workspacePath, "dir");
-          linked = true;
-          await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
+  await withTerminal(
+    async (fixture) => {
+      await runEffect(
+        Effect.tryPromise({
+          try: async () => {
+            await expect(
+              fixture.window
+                .getByRole("region", { name: "Terminal 1 pane", exact: true })
+                .getByRole("alert"),
+            ).toHaveText(
+              "This Thread's workspace is unavailable. Restore it before opening a terminal.",
+            );
 
-          await expect(
-            fixture.window
-              .getByRole("region", { name: "Terminal 1 pane", exact: true })
-              .getByRole("alert"),
-          ).toHaveText(
-            "This Thread's workspace is unavailable. Restore it before opening a terminal.",
-          );
+            expect((await snapshot(fixture.window)).sessions).toEqual([]);
+            expect(await readFile(path.join(fixture.repository, "README.txt"))).toEqual(
+              originalContent,
+            );
 
-          expect((await snapshot(fixture.window)).sessions).toEqual([]);
-          expect(await readFile(path.join(fixture.repository, "README.txt"))).toEqual(
-            originalContent,
-          );
+            expect((await readdir(fixture.repository)).sort()).toEqual(originalEntries);
 
-          expect((await readdir(fixture.repository)).sort()).toEqual(originalEntries);
+            await fixture.window.reload();
 
-          await fixture.window.reload();
+            await expect(
+              fixture.window.getByRole("button", { name: "Press Enter to try again", exact: true }),
+            ).toBeEnabled();
 
-          await expect(
-            fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
-          ).toBeEnabled();
-
-          expect((await snapshot(fixture.window)).sessions).toEqual([]);
-        },
-        catch: (error) => error,
-      }).pipe(
-        Effect.ensuring(
-          Effect.promise(async () => {
-            if (linked) await unlink(fixture.workspacePath);
-          }),
+            expect((await snapshot(fixture.window)).sessions).toEqual([]);
+          },
+          catch: (error) => error,
+        }).pipe(
+          Effect.ensuring(
+            Effect.promise(async () => {
+              if (linked) await unlink(fixture.workspacePath);
+            }),
+          ),
+          Effect.ensuring(
+            Effect.promise(async () => {
+              if (moved) await rename(moved, fixture.workspacePath);
+            }),
+          ),
         ),
-        Effect.ensuring(Effect.promise(() => rename(moved, fixture.workspacePath))),
-      ),
-    );
+      );
+    },
+    {
+      beforeTerminal: async (fixture) => {
+        originalContent = await readFile(path.join(fixture.repository, "README.txt"));
+        originalEntries = (await readdir(fixture.repository)).sort();
+        moved = path.join(fixture.directory, "original-thread-workspace");
+        await rename(fixture.workspacePath, moved);
+        await symlink(fixture.repository, fixture.workspacePath, "dir");
+        linked = true;
+      },
+    },
+  );
+});
+
+test("a clean shell exit closes its tab and pane while keeping the saved Session", async () => {
+  await withTerminal(async (fixture) => {
+    const session = await openTerminal(fixture);
+    await input(fixture.window, "exit");
+
+    await expect(
+      fixture.window.getByRole("region", { name: "Terminal 1 pane", exact: true }),
+    ).toHaveCount(0);
+
+    await expect
+      .poll(async () => (await sessionFor(fixture.window, fixture.thread.id)).status)
+      .toBe("exited");
+
+    const state = await snapshot(fixture.window);
+    const layout = state.threads.find((item) => item.id === fixture.thread.id)!.layout;
+    const tab = layout.panes.find((pane) => pane.sessionId === session.id);
+
+    expect(await sessionFor(fixture.window, fixture.thread.id)).toMatchObject({ exitCode: 0 });
+    expect(tab).toBeDefined();
+    expect(layout.groups.some((group) => group.tabIds.includes(tab!.id))).toBe(false);
+    expect(output(await allEvents(fixture.window, session.id))).toContain("CHEF_READY");
   });
 });
 
@@ -895,9 +939,7 @@ test("resize changes the real PTY dimensions and a natural shell exit preserves 
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
     ).toContainText("Exited (exit code 23)");
 
-    await expect(
-      fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
-    ).toBeEnabled();
+    await visibleOutput(fixture.window, "Press Enter to start a new shell.");
   });
 });
 

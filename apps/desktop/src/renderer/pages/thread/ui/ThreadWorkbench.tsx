@@ -66,6 +66,8 @@ import type { ThreadPrompt } from "../model/use-thread-prompt";
 import { threadForge } from "../model/use-thread-pull-requests";
 import {
   closePane,
+  closeTabAndEmptyPane,
+  closeTabs as closeTabsInLayout,
   groupTitle,
   moveTab as moveTabInLayout,
   paneTitle,
@@ -134,6 +136,8 @@ export function ThreadWorkbench({
     (session): session is TerminalSession => session.kind === "terminal",
   );
 
+  const terminalStatuses = useRef<ReadonlyMap<string, TerminalSession["status"]> | null>(null);
+
   const diffs = sessions.filter((session): session is DiffSession => session.kind === "diff");
   const drag = usePaneDrag(thread.id, layout, (source, target, edge) =>
     reveal(source, target, edge),
@@ -146,6 +150,25 @@ export function ThreadWorkbench({
     latest.current = thread.layout;
     setLayout(thread.layout);
   }, [thread.layout]);
+
+  useEffect(() => {
+    const current = new Map(terminals.map((session) => [session.id, session.status]));
+    const previous = terminalStatuses.current ?? current;
+    terminalStatuses.current = current;
+
+    for (const session of terminals) {
+      if (
+        previous.get(session.id) !== "running" ||
+        session.status !== "exited" ||
+        session.exitCode !== 0
+      )
+        continue;
+
+      const tab = latest.current.panes.find((pane) => pane.sessionId === session.id);
+
+      if (tab) closeExitedTerminal(tab.id);
+    }
+  });
 
   function hostFor(id: string) {
     let host = hosts.current.get(id);
@@ -340,28 +363,7 @@ export function ThreadWorkbench({
   }, [layout]);
 
   function closeTabs(groupId: string, closing: ReadonlyArray<string>) {
-    const current = latest.current;
-    const closed = new Set(closing);
-    update({
-      ...current,
-      groups: current.groups.map((group) => {
-        if (group.id !== groupId) return group;
-        const tabIds = group.tabIds.filter((id) => !closed.has(id));
-        const before = group.tabIds
-          .slice(0, group.activeTabId ? group.tabIds.indexOf(group.activeTabId) : 0)
-          .filter((id) => !closed.has(id));
-
-        return {
-          ...group,
-          tabIds,
-          activeTabId:
-            group.activeTabId && closed.has(group.activeTabId)
-              ? (before.at(-1) ?? tabIds[0] ?? null)
-              : group.activeTabId,
-        };
-      }),
-    });
-
+    update(closeTabsInLayout(latest.current, groupId, closing));
     focusPane(groupId);
   }
 
@@ -369,6 +371,16 @@ export function ThreadWorkbench({
     const next = moveTabInLayout(latest.current, groupId, tabId, toIndex);
 
     if (next !== latest.current) update(next);
+  }
+
+  function closeExitedTerminal(tabId: string) {
+    const owner = latest.current.groups.find((group) => group.tabIds.includes(tabId));
+    const focused = contentHosts.current.get(tabId)?.contains(document.activeElement) ?? false;
+    update(closeTabAndEmptyPane(latest.current, tabId));
+
+    if (!owner || !focused) return;
+    if (latest.current.groups.some((group) => group.id === owner.id)) focusPane(owner.id);
+    else addButton.current?.focus();
   }
 
   function changeWorkspace(paneId: string, repositoryId: string | null) {
@@ -988,14 +1000,7 @@ export function ThreadWorkbench({
                 onPromptSent={() => showSingleton("chat")}
               />
             ) : (
-              <div
-                className={`flex min-h-0 min-w-0 flex-1 flex-col ${pane.kind === "changes" ? "" : "gap-3 p-3"}`}
-              >
-                {errors[pane.id] && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {errors[pane.id]}
-                  </p>
-                )}
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {pane.kind === "changes" ? (
                   <ThreadChanges
                     thread={thread}
@@ -1008,18 +1013,19 @@ export function ThreadWorkbench({
                   />
                 ) : repositoryId ? (
                   pane.sessionId && !session ? (
-                    <p role="status">
+                    <p role="status" className="p-3">
                       <ThinkingShimmer>Restoring terminal Session…</ThinkingShimmer>
                     </p>
                   ) : (
                     <ThreadTerminal
                       session={session}
                       opening={opening.has(pane.id)}
+                      error={errors[pane.id]}
                       onOpen={() => void open(pane)}
                     />
                   )
                 ) : (
-                  <p className="text-sm text-muted-foreground">
+                  <p className="p-3 text-sm text-muted-foreground">
                     {thread.workspaces.length === 0
                       ? "This thread has no prepared workspace. A terminal needs a Repository workspace."
                       : "Choose an available workspace before opening a terminal."}
