@@ -23,8 +23,9 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { desktop, useBusyThreadIds, userMessage } from "../../../shared/api";
+import { desktop, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
+import { worktreeCount } from "../../../shared/lib/worktree-count";
 
 export function PruneArchivedThreads({ threads }: { threads: ReadonlyArray<Thread> }) {
   const [open, setOpen] = useState(false);
@@ -59,7 +60,6 @@ function PruneForm({
   onPendingChange: (pending: boolean) => void;
   onDone: () => void;
 }) {
-  const busy = useBusyThreadIds();
   const inputId = useId();
   const [openedAt] = useState(Date.now);
   const [hours, setHours] = useState("24");
@@ -72,13 +72,8 @@ function PruneForm({
     ? threads.filter((thread) => thread.archivedAt !== null && thread.archivedAt <= cutoff)
     : [];
 
-  const running = old.filter((thread) => busy.has(thread.id)).length;
-  const count = old.length - running;
-  const worktrees = old.reduce(
-    (total, thread) =>
-      total + (thread.mode === "worktree" && !busy.has(thread.id) ? thread.workspaces.length : 0),
-    0,
-  );
+  const count = old.length;
+  const worktrees = worktreeCount(old);
 
   async function prune(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -144,11 +139,6 @@ function PruneForm({
         </InputGroup>
         <FieldDescription id={`${inputId}-summary`} aria-live="polite">
           {summary}
-          {valid &&
-            running > 0 &&
-            ` ${plural(running, "thread")} still running will be kept; stop ${
-              running === 1 ? "it" : "them"
-            } first to prune ${running === 1 ? "it" : "them"}.`}
         </FieldDescription>
       </Field>
       {error && (

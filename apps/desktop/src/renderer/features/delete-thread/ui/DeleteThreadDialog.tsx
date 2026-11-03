@@ -16,7 +16,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { desktop, useBusyThreadIds, userMessage } from "../../../shared/api";
+import { desktop, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
 
 export function DeleteThreadDialog({
@@ -32,7 +32,6 @@ export function DeleteThreadDialog({
   const navigate = useNavigate();
   const [pending, setPending] = useState(false);
   const worktrees = thread.mode === "worktree" ? thread.workspaces.length : 0;
-  const running = useBusyThreadIds().has(thread.id);
 
   async function remove() {
     setPending(true);
@@ -67,7 +66,6 @@ export function DeleteThreadDialog({
               ? `Deletes its conversation and any uncommitted changes in the ${plural(worktrees, "worktree")} Chef created for it.`
               : "Deletes its conversation."}{" "}
             Branches and your repository checkouts stay on disk. This can’t be undone.
-            {running && " An agent or terminal is still running in it; stop it first."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -75,7 +73,7 @@ export function DeleteThreadDialog({
           <Button
             type="button"
             variant="destructive"
-            disabled={pending || running}
+            disabled={pending}
             onClick={() => void remove()}
           >
             {pending && <Spinner aria-hidden />}Delete permanently

@@ -16,8 +16,9 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { desktop, useBusyThreadIds, userMessage } from "../../../shared/api";
+import { desktop, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
+import { worktreeCount } from "../../../shared/lib/worktree-count";
 
 export function DeleteArchivedThreads({
   threads,
@@ -65,20 +66,14 @@ function DeleteForm({
   onPendingChange: (pending: boolean) => void;
   onDone: () => void;
 }) {
-  const busy = useBusyThreadIds();
   const [error, setError] = useState<string>();
-  const deletable = threads.filter((thread) => !busy.has(thread.id));
-  const running = threads.length - deletable.length;
-  const count = deletable.length;
-  const worktrees = deletable.reduce(
-    (total, thread) => total + (thread.mode === "worktree" ? thread.workspaces.length : 0),
-    0,
-  );
+  const count = threads.length;
+  const worktrees = worktreeCount(threads);
 
   async function remove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const [first, ...rest] = deletable.map((thread) => thread.id);
+    const [first, ...rest] = threads.map((thread) => thread.id);
 
     if (first === undefined || pending) return;
     onPendingChange(true);
@@ -98,16 +93,9 @@ function DeleteForm({
     toast.success(`${plural(count, "archived thread")} deleted`);
   }
 
-  const description =
-    count === 0
-      ? `The selected ${threads.length === 1 ? "thread is" : "threads are"} still running. Stop ${
-          threads.length === 1 ? "it" : "them"
-        } first.`
-      : `Deletes ${plural(count, "thread")} and their conversations${
-          worktrees > 0 ? `, plus uncommitted changes in ${plural(worktrees, "worktree")}` : ""
-        }. Branches and your repository checkouts stay on disk. This can’t be undone.${
-          running > 0 ? ` ${plural(running, "running thread")} will be kept.` : ""
-        }`;
+  const description = `Deletes ${plural(count, "thread")} and their conversations${
+    worktrees > 0 ? `, plus uncommitted changes in ${plural(worktrees, "worktree")}` : ""
+  }. Branches and your repository checkouts stay on disk. This can’t be undone.`;
 
   return (
     <form className="contents" onSubmit={(event) => void remove(event)}>

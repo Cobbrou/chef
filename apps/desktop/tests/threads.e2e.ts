@@ -34,6 +34,7 @@ import {
   withDesktop,
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
+import { ownedTree, survivors, trashedEntries } from "./process-tree";
 
 function git(repository: string, ...args: string[]) {
   return execFileSync("git", ["-C", repository, ...args], {
@@ -4104,47 +4105,6 @@ async function approveDelegations(window: Page, threadId: string, count: number)
 const alive = (pid: number) =>
   Exit.isSuccess(Effect.runSyncExit(Effect.try(() => process.kill(pid, 0))));
 
-// SAFETY: signal a PID only while its start time matches, never a reused PID or a process this test did not start.
-function ownedTree(roots: readonly number[]): Map<number, string> {
-  const table = execFileSync("ps", ["-axo", "pid=,ppid=,lstart="], { encoding: "utf8" })
-    .trim()
-    .split("\n")
-    .map((line) => {
-      const [pid, parent, ...start] = line.trim().split(/\s+/);
-
-      return { pid: Number(pid), parent: Number(parent), start: start.join(" ") };
-    });
-
-  const tree = new Map<number, string>();
-
-  for (const row of table) if (roots.includes(row.pid)) tree.set(row.pid, row.start);
-  let grown = true;
-
-  while (grown) {
-    grown = false;
-
-    for (const row of table)
-      if (tree.has(row.parent) && !tree.has(row.pid)) {
-        tree.set(row.pid, row.start);
-        grown = true;
-      }
-  }
-
-  return tree;
-}
-
-function survivors(tree: ReadonlyMap<number, string>): number[] {
-  return execFileSync("ps", ["-axo", "pid=,stat=,lstart="], { encoding: "utf8" })
-    .trim()
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/))
-    .filter(
-      ([pid, state, ...start]) =>
-        tree.get(Number(pid)) === start.join(" ") && !state?.startsWith("Z"),
-    )
-    .map(([pid]) => Number(pid));
-}
-
 test("controlled CLI: a Run tree keeps working with the window closed, and reopening shows its history then its live events without a gap or duplicate", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
   await withDesktop(async (desktop) => {
@@ -5996,6 +5956,158 @@ test("controlled CLI: Prune deletes only threads archived longer ago than the ch
   });
 });
 
+test("controlled CLI: Prune stops the agent and terminal of a running archived thread, then deletes it and its worktree", async () => {
+  test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "kitchen");
+    await commitFixture(repository);
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      SHELL: "/bin/sh",
+      ENV: "/dev/null",
+    });
+
+    const selected = await project(window, [repository]);
+    const id = await start(window, selected, "fixture:wait", [selected.repositories[0]!.id]);
+
+    await expect.poll(async () => (await readFile(fixture.pidFile, "utf8")).trim()).not.toBe("");
+
+    const agent = JSON.parse((await readFile(fixture.pidFile, "utf8")).trim().split("\n").at(-1)!);
+    const [workspace] = (await snapshot(window)).threads.find((item) => item.id === id)!.workspaces;
+    const opened = await request(window, {
+      type: "open-terminal",
+      threadId: id,
+      cols: 80,
+      rows: 24,
+    });
+
+    if (opened.type !== "terminal-opened") throw new Error("Expected terminal");
+    const shellPidFile = path.join(desktop.directory, "shell.pid");
+    await request(window, {
+      type: "terminal-input",
+      sessionId: opened.session.id,
+      data: `echo $$ > '${shellPidFile}'\r`,
+    });
+
+    await expect.poll(() => readFile(shellPidFile, "utf8").catch(() => "")).toMatch(/^\d+\n$/);
+
+    const tree = ownedTree([agent.root, agent.child, Number(await readFile(shellPidFile, "utf8"))]);
+
+    expect(survivors(tree).length).toBeGreaterThanOrEqual(4);
+
+    await request(window, { type: "set-thread-archived", threadId: id, archived: true });
+    await window.evaluate(() => {
+      location.hash = "/settings/archived";
+    });
+
+    await window.getByRole("button", { name: "Prune", exact: true }).click();
+    const dialog = window.getByRole("alertdialog", { name: "Prune archived threads?" });
+    const hours = dialog.getByLabel("Archived more than", { exact: true });
+    const confirm = dialog.getByRole("button", { name: /^Prune/ });
+
+    await hours.fill("0");
+
+    await expect(hours).toHaveAccessibleDescription(
+      "1 thread of 1 will be deleted, with the 1 worktree Chef created for them.",
+    );
+
+    await expect(confirm).toHaveText("Prune 1 thread");
+
+    await confirm.click();
+
+    await expect(dialog).toBeHidden();
+    await expect(window.getByText("1 archived thread pruned", { exact: true })).toBeVisible();
+
+    const after = await snapshot(window);
+
+    expect(after.threads).toEqual([]);
+    expect(after.sessions).toEqual([]);
+    expect(after.activity).toEqual([]);
+    expect(survivors(tree)).toEqual([]);
+    await expect(access(workspace!.workspacePath)).rejects.toThrow();
+
+    await expect.poll(() => trashedEntries(desktop.dataDirectory)).toBe(0);
+
+    await expect
+      .poll(() => git(repository, "worktree", "list", "--porcelain"))
+      .not.toContain(workspace!.workspacePath);
+
+    expect(git(repository, "branch", "--list", workspace!.branch!)).not.toBe("");
+  });
+});
+
+test("controlled CLI: deleting a running Thread stops its agent and terminal first", async () => {
+  test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "kitchen");
+    await commitFixture(repository);
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      SHELL: "/bin/sh",
+      ENV: "/dev/null",
+    });
+
+    const selected = await project(window, [repository]);
+    const id = await start(window, selected, "fixture:wait", [selected.repositories[0]!.id]);
+
+    await expect.poll(async () => (await readFile(fixture.pidFile, "utf8")).trim()).not.toBe("");
+
+    const agent = JSON.parse((await readFile(fixture.pidFile, "utf8")).trim().split("\n").at(-1)!);
+    const [workspace] = (await snapshot(window)).threads.find((item) => item.id === id)!.workspaces;
+    const opened = await request(window, {
+      type: "open-terminal",
+      threadId: id,
+      cols: 80,
+      rows: 24,
+    });
+
+    if (opened.type !== "terminal-opened") throw new Error("Expected terminal");
+    const tree = ownedTree([agent.root, agent.child]);
+
+    expect(survivors(tree).length).toBeGreaterThanOrEqual(3);
+
+    await request(window, { type: "rename-thread", threadId: id, name: "Dessert service" });
+    await window.evaluate((threadId) => {
+      location.hash = `/threads/${threadId}`;
+    }, id);
+
+    const row = window
+      .getByRole("navigation")
+      .first()
+      .getByRole("link", { name: "Dessert service", exact: true });
+
+    await row.click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    const confirm = window.getByRole("alertdialog", {
+      name: "Delete “Dessert service” permanently?",
+    });
+
+    await expect(confirm).not.toContainText("running");
+
+    await confirm.getByRole("button", { name: "Delete permanently", exact: true }).click();
+
+    await expect(window.getByText("“Dessert service” deleted", { exact: true })).toBeVisible();
+    await expect(window).not.toHaveURL(new RegExp(`#/threads/${id}$`));
+
+    const after = await snapshot(window);
+
+    expect(after.threads).toEqual([]);
+    expect(after.sessions).toEqual([]);
+    expect(after.activity).toEqual([]);
+    expect(survivors(tree)).toEqual([]);
+    await expect(access(workspace!.workspacePath)).rejects.toThrow();
+    await expect
+      .poll(() => git(repository, "worktree", "list", "--porcelain"))
+      .not.toContain(workspace!.workspacePath);
+
+    await expect(window.getByText(/^Couldn't /)).toHaveCount(0);
+  });
+});
+
 test("Archived threads: select several threads and restore them together", async () => {
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);
@@ -6064,7 +6176,7 @@ test("Archived threads: select several threads and restore them together", async
   });
 });
 
-test("controlled CLI: Archived threads deletes the selected threads with their worktrees and keeps running ones", async () => {
+test("controlled CLI: Archived threads deletes the selected threads with their worktrees and stops running ones first", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);
@@ -6109,54 +6221,30 @@ test("controlled CLI: Archived threads deletes the selected threads with their w
     await expect(window.getByText("3 selected", { exact: true })).toBeVisible();
 
     await window.getByRole("button", { name: "Delete", exact: true }).click();
-    let dialog = window.getByRole("alertdialog", { name: "Delete 3 archived threads?" });
-    let confirm = dialog.getByRole("button", { name: /^Delete/ });
+    const dialog = window.getByRole("alertdialog", { name: "Delete 3 archived threads?" });
+    const confirm = dialog.getByRole("button", { name: /^Delete/ });
 
     await expect(dialog).toContainText(
-      "Deletes 2 threads and their conversations, plus uncommitted changes in 2 worktrees. Branches and your repository checkouts stay on disk. This can’t be undone. 1 running thread will be kept.",
+      "Deletes 3 threads and their conversations, plus uncommitted changes in 3 worktrees. Branches and your repository checkouts stay on disk. This can’t be undone.",
     );
 
-    await expect(confirm).toHaveText("Delete 2 threads");
+    await expect(confirm).toHaveText("Delete 3 threads");
 
     await confirm.click();
 
     await expect(dialog).toBeHidden();
-    await expect(window.getByText("2 archived threads deleted", { exact: true })).toBeVisible();
-    await expect(archived.getByRole("listitem")).toHaveCount(1);
-    await expect(archived).toContainText(running!.name);
-    await expect(selectAll).not.toBeChecked();
-    expect((await snapshot(window)).threads.map((thread) => thread.id)).toEqual([running!.id]);
+    await expect(window.getByText("3 archived threads deleted", { exact: true })).toBeVisible();
+    await expect(window.getByText("No archived threads", { exact: true })).toBeVisible();
 
-    for (const thread of [starter!, main!]) {
+    const after = await snapshot(window);
+
+    expect(after.threads).toEqual([]);
+    expect(after.sessions).toEqual([]);
+
+    for (const thread of [starter!, main!, running!]) {
       await expect(access(thread.workspaces[0]!.workspacePath)).rejects.toThrow();
       expect(git(repository, "branch", "--list", thread.workspaces[0]!.branch!)).not.toBe("");
     }
-
-    await expect(access(running!.workspaces[0]!.workspacePath)).resolves.toBeUndefined();
-
-    await request(window, { type: "terminate-terminal", sessionId: opened.session.id });
-
-    await expect
-      .poll(async () =>
-        (await snapshot(window)).sessions.some(
-          (session) => session.kind === "terminal" && session.status === "running",
-        ),
-      )
-      .toBe(false);
-
-    await selectAll.click();
-    await window.getByRole("button", { name: "Delete", exact: true }).click();
-    dialog = window.getByRole("alertdialog", { name: "Delete 1 archived thread?" });
-    confirm = dialog.getByRole("button", { name: /^Delete/ });
-
-    await expect(confirm).toHaveText("Delete 1 thread");
-
-    await confirm.click();
-
-    await expect(dialog).toBeHidden();
-    await expect(window.getByText("1 archived thread deleted", { exact: true })).toBeVisible();
-    await expect(window.getByText("No archived threads", { exact: true })).toBeVisible();
-    expect((await snapshot(window)).threads).toEqual([]);
   });
 });
 

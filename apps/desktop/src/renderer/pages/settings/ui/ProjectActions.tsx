@@ -21,15 +21,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Field, FieldLabel } from "@chef/ui/components/field";
-import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
+import { worktreeCount } from "../../../shared/lib/worktree-count";
 
 export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
   try {
@@ -165,34 +164,17 @@ function DeleteProjectDialog({
 }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
-  const inputId = useId();
-  const [confirmation, setConfirmation] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
   if (view.status !== "ready") return null;
   const threads = view.snapshot.threads.filter((thread) => thread.projectId === project.id);
-  const threadIds = new Set(threads.map((thread) => thread.id));
-  const worktrees = threads.reduce(
-    (count, thread) => count + (thread.mode === "worktree" ? thread.workspaces.length : 0),
-    0,
-  );
-
-  const running =
-    view.snapshot.activity.some((entry) => threadIds.has(entry.threadId)) ||
-    view.snapshot.sessions.some(
-      (session) =>
-        session.kind === "terminal" &&
-        session.status === "running" &&
-        threadIds.has(session.threadId),
-    );
-
-  const confirmed = confirmation.trim() === project.name;
+  const worktrees = worktreeCount(threads);
 
   async function remove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!confirmed || pending || running) return;
+    if (pending) return;
     setPending(true);
     setError(undefined);
 
@@ -228,28 +210,14 @@ function DeleteProjectDialog({
               Branches and your repository checkouts stay on disk. This can’t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <Field>
-            <FieldLabel htmlFor={inputId}>Type “{project.name}” to confirm</FieldLabel>
-            <Input
-              id={inputId}
-              value={confirmation}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={pending}
-              aria-invalid={error !== undefined || undefined}
-              aria-describedby={error || running ? `${inputId}-error` : undefined}
-              onChange={(event) => setConfirmation(event.target.value)}
-            />
-          </Field>
-          {(error || running) && (
-            <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">
-              {error ??
-                "An agent or terminal is still running in this project. Stop it, then delete the project."}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
             </p>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-            <Button type="submit" variant="destructive" disabled={!confirmed || pending || running}>
+            <Button type="submit" variant="destructive" disabled={pending}>
               {pending && <Spinner aria-hidden />}Delete project
             </Button>
           </AlertDialogFooter>
