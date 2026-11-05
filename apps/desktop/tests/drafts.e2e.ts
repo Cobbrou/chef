@@ -258,6 +258,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     const ask = () => editor().getByRole("region", { name: "Ask AI", exact: true });
     const instruction = () => ask().getByRole("combobox", { name: "Instruction", exact: true });
     const glow = () => editor().locator('[data-slot="markdown-document"]');
+    const titleGlow = () => editor().locator('[data-slot="assist-field"]');
 
     await editor().getByRole("button", { name: "Ask AI", exact: true }).click();
 
@@ -268,6 +269,8 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await instruction().press("Enter");
 
     await expect(glow()).toHaveAttribute("data-assist", "working");
+    await expect(titleGlow()).toHaveAttribute("data-assist", "working");
+    await expect(title()).toHaveAttribute("readonly", "");
     await expect(body()).toHaveAttribute("aria-busy", "true");
     await expect(launch()).toBeDisabled();
 
@@ -285,6 +288,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect(launch()).toBeEnabled();
     await expect(body()).toHaveAttribute("contenteditable", "true");
     await expect(glow()).not.toHaveAttribute("data-assist", /./);
+    await expect(titleGlow()).not.toHaveAttribute("data-assist", /./);
 
     const withCriteria =
       "# Goal\n\nUse less salt everywhere\n\n## Acceptance criteria\n\n- [ ] Cover edge cases";
@@ -320,6 +324,62 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect(body()).not.toContainText("USE LESS SALT");
     await expect.poll(savedBody).toBe(withCriteria);
     await expect(saved()).toBeVisible();
+
+    const heading = () => editor().getByRole("heading", { level: 2, name: "Salt reduction" });
+    const crumb = () => editor().getByRole("navigation", { name: "Breadcrumb", exact: true });
+    const savedTitles = async () => (await snapshotOf(window)).drafts.map((item) => item.title);
+
+    await editor().getByRole("button", { name: "Ask AI", exact: true }).click();
+    await instruction().fill("Rename to Low-sodium kitchen");
+    await instruction().press("Enter");
+
+    await expect(ask().getByRole("status")).toHaveText(
+      "Applied “Rename to Low-sodium kitchen” to the whole draft and title",
+    );
+
+    await expect(title()).toHaveValue("Low-sodium kitchen");
+    await expect(crumb()).toContainText("Low-sodium kitchen");
+    await expect(
+      editor().getByRole("heading", { level: 2, name: "Low-sodium kitchen" }),
+    ).toBeAttached();
+
+    await expect.poll(savedTitles).toContain("Low-sodium kitchen");
+    await expect(body().getByRole("checkbox", { name: "Cover edge cases" })).toBeVisible();
+
+    await ask().getByRole("button", { name: "Undo", exact: true }).click();
+
+    await expect(ask()).toHaveCount(0);
+    await expect(title()).toHaveValue("Salt reduction");
+    await expect(crumb()).toContainText("Salt reduction");
+    await expect(heading()).toBeAttached();
+    await expect.poll(savedTitles).toContain("Salt reduction");
+    await expect.poll(savedBody).toBe(withCriteria);
+
+    for (const [rename, error] of [
+      ["blank", null],
+      ["long", "The AI's title is longer than 120 characters. Ask for something shorter."],
+    ] as const) {
+      await editor().getByRole("button", { name: "Ask AI", exact: true }).click();
+      await instruction().fill(`Rename to ${rename}`);
+      await instruction().press("Enter");
+
+      if (error) await expect(ask().getByRole("alert")).toHaveText(error);
+      else
+        await expect(ask().getByRole("status")).toHaveText(
+          "Applied “Rename to blank” to the whole draft",
+        );
+
+      await ask()
+        .getByRole("button", { name: error ? "Close" : /^Done/ })
+        .click();
+
+      await expect(ask()).toHaveCount(0);
+      await expect(title()).toHaveValue("Salt reduction");
+    }
+
+    await expect(saved()).toBeVisible();
+    await expect.poll(savedTitles).toContain("Salt reduction");
+    await expect.poll(savedBody).toBe(withCriteria);
 
     await desktop.close();
     await desktop.stopDaemon();

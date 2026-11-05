@@ -7,6 +7,7 @@ import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-st
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { defaultDraftTitle, draftTitleLimit, type Draft, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { ComposerSparkles } from "@chef/ui/components/composer";
 import { Kbd } from "@chef/ui/components/kbd";
 import {
   MarkdownDocument,
@@ -29,7 +30,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
 import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
-import { AskAiBar } from "./AskAiBar";
+import { AskAiBar, type AskAiResult } from "./AskAiBar";
 import { DeleteDraftDialog } from "./DeleteDraftDialog";
 
 type Content = { title: string; body: string };
@@ -82,9 +83,11 @@ export function DraftEditor({
   const { view } = useDesktopState();
   const editor = useRef<MarkdownDocumentHandle>(null);
   const [title, setTitle] = useState(draft.title === defaultDraftTitle ? "" : draft.title);
+  const latestTitle = useRef(title);
   const [body, setBody] = useState(draft.body);
   const [ask, setAsk] = useState<{ selection: string | null } | null>(null);
   const [assist, setAssist] = useState<Assist>("idle");
+  const [retitled, setRetitled] = useState(false);
   const [save, setSave] = useState<SaveState>({ status: "saved" });
   const [launchError, setLaunchError] = useState<string>();
   const [launching, setLaunching] = useState(false);
@@ -94,7 +97,7 @@ export function DraftEditor({
   const persisted = useRef<Content | null>(contentOf(draft.title, draft.body));
   const saving = useRef(false);
   const saveNow = useRef(false);
-  const beforeAi = useRef<string | null>(null);
+  const beforeAi = useRef<Content | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const agentAccountId =
@@ -186,9 +189,23 @@ export function DraftEditor({
     requestAnimationFrame(() => editor.current?.focus());
   }
 
-  function applyAi(markdown: string) {
-    beforeAi.current = body;
+  function changeTitle(next: string) {
+    latestTitle.current = next;
+    setTitle(next);
+  }
+
+  function applyAi(result: AskAiResult) {
+    beforeAi.current = { title, body };
     saveNow.current = true;
+
+    setRetitled(result.title !== null);
+
+    if (result.title !== null) {
+      changeTitle(result.title);
+      schedule(result.title, body);
+    }
+
+    const { markdown } = result;
 
     if (ask?.selection) editor.current?.replaceMarkedSelection(markdown);
     else editor.current?.setMarkdown(markdown);
@@ -197,9 +214,17 @@ export function DraftEditor({
   }
 
   function undoAi() {
-    if (beforeAi.current !== null) {
+    const before = beforeAi.current;
+
+    if (before !== null) {
       saveNow.current = true;
-      editor.current?.setMarkdown(beforeAi.current);
+
+      if (before.title !== title) {
+        changeTitle(before.title);
+        schedule(before.title, body);
+      }
+
+      editor.current?.setMarkdown(before.body);
     }
 
     closeAsk();
@@ -235,6 +260,12 @@ export function DraftEditor({
   useImperativeHandle(ref, () => ({ launch: () => void launch(), discard }));
 
   const shownTitle = title.trim() || defaultDraftTitle;
+  const titleAssist: Assist =
+    assist === "working" && ask?.selection === null
+      ? "working"
+      : assist === "landed" && retitled
+        ? "landed"
+        : "idle";
 
   return (
     <div
@@ -320,24 +351,38 @@ export function DraftEditor({
             <h2 ref={headingRef} tabIndex={-1} className="sr-only">
               {shownTitle}
             </h2>
-            <input
-              aria-label="Title"
-              value={title}
-              maxLength={draftTitleLimit}
-              placeholder={defaultDraftTitle}
-              autoFocus={fresh}
-              onChange={(event) => {
-                setTitle(event.target.value);
-                schedule(event.target.value, body);
-              }}
-              onBlur={() => void flush()}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" && event.key !== "ArrowDown") return;
-                event.preventDefault();
-                editor.current?.focus();
-              }}
-              className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
-            />
+            <div
+              data-slot="assist-field"
+              data-assist={titleAssist === "idle" ? undefined : titleAssist}
+              className="relative -mx-4 -my-2 rounded-2xl px-4 py-2"
+            >
+              <input
+                data-slot="assist-field-input"
+                aria-label="Title"
+                aria-busy={titleAssist === "working" || undefined}
+                readOnly={assist === "working"}
+                value={title}
+                maxLength={draftTitleLimit}
+                placeholder={defaultDraftTitle}
+                autoFocus={fresh}
+                onChange={(event) => {
+                  changeTitle(event.target.value);
+                  schedule(event.target.value, body);
+                }}
+                onBlur={() => void flush()}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== "ArrowDown") return;
+                  event.preventDefault();
+                  editor.current?.focus();
+                }}
+                className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
+              />
+              <ComposerSparkles
+                state={
+                  titleAssist === "working" ? "active" : titleAssist === "landed" ? "done" : "idle"
+                }
+              />
+            </div>
             <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
               <span>{`Edited ${ago(draft.updatedAt, now)}`}</span>
               {draft.launchedAt && (
@@ -373,7 +418,7 @@ export function DraftEditor({
               onChange={(next) => {
                 setBody(next);
                 setLaunchError(undefined);
-                schedule(title, next);
+                schedule(latestTitle.current, next);
 
                 if (!saveNow.current) return;
                 saveNow.current = false;
@@ -397,6 +442,7 @@ export function DraftEditor({
               <div className="pointer-events-auto mx-auto w-full max-w-2xl">
                 <AskAiBar
                   selection={ask.selection}
+                  title={shownTitle}
                   body={body}
                   projectId={project.id}
                   agentAccountId={agentAccountId}
