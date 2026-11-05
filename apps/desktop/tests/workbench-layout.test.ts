@@ -2,19 +2,19 @@
 
 import { describe, expect, test } from "bun:test";
 
-import type { ThreadLayout } from "@chef/domain";
+import type { MissionLayout } from "@chef/domain";
 
-import { closeTabAndEmptyPane } from "../src/renderer/pages/thread/model/workbench-layout";
+import { closeTabAndEmptyPane } from "../src/renderer/pages/mission/model/workbench-layout";
 
-const split: ThreadLayout = {
+const split: MissionLayout = {
   rootId: "split",
   panes: [
-    { id: "chat", kind: "chat", repositoryId: null, sessionId: null },
+    { id: "thread", kind: "thread", repositoryId: null, sessionId: null },
     { id: "shell-1", kind: "terminal", repositoryId: "repo", sessionId: "session-1" },
     { id: "shell-2", kind: "terminal", repositoryId: "repo", sessionId: "session-2" },
   ],
   groups: [
-    { id: "left", tabIds: ["chat"], activeTabId: "chat" },
+    { id: "left", tabIds: ["thread"], activeTabId: "thread" },
     { id: "right", tabIds: ["shell-1"], activeTabId: "shell-1" },
   ],
   splits: [{ id: "split", orientation: "horizontal", first: "left", second: "right", ratio: 50 }],
@@ -25,28 +25,28 @@ describe("closeTabAndEmptyPane", () => {
     expect(closeTabAndEmptyPane(split, "shell-1")).toEqual({
       ...split,
       rootId: "left",
-      groups: [{ id: "left", tabIds: ["chat"], activeTabId: "chat" }],
+      groups: [{ id: "left", tabIds: ["thread"], activeTabId: "thread" }],
       splits: [],
     });
   });
 
   test("selects the previous tab when the pane keeps other tabs", () => {
-    const layout: ThreadLayout = {
+    const layout: MissionLayout = {
       ...split,
       groups: [
-        { id: "left", tabIds: ["chat"], activeTabId: "chat" },
+        { id: "left", tabIds: ["thread"], activeTabId: "thread" },
         { id: "right", tabIds: ["shell-1", "shell-2"], activeTabId: "shell-2" },
       ],
     };
 
     expect(closeTabAndEmptyPane(layout, "shell-2").groups).toEqual([
-      { id: "left", tabIds: ["chat"], activeTabId: "chat" },
+      { id: "left", tabIds: ["thread"], activeTabId: "thread" },
       { id: "right", tabIds: ["shell-1"], activeTabId: "shell-1" },
     ]);
   });
 
   test("keeps the only visible pane open with no tab selected", () => {
-    const layout: ThreadLayout = {
+    const layout: MissionLayout = {
       rootId: "right",
       panes: split.panes,
       groups: [{ id: "right", tabIds: ["shell-1"], activeTabId: "shell-1" }],

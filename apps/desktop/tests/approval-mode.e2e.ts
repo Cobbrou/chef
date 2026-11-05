@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { symlink } from "node:fs/promises";
 import path from "node:path";
 
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
@@ -21,14 +21,14 @@ async function snapshot(window: Page) {
   return reply.snapshot;
 }
 
-async function events(window: Page, threadId: string): Promise<ConversationEvent[]> {
-  const collected: ConversationEvent[] = [];
+async function events(window: Page, missionId: string): Promise<ThreadEvent[]> {
+  const collected: ThreadEvent[] = [];
   let cursor = 0;
 
   for (;;) {
-    const reply = await request(window, { type: "conversation", threadId, after: cursor });
+    const reply = await request(window, { type: "thread", missionId, after: cursor });
 
-    if (reply.type !== "conversation-state") throw new Error("Expected conversation replay");
+    if (reply.type !== "thread-state") throw new Error("Expected thread replay");
     collected.push(...reply.events);
 
     if (reply.cursor >= reply.watermark) return collected;
@@ -36,7 +36,7 @@ async function events(window: Page, threadId: string): Promise<ConversationEvent
   }
 }
 
-test("auto-approve runs a Thread's commands without approval cards, survives restart, and switching back to ask restores approvals", async () => {
+test("auto-approve runs a Mission's commands without approval cards, survives restart, and switching back to ask restores approvals", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
@@ -62,8 +62,8 @@ test("auto-approve runs a Thread's commands without approval cards, survives res
     });
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const form = window.getByRole("form", { name: "New thread", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
     const harness = form.getByRole("button", { name: /^Model: / });
 
     await expect(harness).toHaveAccessibleName(/^Model: Claude/);
@@ -94,9 +94,9 @@ test("auto-approve runs a Thread's commands without approval cards, survives res
     });
 
     await form.getByLabel("Prompt", { exact: true }).fill(prompt);
-    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/missions\//);
 
     const locate = (page: typeof window) => ({
       approval: page.getByRole("region", { name: "Agent approval", exact: true }),
@@ -124,13 +124,13 @@ test("auto-approve runs a Thread's commands without approval cards, survives res
     await expect(activity).not.toContainText("Waiting for your approval");
 
     const started = await snapshot(window);
-    const thread = started.threads.find((item) => item.projectId === created.projectId);
+    const mission = started.missions.find((item) => item.projectId === created.projectId);
 
-    if (!thread) throw new Error("Expected the durable Thread");
+    if (!mission) throw new Error("Expected the durable Mission");
 
-    expect(thread.approvalMode).toBe("auto");
+    expect(mission.approvalMode).toBe("auto");
     expect(
-      (await events(window, thread.id)).filter((event) => event.type === "approval-requested"),
+      (await events(window, mission.id)).filter((event) => event.type === "approval-requested"),
     ).toHaveLength(0);
 
     expect(await window.evaluate(() => document.body.dataset.sawAwaitingApproval)).toBe("false");
@@ -139,11 +139,11 @@ test("auto-approve runs a Thread's commands without approval cards, survives res
     await desktop.stopDaemon();
     window = await desktop.launch(environment);
     await window.emulateMedia({ reducedMotion: "reduce" });
-    await window.evaluate((threadId) => {
-      location.hash = `/threads/${threadId}`;
-    }, thread.id);
+    await window.evaluate((missionId) => {
+      location.hash = `/missions/${missionId}`;
+    }, mission.id);
 
-    await expect(window.getByRole("heading", { name: thread.name, exact: true })).toBeVisible();
+    await expect(window.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
 
     ({ approval, activity, messages } = locate(window));
 
@@ -177,13 +177,13 @@ test("auto-approve runs a Thread's commands without approval cards, survives res
     await expect(activity.last().getByRole("listitem")).toContainText("Waiting for your approval");
 
     expect(
-      (await events(window, thread.id)).filter((event) => event.type === "approval-requested"),
+      (await events(window, mission.id)).filter((event) => event.type === "approval-requested"),
     ).toHaveLength(1);
 
     await expect
       .poll(
         async () =>
-          (await snapshot(window)).threads.find((item) => item.id === thread.id)?.approvalMode,
+          (await snapshot(window)).missions.find((item) => item.id === mission.id)?.approvalMode,
       )
       .toBe("ask");
 

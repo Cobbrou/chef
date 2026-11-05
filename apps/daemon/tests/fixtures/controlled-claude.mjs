@@ -154,13 +154,13 @@ async function run(message) {
   });
 
   if (prompt.includes("CHEF_TITLE_REQUEST\n")) {
-    complete({ title: "Controlled conversation", branch: "controlled-change" });
+    complete({ title: "Controlled thread", branch: "controlled-change" });
 
     return;
   }
 
   const scenario = Schema.decodeUnknownSync(Schema.fromJsonString(Scenario))(
-    prompt.split(/\n\n(?:User prompt|Delegated task):\n/).at(-1),
+    prompt.split(/\n\n(?:User prompt|Delegated mission):\n/).at(-1),
   );
 
   const expectDecision = (response) => {

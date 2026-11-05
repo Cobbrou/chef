@@ -1,12 +1,12 @@
 import type { Stats } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, realpath, rm, rmdir, unlink } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { connect } from "node:net";
 import { join, resolve, sep } from "node:path";
 import type { Duplex } from "node:stream";
 
 import { AgentAccountDisabledError, openDatabase } from "@chef/database";
-import { projectFolderName, remoteKey, type ThreadWorkspace } from "@chef/domain";
+import { projectFolderName, remoteKey, type MissionWorkspace } from "@chef/domain";
 import {
   compatibleProtocol,
   decodeRequest,
@@ -26,9 +26,7 @@ import { AgentAccountError, AgentAccountManager, snapshotAgentAccount } from "./
 import { BotError, Bots, resolveDefaultBotId } from "./bots";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { CommitMessageWriter } from "./commit-message";
-import { ConversationError, ConversationManager } from "./conversations";
 import { CookAssistant } from "./cook-assistant";
-import { DeletionGate } from "./deletion-gate";
 import { DeviceRegistry, RemoteAccessError } from "./devices";
 import { DraftAssistant } from "./draft-assistant";
 import { EngineOptionUnsupported } from "./engines/EngineOptions";
@@ -43,13 +41,14 @@ import {
   pairingNetwork,
   TcpListener,
 } from "./listener";
+import { inspectMissionCheckout, removeMissionWorktree, repositoryBranches } from "./missions";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import {
   createPullRequest,
   mergePullRequest,
   pullRequestBranches,
-  threadPullRequests,
+  missionPullRequests,
   updatePullRequest,
 } from "./pull-requests";
 import {
@@ -78,9 +77,8 @@ import {
 } from "./skills";
 import { spending } from "./spending";
 import { TerminalError, TerminalManager } from "./terminals";
-import { inspectThreadCheckout, repositoryBranches } from "./threads";
+import { ThreadError, ThreadManager } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
-import { Trash, type TrashedEntry } from "./trash";
 import { runWorkspaceGit } from "./workspace-git";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -245,7 +243,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     yield* attempt(() => chmod(join(dataDir, "chef.sqlite"), 0o600));
     yield* attempt(() => database.interruptTerminalSessions());
-    yield* attempt(() => database.interruptConversationRuns());
+    yield* attempt(() => database.interruptThreadRuns());
     const server = createServer();
     const sockets = new WebSocketServer({ noServer: true, maxPayload: requestPayloadLimit });
     const access = new WeakMap<WebSocket, ConnectionAccess>();
@@ -274,7 +272,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
-    const threadRefreshes = new Map<string, { semaphore: Semaphore.Semaphore; pending: number }>();
+    const missionRefreshes = new Map<string, { semaphore: Semaphore.Semaphore; pending: number }>();
     const closeConnections = Effect.gen(function* () {
       for (const client of sockets.clients) client.terminate();
       if (server.listening) yield* Effect.promise(() => closeServer(server));
@@ -562,15 +560,15 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       async () => broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
     );
 
-    const conversations = new ConversationManager(store, dataDir, accounts, {
-      publish: (event) => broadcast({ type: "conversation-event", event }),
+    const threads = new ThreadManager(store, dataDir, accounts, {
+      publish: (event, threadId) => broadcast({ type: "thread-event", threadId, event }),
       snapshotChanged: async () =>
         broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
-      reportError: (cause) => reportError("conversation_failed", cause),
+      reportError: (cause) => reportError("thread_failed", cause),
     });
 
-    yield* attempt(() => conversations.sweepAttachments());
-    const rephraser = new PromptRephraser(store, dataDir, accounts, conversations);
+    yield* attempt(() => threads.sweepAttachments());
+    const rephraser = new PromptRephraser(store, dataDir, accounts, threads);
     const draftAssistant = new DraftAssistant(store, dataDir, accounts);
     const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
@@ -587,165 +585,81 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         sessions: snapshot.sessions.map((session) =>
           session.kind === "terminal" ? terminals.projectSession(session) : session,
         ),
-        activity: conversations.activity(),
-        promptQueues: conversations.queues(),
+        activity: threads.activity(),
+        promptQueues: threads.queues(),
         projectsDirectory,
         defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
       };
     }
 
-    const deletions = new DeletionGate();
-    const trash = new Trash(
-      ["worktrees", "conversations", "attachments"].map((folder) => join(dataDir, folder)),
-      shutdownController.signal,
-      (cause) => reportError("trash_cleanup_failed", cause),
-    );
+    const busyMissionIds = (snapshot: Snapshot) =>
+      new Set([
+        ...snapshot.activity.map((entry) => entry.missionId),
+        ...snapshot.sessions.flatMap((session) =>
+          session.kind === "terminal" && session.status === "running" ? [session.missionId] : [],
+        ),
+      ]);
 
-    trash.empty();
-
-    const threadDeleting = "This thread is being deleted.";
-    const stillRunning = new RepositoryError(
-      "Chef couldn't stop every agent and terminal of these threads. Nothing was deleted; try again.",
-    );
-
-    const blockingLaunches = <A, E>(keys: ReadonlyArray<string>, use: Effect.Effect<A, E>) =>
-      Effect.acquireUseRelease(
-        attempt(() => deletions.block(keys)),
-        () => use,
-        (release) => Effect.sync(release),
-      );
-
-    // SAFETY: runs and terminals write into the worktrees and rows deleted next, so they stop first.
-    const stopThreads = (threadIds: ReadonlyArray<string>, sessions: Snapshot["sessions"]) =>
+    const removeMissionWorktrees = (missions: ReadonlyArray<Snapshot["missions"][number]>) =>
       Effect.gen(function* () {
-        const ids = new Set(threadIds);
+        const worktreesRoot = yield* attempt(() => realpath(join(dataDir, "worktrees"))).pipe(
+          noneOnErrorCode("ENOENT"),
+        );
 
+        if (Option.isSome(worktreesRoot))
+          for (const mission of missions)
+            for (const workspace of mission.mode === "worktree" ? mission.workspaces : [])
+              if (workspace.workspacePath.startsWith(worktreesRoot.value + sep))
+                yield* attempt(() =>
+                  removeMissionWorktree(workspace.workspacePath, shutdownController.signal),
+                );
+      });
+
+    const removeMissionData = (deleted: {
+      missionIds: ReadonlyArray<string>;
+      attachmentIds: ReadonlyArray<string>;
+    }) =>
+      Effect.gen(function* () {
         yield* Effect.forEach(
           [
-            ...threadIds.map((threadId) => () => conversations.stop(threadId)),
-            ...sessions.flatMap((session) =>
-              session.kind === "terminal" &&
-              session.status === "running" &&
-              ids.has(session.threadId)
-                ? [() => terminals.terminate(session.id)]
-                : [],
+            ...deleted.attachmentIds.map((attachmentId) =>
+              join(dataDir, "attachments", attachmentId),
             ),
+            ...deleted.missionIds.map((missionId) => join(dataDir, "conversations", missionId)),
           ],
-          (stop) =>
-            attempt(stop).pipe(
-              Effect.catch((cause) => Effect.sync(() => reportError("thread_stop_failed", cause))),
-            ),
-          { concurrency: "unbounded", discard: true },
-        ).pipe(
-          Effect.timeoutOrElse({
-            duration: "30 seconds",
-            orElse: () => Effect.fail(stillRunning),
-          }),
+          (directory) =>
+            Effect.ignore(attempt(() => rm(directory, { recursive: true, force: true }))),
+          { discard: true },
+        );
+
+        yield* Effect.forEach(
+          deleted.missionIds,
+          (missionId) => Effect.ignore(attempt(() => rmdir(join(dataDir, "worktrees", missionId)))),
+          { discard: true },
         );
       });
 
-    const deleteThreads = <E>(
-      threadIds: ReadonlyArray<string>,
-      remove: Effect.Effect<
-        { threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> },
-        E
-      >,
+    const deleteIdleArchivedMissions = (
+      snapshot: Snapshot,
+      include: (mission: Snapshot["missions"][number]) => boolean,
     ) =>
-      blockingLaunches(
-        threadIds,
-        Effect.gen(function* () {
-          const started = Date.now();
-          yield* stopThreads(threadIds, (yield* attempt(() => store.snapshot())).sessions);
-          const stopped = Date.now();
-          const worktrees: Array<TrashedEntry & { threadId: string }> = [];
-          const restore = (entries: ReadonlyArray<TrashedEntry>) =>
-            Effect.forEach(
-              entries,
-              (entry) =>
-                attempt(() => trash.restore(entry)).pipe(
-                  Effect.catch((cause) =>
-                    Effect.sync(() => reportError("worktree_restore_failed", cause)),
-                  ),
-                ),
-              { discard: true },
-            );
+      Effect.gen(function* () {
+        const busyMissions = busyMissionIds(snapshot);
+        const missions = snapshot.missions.filter(
+          (mission) =>
+            mission.archivedAt !== null && !busyMissions.has(mission.id) && include(mission),
+        );
 
-          const deleted = yield* Effect.gen(function* () {
-            yield* Effect.forEach(
-              threadIds,
-              (threadId) => {
-                const directory = join(dataDir, "worktrees", threadId);
-
-                return attempt(() => trash.move(directory)).pipe(
-                  Effect.mapError(
-                    () =>
-                      new RepositoryError(
-                        `Couldn't remove the worktrees at ${directory}. Close programs using them, then try again.`,
-                      ),
-                  ),
-                  Effect.tap((moved) =>
-                    Effect.sync(() => {
-                      if (moved) worktrees.push({ ...moved, threadId });
-                    }),
-                  ),
-                  Effect.result,
-                );
-              },
-              { concurrency: "unbounded" },
-            ).pipe(
-              Effect.flatMap((moves) => {
-                const failed = moves.find(Result.isFailure);
-
-                return failed ? Effect.fail(failed.failure) : Effect.void;
-              }),
-            );
-
-            return yield* remove;
-          }).pipe(Effect.tapError(() => restore(worktrees)));
-
-          const removed = new Set(deleted.threadIds);
-          yield* restore(worktrees.filter((entry) => !removed.has(entry.threadId)));
-          const data = yield* Effect.forEach(
-            [
-              ...deleted.threadIds.map((threadId) => join(dataDir, "conversations", threadId)),
-              ...deleted.attachmentIds.map((attachmentId) =>
-                join(dataDir, "attachments", attachmentId),
-              ),
-            ],
-            (path) =>
-              attempt(() => trash.move(path)).pipe(
-                Effect.catch((cause) =>
-                  Effect.sync(() => {
-                    reportError("thread_data_trash_failed", cause);
-                  }),
-                ),
-              ),
-            { concurrency: "unbounded" },
-          );
-
-          trash.release([
-            ...worktrees.filter((entry) => removed.has(entry.threadId)),
-            ...data.flatMap((entry) => (entry ? [entry] : [])),
-          ]);
-
-          log.info({
-            action: "Chef threads deleted",
-            threads: deleted.threadIds.length,
-            stopMs: stopped - started,
-            deleteMs: Date.now() - stopped,
-          });
-        }),
-      );
-
-    const deleteStoredThreads = (threadIds: ReadonlyArray<string>, match: "archived" | "any") =>
-      deleteThreads(
-        threadIds,
-        attempt(() => store.deleteThreads(threadIds, match)).pipe(
-          Effect.flatMap((deleted) =>
-            deleted.status === "deleted" ? Effect.succeed(deleted) : Effect.fail(stillRunning),
+        yield* removeMissionWorktrees(missions);
+        yield* removeMissionData(
+          yield* attempt(() =>
+            store.deleteMissions(
+              missions.map((mission) => mission.id),
+              "archived",
+            ),
           ),
-        ),
-      );
+        );
+      });
 
     yield* Scope.addFinalizer(scope, EngineRegistry.stopAll);
 
@@ -761,7 +675,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     yield* Scope.addFinalizer(
       scope,
-      Effect.promise(() => conversations.close()),
+      Effect.promise(() => threads.close()),
     );
 
     yield* Scope.addFinalizer(
@@ -954,24 +868,24 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           }
 
           if (
-            command.type === "thread-pull-requests" ||
+            command.type === "mission-pull-requests" ||
             command.type === "create-pull-request" ||
             command.type === "update-pull-request" ||
             command.type === "merge-pull-request" ||
             command.type === "pull-request-branches"
           ) {
             const snapshot = yield* attempt(() => store.snapshot());
-            const thread = snapshot.threads.find((item) => item.id === command.threadId);
+            const mission = snapshot.missions.find((item) => item.id === command.missionId);
 
-            if (!thread)
-              return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+            if (!mission)
+              return yield* Effect.fail(new RepositoryError("This Mission no longer exists."));
 
             const repositories =
-              snapshot.projects.find((item) => item.id === thread.projectId)?.repositories ?? [];
+              snapshot.projects.find((item) => item.id === mission.projectId)?.repositories ?? [];
 
             if (command.type === "create-pull-request") {
               const pullRequest = yield* attempt(() =>
-                createPullRequest(thread, repositories, command, shutdownController.signal),
+                createPullRequest(mission, repositories, command, shutdownController.signal),
               );
 
               send({
@@ -987,8 +901,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             if (command.type === "update-pull-request" || command.type === "merge-pull-request") {
               const pullRequest = yield* attempt(() =>
                 command.type === "update-pull-request"
-                  ? updatePullRequest(thread, repositories, command, shutdownController.signal)
-                  : mergePullRequest(thread, repositories, command, shutdownController.signal),
+                  ? updatePullRequest(mission, repositories, command, shutdownController.signal)
+                  : mergePullRequest(mission, repositories, command, shutdownController.signal),
               );
 
               send({
@@ -1003,7 +917,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
             if (command.type === "pull-request-branches") {
               const branches = yield* attempt(() =>
-                pullRequestBranches(thread, repositories, command, shutdownController.signal),
+                pullRequestBranches(mission, repositories, command, shutdownController.signal),
               );
 
               send({ id, type: "pull-request-branches", branches });
@@ -1012,10 +926,10 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             }
 
             const pullRequests = yield* attempt(() =>
-              threadPullRequests(thread, repositories, shutdownController.signal),
+              missionPullRequests(mission, repositories, shutdownController.signal),
             );
 
-            send({ id, type: "thread-pull-requests", threadId: thread.id, pullRequests });
+            send({ id, type: "mission-pull-requests", missionId: mission.id, pullRequests });
 
             return;
           }
@@ -1031,8 +945,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
           if (command.type === "spending") {
             const usage = yield* attempt(() => store.generationUsage());
-            const { threads } = yield* attempt(() => store.snapshot());
-            const names = new Map(threads.map((thread) => [thread.id, thread.name]));
+            const { missions } = yield* attempt(() => store.snapshot());
+            const names = new Map(missions.map((mission) => [mission.id, mission.name]));
 
             send({ id, type: "spending", spending: spending(usage, names) });
 
@@ -1072,17 +986,17 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             command.type === "workspace-file-diff" ||
             command.type === "workspace-git"
           ) {
-            const thread = (yield* attempt(() => store.snapshot())).threads.find(
-              (item) => item.id === command.threadId,
+            const mission = (yield* attempt(() => store.snapshot())).missions.find(
+              (item) => item.id === command.missionId,
             );
 
-            const workspace = thread?.workspaces.find(
+            const workspace = mission?.workspaces.find(
               (item) => item.repositoryId === command.repositoryId,
             );
 
             if (!workspace)
               return yield* Effect.fail(
-                new RepositoryError("This Thread has no such Repository workspace."),
+                new RepositoryError("This Mission has no such Repository workspace."),
               );
 
             if (command.type === "workspace-changes" || command.type === "workspace-git") {
@@ -1194,20 +1108,20 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             if (!project)
               return yield* Effect.fail(new RepositoryError("This project no longer exists."));
 
-            const thread =
-              command.threadId === null
+            const mission =
+              command.missionId === null
                 ? null
-                : snapshot.threads.find(
-                    (item) => item.id === command.threadId && item.projectId === project.id,
+                : snapshot.missions.find(
+                    (item) => item.id === command.missionId && item.projectId === project.id,
                   );
 
-            if (thread === undefined)
-              return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+            if (mission === undefined)
+              return yield* Effect.fail(new RepositoryError("This Mission no longer exists."));
 
             const roots = project.repositories.map((repository) => ({
               repositoryId: repository.id,
               path:
-                thread?.workspaces.find((workspace) => workspace.repositoryId === repository.id)
+                mission?.workspaces.find((workspace) => workspace.repositoryId === repository.id)
                   ?.workspacePath ?? repository.repositoryPath,
             }));
 
@@ -1347,7 +1261,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           }
 
           if (command.type === "stage-attachment") {
-            const attachment = yield* attempt(() => conversations.stageAttachment(command));
+            const attachment = yield* attempt(() => threads.stageAttachment(command));
             send({ id, type: "attachment-staged", attachment });
 
             return;
@@ -1355,7 +1269,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
           if (command.type === "attachment-content") {
             const content = yield* attempt(() =>
-              conversations.attachmentContent(command.threadId, command.attachmentId),
+              threads.attachmentContent(command.missionId, command.attachmentId),
             );
 
             send({ id, type: "attachment-content", ...content });
@@ -1363,31 +1277,44 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             return;
           }
 
-          if (command.type === "conversation") {
+          if (command.type === "thread") {
             const state = yield* attempt(() =>
-              conversations.replay(command.threadId, command.after),
+              threads.replay(command.missionId, command.threadId, command.after),
             );
 
-            send({ id, type: "conversation-state", ...state });
+            send({ id, type: "thread-state", ...state });
 
             return;
           }
 
-          if (command.type === "start-conversation") {
-            const thread = yield* attempt(() =>
-              deletions.launch([command.projectId], "This project is being deleted.", () =>
-                conversations.start(command),
-              ),
-            );
+          if (command.type === "start-mission") {
+            const mission = yield* attempt(() => threads.start(command));
 
             const { draftId } = command;
 
             if (draftId)
-              yield* attempt(() => store.markDraftLaunched(draftId, thread.id)).pipe(Effect.ignore);
+              yield* attempt(() => store.markDraftLaunched(draftId, mission.id)).pipe(
+                Effect.ignore,
+              );
 
             const snapshot = yield* attempt(() => readSnapshot());
-            send({ id, type: "conversation-started", threadId: thread.id, snapshot });
+            send({
+              id,
+              type: "mission-started",
+              missionId: mission.id,
+              threadId: mission.id,
+              snapshot,
+            });
+
             broadcast({ type: "snapshot-changed", snapshot });
+
+            return;
+          }
+
+          if (command.type === "create-thread") {
+            const threadId = yield* attempt(() => threads.create(command.missionId));
+
+            send({ id, type: "thread-created", missionId: command.missionId, threadId });
 
             return;
           }
@@ -1405,47 +1332,61 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           ) {
             const delivery = yield* Match.value(command).pipe(
               Match.when({ type: "send-message" }, (message) =>
-                attempt(() =>
-                  deletions.launch([message.threadId], threadDeleting, () =>
-                    conversations.send(message),
-                  ),
-                ),
+                attempt(() => threads.send(message)),
               ),
               Match.when({ type: "steer-queued-prompt" }, (queued) =>
-                attempt(() =>
-                  deletions.launch([queued.threadId], threadDeleting, () =>
-                    conversations.steerQueued(queued.threadId, queued.promptId),
+                attempt(async () =>
+                  threads.steerQueued(
+                    await threads.target(queued.missionId, queued.threadId),
+                    queued.promptId,
                   ),
                 ),
               ),
               Match.when({ type: "resume-queued-prompts" }, (queue) =>
-                attempt(() =>
-                  deletions.launch([queue.threadId], threadDeleting, () =>
-                    conversations.resumeQueued(queue.threadId),
-                  ),
+                attempt(async () =>
+                  threads.resumeQueued(await threads.target(queue.missionId, queue.threadId)),
                 ),
               ),
               Match.when({ type: "clear-queued-prompts" }, (queue) =>
-                attempt(() => conversations.clearQueued(queue.threadId)),
+                attempt(async () =>
+                  threads.clearQueued(await threads.target(queue.missionId, queue.threadId)),
+                ),
               ),
               Match.when({ type: "remove-queued-prompt" }, (queued) =>
-                attempt(() => conversations.removeQueued(queued.threadId, queued.promptId)),
+                attempt(async () =>
+                  threads.removeQueued(
+                    await threads.target(queued.missionId, queued.threadId),
+                    queued.promptId,
+                  ),
+                ),
               ),
               Match.when({ type: "move-queued-prompt" }, (queued) =>
-                attempt(() =>
-                  conversations.moveQueued(queued.threadId, queued.promptId, queued.toIndex),
+                attempt(async () =>
+                  threads.moveQueued(
+                    await threads.target(queued.missionId, queued.threadId),
+                    queued.promptId,
+                    queued.toIndex,
+                  ),
                 ),
               ),
               Match.when({ type: "cancel-run" }, (run) =>
-                attempt(() => conversations.cancel(run.threadId)),
+                attempt(async () =>
+                  threads.cancel(await threads.target(run.missionId, run.threadId)),
+                ),
               ),
               Match.when({ type: "rewind-thread" }, (rewind) =>
-                attempt(() => conversations.rewind(rewind.threadId, rewind.messageId)),
+                attempt(async () =>
+                  threads.rewind(
+                    rewind.missionId,
+                    await threads.target(rewind.missionId, rewind.threadId),
+                    rewind.messageId,
+                  ),
+                ),
               ),
               Match.when({ type: "respond-approval" }, (approval) =>
-                attempt(() =>
-                  conversations.respond(
-                    approval.threadId,
+                attempt(async () =>
+                  threads.respond(
+                    await threads.target(approval.missionId, approval.threadId),
                     approval.approvalId,
                     approval.decision,
                     approval.answers,
@@ -1456,20 +1397,14 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               Match.exhaustive,
             );
 
-            send(
-              delivery
-                ? { id, type: "conversation-ack", delivery }
-                : { id, type: "conversation-ack" },
-            );
+            send(delivery ? { id, type: "thread-ack", delivery } : { id, type: "thread-ack" });
 
             return;
           }
 
           if (command.type === "open-terminal") {
             const session = yield* attempt(() =>
-              deletions.launch([command.threadId], threadDeleting, () =>
-                terminals.open(command.threadId, command.cols, command.rows, command.repositoryId),
-              ),
+              terminals.open(command.missionId, command.cols, command.rows, command.repositoryId),
             );
 
             send({ id, type: "terminal-opened", session });
@@ -1543,19 +1478,19 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                 ),
               );
             else createdProjectId = yield* attempt(() => store.createProject(name, []));
-          } else if (command.type === "refresh-thread") {
-            const thread = (yield* attempt(() => store.snapshot())).threads.find(
-              (item) => item.id === command.threadId,
+          } else if (command.type === "refresh-mission") {
+            const mission = (yield* attempt(() => store.snapshot())).missions.find(
+              (item) => item.id === command.missionId,
             );
 
-            if (!thread)
-              return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+            if (!mission)
+              return yield* Effect.fail(new RepositoryError("This Mission no longer exists."));
 
-            let refresh = threadRefreshes.get(thread.id);
+            let refresh = missionRefreshes.get(mission.id);
 
             if (!refresh) {
               refresh = { semaphore: Semaphore.makeUnsafe(1), pending: 0 };
-              threadRefreshes.set(thread.id, refresh);
+              missionRefreshes.set(mission.id, refresh);
             }
 
             refresh.pending += 1;
@@ -1563,31 +1498,33 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             yield* operation.semaphore
               .withPermits(1)(
                 Effect.gen(function* () {
-                  const latest = (yield* attempt(() => store.snapshot())).threads.find(
-                    (item) => item.id === thread.id,
+                  const latest = (yield* attempt(() => store.snapshot())).missions.find(
+                    (item) => item.id === mission.id,
                   );
 
                   if (!latest)
-                    return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+                    return yield* Effect.fail(
+                      new RepositoryError("This Mission no longer exists."),
+                    );
 
-                  const workspaces: ThreadWorkspace[] = [];
+                  const workspaces: MissionWorkspace[] = [];
 
                   for (const workspace of latest.workspaces) {
                     const checkout = yield* attempt(() =>
-                      inspectThreadCheckout(workspace.workspacePath, shutdownController.signal),
+                      inspectMissionCheckout(workspace.workspacePath, shutdownController.signal),
                     );
 
                     if (checkout.workspacePath !== workspace.workspacePath)
                       return yield* Effect.fail(
                         new RepositoryError(
-                          "This Thread checkout has moved. Restore its original path, then refresh.",
+                          "This Mission checkout has moved. Restore its original path, then refresh.",
                         ),
                       );
 
                     workspaces.push({ repositoryId: workspace.repositoryId, ...checkout });
                   }
 
-                  yield* attempt(() => store.updateThread({ ...latest, workspaces }));
+                  yield* attempt(() => store.updateMission({ ...latest, workspaces }));
                 }),
               )
               .pipe(
@@ -1595,8 +1532,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                   Effect.sync(() => {
                     operation.pending -= 1;
 
-                    if (operation.pending === 0 && threadRefreshes.get(thread.id) === operation)
-                      threadRefreshes.delete(thread.id);
+                    if (operation.pending === 0 && missionRefreshes.get(mission.id) === operation)
+                      missionRefreshes.delete(mission.id);
                   }),
                 ),
               );
@@ -1703,83 +1640,101 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           } else if (command.type === "set-default-bot") {
             yield* attempt(() => bots.setDefault(command.botId));
           } else if (command.type === "delete-project") {
-            const { projectId } = command;
-            const missing = new RepositoryError("This project no longer exists.");
+            const snapshot = yield* attempt(readSnapshot);
+            const project = snapshot.projects.find((item) => item.id === command.projectId);
 
-            yield* blockingLaunches(
-              [projectId],
-              Effect.gen(function* () {
-                const { projects, threads } = yield* attempt(() => store.snapshot());
+            if (!project)
+              return yield* Effect.fail(new RepositoryError("This project no longer exists."));
 
-                if (!projects.some((item) => item.id === projectId))
-                  return yield* Effect.fail(missing);
-
-                yield* deleteThreads(
-                  threads.filter((thread) => thread.projectId === projectId).map(({ id }) => id),
-                  attempt(() => store.deleteProject(projectId)).pipe(
-                    Effect.flatMap((deleted) =>
-                      deleted.status === "deleted"
-                        ? Effect.succeed(deleted)
-                        : Effect.fail(deleted.status === "busy" ? stillRunning : missing),
-                    ),
-                  ),
-                );
-              }),
+            const missions = snapshot.missions.filter(
+              (mission) => mission.projectId === project.id,
             );
-          } else if (command.type === "prune-archived-threads") {
+
+            const busyMissions = busyMissionIds(snapshot);
+            const busy = new RepositoryError(
+              "An agent or terminal is still running in this project. Stop it, then delete the project.",
+            );
+
+            if (missions.some((mission) => busyMissions.has(mission.id)))
+              return yield* Effect.fail(busy);
+
+            yield* removeMissionWorktrees(missions);
+            const deleted = yield* attempt(() => store.deleteProject(project.id));
+
+            if (deleted.status !== "deleted")
+              return yield* Effect.fail(
+                deleted.status === "busy"
+                  ? busy
+                  : new RepositoryError("This project no longer exists."),
+              );
+
+            yield* removeMissionData(deleted);
+          } else if (command.type === "prune-archived-missions") {
+            const snapshot = yield* attempt(readSnapshot);
             const cutoff = new Date(
               Date.now() - command.olderThanHours * 60 * 60_000,
             ).toISOString();
 
-            yield* deleteStoredThreads(
-              (yield* attempt(() => store.snapshot())).threads.flatMap((thread) =>
-                thread.archivedAt !== null && thread.archivedAt <= cutoff ? [thread.id] : [],
-              ),
-              "archived",
+            yield* deleteIdleArchivedMissions(
+              snapshot,
+              (mission) => mission.archivedAt !== null && mission.archivedAt <= cutoff,
             );
-          } else if (command.type === "delete-thread") {
-            const { threads } = yield* attempt(() => store.snapshot());
+          } else if (command.type === "delete-mission") {
+            const snapshot = yield* attempt(readSnapshot);
+            const mission = snapshot.missions.find((item) => item.id === command.missionId);
 
-            if (!threads.some((item) => item.id === command.threadId))
-              return yield* Effect.fail(new RepositoryError("This thread no longer exists."));
+            if (!mission)
+              return yield* Effect.fail(new RepositoryError("This mission no longer exists."));
 
-            yield* deleteStoredThreads([command.threadId], "any");
-          } else if (command.type === "delete-archived-threads") {
-            const requested = new Set<string>(command.threadIds);
-
-            yield* deleteStoredThreads(
-              (yield* attempt(() => store.snapshot())).threads.flatMap((thread) =>
-                thread.archivedAt !== null && requested.has(thread.id) ? [thread.id] : [],
-              ),
-              "archived",
+            const busy = new RepositoryError(
+              "An agent or terminal is still running in this mission. Stop it, then delete the mission.",
             );
-          } else if (command.type === "restore-archived-threads") {
-            yield* attempt(() => store.restoreArchivedThreads(command.threadIds));
+
+            if (busyMissionIds(snapshot).has(mission.id)) return yield* Effect.fail(busy);
+
+            yield* removeMissionWorktrees([mission]);
+            const deleted = yield* attempt(() => store.deleteMissions([mission.id], "any"));
+
+            if (deleted.missionIds.length === 0) return yield* Effect.fail(busy);
+
+            yield* removeMissionData(deleted);
+          } else if (command.type === "delete-archived-missions") {
+            const snapshot = yield* attempt(readSnapshot);
+            const requested = new Set<string>(command.missionIds);
+
+            yield* deleteIdleArchivedMissions(snapshot, (mission) => requested.has(mission.id));
+          } else if (command.type === "restore-archived-missions") {
+            yield* attempt(() => store.restoreArchivedMissions(command.missionIds));
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));
-          } else if (command.type === "select-thread") {
-            yield* attempt(() => store.selectThread(command.threadId));
+          } else if (command.type === "select-mission") {
+            yield* attempt(() => store.selectMission(command.missionId));
           } else if (
-            command.type === "rename-thread" ||
-            command.type === "set-thread-archived" ||
+            command.type === "rename-mission" ||
+            command.type === "set-mission-archived" ||
+            command.type === "set-mission-read" ||
             command.type === "set-thread-read"
           ) {
             const updated = yield* Match.value(command).pipe(
-              Match.when({ type: "rename-thread" }, ({ threadId, name }) =>
-                attempt(() => store.renameThread(threadId, name)),
+              Match.when({ type: "rename-mission" }, ({ missionId, name }) =>
+                attempt(() => store.renameMission(missionId, name)),
               ),
-              Match.when({ type: "set-thread-archived" }, ({ threadId, archived }) =>
-                attempt(() => store.setThreadArchived(threadId, archived)),
+              Match.when({ type: "set-mission-archived" }, ({ missionId, archived }) =>
+                attempt(() => store.setMissionArchived(missionId, archived)),
               ),
-              Match.when({ type: "set-thread-read" }, ({ threadId, read }) =>
-                attempt(() => store.setThreadRead(threadId, read)),
+              Match.when({ type: "set-mission-read" }, ({ missionId, read }) =>
+                attempt(() => store.setMissionRead(missionId, read)),
+              ),
+              Match.when({ type: "set-thread-read" }, ({ missionId, threadId, read }) =>
+                attempt(async () =>
+                  store.setThreadRead(await threads.target(missionId, threadId), read),
+                ),
               ),
               Match.exhaustive,
             );
 
-            // SAFETY: a Thread page marks itself read while a deletion stops its run; a deleted Thread has no read state.
-            if (!updated && command.type !== "set-thread-read")
-              return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+            if (!updated)
+              return yield* Effect.fail(new RepositoryError("This Mission no longer exists."));
           } else if (command.type === "create-draft") {
             const { type: _, projectId, ...draft } = command;
             const created = yield* attempt(() => store.createDraft({ ...draft, projectId }));
@@ -1799,10 +1754,10 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
             if (!updated)
               return yield* Effect.fail(new RepositoryError("This draft no longer exists."));
-          } else if (command.type === "set-thread-layout") {
-            yield* attempt(() => store.setThreadLayout(command.threadId, command.layout));
+          } else if (command.type === "set-mission-layout") {
+            yield* attempt(() => store.setMissionLayout(command.missionId, command.layout));
           } else if (command.type === "open-diff") {
-            yield* attempt(() => store.openDiffSession(command.threadId, command.repositoryId));
+            yield* attempt(() => store.openDiffSession(command.missionId, command.repositoryId));
           } else if (command.type === "select-diff-file") {
             yield* attempt(() => store.selectDiffFile(command.sessionId, command.file));
           } else if (command.type === "set-forge-host-enabled") {
@@ -1820,8 +1775,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             yield* attempt(() => accounts.setModels(command.agentAccountId, command.models));
           } else if (command.type === "set-rephrase-settings") {
             yield* attempt(() => store.setRephraseSettings(command.settings));
-          } else if (command.type === "set-conversation-settings") {
-            yield* attempt(() => store.setConversationSettings(command.settings));
+          } else if (command.type === "set-thread-settings") {
+            yield* attempt(() => store.setThreadSettings(command.settings));
           } else if (command.type === "set-agent-account-default") {
             yield* attempt(() =>
               accounts.setDefault(command.agentAccountId, command.model, command.effort),
@@ -1861,7 +1816,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof ToolError ||
                     cause instanceof SkillError ||
                     cause instanceof TerminalError ||
-                    cause instanceof ConversationError ||
+                    cause instanceof ThreadError ||
                     cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError ||
@@ -1879,7 +1834,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof ToolError ||
                     cause instanceof SkillError ||
                     cause instanceof TerminalError ||
-                    cause instanceof ConversationError ||
+                    cause instanceof ThreadError ||
                     cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError ||
@@ -1890,7 +1845,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                   field:
                     cause instanceof RepositoryError ||
                     cause instanceof SkillError ||
-                    cause instanceof ConversationError ||
+                    cause instanceof ThreadError ||
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError ||
                     cause instanceof BotError

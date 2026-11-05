@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { createConnection } from "node:net";
 import path from "node:path";
 
-import { ConversationEvent, ThreadLayout, type AgentAccount, UUID } from "@chef/domain";
+import { ThreadEvent, MissionLayout, type AgentAccount, UUID } from "@chef/domain";
 import { decodeResponse, isPush, type Command, type Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Effect, Schema } from "effect";
@@ -39,19 +39,19 @@ async function chooseAccount(window: Page, name: string) {
 }
 
 const LegacySeed = Schema.Struct({
-  claudeThreadId: UUID,
-  terminalThreadId: UUID,
+  claudeMissionId: UUID,
+  terminalMissionId: UUID,
   nativeSessionId: UUID,
   cwd: Schema.String,
   historyPrompt: Schema.String,
   historyReply: Schema.String,
   marker: Schema.String,
-  events: Schema.Array(ConversationEvent),
-  layout: ThreadLayout,
+  events: Schema.Array(ThreadEvent),
+  layout: MissionLayout,
 });
 
 const NativeSessions = Schema.Array(
-  Schema.Struct({ threadId: UUID, sessionId: Schema.String, cwd: Schema.String }),
+  Schema.Struct({ missionId: UUID, sessionId: Schema.String, cwd: Schema.String }),
 );
 
 const MissingFile = Schema.Struct({ code: Schema.Literal("ENOENT") });
@@ -173,14 +173,13 @@ async function signInNatively(window: Page, id: string) {
 
 async function settledHistory(
   window: Page,
-  threadId: string,
+  missionId: string,
   status: "completed" | "failed" = "completed",
 ) {
   async function read() {
-    const reply = await request(window, { type: "conversation", threadId, after: 0 });
+    const reply = await request(window, { type: "thread", missionId, after: 0 });
 
-    if (reply.type !== "conversation-state")
-      throw new Error("Expected durable conversation history");
+    if (reply.type !== "thread-state") throw new Error("Expected durable thread history");
 
     return reply;
   }
@@ -225,23 +224,23 @@ async function controlledEnvironment(directory: string) {
   };
 }
 
-async function openThread(window: Page, id: string) {
-  await window.evaluate((threadId) => {
-    location.hash = `/threads/${threadId}`;
+async function openMission(window: Page, id: string) {
+  await window.evaluate((missionId) => {
+    location.hash = `/missions/${missionId}`;
   }, id);
 }
 
 async function closeChat(window: Page) {
-  await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+  await window.getByRole("button", { name: "Pane actions for Thread", exact: true }).click();
   await window
-    .getByRole("menu", { name: "Pane actions for Chat", exact: true })
+    .getByRole("menu", { name: "Pane actions for Thread", exact: true })
     .getByRole("menuitem", { name: "Close pane", exact: true })
     .click();
 
-  await expect(window.getByRole("region", { name: "Chat pane", exact: true })).toHaveCount(0);
+  await expect(window.getByRole("region", { name: "Thread pane", exact: true })).toHaveCount(0);
 }
 
-test("browser sign-in connects only its default profile, then account selection starts a Thread with a durable header link", async () => {
+test("browser sign-in connects only its default profile, then account selection starts a Mission with a durable header link", async () => {
   test.skip(
     process.platform === "win32",
     "Controlled native Claude transport uses POSIX executable",
@@ -288,7 +287,7 @@ test("browser sign-in connects only its default profile, then account selection 
     });
 
     if (created.type !== "project-created") throw new Error("Expected real Project");
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
     const selector = window.getByRole("button", { name: /^Model: / });
 
     await expect(selector).toBeEnabled();
@@ -312,7 +311,7 @@ test("browser sign-in connects only its default profile, then account selection 
       async (projectId) =>
         globalThis.window.chef
           .request({
-            type: "start-conversation",
+            type: "start-mission",
             projectId,
             // @ts-expect-error Deliberately invalid historical payload exercises native request rejection.
             harnessId: "claude",
@@ -327,12 +326,12 @@ test("browser sign-in connects only its default profile, then account selection 
     expect(rejected === null || rejected.type === "error").toBe(true);
 
     await window.getByLabel("Prompt", { exact: true }).fill("Discuss the product");
-    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
     await expect(window.getByRole("alert")).toBeVisible();
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText("Discuss the product");
 
-    expect((await snapshot(window)).threads).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
 
     await window.evaluate(() => {
       location.hash = "/settings/accounts";
@@ -369,21 +368,21 @@ test("browser sign-in connects only its default profile, then account selection 
     await expect(selector).toHaveAccessibleName(`Model: ${claude.name}, Default`);
 
     await window.getByLabel("Prompt", { exact: true }).fill("Discuss the product");
-    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }),
     ).toContainText("Fixture streamed reply.");
 
-    const thread = (await snapshot(window)).threads[0]!;
-    await settledHistory(window, thread.id);
+    const mission = (await snapshot(window)).missions[0]!;
+    await settledHistory(window, mission.id);
 
-    expect(thread.agentAccountId).toBe(claude.id);
-    expect(thread.harnessId).toBe("claude");
+    expect(mission.agentAccountId).toBe(claude.id);
+    expect(mission.harnessId).toBe("claude");
 
     await closeChat(window);
 
-    const threadRoute = await window.evaluate(() => location.hash);
+    const missionRoute = await window.evaluate(() => location.hash);
     await window.evaluate(() => {
       location.hash = "/settings/accounts";
     });
@@ -426,7 +425,7 @@ test("browser sign-in connects only its default profile, then account selection 
 
       await window.evaluate((route) => {
         location.hash = route;
-      }, threadRoute);
+      }, missionRoute);
 
       await expectReachableWithoutScrolling(
         window.getByRole("button", { name: "Add pane", exact: true }),
@@ -435,7 +434,9 @@ test("browser sign-in connects only its default profile, then account selection 
       await desktop.screenshot(
         test
           .info()
-          .outputPath(`default-account-header-chat-closed-${theme.toLowerCase()}-200-percent.png`),
+          .outputPath(
+            `default-account-header-thread-closed-${theme.toLowerCase()}-200-percent.png`,
+          ),
       );
     }
 
@@ -449,7 +450,7 @@ test("browser sign-in connects only its default profile, then account selection 
   });
 });
 
-test("migrated Claude Thread recalls old native memory only in its original profile, session and cwd across reopen", async () => {
+test("migrated Claude Mission recalls old native memory only in its original profile, session and cwd across reopen", async () => {
   test.skip(
     process.platform === "win32",
     "Controlled native Claude transport uses POSIX executable",
@@ -535,7 +536,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
     let window = await desktop.launch({ ...environment, ...profile });
     const migrated = await snapshot(window);
     const claude = migrated.agentAccounts.find((account) => account.harnessId === "claude")!;
-    const legacy = migrated.threads.find((thread) => thread.id === seeded.claudeThreadId)!;
+    const legacy = migrated.missions.find((mission) => mission.id === seeded.claudeMissionId)!;
 
     expect(legacy.agentAccountId).toBe(claude.id);
     expect(legacy.layout).toEqual(seeded.layout);
@@ -544,16 +545,16 @@ test("migrated Claude Thread recalls old native memory only in its original prof
     );
 
     expect(
-      migrated.threads.find((thread) => thread.id === seeded.terminalThreadId)?.agentAccountId,
+      migrated.missions.find((mission) => mission.id === seeded.terminalMissionId)?.agentAccountId,
     ).toBeNull();
 
-    const history = await request(window, { type: "conversation", threadId: legacy.id, after: 0 });
+    const history = await request(window, { type: "thread", missionId: legacy.id, after: 0 });
 
-    if (history.type !== "conversation-state") throw new Error("Expected migrated durable history");
+    if (history.type !== "thread-state") throw new Error("Expected migrated durable history");
 
     expect(history.events).toEqual(seeded.events);
 
-    await openThread(window, legacy.id);
+    await openMission(window, legacy.id);
 
     await expect(window.getByRole("article", { name: "You message", exact: true })).toContainText(
       seeded.historyPrompt,
@@ -566,18 +567,17 @@ test("migrated Claude Thread recalls old native memory only in its original prof
     async function recall(currentWindow: Page) {
       const messages = currentWindow.getByRole("article", { name: "claude message", exact: true });
       const previous = await request(currentWindow, {
-        type: "conversation",
-        threadId: legacy.id,
+        type: "thread",
+        missionId: legacy.id,
         after: 0,
       });
 
-      if (previous.type !== "conversation-state")
-        throw new Error("Expected durable transcript baseline");
+      if (previous.type !== "thread-state") throw new Error("Expected durable transcript baseline");
 
       const previousCount = new Set(
         previous.events
           .filter(
-            (event): event is Extract<ConversationEvent, { type: "message-start" }> =>
+            (event): event is Extract<ThreadEvent, { type: "message-start" }> =>
               event.type === "message-start" && event.role === "assistant",
           )
           .map((event) => event.messageId),
@@ -587,7 +587,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
 
       const reply = await request(currentWindow, {
         type: "send-message",
-        threadId: legacy.id,
+        missionId: legacy.id,
         prompt: "Repeat marker",
         context: { mentions: [], attachmentIds: [] },
         model: null,
@@ -596,7 +596,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
         approvalMode: "ask",
       });
 
-      expect(reply.type).toBe("conversation-ack");
+      expect(reply.type).toBe("thread-ack");
 
       const completed = await settledHistory(currentWindow, legacy.id);
 
@@ -610,7 +610,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
 
     expect(resumed.events.slice(0, history.events.length)).toEqual(history.events);
 
-    await openThread(window, seeded.terminalThreadId);
+    await openMission(window, seeded.terminalMissionId);
 
     await expect(window.getByRole("link", { name: /^Provider:/ })).toHaveCount(0);
 
@@ -620,21 +620,21 @@ test("migrated Claude Thread recalls old native memory only in its original prof
     const reopened = await snapshot(window);
 
     expect(reopened.agentAccounts).toEqual(migrated.agentAccounts);
-    expect(reopened.threads.find((thread) => thread.id === legacy.id)).toMatchObject({
+    expect(reopened.missions.find((mission) => mission.id === legacy.id)).toMatchObject({
       id: legacy.id,
       agentAccountId: claude.id,
     });
 
-    const replay = await request(window, { type: "conversation", threadId: legacy.id, after: 0 });
+    const replay = await request(window, { type: "thread", missionId: legacy.id, after: 0 });
 
-    if (replay.type !== "conversation-state") throw new Error("Expected durable conversation");
+    if (replay.type !== "thread-state") throw new Error("Expected durable thread");
 
-    expect(replay.thread).toEqual(resumed.thread);
+    expect(replay.mission).toEqual(resumed.mission);
     expect(replay.events).toEqual(resumed.events);
     expect(replay.cursor).toBe(resumed.cursor);
     expect(replay.watermark).toBe(resumed.watermark);
 
-    await openThread(window, legacy.id);
+    await openMission(window, legacy.id);
     await recall(window);
 
     await desktop.close();
@@ -643,13 +643,13 @@ test("migrated Claude Thread recalls old native memory only in its original prof
 
     expect(await accountStatus(window, claude.id)).toMatchObject({ authentication: "ready" });
 
-    await openThread(window, legacy.id);
+    await openMission(window, legacy.id);
 
     expect(
       (
         await request(window, {
           type: "send-message",
-          threadId: legacy.id,
+          missionId: legacy.id,
           prompt: "Repeat marker",
           context: { mentions: [], attachmentIds: [] },
           model: null,
@@ -658,19 +658,19 @@ test("migrated Claude Thread recalls old native memory only in its original prof
           approvalMode: "ask",
         })
       ).type,
-    ).toBe("conversation-ack");
+    ).toBe("thread-ack");
 
     const failed = await settledHistory(window, legacy.id, "failed");
 
     await expect(window.getByRole("alert")).toBeVisible();
     expect(
-      (await snapshot(window)).threads.find((thread) => thread.id === legacy.id)?.agentAccountId,
+      (await snapshot(window)).missions.find((mission) => mission.id === legacy.id)?.agentAccountId,
     ).toBe(claude.id);
 
     await desktop.close();
     await desktop.stopDaemon();
     window = await desktop.launch({ ...environment, ...profile });
-    await openThread(window, legacy.id);
+    await openMission(window, legacy.id);
     const recovered = await recall(window);
 
     expect(recovered.events.slice(0, failed.events.length)).toEqual(failed.events);
@@ -747,10 +747,10 @@ test("native probe failure stays unverified and installed sign-in recovery prese
     await expect(selector).toHaveAccessibleName(`Model: ${claude.name}, Default`);
 
     await window.getByLabel("Prompt", { exact: true }).fill("Keep this draft while signing in");
-    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
     await expect(window.getByRole("alert")).toBeVisible();
-    expect((await snapshot(window)).threads).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(
       "Keep this draft while signing in",
     );
@@ -778,7 +778,7 @@ test("native probe failure stays unverified and installed sign-in recovery prese
       "Keep this draft while signing in",
     );
 
-    expect((await snapshot(window)).threads).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
   });
 });
 
@@ -829,13 +829,13 @@ test("a ready default Claude account starts while another native account probe i
 
         process.kill(probePid, 0);
         await window.getByLabel("Prompt", { exact: true }).fill("Discuss the product");
-        await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+        await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
         await expect
-          .poll(async () => (await snapshot(window)).threads[0]?.agentAccountId)
+          .poll(async () => (await snapshot(window)).missions[0]?.agentAccountId)
           .toBe(claude.id);
 
-        const started = (await snapshot(window)).threads[0]!;
+        const started = (await snapshot(window)).missions[0]!;
 
         await expect(
           window.getByRole("article", { name: "claude message", exact: true }),
@@ -1304,11 +1304,11 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       .getByLabel("Prompt", { exact: true })
       .fill("Keep this draft until subscription sign-in");
 
-    await window.getByRole("button", { name: "Start conversation", exact: true }).focus();
+    await window.getByRole("button", { name: "Start thread", exact: true }).focus();
     await window.keyboard.press("Enter");
 
     await expect(window.getByRole("alert")).toBeVisible();
-    expect((await snapshot(window)).threads).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(
       "Keep this draft until subscription sign-in",
     );
@@ -1319,7 +1319,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await window.getByRole("button", { name: "Refresh providers", exact: true }).focus();
     await window.keyboard.press("Enter");
     const draft = window.getByLabel("Prompt", { exact: true });
-    const startButton = window.getByRole("button", { name: "Start conversation", exact: true });
+    const startButton = window.getByRole("button", { name: "Start thread", exact: true });
 
     await expect(startButton).toBeDisabled();
     await expect(draft).toBeEnabled();
@@ -1331,7 +1331,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
 
     await expect(draft).toBeFocused();
     await expect(draft).toHaveText("Edited draft while this profile uses API billing");
-    expect((await snapshot(window)).threads).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
 
     const disabledStart = await startButton.boundingBox();
 
@@ -1341,7 +1341,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       disabledStart.y + disabledStart.height / 2,
     );
 
-    expect((await snapshot(window)).threads).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
     await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
 
     await signInNatively(window, a.id);
@@ -1359,7 +1359,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     const markerB = `B_${randomUUID()}`;
     const start = async (accountId: string, marker: string) => {
       const reply = await request(window, {
-        type: "start-conversation",
+        type: "start-mission",
         projectId: createdProject.projectId,
         agentAccountId: accountId,
         mode: "checkout",
@@ -1371,13 +1371,12 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         approvalMode: "ask",
       });
 
-      if (reply.type !== "conversation-started")
-        throw new Error("Expected real native account Thread");
+      if (reply.type !== "mission-started") throw new Error("Expected real native account Mission");
 
-      return reply.threadId;
+      return reply.missionId;
     };
 
-    const [threadA, threadB] = await withCleanup(
+    const [missionA, missionB] = await withCleanup(
       async () => {
         await draft.fill(`Remember marker: ${markerA}`);
         await startButton.focus();
@@ -1386,16 +1385,16 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         await expect
           .poll(
             async () =>
-              (await snapshot(window)).threads.filter((thread) => thread.agentAccountId === a.id)
+              (await snapshot(window)).missions.filter((mission) => mission.agentAccountId === a.id)
                 .length,
           )
           .toBe(1);
 
-        const startedA = (await snapshot(window)).threads.find(
-          (thread) => thread.agentAccountId === a.id,
+        const startedA = (await snapshot(window)).missions.find(
+          (mission) => mission.agentAccountId === a.id,
         );
 
-        if (!startedA) throw new Error("Expected the selected account's native UI-started Thread");
+        if (!startedA) throw new Error("Expected the selected account's native UI-started Mission");
         const startedB = await start(b.id, markerB);
 
         await expect
@@ -1408,10 +1407,10 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           .toBe(2);
 
         for (const id of [startedA.id, startedB]) {
-          const history = await request(window, { type: "conversation", threadId: id, after: 0 });
+          const history = await request(window, { type: "thread", missionId: id, after: 0 });
 
-          if (history.type !== "conversation-state")
-            throw new Error("Expected concurrently running durable Thread");
+          if (history.type !== "thread-state")
+            throw new Error("Expected concurrently running durable Mission");
 
           expect(history.events.filter((event) => event.type === "run-status").at(-1)?.status).toBe(
             "running",
@@ -1423,19 +1422,19 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       () => writeFile(`${markerGate}.released`, ""),
     );
 
-    await Promise.all([settledHistory(window, threadA), settledHistory(window, threadB)]);
-    const owns = (await snapshot(window)).threads;
+    await Promise.all([settledHistory(window, missionA), settledHistory(window, missionB)]);
+    const owns = (await snapshot(window)).missions;
 
-    expect(owns.find((thread) => thread.id === threadA)?.agentAccountId).toBe(a.id);
-    expect(owns.find((thread) => thread.id === threadB)?.agentAccountId).toBe(b.id);
+    expect(owns.find((mission) => mission.id === missionA)?.agentAccountId).toBe(a.id);
+    expect(owns.find((mission) => mission.id === missionB)?.agentAccountId).toBe(b.id);
 
-    await openThread(window, threadA);
+    await openMission(window, missionA);
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }),
     ).toContainText(markerA);
 
-    await openThread(window, threadB);
+    await openMission(window, missionB);
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }),
@@ -1465,7 +1464,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     ).toMatchObject({ type: "error", field: "account" });
 
     expect(
-      (await snapshot(window)).threads.find((thread) => thread.id === threadB)?.agentAccountId,
+      (await snapshot(window)).missions.find((mission) => mission.id === missionB)?.agentAccountId,
     ).toBe(b.id);
 
     const nativeSessions = () =>
@@ -1474,10 +1473,10 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           "node",
           [
             "-e",
-            `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { console.log(JSON.stringify(db.prepare("SELECT id AS threadId, json_extract(resume_token, '$.value') AS sessionId, json_extract(resume_token, '$.cwd') AS cwd FROM threads WHERE id IN (?, ?) ORDER BY id").all(process.argv[2], process.argv[3]))); } finally { db.close(); }`,
+            `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { console.log(JSON.stringify(db.prepare("SELECT id AS missionId, json_extract(resume_token, '$.value') AS sessionId, json_extract(resume_token, '$.cwd') AS cwd FROM threads WHERE id IN (?, ?) ORDER BY id").all(process.argv[2], process.argv[3]))); } finally { db.close(); }`,
             path.join(desktop.dataDirectory, "chef.sqlite"),
-            threadA,
-            threadB,
+            missionA,
+            missionB,
           ],
           { encoding: "utf8", cwd: process.cwd() },
         ),
@@ -1502,15 +1501,14 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await desktop.stopDaemon();
     window = await desktop.launch(launchEnvironment);
     const recall = async (id: string, marker: string) => {
-      const previous = await request(window, { type: "conversation", threadId: id, after: 0 });
+      const previous = await request(window, { type: "thread", missionId: id, after: 0 });
 
-      if (previous.type !== "conversation-state")
-        throw new Error("Expected durable recall baseline");
+      if (previous.type !== "thread-state") throw new Error("Expected durable recall baseline");
 
       expect(
         await request(window, {
           type: "send-message",
-          threadId: id,
+          missionId: id,
           prompt: "Repeat marker",
           context: { mentions: [], attachmentIds: [] },
           model: null,
@@ -1518,12 +1516,12 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           fastMode: false,
           approvalMode: "ask",
         }),
-      ).toMatchObject({ type: "conversation-ack" });
+      ).toMatchObject({ type: "thread-ack" });
 
       const history = await settledHistory(window, id);
       const resumedText = history.events
         .filter(
-          (event): event is Extract<ConversationEvent, { type: "message-delta" }> =>
+          (event): event is Extract<ThreadEvent, { type: "message-delta" }> =>
             event.sequence > previous.cursor && event.type === "message-delta",
         )
         .map((event) => event.text)
@@ -1535,15 +1533,15 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       return history;
     };
 
-    await Promise.all([recall(threadA, markerA), recall(threadB, markerB)]);
+    await Promise.all([recall(missionA, markerA), recall(missionB, markerB)]);
 
     expect(nativeSessions()).toEqual(previousNativeSessions);
 
-    const nativeA = previousNativeSessions.find((session) => session.threadId === threadA)!;
-    const nativeB = previousNativeSessions.find((session) => session.threadId === threadB)!;
+    const nativeA = previousNativeSessions.find((session) => session.missionId === missionA)!;
+    const nativeB = previousNativeSessions.find((session) => session.missionId === missionB)!;
     await desktop.close();
     await desktop.stopDaemon();
-    changeNativeSession(threadB, nativeA.sessionId);
+    changeNativeSession(missionB, nativeA.sessionId);
     window = await desktop.launch(launchEnvironment);
 
     expect(await accountStatus(window, b.id)).toMatchObject({
@@ -1552,18 +1550,18 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     });
 
     const beforeMismatch = await request(window, {
-      type: "conversation",
-      threadId: threadB,
+      type: "thread",
+      missionId: missionB,
       after: 0,
     });
 
-    if (beforeMismatch.type !== "conversation-state")
+    if (beforeMismatch.type !== "thread-state")
       throw new Error("Expected native mismatch baseline");
 
     expect(
       await request(window, {
         type: "send-message",
-        threadId: threadB,
+        missionId: missionB,
         prompt: "Repeat marker",
         context: { mentions: [], attachmentIds: [] },
         model: null,
@@ -1571,9 +1569,9 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         fastMode: false,
         approvalMode: "ask",
       }),
-    ).toMatchObject({ type: "conversation-ack" });
+    ).toMatchObject({ type: "thread-ack" });
 
-    const mismatch = await settledHistory(window, threadB, "failed");
+    const mismatch = await settledHistory(window, missionB, "failed");
 
     expect(mismatch.events.filter((event) => event.sequence <= beforeMismatch.cursor)).toEqual(
       beforeMismatch.events,
@@ -1588,13 +1586,13 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       ),
     ).toEqual([]);
 
-    expect(mismatch.thread.agentAccountId).toBe(b.id);
+    expect(mismatch.mission.agentAccountId).toBe(b.id);
 
     await desktop.close();
     await desktop.stopDaemon();
-    changeNativeSession(threadB, nativeB.sessionId);
+    changeNativeSession(missionB, nativeB.sessionId);
     window = await desktop.launch(launchEnvironment);
-    const recoveredB = await recall(threadB, markerB);
+    const recoveredB = await recall(missionB, markerB);
 
     expect(recoveredB.events.filter((event) => event.sequence <= mismatch.cursor)).toEqual(
       mismatch.events,
@@ -1602,23 +1600,23 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
 
     expect(nativeSessions()).toEqual(previousNativeSessions);
     expect(
-      (await snapshot(window)).threads.find((thread) => thread.id === threadA)?.agentAccountId,
+      (await snapshot(window)).missions.find((mission) => mission.id === missionA)?.agentAccountId,
     ).toBe(a.id);
 
     expect(
-      (await snapshot(window)).threads.find((thread) => thread.id === threadB)?.agentAccountId,
+      (await snapshot(window)).missions.find((mission) => mission.id === missionB)?.agentAccountId,
     ).toBe(b.id);
 
     expect((await stat(a.configDirectory!)).isDirectory()).toBe(true);
     expect((await stat(path.join(a.configDirectory!, "anthropic"))).isDirectory()).toBe(true);
 
-    await openThread(window, threadA);
+    await openMission(window, missionA);
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }).last(),
     ).toContainText(markerA);
 
-    await openThread(window, threadB);
+    await openMission(window, missionB);
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }).last(),
@@ -1627,7 +1625,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await closeChat(window);
     await window.getByRole("button", { name: "Add pane", exact: true }).click();
     await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Reopen Chat", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Reopen Thread", exact: true }).click();
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }).last(),
@@ -1744,7 +1742,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
   });
 });
 
-test("native subscription quotas stay profile-scoped, refresh honestly and never start a conversation", async () => {
+test("native subscription quotas stay profile-scoped, refresh honestly and never start a thread", async () => {
   test.skip(process.platform === "win32", "Controlled native Claude transport uses POSIX");
   test.setTimeout(120_000);
 
@@ -2122,7 +2120,7 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
       ),
     ).toHaveLength(usageBeforeDisconnect);
 
-    expect((await snapshot(window)).threads).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
     expect((await snapshot(window)).sessions).toEqual([]);
     expect(await sessions()).toEqual([]);
     expect((await logs()).filter((entry) => entry.kind === "prompt")).toEqual([]);
@@ -2173,19 +2171,19 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
           throw new Error("Expected empty quota test Project");
 
         await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-        await window.getByRole("link", { name: "New thread", exact: true }).click();
+        await window.getByRole("link", { name: "New mission", exact: true }).click();
         await chooseAccount(window, a.account.name);
 
         await window.getByLabel("Prompt", { exact: true }).fill("Discuss the product");
-        await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+        await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
-        await expect.poll(async () => (await snapshot(window)).threads.length).toBe(1);
+        await expect.poll(async () => (await snapshot(window)).missions.length).toBe(1);
 
-        const thread = (await snapshot(window)).threads[0]!;
+        const mission = (await snapshot(window)).missions[0]!;
 
-        expect(thread.agentAccountId).toBe(a.account.id);
+        expect(mission.agentAccountId).toBe(a.account.id);
 
-        const history = await settledHistory(window, thread.id);
+        const history = await settledHistory(window, mission.id);
 
         expect(
           history.events
@@ -2443,7 +2441,7 @@ test("account activation persists without replacing a chosen identity or cancell
     });
 
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
     const selector = window.getByRole("button", { name: /^Model: / });
 
     await expect(selector).not.toHaveAccessibleName(new RegExp(a.name));
@@ -2476,9 +2474,7 @@ test("account activation persists without replacing a chosen identity or cancell
     await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
     await expect(draft).toHaveText("Keep my chosen profile and draft");
     await expect(draft).toBeEnabled();
-    await expect(
-      window.getByRole("button", { name: "Start conversation", exact: true }),
-    ).toBeDisabled();
+    await expect(window.getByRole("button", { name: "Start thread", exact: true })).toBeDisabled();
 
     await expect(window.getByRole("link", { name: /Provider settings/i })).toBeVisible();
 
@@ -2488,7 +2484,7 @@ test("account activation persists without replacing a chosen identity or cancell
     await expect(draft).toHaveText("Edited while disabled");
 
     const rejected = await request(window, {
-      type: "start-conversation",
+      type: "start-mission",
       projectId: project.projectId,
       agentAccountId: a.id,
       mode: "checkout",
@@ -2506,7 +2502,7 @@ test("account activation persists without replacing a chosen identity or cancell
       message: expect.stringMatching(/disabled/i),
     });
 
-    expect((await snapshot(window)).threads).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
 
     const marker = `ACTIVATION_${randomUUID()}`;
 
@@ -2521,7 +2517,7 @@ test("account activation persists without replacing a chosen identity or cancell
         await expect(draft).toHaveText("Edited while disabled");
 
         await draft.fill(`Remember marker: ${marker}`);
-        await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+        await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
         await expect
           .poll(
@@ -2532,17 +2528,17 @@ test("account activation persists without replacing a chosen identity or cancell
           )
           .toBe(1);
 
-        const thread = (await snapshot(window)).threads[0]!;
+        const mission = (await snapshot(window)).missions[0]!;
 
-        expect(thread.agentAccountId).toBe(a.id);
+        expect(mission.agentAccountId).toBe(a.id);
 
         const running = await request(window, {
-          type: "conversation",
-          threadId: thread.id,
+          type: "thread",
+          missionId: mission.id,
           after: 0,
         });
 
-        if (running.type !== "conversation-state") throw new Error("Expected running conversation");
+        if (running.type !== "thread-state") throw new Error("Expected running thread");
 
         expect(running.events.filter((event) => event.type === "run-status").at(-1)?.status).toBe(
           "running",
@@ -2557,17 +2553,17 @@ test("account activation persists without replacing a chosen identity or cancell
         await expect(window.getByRole("button", { name: "Stop agent", exact: true })).toBeEnabled();
 
         const stillRunning = await request(window, {
-          type: "conversation",
-          threadId: thread.id,
+          type: "thread",
+          missionId: mission.id,
           after: 0,
         });
 
-        if (stillRunning.type !== "conversation-state") throw new Error("Expected accepted Run");
+        if (stillRunning.type !== "thread-state") throw new Error("Expected accepted Run");
 
         expect(stillRunning.events).toEqual(running.events);
 
         await writeFile(`${markerGate}.released`, "");
-        const history = await settledHistory(window, thread.id);
+        const history = await settledHistory(window, mission.id);
 
         expect(
           history.events
@@ -2590,7 +2586,7 @@ test("account activation persists without replacing a chosen identity or cancell
 
         const deniedFollowup = await request(window, {
           type: "send-message",
-          threadId: thread.id,
+          missionId: mission.id,
           prompt: "Must not reserve a follow-up",
           context: { mentions: [], attachmentIds: [] },
           model: null,
@@ -2606,10 +2602,10 @@ test("account activation persists without replacing a chosen identity or cancell
         });
 
         expect(
-          await request(window, { type: "conversation", threadId: thread.id, after: 0 }),
+          await request(window, { type: "thread", missionId: mission.id, after: 0 }),
         ).toMatchObject({
-          type: "conversation-state",
-          thread: history.thread,
+          type: "thread-state",
+          mission: history.mission,
           events: history.events,
           cursor: history.cursor,
           watermark: history.watermark,
@@ -2634,12 +2630,12 @@ test("account activation persists without replacing a chosen identity or cancell
         await expect
           .poll(async () => {
             const reply = await request(window, {
-              type: "conversation",
-              threadId: thread.id,
+              type: "thread",
+              missionId: mission.id,
               after: 0,
             });
 
-            return reply.type === "conversation-state"
+            return reply.type === "thread-state"
               ? reply.events.filter(
                   (event) => event.type === "run-status" && event.status === "completed",
                 ).length
@@ -2647,7 +2643,7 @@ test("account activation persists without replacing a chosen identity or cancell
           })
           .toBe(2);
 
-        const recovered = await settledHistory(window, thread.id);
+        const recovered = await settledHistory(window, mission.id);
 
         expect(
           recovered.events
@@ -2657,7 +2653,8 @@ test("account activation persists without replacing a chosen identity or cancell
         ).toContain(`Native stored marker: ${marker}`);
 
         expect(
-          (await snapshot(window)).threads.find((value) => value.id === thread.id)?.agentAccountId,
+          (await snapshot(window)).missions.find((value) => value.id === mission.id)
+            ?.agentAccountId,
         ).toBe(a.id);
 
         expect(await accountStatus(window, a.id)).toEqual(nativeIdentity);
@@ -2715,7 +2712,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
 
     if (project.type !== "project-created") throw new Error("Expected race Project");
     const started = await request(window, {
-      type: "start-conversation",
+      type: "start-mission",
       projectId: project.projectId,
       agentAccountId: claude.id,
       mode: "checkout",
@@ -2727,8 +2724,8 @@ test("disabling during native preflight rejects initial and follow-up reservatio
       approvalMode: "ask",
     });
 
-    if (started.type !== "conversation-started") throw new Error("Expected existing native Thread");
-    await settledHistory(window, started.threadId);
+    if (started.type !== "mission-started") throw new Error("Expected existing native Mission");
+    await settledHistory(window, started.missionId);
 
     await withCleanup(
       async () => {
@@ -2742,13 +2739,12 @@ test("disabling during native preflight rejects initial and follow-up reservatio
 
             const before = await snapshot(window);
             const history = await request(window, {
-              type: "conversation",
-              threadId: started.threadId,
+              type: "thread",
+              missionId: started.missionId,
               after: 0,
             });
 
-            if (history.type !== "conversation-state")
-              throw new Error("Expected durable conversation");
+            if (history.type !== "thread-state") throw new Error("Expected durable thread");
 
             await forceClaudeVersionProbe(fixture);
             await writeFile(`${versionGate}.armed`, "");
@@ -2756,11 +2752,11 @@ test("disabling during native preflight rejects initial and follow-up reservatio
               desktop.dataDirectory,
               kind === "initial"
                 ? {
-                    type: "start-conversation",
+                    type: "start-mission",
                     projectId: project.projectId,
                     agentAccountId: claude.id,
                     mode: "checkout",
-                    prompt: "Must not create a Thread after preflight",
+                    prompt: "Must not create a Mission after preflight",
                     context: { mentions: [], attachmentIds: [] },
                     model: null,
                     effort: null,
@@ -2769,7 +2765,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
                   }
                 : {
                     type: "send-message",
-                    threadId: started.threadId,
+                    missionId: started.missionId,
                     prompt: "Must not append a message after preflight",
                     context: { mentions: [], attachmentIds: [] },
                     model: null,
@@ -2799,13 +2795,13 @@ test("disabling during native preflight rejects initial and follow-up reservatio
               message: expect.stringMatching(/disabled/i),
             });
 
-            expect((await snapshot(window)).threads).toEqual(before.threads);
+            expect((await snapshot(window)).missions).toEqual(before.missions);
             expect((await snapshot(window)).sessions).toEqual(before.sessions);
             expect(
-              await request(window, { type: "conversation", threadId: started.threadId, after: 0 }),
+              await request(window, { type: "thread", missionId: started.missionId, after: 0 }),
             ).toMatchObject({
-              type: "conversation-state",
-              thread: history.thread,
+              type: "thread-state",
+              mission: history.mission,
               events: history.events,
               cursor: history.cursor,
               watermark: history.watermark,
@@ -2825,7 +2821,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
 
         const recovered = await request(window, {
           type: "send-message",
-          threadId: started.threadId,
+          missionId: started.missionId,
           prompt: "Discuss the product",
           context: { mentions: [], attachmentIds: [] },
           model: null,
@@ -2838,12 +2834,12 @@ test("disabling during native preflight rejects initial and follow-up reservatio
         await expect
           .poll(async () => {
             const history = await request(window, {
-              type: "conversation",
-              threadId: started.threadId,
+              type: "thread",
+              missionId: started.missionId,
               after: 0,
             });
 
-            return history.type === "conversation-state"
+            return history.type === "thread-state"
               ? history.events.filter(
                   (event) => event.type === "run-status" && event.status === "completed",
                 ).length

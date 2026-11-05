@@ -227,7 +227,7 @@ const rows: ReadonlyArray<{
     outcomes: [{ at: 20, outcome: TurnOutcome.Completed({ structuredOutput: undefined }) }],
   },
   {
-    name: "#132: a result with a live background task waits for the follow-up turn's result",
+    name: "#132: a result with a live background mission waits for the follow-up turn's result",
     messages: [
       init,
       ...backgroundStarts,
@@ -250,7 +250,7 @@ const rows: ReadonlyArray<{
     outcomes: [{ at: 12, outcome: TurnOutcome.Completed({ structuredOutput: { done: true } }) }],
   },
   {
-    name: "ambient background tasks never hold the run open",
+    name: "ambient background missions never hold the run open",
     messages: [
       {
         type: "system",
@@ -263,7 +263,7 @@ const rows: ReadonlyArray<{
     outcomes: [{ at: 1, outcome: TurnOutcome.Completed({ structuredOutput: undefined }) }],
   },
   {
-    name: "a failed background task fails its call",
+    name: "a failed background mission fails its call",
     messages: [...backgroundStarts, { ...backgroundSettles[0]!, status: "failed" }],
     events: [
       tool("call-background", "Bash", "running", backgroundCommand),

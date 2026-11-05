@@ -21,14 +21,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { Field, FieldLabel } from "@chef/ui/components/field";
+import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
-import { worktreeCount } from "../../../shared/lib/worktree-count";
 
 export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
   try {
@@ -137,7 +138,7 @@ function ArchiveProjectDialog({
           </AlertDialogMedia>
           <AlertDialogTitle>Archive “{project.name}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            The project and its threads will be hidden from the sidebar and from new threads.
+            The project and its missions will be hidden from the sidebar and from new missions.
             Nothing is deleted, and running agents keep working. Restore it anytime from Settings →
             Projects.
           </AlertDialogDescription>
@@ -164,17 +165,34 @@ function DeleteProjectDialog({
 }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
+  const inputId = useId();
+  const [confirmation, setConfirmation] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
   if (view.status !== "ready") return null;
-  const threads = view.snapshot.threads.filter((thread) => thread.projectId === project.id);
-  const worktrees = worktreeCount(threads);
+  const missions = view.snapshot.missions.filter((mission) => mission.projectId === project.id);
+  const missionIds = new Set(missions.map((mission) => mission.id));
+  const worktrees = missions.reduce(
+    (count, mission) => count + (mission.mode === "worktree" ? mission.workspaces.length : 0),
+    0,
+  );
+
+  const running =
+    view.snapshot.activity.some((entry) => missionIds.has(entry.missionId)) ||
+    view.snapshot.sessions.some(
+      (session) =>
+        session.kind === "terminal" &&
+        session.status === "running" &&
+        missionIds.has(session.missionId),
+    );
+
+  const confirmed = confirmation.trim() === project.name;
 
   async function remove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (pending) return;
+    if (!confirmed || pending || running) return;
     setPending(true);
     setError(undefined);
 
@@ -202,22 +220,36 @@ function DeleteProjectDialog({
             </AlertDialogMedia>
             <AlertDialogTitle>Delete “{project.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              {threads.length === 0
+              {missions.length === 0
                 ? "This removes the project from Chef."
-                : `This removes the project and ${plural(threads.length, "thread")} from Chef, including their conversations.`}{" "}
+                : `This removes the project and ${plural(missions.length, "mission")} from Chef, including their threads.`}{" "}
               {worktrees > 0 &&
                 `Chef also deletes the ${plural(worktrees, "worktree")} it created for them, with any uncommitted changes. `}
               Branches and your repository checkouts stay on disk. This can’t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
+          <Field>
+            <FieldLabel htmlFor={inputId}>Type “{project.name}” to confirm</FieldLabel>
+            <Input
+              id={inputId}
+              value={confirmation}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={pending}
+              aria-invalid={error !== undefined || undefined}
+              aria-describedby={error || running ? `${inputId}-error` : undefined}
+              onChange={(event) => setConfirmation(event.target.value)}
+            />
+          </Field>
+          {(error || running) && (
+            <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">
+              {error ??
+                "An agent or terminal is still running in this project. Stop it, then delete the project."}
             </p>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-            <Button type="submit" variant="destructive" disabled={pending}>
+            <Button type="submit" variant="destructive" disabled={!confirmed || pending || running}>
               {pending && <Spinner aria-hidden />}Delete project
             </Button>
           </AlertDialogFooter>

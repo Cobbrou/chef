@@ -7,29 +7,30 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import { defaultThreadLayout, type ConversationEvent, type Thread } from "@chef/domain";
+import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
 import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
 import { runEngineTurn } from "../../src/agents";
-import { ConversationError } from "../../src/conversations";
-import { AttachmentService } from "../../src/conversations/AttachmentService";
-import { makeGenerate } from "../../src/conversations/Generation";
-import { PromptAssembler } from "../../src/conversations/PromptAssembler";
-import { RunService } from "../../src/conversations/RunService";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadError } from "../../src/threads";
+import { AttachmentService } from "../../src/threads/AttachmentService";
+import { makeGenerate } from "../../src/threads/Generation";
+import { PromptAssembler } from "../../src/threads/PromptAssembler";
+import { RunService } from "../../src/threads/RunService";
 import { startMessage, text, type ControlledScenario } from "../controlled-claude";
 
 const execute = promisify(execFile);
 const executable = process.argv[2]!;
 
-type RunStatus = Extract<ConversationEvent, { type: "run-status" }>;
+type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
 const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
 class Runs {
-  readonly events: ConversationEvent[] = [];
+  readonly events: ThreadEvent[] = [];
+  readonly threads = new Map<ThreadEvent, string>();
   readonly failures: unknown[] = [];
   readonly service: RunService;
   private waiting: Array<() => void> = [];
@@ -39,8 +40,9 @@ class Runs {
       database,
       dataDirectory,
       callbacks: {
-        publish: (event) => {
+        publish: (event, threadId) => {
           this.events.push(event);
+          this.threads.set(event, threadId);
 
           for (const wake of this.waiting.splice(0)) wake();
         },
@@ -54,9 +56,7 @@ class Runs {
     });
   }
 
-  async next<T extends ConversationEvent>(
-    match: (event: ConversationEvent) => event is T,
-  ): Promise<T> {
+  async next<T extends ThreadEvent>(match: (event: ThreadEvent) => event is T): Promise<T> {
     for (;;) {
       const found = this.events.find(match);
 
@@ -66,16 +66,20 @@ class Runs {
     }
   }
 
-  finished(threadId: string) {
+  finished(missionId: string, threadId = missionId) {
     return this.next(
       (event): event is RunStatus =>
-        event.type === "run-status" && event.threadId === threadId && terminal.has(event.status),
+        event.type === "run-status" &&
+        event.missionId === missionId &&
+        this.threads.get(event) === threadId &&
+        terminal.has(event.status),
     );
   }
 
-  lifecycle(threadId: string) {
+  lifecycle(missionId: string, threadId = missionId) {
     return this.events.flatMap((event) => {
-      if (event.threadId !== threadId) return [];
+      if (event.missionId !== missionId || this.threads.get(event) !== threadId) return [];
+
       if (event.type === "message-start") return [`message-start:${event.role}`];
       if (event.type === "run-status") return [`run-status:${event.status}`];
 
@@ -143,7 +147,7 @@ await runPromise(
             );
 
             const runs = new Runs(database, dataDirectory);
-            const thread = (name: string): Thread => ({
+            const mission = (name: string): Mission => ({
               id: randomUUID(),
               projectId,
               name,
@@ -156,24 +160,30 @@ await runPromise(
               approvalMode: "ask",
               planMode: false,
               workspaces: [],
-              layout: defaultThreadLayout,
+              layout: defaultMissionLayout,
               lastActivityAt: new Date().toISOString(),
               lastReadAt: null,
               archivedAt: null,
             });
 
-            const reserve = (target: Thread, scenario: ControlledScenario) =>
+            const reserve = (
+              target: Mission,
+              scenario: ControlledScenario,
+              create = true,
+              threadId?: string,
+            ) =>
               runs.service.reserve(
                 target,
                 project,
                 agent,
                 JSON.stringify(scenario),
                 { mentions: [], attachmentIds: [] },
-                true,
+                create,
                 new Map(),
+                threadId,
               );
 
-            const completed = thread("Completed run");
+            const completed = mission("Completed run");
             await reserve(completed, {
               steps: [startMessage("msg-done"), text("The flour is on the top shelf.")],
             });
@@ -189,36 +199,96 @@ await runPromise(
               "run-status:completed",
             ]);
 
-            const held = thread("Held run");
+            const held = mission("Held run");
             await reserve(held, { holdOpen: true, steps: [text("Still working.")] });
             await runs.next(
-              (event): event is Extract<ConversationEvent, { type: "message-start" }> =>
+              (event): event is Extract<ThreadEvent, { type: "message-start" }> =>
                 event.type === "message-start" &&
                 event.role === "assistant" &&
-                event.threadId === held.id,
+                event.missionId === held.id,
             );
 
             await assert.rejects(
-              reserve(held, { steps: [text("A second run.")] }),
+              reserve(held, { steps: [text("A second run.")] }, false),
               (cause: unknown) =>
-                cause instanceof ConversationError &&
+                cause instanceof ThreadError &&
                 cause.message ===
-                  "This Thread already has an active run. Wait for it to finish or stop it first.",
+                  "This thread already has an active run. Wait for it to finish or stop it first.",
             );
 
-            assert.deepEqual(runs.service.activity(), [{ threadId: held.id, status: "running" }]);
+            assert.deepEqual(runs.service.activity(), [
+              { missionId: held.id, threadId: held.id, status: "running" },
+            ]);
+
+            const second = await database.createThread(held.id);
+            assert.deepEqual(await database.missionThreads(held.id), [held.id, second]);
+
+            await reserve(
+              held,
+              { holdOpen: true, steps: [startMessage("msg-second"), text("Second thread.")] },
+              false,
+              second,
+            );
+
+            await runs.next(
+              (event): event is Extract<ThreadEvent, { type: "message-delta" }> =>
+                event.type === "message-delta" &&
+                event.text === "Second thread." &&
+                runs.threads.get(event) === second,
+            );
+
+            assert.deepEqual(
+              runs.service
+                .activity()
+                .map((entry) => entry.threadId)
+                .sort(),
+              [held.id, second].sort(),
+            );
+
+            const primaryReplay = await database.threadReplay(held.id, 0);
+            const secondReplay = await database.threadReplay(second, 0);
+            assert.equal(secondReplay.events[0]?.sequence, 1);
+            assert.ok(
+              secondReplay.events.some(
+                (event) => event.type === "message-delta" && event.text === "Second thread.",
+              ),
+            );
+
+            assert.ok(
+              primaryReplay.events.every(
+                (event) => event.type !== "message-delta" || event.text !== "Second thread.",
+              ),
+            );
+
+            await runs.service.cancel(second);
+            assert.equal((await runs.finished(held.id, second)).status, "cancelled");
+            assert.deepEqual(runs.service.activity(), [
+              { missionId: held.id, threadId: held.id, status: "running" },
+            ]);
 
             await runs.service.cancel(held.id);
             const cancelled = await runs.finished(held.id);
 
             assert.equal(cancelled.status, "cancelled");
             assert.deepEqual(runs.service.activity(), []);
+            assert.deepEqual(runs.lifecycle(held.id, second), [
+              "message-start:user",
+              "message-end",
+              "run-status:preparing",
+              "run-status:running",
+              "message-start:assistant",
+              "message-end",
+              "run-status:cancelled",
+            ]);
+
+            await assert.rejects(database.threadReplay(randomUUID(), 0), /Thread no longer exists/);
+
             assert.deepEqual(runs.failures, []);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "RunService completed a run in order, rejected a busy Thread and cancelled a run.\n",
+          "RunService completed a run in order, rejected a busy Mission and cancelled a run.\n",
         );
       }),
     (directory) =>

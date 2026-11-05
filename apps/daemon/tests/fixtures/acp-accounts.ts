@@ -7,15 +7,15 @@ import { delimiter } from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import { Effect, Schema } from "effect";
 
 import { AgentAccountManager, snapshotAgentAccount } from "../../src/agent-accounts";
-import { ConversationManager } from "../../src/conversations";
 import { ompDriver } from "../../src/engines/acp/AcpDriver";
 import { EngineOptionUnsupported } from "../../src/engines/EngineOptions";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadManager } from "../../src/threads";
 
 const execute = promisify(execFile);
 const fakeAgent = process.argv[2]!;
@@ -24,18 +24,18 @@ const decodeLogEntry = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ method: Schema.optional(Schema.String) })),
 );
 
-type RunStatus = Extract<ConversationEvent, { type: "run-status" }>;
+type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
 const terminal = ["completed", "failed", "cancelled", "interrupted"];
 
-class Conversations {
-  readonly events: ConversationEvent[] = [];
+class Threads {
+  readonly events: ThreadEvent[] = [];
   readonly errors: unknown[] = [];
-  readonly manager: ConversationManager;
+  readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
 
   constructor(database: Database, dataDirectory: string, accounts: AgentAccountManager) {
-    this.manager = new ConversationManager(database, dataDirectory, accounts, {
+    this.manager = new ThreadManager(database, dataDirectory, accounts, {
       publish: (event) => {
         this.events.push(event);
 
@@ -46,12 +46,12 @@ class Conversations {
     });
   }
 
-  async finished(threadId: string, runs: number): Promise<RunStatus> {
+  async finished(missionId: string, runs: number): Promise<RunStatus> {
     for (;;) {
       const ended = this.events.filter(
         (event): event is RunStatus =>
           event.type === "run-status" &&
-          event.threadId === threadId &&
+          event.missionId === missionId &&
           terminal.includes(event.status),
       );
 
@@ -60,10 +60,12 @@ class Conversations {
     }
   }
 
-  replies(threadId: string): string[] {
+  replies(missionId: string): string[] {
     const assistant = new Set(
       this.events.flatMap((event) =>
-        event.type === "message-start" && event.threadId === threadId && event.role === "assistant"
+        event.type === "message-start" &&
+        event.missionId === missionId &&
+        event.role === "assistant"
           ? [event.messageId]
           : [],
       ),
@@ -182,7 +184,7 @@ await runPromise(
             await assert.rejects(accounts.loginTarget(account), /available for OMP/);
             assert.equal((await accounts.resolve(id)).executable, await realpath(omp));
 
-            const conversations = new Conversations(database, dataDirectory, accounts);
+            const threads = new Threads(database, dataDirectory, accounts);
             const request = {
               projectId,
               agentAccountId: id,
@@ -195,9 +197,9 @@ await runPromise(
             } as const;
 
             await assert.rejects(
-              conversations.manager.start({
+              threads.manager.start({
                 ...request,
-                type: "start-conversation",
+                type: "start-mission",
                 planMode: true,
                 prompt: "Plan the pantry",
               }),
@@ -205,38 +207,38 @@ await runPromise(
             );
 
             await assert.rejects(
-              conversations.manager.start({
+              threads.manager.start({
                 ...request,
-                type: "start-conversation",
+                type: "start-mission",
                 effort: "high",
                 prompt: "Stock the pantry",
               }),
               EngineOptionUnsupported,
             );
 
-            const thread = await conversations.manager.start({
+            const mission = await threads.manager.start({
               ...request,
-              type: "start-conversation",
+              type: "start-mission",
               model: "fake/beta",
               prompt: "Stock the pantry",
             });
 
-            const first = await conversations.finished(thread.id, 1);
+            const first = await threads.finished(mission.id, 1);
 
             assert.equal(first.status, "completed", first.message ?? undefined);
-            assert.deepEqual(conversations.replies(thread.id), ["fake-acp reply"]);
-            assert.deepEqual(await database.conversationSession(thread.id), {
+            assert.deepEqual(threads.replies(mission.id), ["fake-acp reply"]);
+            assert.deepEqual(await database.threadSession(mission.id), {
               sessionId: "fake-session-1",
               cwd: repository.repositoryPath,
               resumeAt: null,
             });
 
-            // SAFETY: the run reports completed just before it releases the Thread.
+            // SAFETY: the run reports completed just before it releases the Mission.
             for (;;) {
-              const sent = await conversations.manager
+              const sent = await threads.manager
                 .send({
                   type: "send-message",
-                  threadId: thread.id,
+                  missionId: mission.id,
                   prompt: "And the spices",
                   model: "fake/beta",
                   effort: null,
@@ -257,13 +259,10 @@ await runPromise(
               await new Promise((resolve) => setImmediate(resolve));
             }
 
-            const second = await conversations.finished(thread.id, 2);
+            const second = await threads.finished(mission.id, 2);
 
             assert.equal(second.status, "completed", second.message ?? undefined);
-            assert.deepEqual(conversations.replies(thread.id), [
-              "fake-acp reply",
-              "fake-acp reply",
-            ]);
+            assert.deepEqual(threads.replies(mission.id), ["fake-acp reply", "fake-acp reply"]);
 
             const methods = (await readFile(log, "utf8"))
               .trim()
@@ -280,7 +279,7 @@ await runPromise(
               "session/prompt",
             ]);
 
-            for (const error of conversations.errors)
+            for (const error of threads.errors)
               assert.match(String(error), /one-shot structured generations/);
 
             console.log(
