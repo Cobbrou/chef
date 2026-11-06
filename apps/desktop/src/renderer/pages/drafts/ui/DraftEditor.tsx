@@ -28,6 +28,7 @@ import {
 } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { engineSupports } from "../../../shared/lib/engine-capabilities";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
 import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
 import { AskAiBar, type AskAiResult } from "./AskAiBar";
@@ -101,7 +102,7 @@ export function DraftEditor({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const agentAccountId =
-    snapshot?.agentAccounts.find((account) => account.enabled && account.harnessId === "claude")
+    snapshot?.agentAccounts.find((account) => engineSupports(account, "tools.structuredOutput"))
       ?.id ?? null;
 
   const launchedMission = draft.launchedMissionId

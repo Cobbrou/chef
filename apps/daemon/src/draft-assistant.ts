@@ -31,7 +31,8 @@ const improvedSchema = {
   required: ["markdown", "title"],
   properties: {
     markdown: { type: "string", minLength: 1 },
-    title: { type: ["string", "null"], maxLength: draftTitleLimit },
+    // SAFETY: Pi validates submit_result against this schema and asks the model to retry, so the title length is checked after decoding to report it instead.
+    title: { type: ["string", "null"] },
   },
 };
 
@@ -65,9 +66,7 @@ export class DraftAssistant {
       if (!project) throw new ThreadError("This project no longer exists.", "project");
 
       const agent = await this.accounts.resolve(command.agentAccountId);
-      const [primary, ...others] = project.repositories.map(
-        (repository) => repository.repositoryPath,
-      );
+      const primary = project.repositories[0]?.repositoryPath;
 
       const scratch = join(this.dataDirectory, "draft-assistant");
       await mkdir(scratch, { recursive: true, mode: 0o700 });
@@ -104,7 +103,6 @@ export class DraftAssistant {
         model: agent.defaultModel,
         effort: agent.defaultEffort,
         cwd: primary ? await realpath(primary) : await realpath(scratch),
-        additionalDirectories: others,
         signal,
         tools: primary ? readOnlyTools : [],
         schema: improvedSchema,
