@@ -7,8 +7,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
-import { choosePi, fixtureGenerations, withPiDesktop } from "./pi-fixture";
-import { lastToolResult, messageText, stepOf, tagged } from "./pi-model-server";
+import { choosePi, fixtureGenerations, piFixtureModel, withPiDesktop } from "./pi-fixture";
+import { images, lastToolResult, messageText, stepOf, tagged } from "./pi-model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -295,7 +295,8 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     await expect(ask()).toContainText("the selection");
 
-    await ask().getByRole("button", { name: "Improve writing", exact: true }).click();
+    await instruction().fill("Improve writing");
+    await instruction().press("Enter");
 
     await expect(body()).toContainText("USE LESS SALT EVERYWHERE (Improve writing)");
     await expect(body()).not.toContainText("Use less salt everywhere");
@@ -451,4 +452,109 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     expect((await snapshotOf(window)).drafts).toEqual([]);
   });
+});
+
+test("Ask AI runs with the model, effort and attachments chosen in its composer", async () => {
+  test.setTimeout(90_000);
+  await withPiDesktop(
+    async (desktop, pi) => {
+      const repository = path.join(desktop.directory, "projects", "pantry");
+      await mkdir(repository, { recursive: true });
+      execFileSync("git", ["-C", repository, "init", "--initial-branch=main"], {
+        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+      });
+
+      const { window } = await pi.launch();
+
+      await window.emulateMedia({ reducedMotion: "reduce" });
+      const created = await request(window, {
+        type: "create-project",
+        name: "Pantry",
+        sources: [{ type: "local", path: repository }],
+      });
+
+      if (created.type !== "project-created") throw new Error("Expected a Project");
+      const draft = await request(window, {
+        type: "create-draft",
+        projectId: created.projectId,
+        title: "Spices",
+        body: "Sort the spices.",
+      });
+
+      if (draft.type !== "draft-created") throw new Error("Expected a draft");
+
+      await window.getByRole("link", { name: "Drafts", exact: true }).click();
+      await window
+        .getByRole("region", { name: /^Pantry/ })
+        .getByRole("button", { name: /^Spices/ })
+        .click();
+
+      const editor = window.getByRole("region", { name: "Draft editor", exact: true });
+      const body = editor.getByRole("textbox", { name: "Draft", exact: true });
+      const ask = editor.getByRole("region", { name: "Ask AI", exact: true });
+
+      await editor.getByRole("button", { name: "Ask AI", exact: true }).click();
+
+      const selector = ask.getByRole("button", { name: /^Model: / });
+
+      await expect(selector).toHaveAccessibleName("Model: Fixture Lab, Default (Fixture Opus)");
+
+      await selector.click();
+      const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+
+      await expect(picker).toBeVisible();
+
+      await window.keyboard.press("Escape");
+
+      await expect(picker).toHaveCount(0);
+      await expect(ask).toBeVisible();
+
+      await choosePi(window, ask, "Fixture Sonnet");
+
+      const traits = ask.getByRole("button", { name: /^Model options: / });
+
+      await expect(traits).toHaveAccessibleName("Model options: Default effort");
+
+      await traits.click();
+      await window.getByRole("menuitemradio", { name: "High", exact: true }).click();
+
+      await expect(traits).toHaveAccessibleName("Model options: High effort");
+
+      const instruction = ask.getByRole("combobox", { name: "Instruction", exact: true });
+      await instruction.fill("List the jars ");
+      await ask.locator('input[type="file"]').setInputFiles({
+        name: "shelf.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      });
+
+      const shelf = instruction
+        .locator('[data-slot="composer-mention"]')
+        .filter({ hasText: "shelf.png" });
+
+      await expect(shelf).toBeVisible();
+      await expect(shelf).not.toContainText("Attaching");
+
+      await instruction.press("Enter");
+
+      await expect(ask.getByRole("status")).toHaveText(
+        /^Applied “List the jars .*” to the whole draft$/,
+      );
+
+      await expect(body.getByRole("checkbox", { name: "List the jars" })).toBeVisible();
+
+      const assisted = pi.server.requests.filter((sent) => sent.kind === "draft");
+
+      expect(assisted).toHaveLength(1);
+      expect(assisted[0]!.model).toBe("fixture-sonnet");
+      expect(assisted[0]!.reasoningEffort).toBe("high");
+      expect(images(assisted[0]!)).toHaveLength(1);
+    },
+    {
+      models: [piFixtureModel, { id: "fixture-sonnet", name: "Fixture Sonnet", reasoning: true }],
+    },
+  );
 });

@@ -1,3 +1,4 @@
+import type { SnapshotAgentAccount } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
 import {
   ModelPicker,
@@ -35,6 +36,7 @@ export function ModelSelector({
   placeholder,
   disabled = false,
   triggerProps,
+  accountFilter,
 }: {
   value: ModelChoice | null;
   onValueChange(choice: ModelChoice, model: VisibleModel | undefined): void;
@@ -42,6 +44,7 @@ export function ModelSelector({
   placeholder: string;
   disabled?: boolean;
   triggerProps?: ModelPickerTriggerProps;
+  accountFilter?: (account: SnapshotAgentAccount) => boolean;
 }) {
   const { view } = useDesktopState();
   const {
@@ -55,7 +58,8 @@ export function ModelSelector({
 
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const accounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
+  const snapshotAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
+  const accounts = accountFilter ? snapshotAccounts.filter(accountFilter) : snapshotAccounts;
   const settings = view.status === "ready" ? view.snapshot.agentAccountSettings : [];
   const checked = lockedAccountId === undefined;
   const states = new Map(
