@@ -11,6 +11,7 @@ import {
   defaultMissionName,
   DiffSession,
   Draft,
+  type EffortLevel,
   ForgeHost,
   Machine,
   MessageAttachment,
@@ -272,10 +273,15 @@ export interface Database {
     agentAccountId: string,
     model: AgentAccountSettings["defaultModel"],
     effort: AgentAccountSettings["defaultEffort"],
+    effortAuto: boolean,
   ): Promise<boolean>;
   setAgentAccountTitleModel(
     agentAccountId: string,
     model: AgentAccountSettings["titleModel"],
+  ): Promise<boolean>;
+  setAgentAccountAutoEffortCeiling(
+    agentAccountId: string,
+    ceiling: EffortLevel | null,
   ): Promise<boolean>;
   piCredential(agentAccountId: string, providerId: string): Promise<StoredPiCredential | null>;
   piCredentialTypes(
@@ -510,7 +516,7 @@ function storedDevice(row: DeviceRow): StoredDevice {
 }
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 15;
+export const schemaVersion = 17;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -1464,6 +1470,40 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 15`;
             }
 
+            // SAFETY: Auto effort defers the level to a classifier model at run time. It is stored beside the real effort/default_effort level as a boolean, so the EffortLevel CHECK constraints stay as they are. Both columns are additive and guarded by a column-existence check, so a database reaches this shape from any earlier version; missing values default to 0 (off).
+            if ((named?.user_version ?? 0) < 16) {
+              const missionColumns = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(missions)`).map((column) => column.name);
+
+              if (!missionColumns.includes("effort_auto"))
+                yield* sql`ALTER TABLE missions ADD COLUMN effort_auto INTEGER NOT NULL DEFAULT 0
+                CHECK (effort_auto IN (0, 1))`;
+
+              const settingsColumnsNow = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(agent_account_settings)`).map((column) => column.name);
+
+              if (!settingsColumnsNow.includes("default_effort_auto"))
+                yield* sql`ALTER TABLE agent_account_settings ADD COLUMN default_effort_auto INTEGER NOT NULL DEFAULT 0
+                CHECK (default_effort_auto IN (0, 1))`;
+
+              yield* sql`PRAGMA user_version = 16`;
+            }
+
+            // SAFETY: the Auto effort ceiling caps how high a classifier model may resolve Auto for a provider. It is additive, guarded by a column-existence check, and absent means the default ceiling (xhigh); the CHECK matches the EffortLevel ladder so no stored value is rejected.
+            if ((named?.user_version ?? 0) < 17) {
+              const settingsColumnsNow = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(agent_account_settings)`).map((column) => column.name);
+
+              if (!settingsColumnsNow.includes("auto_effort_ceiling"))
+                yield* sql`ALTER TABLE agent_account_settings ADD COLUMN auto_effort_ceiling TEXT
+                CHECK (auto_effort_ceiling IN ('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'))`;
+
+              yield* sql`PRAGMA user_version = 17`;
+            }
+
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
 
@@ -1608,9 +1648,12 @@ export async function openDatabase(filename: string): Promise<Database> {
         agentAccountId: string;
         defaultModel: string | null;
         defaultEffort: string | null;
+        defaultEffortAuto: number;
+        autoEffortCeiling: string | null;
         titleModel: string | null;
       }>`SELECT agent_account_id AS agentAccountId, default_model AS defaultModel,
-          default_effort AS defaultEffort, title_model AS titleModel
+          default_effort AS defaultEffort, default_effort_auto AS defaultEffortAuto,
+          auto_effort_ceiling AS autoEffortCeiling, title_model AS titleModel
         FROM agent_account_settings`;
 
       const models = yield* sql<{
@@ -1627,10 +1670,17 @@ export async function openDatabase(filename: string): Promise<Database> {
         agentAccountIds.map((agentAccountId) => {
           const row = runtimes.find((item) => item.agentAccountId === agentAccountId);
 
+          // SAFETY: the ceiling column is optional on AgentAccountSettings; spread it only when set so an absent value stays absent (decoding undefined would add a key that round-trip and equality checks do not expect).
+          const ceiling = row?.autoEffortCeiling
+            ? { autoEffortCeiling: row.autoEffortCeiling }
+            : undefined;
+
           return {
             agentAccountId,
             defaultModel: row?.defaultModel ?? null,
             defaultEffort: row?.defaultEffort ?? null,
+            defaultEffortAuto: row?.defaultEffortAuto === 1,
+            ...ceiling,
             titleModel: row?.titleModel ?? null,
             models: models
               .filter((model) => model.agentAccountId === agentAccountId)
@@ -1754,6 +1804,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             agentAccountId: string | null;
             model: string | null;
             effort: string | null;
+            effortAuto: number;
             approvalMode: string;
             layout: string;
             lastActivityAt: string;
@@ -1761,7 +1812,8 @@ export async function openDatabase(filename: string): Promise<Database> {
             archivedAt: string | null;
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
-              agent_account_id AS agentAccountId, model, effort, approval_mode AS approvalMode,
+              agent_account_id AS agentAccountId, model, effort, effort_auto AS effortAuto,
+              approval_mode AS approvalMode,
               layout_json AS layout, last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt
             FROM missions ORDER BY name, id`;
@@ -1825,8 +1877,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             machine,
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(agentAccounts),
             missions: Schema.decodeUnknownSync(Schema.Array(Mission))(
-              missions.map(({ layout, ...mission }) => ({
+              missions.map(({ layout, effortAuto, ...mission }) => ({
                 ...mission,
+                effortAuto: effortAuto === 1,
                 workspaces: byMission.get(mission.id) ?? [],
                 layout: Schema.decodeUnknownSync(Schema.fromJsonString(MissionLayout))(layout),
               })),
@@ -1899,15 +1952,16 @@ export async function openDatabase(filename: string): Promise<Database> {
             ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
         }),
       ),
-    setAgentAccountDefault: (agentAccountId, model, effort) =>
+    setAgentAccountDefault: (agentAccountId, model, effort, effortAuto) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const rows =
-            yield* sql`INSERT INTO agent_account_settings (agent_account_id, default_model, default_effort)
-            SELECT id, ${model}, ${effort} FROM agent_accounts WHERE id = ${agentAccountId}
+            yield* sql`INSERT INTO agent_account_settings (agent_account_id, default_model, default_effort, default_effort_auto)
+            SELECT id, ${model}, ${effort}, ${effortAuto ? 1 : 0} FROM agent_accounts WHERE id = ${agentAccountId}
             ON CONFLICT(agent_account_id) DO UPDATE SET default_model = excluded.default_model,
-              default_effort = excluded.default_effort
+              default_effort = excluded.default_effort,
+              default_effort_auto = excluded.default_effort_auto
             RETURNING agent_account_id`;
 
           return rows.length !== 0;
@@ -1920,6 +1974,19 @@ export async function openDatabase(filename: string): Promise<Database> {
           const rows = yield* sql`INSERT INTO agent_account_settings (agent_account_id, title_model)
             SELECT id, ${model} FROM agent_accounts WHERE id = ${agentAccountId}
             ON CONFLICT(agent_account_id) DO UPDATE SET title_model = excluded.title_model
+            RETURNING agent_account_id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setAgentAccountAutoEffortCeiling: (agentAccountId, ceiling) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`INSERT INTO agent_account_settings (agent_account_id, auto_effort_ceiling)
+            SELECT id, ${ceiling} FROM agent_accounts WHERE id = ${agentAccountId}
+            ON CONFLICT(agent_account_id) DO UPDATE SET auto_effort_ceiling = excluded.auto_effort_ceiling
             RETURNING agent_account_id`;
 
           return rows.length !== 0;
@@ -2542,10 +2609,10 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (create) {
                   yield* sql`INSERT INTO missions
-                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, approval_mode, layout_json,
+                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode, layout_json,
                   last_activity_at, last_read_at, archived_at)
               VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
-                ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.approvalMode},
+                ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0}, ${mission.approvalMode},
                 ${JSON.stringify(mission.layout)}, ${mission.lastActivityAt}, ${mission.lastReadAt},
                 ${mission.archivedAt})`;
 
@@ -2571,6 +2638,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   const now = new Date().toISOString();
 
                   yield* sql`UPDATE missions SET model = ${mission.model}, effort = ${mission.effort},
+                    effort_auto = ${mission.effortAuto ? 1 : 0},
                     approval_mode = ${mission.approvalMode},
                     last_activity_at = ${now}, last_read_at = ${now}
                     WHERE id = ${mission.id}`;

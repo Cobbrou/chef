@@ -310,6 +310,7 @@ export const SnapshotCommand = Schema.Union([
     agentAccountId: UUID,
     model: AgentAccountSettings.fields.defaultModel,
     effort: AgentAccountSettings.fields.defaultEffort,
+    effortAuto: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ type: Schema.Literal("set-rephrase-settings"), settings: RephraseSettings }),
   Schema.Struct({
@@ -331,6 +332,11 @@ export const SnapshotCommand = Schema.Union([
     type: Schema.Literal("set-agent-account-title-model"),
     agentAccountId: UUID,
     model: AgentAccountSettings.fields.titleModel,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-agent-account-auto-effort-ceiling"),
+    agentAccountId: UUID,
+    ceiling: Schema.NullOr(EffortLevel),
   }),
 ]);
 
@@ -361,6 +367,7 @@ export const StartMissionCommand = Schema.Struct({
   agentAccountId: UUID,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
+  effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
   mode: Schema.Literals(["worktree", "checkout"]),
   prompt: ThreadPrompt,
@@ -385,6 +392,7 @@ export const SendMessageCommand = Schema.Struct({
   prompt: ThreadPrompt,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
+  effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
   context: PromptContext,
   delivery: Schema.optional(PromptDelivery),
@@ -1045,6 +1053,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-agent-account-models": "admin",
   "set-agent-account-default": "admin",
   "set-agent-account-title-model": "admin",
+  "set-agent-account-auto-effort-ceiling": "admin",
   "set-rephrase-settings": "admin",
   "set-thread-settings": "admin",
   "start-agent-account-login": "admin",

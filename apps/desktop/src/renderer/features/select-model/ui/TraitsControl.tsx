@@ -11,31 +11,47 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 
-import { effortLabels, type VisibleModel } from "../../../entities/agent-model";
+import { autoEffortLabel, effortLabels, type VisibleModel } from "../../../entities/agent-model";
 import type { ModelTraits } from "../model/selection";
 
 export function hasTraits(model: VisibleModel | undefined): model is VisibleModel {
   return model !== undefined && model.effortLevels.length > 0;
 }
 
+type EffortChoice = EffortLevel | "default" | "auto";
+
 export function TraitsControl({
   model,
   value,
   onValueChange,
   defaultEffort = null,
+  autoAvailable = false,
+  allowAuto = true,
   disabled = false,
 }: {
   model: VisibleModel | undefined;
   value: ModelTraits;
   onValueChange(traits: ModelTraits): void;
   defaultEffort?: EffortLevel | null;
+  // SAFETY: Auto needs a classifier model; without one the entry shows disabled with a reason and any stored Auto selection reads as Default.
+  autoAvailable?: boolean;
+  // SAFETY: a surface that cannot apply Auto (e.g. Ask AI drafts, which store no effortAuto) sets this false to drop the entry entirely rather than show it disabled.
+  allowAuto?: boolean;
   disabled?: boolean;
 }) {
   if (!hasTraits(model)) return null;
   const levels = model.effortLevels;
   const fallback = defaultEffort && levels.includes(defaultEffort) ? defaultEffort : null;
+  const auto = value.auto && autoAvailable;
   const chosen = value.effort ?? fallback;
-  const effort = chosen ? effortLabels[chosen] : "Default";
+  const effort = auto ? autoEffortLabel : chosen ? effortLabels[chosen] : "Default";
+  const selected: EffortChoice = auto ? "auto" : (value.effort ?? "default");
+
+  const change = (next: EffortChoice) =>
+    onValueChange({
+      auto: next === "auto",
+      effort: next === "auto" || next === "default" ? null : next,
+    });
 
   return (
     <DropdownMenu>
@@ -52,11 +68,23 @@ export function TraitsControl({
         <DropdownMenuGroup>
           <DropdownMenuLabel>Effort</DropdownMenuLabel>
           <DropdownMenuRadioGroup
-            value={value.effort ?? "default"}
-            onValueChange={(next: EffortLevel | "default") =>
-              onValueChange({ effort: next === "default" ? null : next })
-            }
+            value={selected}
+            onValueChange={(next: EffortChoice) => change(next)}
           >
+            {allowAuto && (
+              <DropdownMenuRadioItem value="auto" closeOnClick disabled={!autoAvailable}>
+                {autoAvailable ? (
+                  autoEffortLabel
+                ) : (
+                  <span className="flex flex-col">
+                    <span>{autoEffortLabel}</span>
+                    <span className="text-xs text-muted-foreground">
+                      Link a classifier model to enable
+                    </span>
+                  </span>
+                )}
+              </DropdownMenuRadioItem>
+            )}
             <DropdownMenuRadioItem value="default" closeOnClick>
               {fallback ? `Default (${effortLabels[fallback]})` : "Default"}
             </DropdownMenuRadioItem>

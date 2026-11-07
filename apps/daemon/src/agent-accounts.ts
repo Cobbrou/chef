@@ -9,6 +9,7 @@ import {
   type AgentAccountProviders,
   type AgentAccountSettings,
   type AgentAccountStatus,
+  defaultAutoEffortCeiling,
   type EffortLevel,
 } from "@chef/domain";
 import type { SnapshotAgentAccount } from "@chef/protocol";
@@ -78,6 +79,8 @@ export interface ResolvedAgentAccount {
   environment: Readonly<Record<string, string | undefined>>;
   defaultModel: string | null;
   defaultEffort: EffortLevel | null;
+  defaultEffortAuto: boolean;
+  autoEffortCeiling: EffortLevel;
   titleModel: string | null;
 }
 
@@ -97,13 +100,23 @@ export class AgentAccountManager {
     }),
   ) {}
 
-  async setDefault(id: string, model: string | null, effort: EffortLevel | null): Promise<void> {
-    if (!(await this.database.setAgentAccountDefault(id, model, effort)))
+  async setDefault(
+    id: string,
+    model: string | null,
+    effort: EffortLevel | null,
+    effortAuto: boolean,
+  ): Promise<void> {
+    if (!(await this.database.setAgentAccountDefault(id, model, effort, effortAuto)))
       throw new AgentAccountError("This agent account no longer exists.");
   }
 
   async setTitleModel(id: string, model: string | null): Promise<void> {
     if (!(await this.database.setAgentAccountTitleModel(id, model)))
+      throw new AgentAccountError("This agent account no longer exists.");
+  }
+
+  async setAutoEffortCeiling(id: string, ceiling: EffortLevel | null): Promise<void> {
+    if (!(await this.database.setAgentAccountAutoEffortCeiling(id, ceiling)))
       throw new AgentAccountError("This agent account no longer exists.");
   }
 
@@ -151,6 +164,8 @@ export class AgentAccountManager {
       environment: withoutGitEnvironment({ ...process.env }),
       defaultModel: settings.defaultModel,
       defaultEffort: settings.defaultEffort,
+      defaultEffortAuto: settings.defaultEffortAuto ?? false,
+      autoEffortCeiling: settings.autoEffortCeiling ?? defaultAutoEffortCeiling,
       titleModel: settings.titleModel,
     };
   }

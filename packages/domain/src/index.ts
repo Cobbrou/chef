@@ -147,6 +147,39 @@ export const EffortLevel = Schema.Literals([
 
 export type EffortLevel = typeof EffortLevel.Type;
 
+// SAFETY: these are the classifier/decision model API families Chef recognizes for its own built-in operations such as Auto effort resolution; Pi calls such models ClassifierModel. They are configured like any other provider but never offered as conversation models, and matched by API family rather than a provider id, so Jev (TypeSafe), Clef (Cloudflare), GPT-6 Luna (OpenAI decisions), on-device classifiers, and the same models reached through gateways (OpenRouter, Vercel) all qualify, whatever provider routes them.
+export const classifierModelApis: ReadonlySet<string> = new Set([
+  "typesafe-system-one",
+  "cloudflare-workers-ai-system-one",
+  "openai-decisions",
+  "llama-cpp-classify",
+]);
+
+export function isClassifierModelApi(api: string): boolean {
+  return classifierModelApis.has(api);
+}
+
+// SAFETY: EffortLevel is an ordered ladder from no reasoning to the most; the rank is its position, used to filter and clamp Auto resolution so it never offers or returns a level outside the allowed band.
+export const effortLevelOrder: readonly EffortLevel[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+export function effortRank(level: EffortLevel): number {
+  return effortLevelOrder.indexOf(level);
+}
+
+// SAFETY: Auto never bills the top tier by default; a provider's ceiling caps it at xhigh so only a manually chosen level reaches max, mirroring how a deliberate escalation is the only path to the most expensive reasoning.
+export const defaultAutoEffortCeiling: EffortLevel = "xhigh";
+
+// SAFETY: Auto never drops below light reasoning for a real task; off and minimal stay reachable only through a manual choice.
+export const autoEffortFloor: EffortLevel = "low";
+
 export const ApprovalMode = Schema.Literals(["ask", "auto"]);
 
 export type ApprovalMode = typeof ApprovalMode.Type;
@@ -166,6 +199,10 @@ export const AgentAccountSettings = Schema.Struct({
   models: Schema.Array(ModelPreference).check(Schema.isMaxLength(256)),
   defaultModel: Schema.NullOr(ModelId),
   defaultEffort: Schema.NullOr(EffortLevel),
+  // SAFETY: Auto defers the default effort to a classifier model at run time; it sits beside defaultEffort so the stored level stays a real EffortLevel (or null) and the CHECK constraints never change. Absent decodes as false.
+  defaultEffortAuto: Schema.optional(Schema.Boolean),
+  // SAFETY: the highest level Auto may resolve to for this provider; absent means defaultAutoEffortCeiling (xhigh), keeping Auto one tier below max unless a provider opts in.
+  autoEffortCeiling: Schema.optional(EffortLevel),
   titleModel: Schema.NullOr(ModelId),
 });
 
@@ -220,6 +257,8 @@ export const AgentAccountModels = Schema.Struct({
   status: Schema.Literals(["available", "unavailable"]),
   models: Schema.Array(AgentModel),
   defaultModel: Schema.NullOr(ModelId),
+  // SAFETY: true when this account can reach a classifier model, so the composer may offer Auto effort. Absent decodes as false.
+  hasClassifier: Schema.optional(Schema.Boolean),
   message: Schema.NullOr(Schema.String),
 });
 
@@ -439,6 +478,8 @@ export const Mission = Schema.Struct({
   agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
+  // SAFETY: Auto resolves to a concrete EffortLevel (or engine default) at run time via a classifier model; it sits beside effort so the stored level stays a real EffortLevel and the CHECK constraints never change. Absent decodes as false.
+  effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
   name: Schema.NonEmptyString,
   mode: Schema.Literals(["worktree", "checkout"]),
