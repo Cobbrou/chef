@@ -23,6 +23,7 @@ import {
   type EngineSession,
   type OpenSessionInput,
   type ResumeToken,
+  type TurnEffortControl,
   type TurnInput,
 } from "../Engine";
 import { EngineOptionUnsupported } from "../EngineOptions";
@@ -30,6 +31,7 @@ import {
   chefExtension,
   chefTools,
   delegateTool,
+  effortTool,
   questionTool,
   resultInstruction,
   resultTool,
@@ -73,6 +75,7 @@ export interface PiSession extends EngineSession {
   readonly steer: (message: TurnInput) => Effect.Effect<void, EngineError>;
   readonly followUp: (message: TurnInput) => Effect.Effect<void, EngineError>;
   readonly setOptions: (options: PiRunOptions) => Effect.Effect<void, EngineError>;
+  readonly turnEffort: TurnEffortControl;
 }
 
 // SAFETY: Stop stays bounded; an abort that hasn't settled by then still ends the turn, and closing the session disposes Pi, which kills its tool processes.
@@ -206,6 +209,14 @@ export const openPiSession = (
     const queue = yield* Queue.unbounded<Envelope>();
     const tools = input.tools === undefined ? undefined : yield* piToolNames(input.tools);
     const model = input.options.model ? yield* findModel(pi, input.options.model) : undefined;
+    const keepsCache = (candidate: PiModel) =>
+      attempt(() => pi.keepsCacheOnMidTurnEffort(candidate)).pipe(
+        Effect.orElseSucceed(() => false),
+      );
+
+    const effortControl =
+      input.effortControl && model && (yield* keepsCache(model)) ? input.effortControl : undefined;
+
     const level = input.options.effort ? yield* thinkingLevel(input.options.effort) : undefined;
     const approvals = new Map<string, Deferred.Deferred<AgentApprovalDecision, unknown>>();
     let requests = 0;
@@ -287,6 +298,7 @@ export const openPiSession = (
     const customTools = [
       ...(input.tools === undefined ? [questionTool(bridge)] : []),
       ...(input.delegate ? [delegateTool(input.delegate)] : []),
+      ...(effortControl ? [effortTool(effortControl)] : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
@@ -518,6 +530,26 @@ export const openPiSession = (
         ),
       );
 
+    const currentModelKeepsCache = Effect.suspend(() =>
+      session.model ? keepsCache(session.model) : Effect.succeed(false),
+    );
+
+    const running = () => turn !== undefined && !turn.finishing && !turn.interrupted;
+
+    const turnEffort: TurnEffortControl = {
+      keepsPromptCache: currentModelKeepsCache,
+      applyToRunningTurn: (effort) =>
+        Effect.gen(function* () {
+          const level = yield* thinkingLevel(effort);
+
+          if (!running() || !(yield* currentModelKeepsCache) || !running()) return false;
+
+          session.setThinkingLevel(level);
+
+          return true;
+        }),
+    };
+
     const queueMessage = (deliver: "steer" | "followUp") => (message: TurnInput) =>
       Effect.suspend(() => {
         if (!turn || turn.finishing)
@@ -635,6 +667,7 @@ export const openPiSession = (
 
           if (options.effort) session.setThinkingLevel(yield* thinkingLevel(options.effort));
         }),
+      turnEffort,
       resumeToken: Effect.succeed(resumeToken),
     } satisfies PiSession;
   });

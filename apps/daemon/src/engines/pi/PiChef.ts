@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { ApprovalQuestion } from "@chef/domain";
+import { ApprovalQuestion, EffortDirection, EffortLevel, effortNoteLimit } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import type {
@@ -9,6 +9,7 @@ import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
   AgentDelegate,
+  AgentEffortControl,
   AgentRequest,
 } from "../../agents";
 import { inside } from "../../approval-rules";
@@ -38,13 +39,20 @@ const chefNames: ReadonlyMap<string, string> = new Map(
 
 const questionToolName = "ask_user_question";
 const delegateToolName = "delegate";
+const effortToolName = "set_effort";
 export const resultToolName = "submit_result";
 
 const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
 const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
 const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
 const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
-const answeredTools: ReadonlySet<string> = new Set([questionToolName, resultToolName]);
+
+const answeredTools: ReadonlySet<string> = new Set([
+  questionToolName,
+  resultToolName,
+  effortToolName,
+]);
+
 const fileTools: ReadonlySet<string> = new Set([...editTools, ...lookupTools, ...searchTools]);
 
 const unicodeSpaces = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
@@ -63,7 +71,15 @@ const decodeQuestions = Schema.decodeUnknownEffect(Questions);
 const Delegation = Schema.Struct({
   task: Schema.String,
   tools: Schema.optional(Schema.Array(Schema.String)),
+  effort: Schema.optional(EffortLevel),
 });
+
+const EffortRequest = Schema.Struct({
+  direction: EffortDirection,
+  reason: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(effortNoteLimit)),
+});
+
+const decodeEffortRequest = Schema.decodeUnknownEffect(EffortRequest);
 
 const decodeDelegation = Schema.decodeUnknownEffect(Delegation);
 
@@ -242,31 +258,71 @@ export const questionTool = (bridge: ChefBridge): PiTool => ({
     ),
 });
 
-const delegationSchema = {
+const delegationProperties = {
+  task: { type: "string", description: "The self-contained task for the child run." },
+  tools: {
+    type: "array",
+    items: { type: "string" },
+    description: "The tools the child run may use.",
+  },
+};
+
+const childEffortProperty = (levels: readonly EffortLevel[]) => ({
+  type: "string",
+  enum: [...levels],
+  description:
+    "The reasoning effort the child run starts at; defaults to yours. Pick higher for open problems, lower for mechanical work.",
+});
+
+const delegationSchema = (autoEffortLevels: readonly EffortLevel[] | undefined) => ({
   type: "object",
   additionalProperties: false,
   required: ["task"],
-  properties: {
-    task: { type: "string", description: "The self-contained task for the child run." },
-    tools: {
-      type: "array",
-      items: { type: "string" },
-      description: "The tools the child run may use.",
-    },
-  },
-};
+  properties: autoEffortLevels
+    ? { ...delegationProperties, effort: childEffortProperty(autoEffortLevels) }
+    : delegationProperties,
+});
 
 export const delegateTool = (delegate: AgentDelegate): PiTool => ({
   name: delegateToolName,
   label: "Delegate",
   description: delegate.description,
   promptSnippet: "Hand a self-contained task to a child run that Chef supervises.",
-  parameters: delegationSchema,
+  parameters: delegationSchema(delegate.autoEffortLevels),
   execute: (_toolCallId, params, signal) =>
     runPromise(
       Effect.gen(function* () {
-        const { task, tools } = yield* decodeDelegation(params);
-        const result = yield* Effect.promise(() => delegate.run(task, tools, signal));
+        const { task, tools, effort } = yield* decodeDelegation(params);
+        const result = yield* Effect.promise(() => delegate.run(task, tools, signal, effort));
+
+        return { content: text(result.text), details: undefined, isError: result.isError };
+      }),
+    ),
+});
+
+export const effortTool = (control: AgentEffortControl): PiTool => ({
+  name: effortToolName,
+  label: "Set effort",
+  description: `Your reasoning effort for this turn starts at ${control.startsAt ?? "the model's default"}, chosen from the request before you saw the work. When the work turns out more open than that (an unknown cause, a race, several viable designs), ask to raise it; when it turns out mechanical, ask to lower it. Chef's Auto effort re-judges the work with your reason and picks the new level, which applies from your next step.`,
+  promptSnippet: "Ask Auto to raise or lower your reasoning effort for the rest of this turn.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["direction", "reason"],
+    properties: {
+      direction: { type: "string", enum: [...EffortDirection.literals] },
+      reason: {
+        type: "string",
+        maxLength: effortNoteLimit,
+        description: "One short sentence on what about the work calls for more or less effort.",
+      },
+    },
+  },
+  execute: (_toolCallId, params) =>
+    runPromise(
+      Effect.gen(function* () {
+        const { direction, reason } = yield* decodeEffortRequest(params);
+        const result = yield* Effect.promise(() => control.request(direction, reason.trim()));
 
         return { content: text(result.text), details: undefined, isError: result.isError };
       }),

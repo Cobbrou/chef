@@ -1,4 +1,11 @@
-import { autoEffortFloor, EffortLevel, effortRank, type RunUsage } from "@chef/domain";
+import {
+  autoEffortFloor,
+  EffortLevel,
+  effortRank,
+  type EffortChangeReason,
+  type EffortDirection,
+  type RunUsage,
+} from "@chef/domain";
 import type {
   ClassifierApi,
   ClassifierContext,
@@ -27,6 +34,19 @@ const effortCriteria: Record<EffortLevel, string> = {
 const instructions =
   "The state is a user's request to a coding assistant. Judge how open-ended the problem is — whether the fix or design is already given, or which causes or designs are still open — not how large or hard it sounds. The volume of work never raises the level (converting many files by a known rule is still low). Judge the task on its own words. If you are torn between two levels, choose the lower one. Answer with one of the offered levels.";
 
+const progressInstructions =
+  " The task is already under way: progress reports how it is going. A steer is the user's latest message to the running task and may narrow or widen the problem. Repeated tool failures mean the cause or design is more open than it first looked. An agent request is the working agent's own judgement after seeing the work, with its reason: weigh it, but judge the problem itself. Judge the problem as it now stands.";
+
+export interface TurnProgress {
+  readonly reason: Exclude<EffortChangeReason, "initial">;
+  readonly steer: string | null;
+  readonly agentRequest: { readonly direction: EffortDirection; readonly reason: string } | null;
+  readonly toolCalls: number;
+  readonly consecutiveFailures: number;
+  readonly failedToolNames: readonly string[];
+  readonly current: EffortLevel | null;
+}
+
 export interface ResolvedEffort {
   // SAFETY: undefined means the classifier model could not decide (unavailable, errored, low-signal, or no eligible levels); the caller then falls back to the provider default, and only then to the engine default.
   readonly level: EffortLevel | undefined;
@@ -46,13 +66,13 @@ export interface ClassifierRuntime {
   }>;
 }
 
-const unresolved: ResolvedEffort = { level: undefined, usage: null };
+export const unresolved: ResolvedEffort = { level: undefined, usage: null };
 
 // SAFETY: a pure acknowledgement carries no task to score, so it never justifies a classification call; anything longer or substantive is classified.
 const acknowledgement =
   /^(?:ok(?:ay)?|k|kk|ty|thanks?|thank you|thx|great|nice|cool|perfect|awesome|done|yep|yeah|yes|no|nope|sure|got it)[\s!.…]*$/i;
 
-function isLowSignal(prompt: string): boolean {
+export function isLowSignal(prompt: string): boolean {
   const text = prompt.trim();
 
   return text.length === 0 || (text.length <= 24 && acknowledgement.test(text));
@@ -92,6 +112,22 @@ function clampToOffered(offered: readonly EffortLevel[], chosen: EffortLevel): E
   return pick;
 }
 
+export async function autoEffortBand(options: {
+  pi: Pick<ClassifierRuntime, "modelEffortLevels">;
+  model: string | null;
+  ceiling: EffortLevel;
+}): Promise<EffortLevel[]> {
+  const parts = options.model === null ? null : splitModel(options.model);
+
+  if (!parts) return [];
+
+  const advertised = (await options.pi.modelEffortLevels(parts.provider, parts.model)).filter(
+    isEffortLevel,
+  );
+
+  return offeredLevels(advertised, options.ceiling);
+}
+
 function toRunUsage(model: string, usage: Usage | undefined): RunUsage | null {
   if (!usage) return null;
 
@@ -120,19 +156,17 @@ export async function resolveAutoEffort(options: {
   prompt: string;
   ceiling: EffortLevel;
   signal: AbortSignal;
+  progress?: TurnProgress;
+  offered?: readonly EffortLevel[];
 }): Promise<ResolvedEffort> {
-  const { pi, model, prompt, ceiling, signal } = options;
+  const { pi, model, prompt, ceiling, signal, progress } = options;
 
-  if (model === null || isLowSignal(prompt)) return unresolved;
+  if (model === null || (progress === undefined && isLowSignal(prompt))) return unresolved;
   const parts = splitModel(model);
 
   if (!parts) return unresolved;
 
-  const advertised = (await pi.modelEffortLevels(parts.provider, parts.model)).filter(
-    isEffortLevel,
-  );
-
-  const offered = offeredLevels(advertised, ceiling);
+  const offered = options.offered ?? (await autoEffortBand({ pi, model, ceiling }));
 
   if (offered.length === 0) return unresolved;
   if (offered.length === 1) return { level: offered[0], usage: null };
@@ -142,12 +176,32 @@ export async function resolveAutoEffort(options: {
   if (!classifier) return unresolved;
   const classifierId = `${classifier.provider}/${classifier.id}`;
 
+  const state: ClassifierContext["state"] = {
+    task: prompt.slice(0, 4000),
+    model,
+    provider: parts.provider,
+  };
+
+  if (progress)
+    state.progress = {
+      reason: progress.reason,
+      steer: progress.steer?.slice(0, 2000) ?? null,
+      agentRequest: progress.agentRequest && {
+        direction: progress.agentRequest.direction,
+        reason: progress.agentRequest.reason.slice(0, 2000),
+      },
+      toolCalls: progress.toolCalls,
+      consecutiveFailures: progress.consecutiveFailures,
+      failedTools: progress.failedToolNames,
+      currentEffort: progress.current,
+    };
+
   const context: ClassifierContext = {
-    state: { task: prompt.slice(0, 4000), model, provider: parts.provider },
+    state,
     questions: {
       effort: {
         type: "choice",
-        instructions,
+        instructions: progress ? `${instructions}${progressInstructions}` : instructions,
         criteria: Object.fromEntries(offered.map((level) => [level, effortCriteria[level]])),
       },
     },
@@ -182,6 +236,8 @@ export async function resolveAutoEffort(options: {
     ceiling,
     offered,
     effort: level ?? null,
+    trigger: progress?.reason ?? "initial",
+    previous: progress?.current ?? null,
   });
 
   return { level, usage };

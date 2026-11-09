@@ -37,12 +37,19 @@ export type Delegation = {
   startedAt: string;
   toolCalls: number;
   latestTool: DelegatedTool | null;
+  efforts: EffortChange[];
 };
+
+export type EffortChange = Pick<
+  Extract<ThreadEvent, { type: "effort-changed" }>,
+  "effort" | "previous" | "reason" | "note"
+>;
 
 export type ActivityStep =
   | { kind: "tool"; callId: string }
   | { kind: "narration"; id: string; text: string }
-  | { kind: "thinking"; id: string; text: string };
+  | { kind: "thinking"; id: string; text: string }
+  | ({ kind: "effort"; id: string } & EffortChange);
 
 export type PrimaryActivity = {
   kind: "activity";
@@ -248,6 +255,30 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
         break;
       }
+      case "effort-changed": {
+        const change: EffortChange = {
+          effort: event.effort,
+          previous: event.previous,
+          reason: event.reason,
+          note: event.note,
+        };
+
+        if (delegation) {
+          delegation.efforts.push(change);
+
+          break;
+        }
+
+        const activity = activityFor(event.runId);
+
+        activity.steps.push({
+          kind: "effort",
+          id: `${activity.id}:${activity.steps.length}`,
+          ...change,
+        });
+
+        break;
+      }
       case "run-started": {
         const started: Delegation = {
           kind: "delegation",
@@ -260,6 +291,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           startedAt: event.createdAt,
           toolCalls: 0,
           latestTool: null,
+          efforts: [],
         };
 
         entries.push(started);

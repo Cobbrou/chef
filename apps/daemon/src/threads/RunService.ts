@@ -35,8 +35,14 @@ import { skillLocation } from "../skills";
 import { ThreadError } from "../threads";
 import { ApprovalBroker, type ApprovalRun } from "./ApprovalBroker";
 import type { AttachmentService } from "./AttachmentService";
+import {
+  autoEffortTurn,
+  classifierUsage,
+  watchTurn,
+  type AutoEffortMonitor,
+} from "./AutoEffortMonitor";
 import { DelegationService } from "./DelegationService";
-import { resolveAutoEffort } from "./EffortResolver";
+import { autoEffortBand, resolveAutoEffort } from "./EffortResolver";
 import {
   makeEventProjector,
   type Coalescing,
@@ -102,7 +108,7 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   children: Map<string, LiveRun>;
   status: ThreadStatus;
   readonly threadId: string;
-  steering?: { session: EngineSession; projector: EventProjector };
+  steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 
 export interface ThreadCallbacks {
@@ -365,7 +371,9 @@ export class RunService {
           Effect.catch(() => Effect.succeed(false)),
           Effect.tap((accepted) =>
             accepted
-              ? attempt(() => this.recordSteer(run, previous, prompt, requested))
+              ? attempt(() => this.recordSteer(run, previous, prompt, requested)).pipe(
+                  Effect.tap(() => Effect.sync(() => steering.autoEffort?.steered(prompt))),
+                )
               : Effect.void,
           ),
         ),
@@ -769,25 +777,48 @@ export class RunService {
 
         let effort = planned.level;
 
-        // SAFETY: Auto is resolved per message against this prompt (Pi applies effort per run and allows changing it mid-thread). When the classifier model cannot decide, fall back to the provider's default effort, and only then to the engine default (null). The classifier's usage is recorded as run metadata so the applied level stays auditable, mirroring title generation.
+        const judging = { pi: agent.pi, model, prompt, ceiling: agent.autoEffortCeiling };
+
+        const autoBand = planned.auto ? await autoEffortBand(judging) : [];
+
         if (planned.auto) {
           const resolved = await resolveAutoEffort({
-            pi: agent.pi,
-            model,
-            prompt,
-            ceiling: agent.autoEffortCeiling,
+            ...judging,
             signal: run.controller.signal,
+            offered: autoBand,
           });
-
-          if (resolved.usage)
-            await this.emit(run, [
-              { type: "run-usage", phase: "metadata", sessionId: null, report: resolved.usage },
-            ]);
 
           // SAFETY: the applicable provider default is the account default effort only when the Mission also uses the account default model, mirroring the non-Auto resolution; otherwise fall straight to the engine default (null).
           const fallbackEffort = run.mission.model === null ? agent.defaultEffort : null;
           effort = resolved.level ?? fallbackEffort;
+
+          const recorded: EventBody[] = [
+            ...(resolved.usage ? [classifierUsage(resolved.usage)] : []),
+            ...(resolved.level
+              ? [
+                  {
+                    type: "effort-changed" as const,
+                    effort: resolved.level,
+                    previous: null,
+                    reason: "initial" as const,
+                  },
+                ]
+              : []),
+          ];
+
+          if (recorded.length > 0) await this.emit(run, recorded);
         }
+
+        const autoTurn = planned.auto
+          ? autoEffortTurn({
+              offersControl: autoBand.length > 1,
+              startsAt: effort,
+              notStarted: "This turn hasn't started yet.",
+              resolve: (progress, signal) => resolveAutoEffort({ ...judging, signal, progress }),
+              emit: (events) => this.emit(run, events),
+              signal: run.controller.signal,
+            })
+          : undefined;
 
         const approve = this.approvals.permission(run, {
           scope: approvalScope,
@@ -828,6 +859,7 @@ export class RunService {
             signal: run.controller.signal,
             protectedDirectories,
             mcp,
+            effortControl: autoTurn?.control,
             delegate: delegable
               ? this.delegations.delegation(run, {
                   pi: agent.pi,
@@ -839,6 +871,13 @@ export class RunService {
                   protectedDirectories,
                   mcp,
                   context,
+                  auto: autoTurn
+                    ? {
+                        levels: autoBand,
+                        ceiling: agent.autoEffortCeiling,
+                        current: autoTurn.current,
+                      }
+                    : undefined,
                 })
               : undefined,
             prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
@@ -846,9 +885,17 @@ export class RunService {
             images: attached.images,
           },
           (session) => {
-            run.steering = { session, projector: projection };
+            if (!autoTurn) {
+              run.steering = { session, projector: projection };
 
-            return projection.run(session);
+              return projection.run(session);
+            }
+
+            const turnMonitor = autoTurn.start(session);
+
+            run.steering = { session, projector: projection, autoEffort: turnMonitor };
+
+            return watchTurn(turnMonitor, session, projection.run);
           },
         );
 

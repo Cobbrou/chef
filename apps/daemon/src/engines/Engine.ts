@@ -3,6 +3,7 @@ import type {
   AgentAccountStatus,
   AgentModel,
   ApprovalMode,
+  EffortLevel,
   EngineCapabilities,
   RunUsage,
   ToolActivity,
@@ -13,6 +14,7 @@ import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
   AgentDelegate,
+  AgentEffortControl,
   AgentImage,
   AgentRequest,
 } from "../agents";
@@ -112,6 +114,7 @@ export interface OpenSessionInput {
   };
   readonly resume: Option.Option<ResumeToken>;
   readonly delegate?: AgentDelegate;
+  readonly effortControl?: AgentEffortControl;
   readonly mcp?: McpScope;
   readonly systemPrompt?: string;
   readonly tools?: readonly string[];
@@ -130,11 +133,17 @@ export interface EngineRunOptions {
   readonly effort: AgentRequest["effort"];
 }
 
+export interface TurnEffortControl {
+  readonly keepsPromptCache: Effect.Effect<boolean>;
+  readonly applyToRunningTurn: (effort: EffortLevel) => Effect.Effect<boolean, EngineError>;
+}
+
 export interface EngineSession {
   readonly events: Stream.Stream<EngineEvent, EngineError>;
   readonly startTurn: (input: TurnInput) => Effect.Effect<void, EngineProtocolError>;
   readonly steer?: (input: TurnInput) => Effect.Effect<void, EngineError>;
   readonly setOptions?: (options: EngineRunOptions) => Effect.Effect<void, EngineError>;
+  readonly turnEffort?: TurnEffortControl;
   readonly interrupt: (reason?: AbortSignal["reason"]) => Effect.Effect<void>;
   readonly respond: (
     requestId: EngineRequestId,

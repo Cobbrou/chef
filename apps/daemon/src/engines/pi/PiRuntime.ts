@@ -278,6 +278,15 @@ const chefSettings: Parameters<typeof SettingsManager.inMemory>[0] = {
   enableAnalytics: false,
 };
 
+const perMessageEffortApis: ReadonlySet<string> = new Set([
+  "openai-responses",
+  "anthropic-messages",
+]);
+
+const supportsMidConvoEffort = Schema.is(
+  Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
+);
+
 export class PiAccountRuntime {
   private modelRuntime: Promise<ModelRuntime> | undefined;
 
@@ -325,6 +334,23 @@ export class PiAccountRuntime {
     const native = await this.availableModel(provider, id);
 
     return native ? (piAgentModel(native)?.effortLevels ?? []) : [];
+  }
+
+  // SAFETY: Pi sends an effort change as a per-message control only on these two APIs, and only for models flagged supportsMidConvoEffort; everywhere else it changes the request-level effort, which invalidates the prompt cache. Sign in with ChatGPT rejects that per-message control, so Pi falls back to the request-level effort there too.
+  async keepsCacheOnMidTurnEffort(model: PiModel): Promise<boolean> {
+    return (
+      perMessageEffortApis.has(model.api) &&
+      supportsMidConvoEffort(model.compat) &&
+      !(await this.rejectsConfigurationUpdates(model))
+    );
+  }
+
+  private async rejectsConfigurationUpdates(model: PiModel): Promise<boolean> {
+    return (
+      model.api === "openai-responses" &&
+      model.provider === "openai" &&
+      (await this.models()).isUsingOAuth(model.provider)
+    );
   }
 
   async createSession(request: PiSessionRequest): Promise<PiSessionOpen> {

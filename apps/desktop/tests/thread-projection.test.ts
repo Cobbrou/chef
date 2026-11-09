@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ThreadEvent, ThreadStatus } from "@chef/domain";
 
+import { effortStepText } from "../src/renderer/pages/mission/model/effort-step";
 import { projectThread } from "../src/renderer/pages/mission/model/thread-projection";
 
 type EventBody<Event = ThreadEvent> = Event extends ThreadEvent
@@ -174,7 +175,9 @@ describe("thread Run outcome projection", () => {
               steps: entry.steps.map((step) =>
                 step.kind === "tool"
                   ? `${step.callId}:${entry.tools.find((item) => item.callId === step.callId)?.status}`
-                  : `${step.kind}:${step.text}`,
+                  : step.kind === "effort"
+                    ? `effort:${step.effort}`
+                    : `${step.kind}:${step.text}`,
               ),
             }
           : entry.kind === "message"
@@ -264,7 +267,9 @@ describe("thread Run outcome projection", () => {
     expect(
       projectThread(events).entries.map((entry) =>
         entry.kind === "activity"
-          ? entry.steps.map((step) => (step.kind === "tool" ? step.callId : step.text))
+          ? entry.steps.map((step) =>
+              step.kind === "tool" ? step.callId : step.kind === "effort" ? step.effort : step.text,
+            )
           : entry.kind === "message"
             ? `${entry.role}:${entry.text}`
             : entry.kind,
@@ -373,6 +378,134 @@ describe("thread message metadata", () => {
     ).toEqual([
       ["prompt", "user", "2026-10-06T14:32:00.000Z"],
       ["answer", "assistant", "2026-10-06T14:32:05.000Z"],
+    ]);
+  });
+});
+
+describe("Auto effort in the thread", () => {
+  test("each pick and change is a step of the run's agent activity, in order beside its thinking and tools", () => {
+    const { events, append, message } = history();
+    const failedTool = (callId: string) =>
+      append("run", {
+        type: "tool-activity",
+        callId,
+        toolName: "bash",
+        status: "failed",
+        operation: { command: "bun test" },
+      });
+
+    append("run", { type: "message-start", messageId: "user", role: "user" });
+    append("run", { type: "message-delta", messageId: "user", text: "Fix the flaky test." });
+    append("run", { type: "message-end", messageId: "user" });
+    append("run", { type: "effort-changed", effort: "medium", previous: null, reason: "initial" });
+    append("run", { type: "run-status", status: "running", message: null });
+    append("run", { type: "thinking-delta", text: "The failure only shows under load." });
+    failedTool("a");
+    failedTool("b");
+    failedTool("c");
+    append("run", {
+      type: "effort-changed",
+      effort: "xhigh",
+      previous: "medium",
+      reason: "tool-failures",
+    });
+
+    message("run", "reply", "Found the race.");
+    append("run", { type: "message-end", messageId: "reply" });
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    const { entries } = projectThread(events);
+
+    expect(entries.map((entry) => entry.kind)).toEqual(["message", "activity", "message"]);
+
+    const activity = entries[1];
+
+    expect(activity?.kind === "activity" && activity.steps.map((step) => step.kind)).toEqual([
+      "effort",
+      "thinking",
+      "tool",
+      "tool",
+      "tool",
+      "effort",
+    ]);
+
+    expect(
+      activity?.kind === "activity" &&
+        activity.steps.flatMap((step) => (step.kind === "effort" ? [effortStepText(step)] : [])),
+    ).toEqual([
+      "Auto chose Medium effort.",
+      "Auto raised effort from Medium to Extra high after repeated tool failures.",
+    ]);
+  });
+
+  test("a steer's effort change words the direction and the cause", () => {
+    const step = { kind: "effort", id: "s" } as const;
+
+    expect([
+      effortStepText({ ...step, effort: "low", previous: "high", reason: "steer" }),
+      effortStepText({ ...step, effort: "high", previous: "medium", reason: "steer" }),
+      effortStepText({ ...step, effort: "high", previous: null, reason: "steer" }),
+      effortStepText({ ...step, effort: "low", previous: "xhigh", reason: "tool-failures" }),
+      effortStepText({
+        ...step,
+        effort: "high",
+        previous: "low",
+        reason: "agent",
+        note: "The race needs a deeper look.",
+      }),
+      effortStepText({ ...step, effort: "low", previous: "high", reason: "agent" }),
+      effortStepText({ ...step, effort: "high", previous: null, reason: "agent" }),
+    ]).toEqual([
+      "Auto lowered effort from High to Low for your latest message.",
+      "Auto raised effort from Medium to High for your latest message.",
+      "Auto set effort to High for your latest message.",
+      "Auto lowered effort from Extra high to Low after repeated tool failures.",
+      "Auto raised effort from Low to High at the agent's request: The race needs a deeper look.",
+      "Auto lowered effort from High to Low at the agent's request.",
+      "The agent set effort to High.",
+    ]);
+  });
+
+  test("a delegated run lists its own effort changes and leaves the parent's activity untouched", () => {
+    const { events, append } = history();
+
+    append("parent", { type: "message-start", messageId: "user", role: "user" });
+    append("parent", {
+      type: "effort-changed",
+      effort: "medium",
+      previous: null,
+      reason: "initial",
+    });
+
+    append("child", {
+      type: "run-started",
+      parentRunId: "6f1c1f9e-2d7a-4c41-9a51-0d2b5f3c8e11",
+      mission: "Count the jars.",
+      tools: ["Read"],
+    });
+
+    append("child", { type: "effort-changed", effort: "high", previous: null, reason: "agent" });
+    append("child", {
+      type: "effort-changed",
+      effort: "xhigh",
+      previous: "high",
+      reason: "tool-failures",
+    });
+
+    const { entries } = projectThread(events);
+    const delegation = entries.find((entry) => entry.kind === "delegation");
+    const activity = entries.find((entry) => entry.kind === "activity");
+
+    expect(
+      delegation?.kind === "delegation" &&
+        delegation.efforts.map((change) => effortStepText(change)),
+    ).toEqual([
+      "The agent set effort to High.",
+      "Auto raised effort from High to Extra high after repeated tool failures.",
+    ]);
+
+    expect(activity?.kind === "activity" && activity.steps.map((step) => step.kind)).toEqual([
+      "effort",
     ]);
   });
 });
