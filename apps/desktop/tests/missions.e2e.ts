@@ -3479,7 +3479,7 @@ test("controlled CLI: unmentioned threads prepare every Project repository and e
 
     expect(generalMission.workspaces).toHaveLength(1);
     expect(workspace!.repositoryId).toBe(populated.repositories[0]!.id);
-    expect(workspace!.branch).toMatch(/^chef\/fixture-change-[0-9a-f]{4}$/);
+    expect(workspace!.branch).toBe("fix/fixture-change");
     expect(git(repository, "branch", "--list", workspace!.branch!)).not.toBe("");
 
     const empty = await project(window, []);
@@ -6665,15 +6665,12 @@ test("Mission pane tabs reorder by drag and by keyboard and keep their order aft
 });
 
 test("Mission workspace moves tabs between panes and into new panes without restarting their sessions", async () => {
-  test.skip(process.platform === "win32", "Uses a real POSIX shell and controlled Claude CLI");
+  test.skip(process.platform === "win32", "Uses a real POSIX shell");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
     const environment = {
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
       SHELL: "/bin/sh",
       ENV: "/dev/null",
     };
