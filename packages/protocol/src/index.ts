@@ -378,6 +378,9 @@ export const StartMissionCommand = Schema.Struct({
   baseBranches: Schema.optional(
     Schema.Array(Schema.Struct({ repositoryId: UUID, branch: Schema.NonEmptyString })),
   ),
+  existingBranches: Schema.optional(
+    Schema.Array(Schema.Struct({ repositoryId: UUID, branch: Schema.NonEmptyString })),
+  ),
 });
 
 export type StartMissionCommand = typeof StartMissionCommand.Type;
@@ -1243,6 +1246,7 @@ export const Response = Schema.Union([
     current: Schema.NullOr(Schema.String),
     defaultBranch: Schema.NullOr(Schema.String),
     branches: Schema.Array(Schema.String),
+    checkedOut: Schema.Array(Schema.String),
   }),
   Schema.Struct({
     id: Schema.String,

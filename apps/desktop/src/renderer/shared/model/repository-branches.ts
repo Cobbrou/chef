@@ -7,6 +7,7 @@ export interface RepositoryBranches {
   current: string | null;
   defaultBranch: string | null;
   branches: ReadonlyArray<string>;
+  checkedOut: ReadonlyArray<string>;
 }
 
 export interface RepositoryBranchesLoad {
