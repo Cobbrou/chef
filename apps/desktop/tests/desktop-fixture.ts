@@ -15,6 +15,7 @@ export interface DesktopFixture {
   directory: string;
   dataDirectory: string;
   projectsDirectory: string;
+  appArchive: string;
   launch(environment?: Record<string, string | undefined>): Promise<Page>;
   application(): ElectronApplication;
   resize(width: number, height: number, zoomFactor?: number): Promise<void>;
@@ -165,6 +166,11 @@ export async function withDesktop(
       directory,
       dataDirectory,
       projectsDirectory,
+      appArchive: path.join(
+        packageDirectory,
+        process.platform === "darwin" ? "Chef.app/Contents/Resources" : "resources",
+        "app.asar",
+      ),
       launch: async (environment = {}) => {
         const env: Record<string, string> = {};
 
@@ -191,6 +197,7 @@ export async function withDesktop(
         env.APPDATA = env.XDG_CONFIG_HOME;
         env.XDG_DATA_HOME = path.join(directory, "share");
         env.LOCALAPPDATA = env.XDG_DATA_HOME;
+        env.XDG_CACHE_HOME = path.join(directory, "cache");
 
         for (const [key, value] of Object.entries(environment)) {
           if (value === undefined) delete env[key];

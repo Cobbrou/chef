@@ -1,3 +1,4 @@
+export { useAppUpdate } from "./app-update";
 export {
   forgeProviders,
   useEnvironmentStore,

@@ -2,6 +2,8 @@ import type { AgentAccountLogin, TerminalEvent } from "@chef/domain";
 import type { Command, DaemonEnvironment, Push, Reply, Snapshot } from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
+import type { AppUpdate } from "../main/updates";
+
 type ConnectionState = {
   connected: boolean;
   environment: DaemonEnvironment | null;
@@ -87,4 +89,13 @@ contextBridge.exposeInMainWorld("chef", {
 
     return () => ipcRenderer.removeListener("chef:connection-changed", handler);
   },
+  appUpdate: (): Promise<AppUpdate> => ipcRenderer.invoke("chef:app-update"),
+  onAppUpdateChange: (listener: (update: AppUpdate) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, update: AppUpdate) => listener(update);
+    ipcRenderer.on("chef:app-update-changed", handler);
+
+    return () => ipcRenderer.removeListener("chef:app-update-changed", handler);
+  },
+  checkForAppUpdate: (): void => ipcRenderer.send("chef:check-for-app-update"),
+  applyAppUpdate: (): void => ipcRenderer.send("chef:apply-app-update"),
 });

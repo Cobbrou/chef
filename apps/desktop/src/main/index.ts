@@ -20,7 +20,15 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell }
 import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
-import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
+import { withoutAppImage } from "./appimage";
+import {
+  daemonOutdated,
+  helloOutcome,
+  IncompatibleDaemon,
+  SupersededDaemon,
+  supersededDaemon,
+} from "./hello";
+import { startUpdates } from "./updates";
 
 const pending = new Map<
   string,
@@ -97,7 +105,7 @@ function disconnect(reason: Error): void {
   publishConnectionState();
 }
 
-function connectOnce(): Promise<WebSocket> {
+function connectOnce(replaceSuperseded: boolean): Promise<WebSocket> {
   const address = path.join(dataDirectory(), "daemon.sock");
   const { promise, resolve, reject } = Promise.withResolvers<WebSocket>();
   const client = new WebSocket("ws://localhost/", {
@@ -123,6 +131,13 @@ function connectOnce(): Promise<WebSocket> {
     const outcome = helloOutcome(data);
     settled = true;
     clearTimeout(helloTimer);
+
+    if (replaceSuperseded && supersededDaemon(outcome, app.getVersion())) {
+      reject(new SupersededDaemon());
+      client.close();
+
+      return;
+    }
 
     if (outcome.kind === "incompatible") {
       incompatible = outcome.message;
@@ -253,11 +268,19 @@ function daemonEntry(): string {
     : path.resolve(app.getAppPath(), "../daemon/dist/index.js");
 }
 
+function nodeExecutable(): string {
+  if (process.env.CHEF_NODE_EXECUTABLE) return process.env.CHEF_NODE_EXECUTABLE;
+
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "node", process.platform === "win32" ? "node.exe" : "node")
+    : "node";
+}
+
 async function startDaemon(): Promise<void> {
-  const child = spawn(process.env.CHEF_NODE_EXECUTABLE || "node", [daemonEntry()], {
+  const child = spawn(nodeExecutable(), [daemonEntry()], {
     detached: true,
     stdio: "ignore",
-    env: { ...process.env, CHEF_DATA_DIR: dataDirectory() },
+    env: withoutAppImage({ ...process.env, CHEF_DATA_DIR: dataDirectory() }),
   });
 
   await once(child, "spawn");
@@ -277,15 +300,11 @@ function daemonListening(address: string): Promise<boolean> {
   return promise;
 }
 
-async function stopStaleDaemon(): Promise<void> {
-  if (app.isPackaged) return;
+async function stopDaemon(): Promise<void> {
   const lockPath = path.join(dataDirectory(), "daemon.lock");
-  const [entry, lock] = await Promise.all([
-    stat(daemonEntry()),
-    stat(lockPath).catch(() => undefined),
-  ]);
+  const lock = await stat(lockPath).catch(() => undefined);
 
-  if (!lock || lock.mtimeMs >= entry.mtimeMs) return;
+  if (!lock) return;
   // SAFETY: only a listening daemon proves the lock's PID is still a Chef daemon; never kill on a stale PID.
   if (!(await daemonListening(path.join(dataDirectory(), "daemon.sock")))) return;
   const pid = Number(await readFile(lockPath, "utf8"));
@@ -304,6 +323,16 @@ async function stopStaleDaemon(): Promise<void> {
   throw new Error("The previous local service didn't stop");
 }
 
+async function stopStaleDaemon(): Promise<void> {
+  if (app.isPackaged) return;
+  const [entry, lock] = await Promise.all([
+    stat(daemonEntry()),
+    stat(path.join(dataDirectory(), "daemon.lock")).catch(() => undefined),
+  ]);
+
+  if (lock && lock.mtimeMs < entry.mtimeMs) await stopDaemon();
+}
+
 async function ensureConnected(): Promise<WebSocket> {
   if (socket?.readyState === WebSocket.OPEN) return socket;
   if (!connecting) {
@@ -311,16 +340,17 @@ async function ensureConnected(): Promise<WebSocket> {
       await stopStaleDaemon();
 
       try {
-        return await connectOnce();
+        return await connectOnce(app.isPackaged);
       } catch (error) {
         if (error instanceof IncompatibleDaemon) throw error;
+        if (error instanceof SupersededDaemon) await stopDaemon();
         await startDaemon();
         const deadline = Date.now() + 8000;
         let lastError: unknown;
 
         do {
           try {
-            return await connectOnce();
+            return await connectOnce(false);
           } catch (error) {
             if (error instanceof IncompatibleDaemon) throw error;
             lastError = error;
@@ -523,8 +553,9 @@ async function installLinuxDesktopEntryForWaylandIcon(): Promise<void> {
   const id = path.basename(desktopName, ".desktop");
   const dataHome = process.env.XDG_DATA_HOME || path.join(app.getPath("home"), ".local/share");
   const iconPath = path.join(dataHome, "icons/hicolor/512x512/apps", `${id}.png`);
+  // SAFETY: inside an AppImage the executable lives in a mount that disappears when Chef quits; the launcher has to start the AppImage file itself.
   const exec = app.isPackaged
-    ? `"${process.execPath}"`
+    ? `"${process.env.APPIMAGE ?? process.execPath}"`
     : `"${process.execPath}" "${app.getAppPath()}"`;
 
   await mkdir(path.dirname(iconPath), { recursive: true });
@@ -556,6 +587,7 @@ void app.whenReady().then(async () => {
     );
   }
 
+  startUpdates();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

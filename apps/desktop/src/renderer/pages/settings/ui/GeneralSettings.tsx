@@ -10,6 +10,7 @@ import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useNotificationSettings } from "../../../shared/model";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 import { ThreadSettings } from "./ThreadSettings";
+import { UpdateSettings } from "./UpdateSettings";
 
 function NotificationSettings() {
   const { enabled, setEnabled } = useNotificationSettings();
@@ -179,6 +180,7 @@ export function GeneralSettings() {
           {announcement}
         </p>
       </SettingsSection>
+      <UpdateSettings />
       <NotificationSettings />
       <ThreadSettings settings={view.snapshot.threadSettings} />
     </SettingsPage>

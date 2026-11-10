@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import { type DaemonEnvironment, protocolVersion } from "@chef/protocol";
 
-import { daemonOutdated, helloOutcome } from "../src/main/hello";
+import { daemonOutdated, helloOutcome, supersededDaemon } from "../src/main/hello";
 
 const environment: DaemonEnvironment = {
   protocolVersion,
@@ -60,5 +60,28 @@ describe("daemonOutdated", () => {
     expect(daemonOutdated("1.2.0", "1.2.0")).toBe(false);
     expect(daemonOutdated("1.2", "1.2.0")).toBe(false);
     expect(daemonOutdated("1.2.0-beta.1", "1.2.1")).toBe(true);
+  });
+});
+
+describe("supersededDaemon", () => {
+  const hello = (daemon: Partial<DaemonEnvironment>) =>
+    helloOutcome(JSON.stringify({ id: "h", type: "hello", ...environment, ...daemon }));
+
+  test("replaces the daemon an older Chef left running", () => {
+    expect(supersededDaemon(hello({ daemonVersion: "1.2.0" }), "1.3.0")).toBe(true);
+    expect(supersededDaemon(hello({ protocolVersion: protocolVersion - 1 }), "1.3.0")).toBe(true);
+  });
+
+  test("keeps a daemon as recent as the app, or newer", () => {
+    expect(supersededDaemon(hello({ daemonVersion: "1.3.0" }), "1.3.0")).toBe(false);
+    expect(supersededDaemon(hello({ daemonVersion: "1.4.0" }), "1.3.0")).toBe(false);
+    expect(supersededDaemon(hello({ protocolVersion: protocolVersion + 1 }), "1.3.0")).toBe(false);
+  });
+
+  test("never replaces a daemon someone else manages", () => {
+    expect(supersededDaemon(hello({ daemonVersion: "1.2.0", managed: true }), "1.3.0")).toBe(false);
+    expect(
+      supersededDaemon(hello({ protocolVersion: protocolVersion - 1, managed: true }), "1.3.0"),
+    ).toBe(false);
   });
 });

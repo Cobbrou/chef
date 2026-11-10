@@ -1,0 +1,149 @@
+name: release
+
+# Pushing a tag like v1.2.3 builds Chef 1.2.3 for every platform and publishes it to the update feed.
+# A manual run, or a pull request that touches the packaging, builds the same installers without publishing.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - apps/desktop/tooling/**
+      - apps/daemon/tooling/**
+      - tooling/stamp-version.mjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-24.04, experimental: false }
+          - { target: mac-arm64, os: macos-15, experimental: false }
+          - { target: mac-x64, os: macos-15-intel, experimental: false }
+          # Chef's daemon listens on a Unix socket, which Windows does not offer, so the packaged app
+          # cannot reach its daemon there and fails the smoke test. Until the daemon runs on Windows,
+          # this build may fail without holding back the other platforms' release.
+          - { target: win-x64, os: windows-2025, experimental: true }
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The address installed copies of Chef read their updates from; packaged into the app.
+      # It is the bucket's own HTTPS address unless CHEF_UPDATE_URL names another one in front of it.
+      CHEF_UPDATE_URL: ${{ vars.CHEF_UPDATE_URL || (vars.RELEASE_BUCKET && format('https://{0}.s3.{1}.amazonaws.com', vars.RELEASE_BUCKET, vars.AWS_REGION)) || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      # This Node is the one Chef ships: packaging copies it into the app to run the daemon,
+      # and the daemon's native modules are built against it.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - run: bun install --frozen-lockfile
+
+      - name: Stamp the release version
+        if: github.ref_type == 'tag'
+        run: |
+          if [ -z "$CHEF_UPDATE_URL" ]; then
+            echo "::error::Set the RELEASE_BUCKET and AWS_REGION repository variables before releasing; without an update address the release could never update."
+            exit 1
+          fi
+          node tooling/stamp-version.mjs "$GITHUB_REF_NAME"
+
+      - name: Package
+        run: bun run package:desktop
+
+      - name: Build installers
+        working-directory: apps/desktop
+        run: node tooling/dist.mjs
+
+      - name: Install Electron system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          bunx playwright install-deps chromium
+          # Ubuntu 24.04 blocks the unprivileged user namespaces Chromium's sandbox needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # An update replaces every installed copy, so a package that cannot start its daemon,
+      # replace the previous release's, or update itself must never ship.
+      - name: Smoke test the packaged app
+        working-directory: apps/desktop
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then set -- xvfb-run --auto-servernum; fi
+          "$@" bunx playwright test --config playwright.config.ts \
+            bundled-node.e2e.ts superseded-daemon.e2e.ts app-update.e2e.ts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Lets the job exchange its GitHub identity for the AWS role that may write to the bucket.
+      id-token: write
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - run: bun install --frozen-lockfile
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: artifacts
+
+      - name: Collect the release
+        run: node apps/desktop/tooling/collect-release.mjs artifacts release
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # Installers go first and never change; the feeds that point at them go last, so an
+      # installed Chef never learns of a release whose files are not there yet.
+      - name: Publish to the update feed
+        env:
+          RELEASE_BUCKET: ${{ vars.RELEASE_BUCKET }}
+        run: |
+          aws s3 cp release "s3://$RELEASE_BUCKET" --recursive --exclude "*.yml" \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp release "s3://$RELEASE_BUCKET" --recursive --exclude "*" --include "*.yml" \
+            --cache-control "no-cache"

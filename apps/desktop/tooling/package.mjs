@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { release, tmpdir } from "node:os";
 import path from "node:path";
@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import { packager } from "@electron/packager";
 
+import { appId } from "./identity.mjs";
 import { copyPackageClosure } from "./package-closure.mjs";
 
 const desktopDir = fileURLToPath(new URL("../", import.meta.url));
@@ -85,6 +86,7 @@ try {
       desktopName: "chef.desktop",
       version: desktopManifest.version,
       main: "dist/main/index.js",
+      updateUrl: process.env.CHEF_UPDATE_URL || undefined,
     }),
   );
 
@@ -188,9 +190,33 @@ try {
     if (process.platform === "darwin") await chmod(path.join(destination, "spawn-helper"), 0o755);
   }
 
+  // SAFETY: the daemon runs on the Node that ships with Chef, never on whatever the user has installed; it is the Node running this script, the one the daemon's native modules were just built against.
+  const nodeDir = path.join(resourcesDir, "node");
+  const nodePath = await realpath(process.execPath);
+  await mkdir(nodeDir);
+  await cp(nodePath, path.join(nodeDir, process.platform === "win32" ? "node.exe" : "node"));
+
+  for (const license of [
+    path.resolve(nodePath, "../../LICENSE"),
+    path.resolve(nodePath, "../LICENSE"),
+    "/usr/share/licenses/nodejs/LICENSE",
+  ]) {
+    const copied = await cp(license, path.join(nodeDir, "LICENSE")).then(
+      () => true,
+      () => false,
+    );
+
+    if (copied) break;
+  }
+
+  // SAFETY: electron-updater reads its download cache name from this file and fails without it; the feed address itself travels in the app manifest.
+  const updateConfigPath = path.join(resourcesDir, "app-update.yml");
+  await writeFile(updateConfigPath, "updaterCacheDirName: chef-updater\n");
+
   const outputPaths = await packager({
     dir: appDir,
     name: "Chef",
+    appBundleId: appId,
     appVersion: desktopManifest.version,
     electronVersion,
     icon:
@@ -213,6 +239,8 @@ try {
       path.join(resourcesDir, "dist"),
       path.join(resourcesDir, "package.json"),
       modulesDir,
+      nodeDir,
+      updateConfigPath,
     ],
   });
 

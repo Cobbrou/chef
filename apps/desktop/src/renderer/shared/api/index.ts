@@ -69,6 +69,13 @@ export type ConnectionState = {
   incompatible: string | null;
 };
 
+export type AppUpdate = { currentVersion: string; error: string | null } & (
+  | { status: "disabled" | "idle" | "checking" }
+  | { status: "available"; version: string; manual: boolean }
+  | { status: "downloading"; version: string; percent: number }
+  | { status: "ready"; version: string }
+);
+
 export class RequestError extends Error {
   constructor(
     message: string,
@@ -109,6 +116,10 @@ declare global {
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
+      appUpdate(): Promise<AppUpdate>;
+      onAppUpdateChange(listener: (update: AppUpdate) => void): () => void;
+      checkForAppUpdate(): void;
+      applyAppUpdate(): void;
     };
   }
 }
@@ -682,6 +693,10 @@ export const desktop = {
     }),
   connectionState: (): Promise<ConnectionState> => window.chef.connectionState(),
   onConnectionChange: window.chef.onConnectionChange,
+  appUpdate: (): Promise<AppUpdate> => window.chef.appUpdate(),
+  onAppUpdateChange: window.chef.onAppUpdateChange,
+  checkForAppUpdate: (): void => window.chef.checkForAppUpdate(),
+  applyAppUpdate: (): void => window.chef.applyAppUpdate(),
 };
 
 export function userMessage(cause: unknown): string {
