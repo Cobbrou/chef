@@ -16,6 +16,7 @@ export function KeybindsSettings() {
 
   return (
     <SettingsPage
+      eyebrow="Preferences"
       title="Keyboard shortcuts"
       description="Click a shortcut, then press the keys you want to use instead. Saved on this computer."
       actions={
