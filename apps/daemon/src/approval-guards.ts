@@ -276,6 +276,17 @@ class ShellParser {
           continue;
         }
 
+        // SAFETY: `2>&1`, `>&2` and `3<&-` duplicate or close a descriptor and write no file; `>&file` still names an output.
+        const duplicate = /[<>]&(?:\d+|-)(?=$|[\s;&|()<>])/y;
+
+        duplicate.lastIndex = this.index;
+
+        if (duplicate.test(source)) {
+          this.index = duplicate.lastIndex;
+
+          continue;
+        }
+
         redirect = character === ">" ? "out" : "in";
         this.index++;
 

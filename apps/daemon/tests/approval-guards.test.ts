@@ -164,6 +164,7 @@ test("commands read and name the original checkout freely; only a redirect into 
     `C=${checkout}/node_modules; ls $C/node-pty; diff $C/a.json node_modules/a.json`,
     `for d in ${checkout}/.chef/worktrees/*; do [ -e "$d/node_modules" ] && echo "$d"; done`,
     `rg -n "user_version" ${checkout}/packages/database/src`,
+    `cd ${checkout} && ls node_modules/node-gyp 2>&1 | head -3; ls x >&2; exec 3<&-`,
   ])
     expect([command, guard(command)]).toEqual([command, null]);
 
@@ -172,6 +173,10 @@ test("commands read and name the original checkout freely; only a redirect into 
   );
 
   expect(guard(`cd ${checkout} && echo x >> notes.md`)).toBe(
+    "Writes to the Repository's original checkout.",
+  );
+
+  expect(guard(`cd ${checkout} && ls x >&notes.md`)).toBe(
     "Writes to the Repository's original checkout.",
   );
 
