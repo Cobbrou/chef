@@ -3,7 +3,7 @@ import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-str
 import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import type { Project } from "@chef/domain";
-import type { ImproveDraftCommand } from "@chef/protocol";
+import type { PromptContext } from "@chef/protocol";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import { Composer, ComposerControl, ComposerControlSeparator } from "@chef/ui/components/composer";
@@ -25,16 +25,19 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { assistsDrafts, type AssistantChoice } from "../model/drafts";
+import { assistsWithAi, type AssistantChoice } from "../model/assistant";
 
 export type AskAiPhase =
   | { kind: "compose"; error: string | null }
   | { kind: "working"; instruction: string }
-  | { kind: "applied"; instruction: string; retitled: boolean };
+  | { kind: "applied"; instruction: string; alsoChanged: string | null };
 
-export type AskAiRequest = { instruction: string; context: ImproveDraftCommand["context"] };
+export type AskAiRequest = { instruction: string; context: PromptContext | undefined };
 
 export function AskAiBar({
+  subject,
+  hint,
+  placeholder,
   phase,
   instruction: initialInstruction,
   selection,
@@ -47,10 +50,13 @@ export function AskAiBar({
   onUndo,
   onClose,
 }: {
+  subject: string;
+  hint: string;
+  placeholder: string;
   phase: AskAiPhase;
   instruction: string;
   selection: string | null;
-  project: Project;
+  project: Project | null;
   assistant: AssistantChoice | null;
   onAssistantChange(next: AssistantChoice): void;
   onRun(request: AskAiRequest): void;
@@ -66,7 +72,7 @@ export function AskAiBar({
   );
 
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
-  const target = selection === null ? "the whole draft" : "the selection";
+  const target = selection === null ? `the whole ${subject}` : "the selection";
   const catalog = useAccountModels(assistant?.agentAccountId ?? null);
   const selected =
     assistant?.model == null
@@ -123,7 +129,7 @@ export function AskAiBar({
             <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
               <IconCheckmark1 aria-hidden="true" className="size-4 shrink-0 text-chart-2" />
               <span className="truncate" role="status">
-                {`Applied “${phase.instruction}” to ${target}${phase.retitled ? " and title" : ""}`}
+                {`Applied “${phase.instruction}” to ${target}${phase.alsoChanged ? ` and ${phase.alsoChanged}` : ""}`}
               </span>
             </span>
             <Button variant="ghost" size="sm" onClick={onUndo}>
@@ -147,19 +153,19 @@ export function AskAiBar({
           }}
           attachments={attachments}
           onAttachmentsChange={setAttachments}
-          projectId={project.id}
+          projectId={project?.id ?? null}
           missionId={null}
           agentAccountId={assistant?.agentAccountId ?? null}
-          repositories={project.repositories}
+          repositories={project?.repositories ?? []}
           onSubmit={run}
-          formLabel="Ask AI about the draft"
+          formLabel={`Ask AI about the ${subject}`}
           label="Instruction"
-          placeholder="What should change? @ for files, for example: cover the edge cases"
+          placeholder={placeholder}
           disabled={working}
           blocked={assistant === null}
           error={
             assistant === null
-              ? "Enable a provider in Provider settings to use AI on drafts."
+              ? `Enable a provider in Provider settings to use AI on ${subject}s.`
               : phase.kind === "compose" && phase.error
                 ? phase.error
                 : undefined
@@ -171,7 +177,7 @@ export function AskAiBar({
               {working ? (
                 <ThinkingShimmer>{`Working on ${target}…`}</ThinkingShimmer>
               ) : (
-                `Ask AI about ${target}. It can read this project’s code.`
+                `Ask AI about ${target}. ${hint}`
               )}
             </p>
           }
@@ -188,7 +194,7 @@ export function AskAiBar({
                     }).effort,
                   })
                 }
-                accountFilter={assistsDrafts}
+                accountFilter={assistsWithAi}
                 placeholder="No available provider"
                 disabled={working}
               />

@@ -69,15 +69,18 @@ import {
 } from "./remote";
 import { PromptRephraser } from "./rephrase";
 import { SecretStore, secretStoreBackend } from "./secrets";
+import { SkillAssistant } from "./skill-assistant";
 import {
   createSkill,
   deleteSkill,
   installSkills,
   readSkillDocument,
   removeSkill,
+  searchSkillsSh,
   SkillError,
   skillLocation,
   skillCatalog,
+  skillsShUrl,
   updateSkill,
   updateSkills,
 } from "./skills";
@@ -648,6 +651,11 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       reportError: (cause) => reportError("draft_assist_failed", cause),
     });
 
+    const skillAssistant = new SkillAssistant(store, skillLocation(dataDir), accounts, threads, {
+      changed: async () => broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
+      reportError: (cause) => reportError("skill_assist_failed", cause),
+    });
+
     const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
@@ -670,6 +678,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         draftAssists: draftAssistant
           .assists()
           .filter((assist) => snapshot.drafts.some((draft) => draft.id === assist.draftId)),
+        skillAssists: skillAssistant.assists(),
         projectsDirectory,
         defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
         mcpServers: await mcpServers.list(),
@@ -778,14 +787,15 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         shutdownController.abort(new RepositoryError("The local service is shutting down."));
         rephraser.close();
         const draftJobs = draftAssistant.close();
+        const skillJobs = skillAssistant.close();
         commitMessages.close();
         cookAssistant.close();
 
-        return draftJobs;
+        return [draftJobs, skillJobs];
       }).pipe(
-        Effect.flatMap((draftJobs) =>
+        Effect.flatMap((jobs) =>
           closeConnections.pipe(
-            Effect.ensuring(Effect.promise(() => Promise.allSettled([...requests, draftJobs]))),
+            Effect.ensuring(Effect.promise(() => Promise.allSettled([...requests, ...jobs]))),
           ),
         ),
       ),
@@ -1127,10 +1137,21 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             command.type === "delete-skill" ||
             command.type === "install-skill" ||
             command.type === "update-skills" ||
-            command.type === "remove-skill"
+            command.type === "remove-skill" ||
+            command.type === "search-skills-sh"
           ) {
             const location = skillLocation(dataDir);
             const signal = shutdownController.signal;
+
+            if (command.type === "search-skills-sh") {
+              const skills = yield* attempt(() =>
+                searchSkillsSh(skillsShUrl(), command.query, signal),
+              );
+
+              send({ id, type: "skills-sh-results", query: command.query, skills });
+
+              return;
+            }
 
             if (command.type === "read-skill") {
               const document = yield* attempt(() => readSkillDocument(location, command.name));
@@ -1157,6 +1178,17 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                   Match.exhaustive,
                 ),
               );
+
+            if (command.type === "delete-skill" || command.type === "remove-skill") {
+              const changed = skillAssistant
+                .assists()
+                .some((assist) => assist.name === command.name);
+
+              skillAssistant.forget(command.name);
+
+              if (changed)
+                broadcast({ type: "snapshot-changed", snapshot: yield* attempt(readSnapshot) });
+            }
 
             const catalog = yield* attempt(() => skillCatalog(location));
 
@@ -1261,6 +1293,25 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             const snapshot = yield* attempt(readSnapshot);
             send({ id, type: "snapshot", snapshot });
             broadcast({ type: "snapshot-changed", snapshot });
+
+            return;
+          }
+
+          if (command.type === "improve-skill") {
+            yield* attempt(() => skillAssistant.start(command));
+            const snapshot = yield* attempt(readSnapshot);
+            send({ id, type: "snapshot", snapshot });
+            broadcast({ type: "snapshot-changed", snapshot });
+
+            return;
+          }
+
+          if (command.type === "cancel-skill-improvement") {
+            const changed = skillAssistant.cancel(command.requestId);
+            send({ id, type: "skill-improvement-cancelled" });
+
+            if (changed)
+              broadcast({ type: "snapshot-changed", snapshot: yield* attempt(readSnapshot) });
 
             return;
           }

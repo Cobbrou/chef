@@ -152,7 +152,13 @@ export interface EngineSession {
   readonly resumeToken: Effect.Effect<Option.Option<ResumeToken>>;
 }
 
-export type GenerateKind = "title" | "rephrase" | "draft" | "commit-message" | "cook-assistant";
+export type GenerateKind =
+  | "title"
+  | "rephrase"
+  | "draft"
+  | "skill"
+  | "commit-message"
+  | "cook-assistant";
 
 export type GenerationProgress = Extract<
   EngineEvent,

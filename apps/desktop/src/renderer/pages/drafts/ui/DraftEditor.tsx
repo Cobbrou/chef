@@ -27,9 +27,14 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObj
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
-import { assistsDrafts, type AssistantChoice } from "../model/drafts";
+import {
+  AskAiBar,
+  assistsWithAi,
+  type AskAiPhase,
+  type AskAiRequest,
+  type AssistantChoice,
+} from "../../../widgets/ask-ai";
 import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
-import { AskAiBar, type AskAiPhase, type AskAiRequest } from "./AskAiBar";
 import { DeleteDraftDialog } from "./DeleteDraftDialog";
 
 type Content = { title: string; body: string };
@@ -60,7 +65,11 @@ function phaseOf(job: DraftAssist | undefined, askError: string | null): AskAiPh
     case "working":
       return { kind: "working", instruction: job.instruction };
     case "applied":
-      return { kind: "applied", instruction: job.instruction, retitled: job.retitled };
+      return {
+        kind: "applied",
+        instruction: job.instruction,
+        alsoChanged: job.retitled ? "title" : null,
+      };
     case "failed":
       return { kind: "compose", error: job.message };
     case undefined:
@@ -129,7 +138,7 @@ export function DraftEditor({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const [assistant, setAssistant] = useState<AssistantChoice | null>(null);
-  const assistants = snapshot?.agentAccounts.filter(assistsDrafts) ?? [];
+  const assistants = snapshot?.agentAccounts.filter(assistsWithAi) ?? [];
   const fallback = assistants[0]?.id;
 
   const assistantChoice =
@@ -575,6 +584,9 @@ export function DraftEditor({
             <div className="pointer-events-none sticky bottom-0 z-30 px-6 pb-6">
               <div className="pointer-events-auto mx-auto w-full max-w-2xl">
                 <AskAiBar
+                  subject="draft"
+                  hint="It can read this project’s code."
+                  placeholder="What should change? @ for files, for example: cover the edge cases"
                   phase={phase}
                   instruction={job?.instruction ?? ""}
                   selection={shownAsk.selection}

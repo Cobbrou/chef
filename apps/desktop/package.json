@@ -26,6 +26,7 @@
     "@streamdown/math": "^1.0.3",
     "@streamdown/mermaid": "^1.0.3",
     "@tanstack/react-router": "1.132.0",
+    "@tanstack/react-virtual": "^3.14.26",
     "@web-kits/audio": "^0.2.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",

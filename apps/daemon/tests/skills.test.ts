@@ -22,6 +22,7 @@ import {
   installSkills,
   readSkillDocument,
   removeSkill,
+  searchSkillsSh,
   SkillError,
   skillCatalog,
   skillLocation,
@@ -216,5 +217,95 @@ test("skills.sh failures surface the CLI output, and a missing npx disables the 
   expect((await skillCatalog(location())).skillsCli).toBe("missing");
   expect(installSkills(location(), "acme/recipes", signal)).rejects.toThrow(
     "npx isn't available. Install Node.js to manage skills.sh skills.",
+  );
+});
+
+test("skills.sh search reads the public endpoint and only keeps results the CLI can install", async () => {
+  const requests: URL[] = [];
+  let reply: () => Response = () => new Response("{}");
+
+  const server = Bun.serve({
+    port: 0,
+    fetch: (request) => {
+      requests.push(new URL(request.url));
+
+      return reply();
+    },
+  });
+
+  try {
+    const base = `http://localhost:${server.port}`;
+
+    reply = () =>
+      Response.json({
+        query: "react",
+        skills: [
+          {
+            id: "a",
+            source: "vercel-labs/agent-skills",
+            skillId: "react-best",
+            name: "React best",
+            installs: 1200.7,
+          },
+          {
+            id: "dup",
+            source: "vercel-labs/agent-skills",
+            skillId: "react-best",
+            name: "Again",
+            installs: 1,
+          },
+          { id: "b", source: "acme/kitchen", skillId: "plating", name: " ", installs: -4 },
+          { id: "c", source: "--upload-pack=x/evil", skillId: "flag", name: "Flag", installs: 9 },
+          { id: "d", source: "https://example.com/repo", skillId: "url", name: "Url", installs: 9 },
+          { id: "e", source: "acme/kitchen", skillId: "../escape", name: "Escape", installs: 9 },
+          { id: "f", source: "acme/kitchen", skillId: "no-installs", name: "No installs" },
+        ],
+      });
+
+    expect(await searchSkillsSh(base, "  react ", signal)).toEqual([
+      {
+        id: "vercel-labs/agent-skills/react-best",
+        source: "vercel-labs/agent-skills",
+        skillId: "react-best",
+        name: "React best",
+        installs: 1200,
+      },
+      {
+        id: "acme/kitchen/plating",
+        source: "acme/kitchen",
+        skillId: "plating",
+        name: "plating",
+        installs: 0,
+      },
+      {
+        id: "acme/kitchen/no-installs",
+        source: "acme/kitchen",
+        skillId: "no-installs",
+        name: "No installs",
+        installs: 0,
+      },
+    ]);
+
+    expect(requests[0]?.pathname).toBe("/api/search");
+    expect(requests[0]?.searchParams.get("q")).toBe("react");
+    expect(requests[0]?.searchParams.get("limit")).toBe("200");
+
+    reply = () => new Response("slow down", { status: 429 });
+
+    await expect(searchSkillsSh(base, "react", signal)).rejects.toThrow(
+      "skills.sh is rate limiting searches. Wait a moment and try again.",
+    );
+
+    reply = () => Response.json({ results: [] });
+
+    await expect(searchSkillsSh(base, "react", signal)).rejects.toThrow(
+      "skills.sh sent an unexpected answer.",
+    );
+  } finally {
+    await server.stop(true);
+  }
+
+  await expect(searchSkillsSh("http://127.0.0.1:9", "react", signal)).rejects.toThrow(
+    "Couldn't reach skills.sh. Check your connection and try again.",
   );
 });

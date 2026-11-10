@@ -6,9 +6,9 @@ import { useState } from "react";
 
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
+import { CommandError } from "../../../shared/ui/command-error";
 import { thisComputer } from "../model/devices";
 import { useRemoteAccess } from "../model/use-remote-access";
-import { CommandError } from "./CommandError";
 import { DeviceRow } from "./DeviceRow";
 import { NetworkAccess } from "./NetworkAccess";
 import { PairDeviceDialog } from "./PairDeviceDialog";

@@ -10,6 +10,7 @@ const kinds = {
 const standaloneKinds = {
   rephrase: "rephrase",
   draft: "draft",
+  skill: "skill",
   "commit-message": "commit-message",
   "cook-assistant": "cook-assistant",
 } as const satisfies Record<GenerationUsageKind, GenerationKind>;

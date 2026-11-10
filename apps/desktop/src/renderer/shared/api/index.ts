@@ -17,6 +17,7 @@ import {
   type Skill,
   type SkillCatalog,
   type SkillDocument,
+  type SkillsShSkill,
   type Spending,
   type TerminalSession,
   type WorkspacePullRequest,
@@ -43,6 +44,7 @@ import {
   type CreateProjectCommand,
   type GenerateCommitMessageCommand,
   type ImproveDraftCommand,
+  type ImproveSkillCommand,
   type RephrasedMention,
   type RephrasePromptCommand,
   type StartMissionCommand,
@@ -467,8 +469,29 @@ export const desktop = {
 
     return response.document;
   },
+  searchSkillsSh: async (query: string): Promise<ReadonlyArray<SkillsShSkill>> => {
+    const response = await send({ type: "search-skills-sh", query });
+
+    if (response.type !== "skills-sh-results")
+      throw new Error("Unexpected response from the local service");
+
+    return response.skills;
+  },
+  improveSkill: async (command: Omit<ImproveSkillCommand, "type">): Promise<Snapshot> => {
+    const response = await send({ type: "improve-skill", ...command });
+
+    if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
+
+    return response.snapshot;
+  },
+  cancelSkillImprovement: async (requestId: string): Promise<void> => {
+    const response = await send({ type: "cancel-skill-improvement", requestId });
+
+    if (response.type !== "skill-improvement-cancelled")
+      throw new Error("Unexpected response from the local service");
+  },
   changeSkills: async (
-    command: Exclude<SkillCommand, { type: "skill-catalog" | "read-skill" }>,
+    command: Exclude<SkillCommand, { type: "skill-catalog" | "read-skill" | "search-skills-sh" }>,
   ): Promise<SkillCatalog> => {
     const response = await send(command);
 

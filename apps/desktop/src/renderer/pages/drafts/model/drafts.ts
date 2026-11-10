@@ -1,6 +1,4 @@
-import type { Draft, EffortLevel, Project } from "@chef/domain";
-
-import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
+import type { Draft, Project } from "@chef/domain";
 
 export type DraftGroup = {
   project: Project;
@@ -36,14 +34,4 @@ export function groupDrafts(
       },
     ];
   });
-}
-
-export type AssistantChoice = {
-  agentAccountId: string;
-  model: string | null;
-  effort: EffortLevel | null;
-};
-
-export function assistsDrafts(account: EngineAccount) {
-  return engineSupports(account, "tools.structuredOutput");
 }

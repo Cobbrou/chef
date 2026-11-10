@@ -51,6 +51,7 @@ export type ActivityEvents = {
 export const GenerationUsageKind = Schema.Literals([
   "rephrase",
   "draft",
+  "skill",
   "commit-message",
   "cook-assistant",
 ]);

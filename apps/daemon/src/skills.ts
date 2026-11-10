@@ -6,7 +6,9 @@ import {
   type SkillCatalog,
   type SkillDocument,
   type SkillSource,
+  type SkillsShSkill,
   skillContentLimit,
+  SkillName,
 } from "@chef/domain";
 import { Option, Schema } from "effect";
 
@@ -105,7 +107,10 @@ async function findSkill(location: SkillLocation, name: string): Promise<Install
   return skill;
 }
 
-async function findLocalSkill(location: SkillLocation, name: string): Promise<InstalledSkill> {
+export async function findLocalSkill(
+  location: SkillLocation,
+  name: string,
+): Promise<InstalledSkill> {
   const skill = await findSkill(location, name);
 
   if (skill.source.type !== "local")
@@ -337,6 +342,82 @@ export async function updateSkills(
     names.length === 1 ? `update ${names[0]}` : "update skills",
     signal,
   );
+}
+
+const skillsShResultLimit = 200;
+
+const SkillsShSearch = Schema.Struct({
+  skills: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      source: Schema.String,
+      skillId: Schema.String,
+      name: Schema.String,
+      installs: Schema.optional(Schema.Number),
+    }),
+  ),
+});
+
+const decodeSearch = Schema.decodeUnknownOption(SkillsShSearch);
+
+// SAFETY: only owner/repo sources and plain skill ids reach the skills CLI as owner/repo@skill, so a search result can't smuggle a flag, a URL or a path into the install.
+const repositorySource = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+$/;
+const isSkillId = Schema.is(SkillName);
+
+export const skillsShUrl = (environment: NodeJS.ProcessEnv = process.env) =>
+  environment.CHEF_SKILLS_SH_URL || "https://skills.sh";
+
+// SAFETY: skills.sh's documented API needs a Vercel OIDC token that a desktop app can't get; this is the public, unauthenticated search the skills CLI itself uses for `skills find`.
+export async function searchSkillsSh(
+  baseUrl: string,
+  query: string,
+  signal: AbortSignal,
+): Promise<SkillsShSkill[]> {
+  const url = new URL("/api/search", baseUrl);
+
+  url.searchParams.set("q", query.trim());
+  url.searchParams.set("limit", String(skillsShResultLimit));
+
+  const response = await fetch(url, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    headers: { accept: "application/json" },
+  }).catch(() => {
+    if (signal.aborted) throw new SkillError("The local service is shutting down.");
+
+    throw new SkillError("Couldn't reach skills.sh. Check your connection and try again.");
+  });
+
+  if (response.status === 429)
+    throw new SkillError("skills.sh is rate limiting searches. Wait a moment and try again.");
+
+  if (!response.ok)
+    throw new SkillError(`skills.sh couldn't search right now (${response.status}).`);
+
+  const body: unknown = await response.json().catch(() => null);
+  const decoded = decodeSearch(body);
+
+  if (Option.isNone(decoded)) throw new SkillError("skills.sh sent an unexpected answer.");
+
+  const seen = new Set<string>();
+
+  return decoded.value.skills.flatMap((skill) => {
+    const id = `${skill.source}/${skill.skillId}`;
+
+    if (!repositorySource.test(skill.source) || !isSkillId(skill.skillId) || seen.has(id))
+      return [];
+
+    seen.add(id);
+
+    return [
+      {
+        id,
+        source: skill.source,
+        skillId: skill.skillId,
+        name: skill.name.trim() || skill.skillId,
+        installs: Math.max(0, Math.floor(skill.installs ?? 0)),
+      },
+    ];
+  });
 }
 
 export async function removeSkill(

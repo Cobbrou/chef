@@ -6,6 +6,7 @@ import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-strok
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
+import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 
 import { AnalyticsPage } from "../pages/analytics";
 import { DraftsPage } from "../pages/drafts";
@@ -24,8 +25,8 @@ import {
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
-  SkillsSettings,
 } from "../pages/settings";
+import { SkillsPage } from "../pages/skills";
 import type { DesktopView } from "../shared/api";
 import type { PageMatch } from "./router";
 
@@ -46,6 +47,8 @@ export function renderPage(match: PageMatch) {
       return <PullRequestsPage />;
     case "/drafts":
       return <DraftsPage />;
+    case "/skills":
+      return <SkillsPage />;
     case "/analytics":
       return <AnalyticsPage />;
     case "/settings/general":
@@ -56,8 +59,6 @@ export function renderPage(match: PageMatch) {
       return <AppearanceSettings />;
     case "/settings/rephrase":
       return <RephraseSettings />;
-    case "/settings/skills":
-      return <SkillsSettings />;
     case "/settings/mcp":
       return <McpSettings />;
     case "/settings/extensions":
@@ -88,6 +89,7 @@ export function pageTitle(match: PageMatch, view: DesktopView) {
 
   if (match.routeId === "/pull-requests") return "Change requests & issues";
   if (match.routeId === "/drafts") return "Drafts";
+  if (match.routeId === "/skills") return "Skills";
   if (match.routeId === "/analytics") return "Analytics";
   if (match.routeId === "/settings/devices") return "Devices";
 
@@ -104,13 +106,15 @@ export function PageIcon({ match }: { match: PageMatch }) {
           ? IconPullRequest
           : match.routeId === "/drafts"
             ? IconNoteText
-            : match.routeId === "/analytics"
-              ? IconPieChart1
-              : match.routeId === "/settings/devices"
-                ? IconDevices
-                : match.routeId.startsWith("/settings")
-                  ? IconSettingsGear2
-                  : IconCompassRound;
+            : match.routeId === "/skills"
+              ? IconSparklesTwo
+              : match.routeId === "/analytics"
+                ? IconPieChart1
+                : match.routeId === "/settings/devices"
+                  ? IconDevices
+                  : match.routeId.startsWith("/settings")
+                    ? IconSettingsGear2
+                    : IconCompassRound;
 
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }

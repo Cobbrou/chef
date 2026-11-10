@@ -828,6 +828,7 @@ export const GenerationKind = Schema.Literals([
   "delegation",
   "rephrase",
   "draft",
+  "skill",
   "commit-message",
   "cook-assistant",
 ]);
@@ -963,6 +964,43 @@ export const SkillsSource = Schema.String.check(
   Schema.isPattern(/^[^-\s]\S*$/),
   Schema.isMaxLength(2048),
 );
+
+export const skillsShQueryLimit = 200;
+
+export const SkillsShQuery = Schema.String.check(
+  Schema.isPattern(/\S.*\S/),
+  Schema.isMaxLength(skillsShQueryLimit),
+);
+
+export const SkillsShSkill = Schema.Struct({
+  id: Schema.String,
+  source: Schema.String,
+  skillId: Schema.String,
+  name: Schema.String,
+  installs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+
+export type SkillsShSkill = typeof SkillsShSkill.Type;
+
+const SkillAssistJob = {
+  name: SkillName,
+  requestId: UUID,
+  instruction: Schema.String,
+  selection: Schema.NullOr(SkillContent),
+};
+
+export const SkillAssist = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("working"), ...SkillAssistJob }),
+  Schema.Struct({
+    status: Schema.Literal("applied"),
+    ...SkillAssistJob,
+    previous: Schema.Struct({ description: SkillDescription, content: SkillContent }),
+    redescribed: Schema.Boolean,
+  }),
+  Schema.Struct({ status: Schema.Literal("failed"), ...SkillAssistJob, message: Schema.String }),
+]);
+
+export type SkillAssist = typeof SkillAssist.Type;
 
 export const PiExtensionEntry = Schema.Struct({
   name: Schema.String,

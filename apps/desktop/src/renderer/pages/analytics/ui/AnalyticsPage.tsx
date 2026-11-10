@@ -6,6 +6,7 @@ import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stro
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPencilSparkle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilSparkle";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
+import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import type { GenerationKind, Spending } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -76,6 +77,12 @@ const kinds: Record<
     icon: IconNoteText,
     swatch: "bg-chart-4",
     describe: (count) => `${plural(count, "draft")} improved`,
+  },
+  skill: {
+    label: "Skill assistant",
+    icon: IconSparklesTwo,
+    swatch: "bg-chart-3",
+    describe: (count) => `${plural(count, "skill")} improved`,
   },
   "commit-message": {
     label: "Commit messages",

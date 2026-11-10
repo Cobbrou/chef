@@ -12,7 +12,10 @@ import {
   SkillDescription,
   SkillDocument,
   SkillName,
+  SkillsShQuery,
+  SkillsShSkill,
   SkillsSource,
+  SkillAssist,
   PiExtensionCatalog,
   ThreadEvent,
   ThreadId,
@@ -96,6 +99,7 @@ export const Snapshot = Schema.Struct({
   sessions: Schema.Array(Session),
   drafts: Schema.Array(Draft),
   draftAssists: Schema.Array(DraftAssist),
+  skillAssists: Schema.Array(SkillAssist),
   activity: Schema.Array(MissionActivity),
   lastProjectId: Schema.NullOr(ProjectId),
   lastMissionId: Schema.NullOr(MissionId),
@@ -474,6 +478,22 @@ export const ImproveDraftCommand = Schema.Struct({
 
 export type ImproveDraftCommand = typeof ImproveDraftCommand.Type;
 
+export const ImproveSkillCommand = Schema.Struct({
+  type: Schema.Literal("improve-skill"),
+  requestId: UUID,
+  name: SkillName,
+  agentAccountId: UUID,
+  model: Schema.optional(Schema.NullOr(ModelId)),
+  effort: Schema.optional(Schema.NullOr(EffortLevel)),
+  description: SkillDescription,
+  content: SkillContent,
+  selection: Schema.NullOr(SkillContent),
+  instruction: ThreadPrompt,
+  context: Schema.optional(PromptContext),
+});
+
+export type ImproveSkillCommand = typeof ImproveSkillCommand.Type;
+
 export const GenerateCommitMessageCommand = Schema.Struct({
   type: Schema.Literal("generate-commit-message"),
   requestId: UUID,
@@ -621,6 +641,7 @@ export const SkillCommand = Schema.Union([
     names: Schema.Array(SkillName).check(Schema.isMaxLength(200)),
   }),
   Schema.Struct({ type: Schema.Literal("remove-skill"), name: SkillName }),
+  Schema.Struct({ type: Schema.Literal("search-skills-sh"), query: SkillsShQuery }),
 ]);
 
 export type SkillCommand = typeof SkillCommand.Type;
@@ -938,6 +959,8 @@ export const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: UUID }),
   ImproveDraftCommand,
   Schema.Struct({ type: Schema.Literal("cancel-draft-improvement"), requestId: UUID }),
+  ImproveSkillCommand,
+  Schema.Struct({ type: Schema.Literal("cancel-skill-improvement"), requestId: UUID }),
   GenerateCommitMessageCommand,
   Schema.Struct({ type: Schema.Literal("cancel-commit-message"), requestId: UUID }),
   CookAssistantTurnCommand,
@@ -976,6 +999,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "list-skills": "read",
   "skill-catalog": "read",
   "read-skill": "read",
+  "search-skills-sh": "read",
   "pi-extension-catalog": "read",
   tools: "read",
   "forge-status": "read",
@@ -1014,6 +1038,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "cancel-rephrase": "operate",
   "improve-draft": "operate",
   "cancel-draft-improvement": "operate",
+  "improve-skill": "admin",
+  "cancel-skill-improvement": "admin",
   "generate-commit-message": "operate",
   "cancel-commit-message": "operate",
   "cook-assistant-turn": "operate",
@@ -1292,6 +1318,13 @@ export const Response = Schema.Union([
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("rephrase-cancelled") }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("draft-improvement-cancelled") }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("skill-improvement-cancelled") }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("skills-sh-results"),
+    query: Schema.String,
+    skills: Schema.Array(SkillsShSkill).check(Schema.isMaxLength(500)),
+  }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("commit-message-generated"),

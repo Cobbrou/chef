@@ -23,6 +23,7 @@ const StoredSnapshot = Snapshot.mapFields(
     "activity",
     "promptQueues",
     "draftAssists",
+    "skillAssists",
     "mcpServers",
     "revision",
   ]),

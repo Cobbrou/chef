@@ -65,6 +65,8 @@ const pullRequestsRoute = createRoute({ getParentRoute: () => rootRoute, path: "
 
 const draftsRoute = createRoute({ getParentRoute: () => rootRoute, path: "drafts" });
 
+const skillsRoute = createRoute({ getParentRoute: () => rootRoute, path: "skills" });
+
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
 
 const settingsIndexRoute = createRoute({
@@ -95,9 +97,12 @@ const rephraseRoute = createRoute({
   path: "rephrase",
 });
 
-const skillsRoute = createRoute({
+const settingsSkillsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "skills",
+  beforeLoad: () => {
+    throw redirect({ to: "/skills", replace: true });
+  },
 });
 
 const mcpRoute = createRoute({
@@ -151,6 +156,7 @@ const routeTree = rootRoute.addChildren([
   missionRoute,
   pullRequestsRoute,
   draftsRoute,
+  skillsRoute,
   analyticsRoute,
   settingsRoute.addChildren([
     settingsIndexRoute,
@@ -158,7 +164,7 @@ const routeTree = rootRoute.addChildren([
     devicesRoute,
     appearanceRoute,
     rephraseRoute,
-    skillsRoute,
+    settingsSkillsRoute,
     mcpRoute,
     extensionsRoute,
     projectsRoute,

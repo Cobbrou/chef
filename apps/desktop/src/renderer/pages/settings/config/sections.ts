@@ -8,7 +8,6 @@ import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconPuzzle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPuzzle";
 import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 
 export const settingsSections = [
   { to: "/settings/general", label: "General", icon: IconSettingsGear2 },
@@ -17,7 +16,6 @@ export const settingsSections = [
   { to: "/settings/projects", label: "Projects", icon: IconFolders },
   { to: "/settings/accounts", label: "Provider", icon: IconServer },
   { to: "/settings/rephrase", label: "Rephrase", icon: IconMagicWand },
-  { to: "/settings/skills", label: "Skills", icon: IconSparklesTwo },
   { to: "/settings/mcp", label: "MCP", icon: IconPlugin1 },
   { to: "/settings/extensions", label: "Extensions", icon: IconPuzzle },
   { to: "/settings/forges", label: "Source Control", icon: IconBranch },

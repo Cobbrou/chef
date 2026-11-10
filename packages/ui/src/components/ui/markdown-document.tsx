@@ -296,6 +296,8 @@ function BlockMenu({
 type MarkdownDocumentHandle = {
   focus(position?: "end"): void
   setMarkdown(markdown: string): void
+  /** The document as the editor serializes it, which can differ in formatting from the markdown it was given. */
+  getMarkdown(): string
   /** Remembers and highlights the current selection, returning it as markdown, or null when nothing is selected. */
   markSelection(): string | null
   /** Replaces the selection remembered by `markSelection` with the given markdown. */
@@ -395,6 +397,10 @@ function DocumentBridge({
           $convertFromMarkdownString(markdown, transformers)
         })
       },
+      getMarkdown: () =>
+        editor
+          .getEditorState()
+          .read(() => $convertToMarkdownString(transformers)),
       markSelection: () => {
         const markdown = editor.getEditorState().read(() => {
           const selection = $getSelection()

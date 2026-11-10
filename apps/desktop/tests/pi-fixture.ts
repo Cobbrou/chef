@@ -62,6 +62,20 @@ export const fixtureGenerations: Record<PiGenerationKind, (request: PiModelReque
       title: rename === "blank" ? "   " : rename === "long" ? "T".repeat(121) : (rename ?? null),
     });
   },
+  skill: (request) => {
+    const instruction = tagged(request, "instruction");
+    const selection = tagged(request, "selection");
+    const describe = /^Describe as (.+)$/.exec(instruction)?.[1];
+
+    return submit({
+      markdown: describe
+        ? selection || tagged(request, "skill")
+        : selection
+          ? `${selection.toUpperCase()} (${instruction})`
+          : `${tagged(request, "skill")}\n\n## Checklist\n\n- [ ] ${instruction}`,
+      description: describe ?? null,
+    });
+  },
   rephrase: (request) =>
     submit({
       prompt: `Rephrased with ${images(request).length} image(s): ${tagged(request, "prompt").replace("tidy", "clean up")}`,
@@ -88,7 +102,7 @@ export async function startPiFixtureServer(
 ): Promise<PiModelServer> {
   const server = await startPiModelServer({ ...options, respond: fixtureReply });
 
-  for (const kind of ["title", "commit-message", "draft", "rephrase"] as const)
+  for (const kind of ["title", "commit-message", "draft", "skill", "rephrase"] as const)
     server.generate(kind, fixtureGenerations[kind]);
 
   return server;

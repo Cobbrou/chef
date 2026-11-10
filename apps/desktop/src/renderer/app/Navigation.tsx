@@ -8,6 +8,7 @@ import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-str
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
+import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import {
   missionActivityStatuses,
   type Project,
@@ -307,6 +308,17 @@ function MainNavigation({
               >
                 <IconNoteText aria-hidden="true" />
                 <span>Drafts</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip="Skills"
+                isActive={pathname === "/skills"}
+                render={<Link to="/skills" onClick={() => setOpenMobile(false)} />}
+              >
+                <IconSparklesTwo aria-hidden="true" />
+                <span>Skills</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>

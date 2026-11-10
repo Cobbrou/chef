@@ -95,12 +95,13 @@ test("splits cost by generation kind, counting resumed sessions once", () => {
     ["delegation", 1],
     ["rephrase", 1],
     ["draft", 2],
+    ["skill", 0],
     ["commit-message", 1],
     ["cook-assistant", 0],
   ]);
 
   expect(result.generations.map((generation) => generation.costUsd)).toEqual([
-    2, 0.01, 0.25, 0.02, 0.1, 0.01, 0,
+    2, 0.01, 0.25, 0.02, 0.1, 0, 0.01, 0,
   ]);
 
   expect(result.missions).toEqual({

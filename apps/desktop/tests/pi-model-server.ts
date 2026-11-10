@@ -66,11 +66,12 @@ export type PiRequestKind =
   | "title"
   | "commit-message"
   | "draft"
+  | "skill"
   | "rephrase";
 
 export type PiGenerationKind = Extract<
   PiRequestKind,
-  "title" | "commit-message" | "draft" | "rephrase"
+  "title" | "commit-message" | "draft" | "skill" | "rephrase"
 >;
 
 const ContentPart = Schema.Struct({
@@ -309,6 +310,8 @@ function requestKind(messages: readonly PiChatMessage[]): PiRequestKind {
 
   if (first.includes("\n<draft>\n")) return "draft";
 
+  if (first.includes("\n<skill>\n")) return "skill";
+
   if (first.includes("\n<prompt>\n")) return "rephrase";
 
   if (first.includes("\nDelegated mission:\n")) return "child";
@@ -320,6 +323,8 @@ const generationDefaults: Record<PiGenerationKind, (request: PiModelRequest) => 
   title: () => submit({ title: "Pi conversation", type: "feat", branch: "pi-conversation" }),
   "commit-message": () => submit({ subject: "Pi commit", body: "" }),
   draft: (request) => submit({ markdown: tagged(request, "draft") || "Pi draft" }),
+  skill: (request) =>
+    submit({ markdown: tagged(request, "skill") || "Pi skill", description: null }),
   rephrase: (request) => submit({ prompt: tagged(request, "prompt") || "Pi prompt" }),
 };
 
