@@ -118,12 +118,41 @@ await runPromise(
             await threads.completed(ask);
             assert.deepEqual(threads.requestedCallIds(ask.id), ["ask-bash"]);
             await assert.rejects(access(build), { code: "ENOENT" });
+
+            // SAFETY: each YOLO action is one auto would guard, chosen so it stays inside the temp pantry: the force push has no remote to reach.
+            const npmrc = path.join(workspace, ".npmrc");
+
+            await access(notes);
+            pi.script(
+              act(bash("yolo-reset", "git add -A && git reset --hard")),
+              act(write("yolo-write", npmrc, "save-exact=true")),
+              act(bash("yolo-push", "git push --force origin main || true")),
+              reply("Reset."),
+            );
+
+            const yolo = await threads.start(projectId, agentAccountId, "yolo", "Reset it all.");
+
+            assert.equal(yolo.approvalMode, "yolo");
+            await threads.completed(yolo);
+            assert.deepEqual(threads.requestedCallIds(yolo.id), []);
+            await assert.rejects(access(notes), { code: "ENOENT" });
+            assert.equal(await readFile(npmrc, "utf8"), "save-exact=true");
+
+            const stored = (await database.snapshot()).missions;
+
+            assert.deepEqual(
+              [auto, ask, yolo].map(
+                ({ id }) => stored.find((mission) => mission.id === id)?.approvalMode,
+              ),
+              ["auto", "ask", "yolo"],
+            );
+
             assert.equal(pi.unanswered(), 0);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "Auto mode ran Pi's bash and write without approval; ask mode and questions still asked.\n",
+          "Auto mode ran Pi's bash and write without approval; ask mode and questions still asked; YOLO ran a hard reset, a sensitive edit and a force push without asking.\n",
         );
       }),
     (directory) =>

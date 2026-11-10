@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
 import type { ThreadEvent } from "@chef/domain";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
@@ -32,8 +35,8 @@ async function events(window: Page, missionId: string): Promise<ThreadEvent[]> {
   }
 }
 
-test("the approval setting defaults to auto, runs commands without approval cards, survives restart, and switching to ask restores approvals", async () => {
-  test.setTimeout(120_000);
+test("the approval setting defaults to auto, runs commands without approval cards, survives restart, switching to ask restores approvals, and YOLO never asks for permission", async () => {
+  test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     const prompt = "fixture:primary-approval";
 
@@ -184,5 +187,67 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(
       activity.last().getByRole("button", { name: "1 tool · 1 completed", exact: true }),
     ).toBeVisible();
+
+    // SAFETY: both commands are ones auto guards, chosen to stay inside the test's temp directory: the force push has no repository or remote to reach.
+    const yoloPrompt = "fixture:yolo-approval";
+    const sensitive = path.join(desktop.directory, ".npmrc");
+    const push = "git push --force origin main || true";
+
+    pi.server.script(yoloPrompt, (sent, step) =>
+      step === 0
+        ? { toolCall: { name: "bash", arguments: { command: `printf yolo-check > ${sensitive}` } } }
+        : step === 1
+          ? { toolCall: { name: "bash", arguments: { command: push } } }
+          : {
+              text: lastToolResult(sent)?.includes("denied")
+                ? "A guarded command was denied."
+                : "The guarded commands ran.",
+            },
+    );
+
+    await window.evaluate(() => {
+      location.hash = "/settings/general";
+    });
+
+    const yoloOption = setting.getByRole("button", { name: "YOLO", exact: true });
+
+    await yoloOption.click();
+
+    await expect(yoloOption).toHaveAttribute("aria-pressed", "true");
+    await expect(askOption).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      window.getByText(
+        "Agents never ask for permission, even for dangerous commands. Use with care.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await expect
+      .poll(async () => (await snapshot(window)).threadSettings.approvalMode)
+      .toBe("yolo");
+
+    await window.evaluate((missionId) => {
+      location.hash = `/missions/${missionId}`;
+    }, mission.id);
+
+    await expect(window.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
+
+    await chat.getByLabel("Message", { exact: true }).fill(yoloPrompt);
+    await chat.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(messages.last()).toContainText("The guarded commands ran.", { timeout: 20_000 });
+    await expect(approval).toHaveCount(0);
+
+    expect(await readFile(sensitive, "utf8")).toBe("yolo-check");
+    expect(
+      (await events(window, mission.id)).filter((event) => event.type === "approval-requested"),
+    ).toHaveLength(1);
+
+    await expect
+      .poll(
+        async () =>
+          (await snapshot(window)).missions.find((item) => item.id === mission.id)?.approvalMode,
+      )
+      .toBe("yolo");
   });
 });
