@@ -21,6 +21,7 @@ import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
 import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
+import { requestTimeout } from "./request-timeout";
 
 const pending = new Map<
   string,
@@ -84,9 +85,49 @@ function forwardSnapshot(snapshot: Snapshot): void {
   }
 }
 
+const snapshotPushInterval = 200;
+let waitingSnapshotPush: string | undefined;
+let snapshotPushTimer: NodeJS.Timeout | undefined;
+let snapshotPushedAt = Number.NEGATIVE_INFINITY;
+
+// SAFETY: each Thread state change broadcasts the whole snapshot; during bursts only the newest is decoded and forwarded, at most once per interval. Command replies still carry their snapshot immediately.
+function receiveSnapshotPush(text: string): void {
+  waitingSnapshotPush = text;
+
+  if (snapshotPushTimer) return;
+  const wait = snapshotPushedAt + snapshotPushInterval - performance.now();
+
+  if (wait <= 0) forwardSnapshotPush();
+  else snapshotPushTimer = setTimeout(forwardSnapshotPush, wait);
+}
+
+function forwardSnapshotPush(): void {
+  const text = waitingSnapshotPush;
+
+  snapshotPushTimer = undefined;
+  waitingSnapshotPush = undefined;
+
+  if (text === undefined) return;
+  snapshotPushedAt = performance.now();
+
+  try {
+    const response = decodeResponse(JSON.parse(text));
+
+    if (response.type === "snapshot-changed") forwardSnapshot(response.snapshot);
+  } catch (error) {
+    console.warn(
+      "Ignored an unreadable snapshot from the local service:",
+      error instanceof Error ? error.message : error,
+    );
+  }
+}
+
 function disconnect(reason: Error): void {
   socket = undefined;
   forwardedRevision = 0;
+  clearTimeout(snapshotPushTimer);
+  snapshotPushTimer = undefined;
+  waitingSnapshotPush = undefined;
 
   for (const [id, request] of pending) {
     clearTimeout(request.timer);
@@ -169,9 +210,13 @@ function connectOnce(): Promise<WebSocket> {
   });
 
   client.on("message", (data, isBinary) => {
+    let replyId: string | undefined;
+
     try {
       if (isBinary) throw new Error("Unexpected binary response");
       const message: unknown = JSON.parse(data.toString());
+
+      replyId = Object(message).id;
 
       if (!settled && Object(message).id === helloId) {
         greeted(data.toString());
@@ -179,13 +224,13 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
-      const response = decodeResponse(message);
-
-      if (response.type === "snapshot-changed") {
-        forwardSnapshot(response.snapshot);
+      if (Object(message).type === "snapshot-changed") {
+        receiveSnapshotPush(data.toString());
 
         return;
       }
+
+      const response = decodeResponse(message);
 
       if (response.type === "terminal-event" || response.type === "thread-event") {
         const payload =
@@ -232,19 +277,38 @@ function connectOnce(): Promise<WebSocket> {
       )
         forwardSnapshot(response.snapshot);
 
-      const request = pending.get(response.id);
-
-      if (!request) return;
-      pending.delete(response.id);
-      clearTimeout(request.timer);
-      request.resolve(response);
+      settleRequest(response.id, (request) => request.resolve(response));
     } catch (error) {
-      fail(error instanceof Error ? error : new Error("Unreadable reply from the local service"));
-      client.terminate();
+      const reason =
+        error instanceof Error ? error : new Error("Unreadable reply from the local service");
+
+      if (!settled) {
+        fail(reason);
+        client.terminate();
+
+        return;
+      }
+
+      if (replyId === undefined || !settleRequest(replyId, (request) => request.reject(reason)))
+        console.warn("Ignored an unreadable message from the local service:", reason.message);
     }
   });
 
   return promise;
+}
+
+function settleRequest(
+  id: string,
+  settle: (request: { resolve: (reply: Reply) => void; reject: (reason: Error) => void }) => void,
+): boolean {
+  const request = pending.get(id);
+
+  if (!request) return false;
+  pending.delete(id);
+  clearTimeout(request.timer);
+  settle(request);
+
+  return true;
 }
 
 function daemonEntry(): string {
@@ -342,51 +406,18 @@ async function requestDaemon(command: Command): Promise<Reply> {
   const client = await ensureConnected();
   const { promise, resolve, reject } = Promise.withResolvers<Reply>();
   const id = randomUUID();
-  const clones =
-    command.type === "create-project" || command.type === "attach-repositories"
-      ? command.sources.filter((source) => source.type === "clone").length
-      : 0;
 
-  let timeout = 10000;
-
-  if (clones > 0) timeout = 60000 + 120000 * Math.ceil(clones / 3);
-  else if (
-    command.type === "delete-project" ||
-    command.type === "prune-archived-missions" ||
-    command.type === "delete-mission" ||
-    command.type === "delete-archived-missions"
-  )
-    timeout = 120000;
-  else if (command.type === "forge-repositories" || command.type === "relocate-repository")
-    timeout = 30000;
-  else if (command.type === "forge-status") timeout = 50000;
-  else if (command.type === "rephrase-prompt" || command.type === "generate-commit-message")
-    timeout = 120000;
-  else if (
-    command.type === "agent-account-status" ||
-    command.type === "agent-account-models" ||
-    command.type === "start-agent-account-login" ||
-    command.type === "cancel-agent-account-login" ||
-    command.type === "agent-account-providers" ||
-    command.type === "sign-out-agent-account-provider" ||
-    command.type === "start-mission" ||
-    command.type === "send-message" ||
-    command.type === "cancel-run" ||
-    command.type === "rewind-thread"
-  )
-    timeout = 30000;
-
+  // SAFETY: the connection is shared by every request and push, so a timeout fails only this request; a stopped service is detected when its socket closes.
   const timer = setTimeout(() => {
     pending.delete(id);
-    client.terminate();
     reject(
       new Error(
         command.type === "start-mission" || command.type === "send-message"
-          ? "The local service isn't responding. The thread may still be running; reconnect and check its transcript before trying again."
+          ? "The local service isn't responding. The thread may still be running; check its transcript before trying again."
           : "The local service isn't responding",
       ),
     );
-  }, timeout);
+  }, requestTimeout(command));
 
   pending.set(id, { resolve, reject, timer });
   const request: Request = { id, command };

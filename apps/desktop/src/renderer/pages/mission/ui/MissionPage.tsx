@@ -29,7 +29,7 @@ import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { Activity, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
@@ -348,26 +348,29 @@ function ChatPane({
           </>,
           chat.header,
         )}
-      <MissionThread
-        mission={mission}
-        project={project}
-        threadId={threadId}
-        thread={thread}
-        stop={stop}
-        stopping={stopping}
-        stopReason={stopReason}
-        stopError={stopError}
-        pullRequests={
-          mission.workspaces.length > 0 && (
-            <MissionPullRequests
-              mission={mission}
-              project={project}
-              prompt={prompt}
-              onDetails={chat.showPullRequests}
-            />
-          )
-        }
-      />
+      {/* SAFETY: history and cost stay live above; a hidden tab's transcript renders only when idle, so it never slows the visible one. */}
+      <Activity mode={chat.composerVisible ? "visible" : "hidden"}>
+        <MissionThread
+          mission={mission}
+          project={project}
+          threadId={threadId}
+          thread={thread}
+          stop={stop}
+          stopping={stopping}
+          stopReason={stopReason}
+          stopError={stopError}
+          pullRequests={
+            mission.workspaces.length > 0 && (
+              <MissionPullRequests
+                mission={mission}
+                project={project}
+                prompt={prompt}
+                onDetails={chat.showPullRequests}
+              />
+            )
+          }
+        />
+      </Activity>
     </>
   );
 }

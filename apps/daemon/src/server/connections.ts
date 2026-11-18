@@ -6,6 +6,8 @@ import { WebSocketServer, type WebSocket } from "ws";
 
 import { pushAllowed, type ConnectionAccess } from "../remote/access";
 
+const slowClientBacklog = 8 * 1024 * 1024;
+
 export function openConnections(server: Server) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: requestPayloadLimit });
   const access = new WeakMap<WebSocket, ConnectionAccess>();
@@ -77,6 +79,24 @@ export function openConnections(server: Server) {
     });
   };
 
+  const pushBacklog = new WeakMap<WebSocket, number>();
+
+  // SAFETY: only unread pushes count, not replies the client asked for (one attachment can exceed the limit). The local desktop is never dropped; a remote client that stops reading is.
+  const sendPush = (client: WebSocket, connection: ConnectionAccess, message: string) => {
+    const backlog = pushBacklog.get(client) ?? 0;
+
+    if (connection.transport === "tcp" && backlog > slowClientBacklog) {
+      client.terminate();
+
+      return;
+    }
+
+    const size = Buffer.byteLength(message);
+
+    pushBacklog.set(client, backlog + size);
+    client.send(message, () => pushBacklog.set(client, (pushBacklog.get(client) ?? size) - size));
+  };
+
   const broadcast = (push: Push) => {
     const message = JSON.stringify(Schema.encodeSync(Response)(push));
 
@@ -86,8 +106,7 @@ export function openConnections(server: Server) {
       if (client.readyState !== client.OPEN) continue;
       if (!connection || !pushAllowed(connection, push)) continue;
       if (push.type === "snapshot-changed") sendSnapshot(client, push.snapshot.revision, message);
-      else if (client.bufferedAmount > 8 * 1024 * 1024) client.terminate();
-      else client.send(message);
+      else sendPush(client, connection, message);
     }
   };
 

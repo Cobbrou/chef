@@ -95,11 +95,7 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
         (failure) => {
           if (generation.get(missionId) !== request) return;
           readAt.set(missionId, Date.now());
-          update(missionId, () => ({
-            pullRequests: undefined,
-            loading: false,
-            error: userMessage(failure),
-          }));
+          update(missionId, () => ({ loading: false, error: userMessage(failure) }));
         },
       );
     },
