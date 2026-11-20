@@ -19,6 +19,15 @@ Read the guide matching the change before editing; follow its links only when th
 | Desktop screens, components, panels, Zustand, or visible UI behavior               | [UI](docs/agents/ui.md)                     |
 | Behavior changes, regressions, test fixtures, or verification                      | [Testing](docs/agents/testing.md)           |
 
+## Verification
+
+Read [`docs/verification/SKILL.md`](docs/verification/SKILL.md) before proving a change, and [`docs/verification/REVIEW.md`](docs/verification/REVIEW.md) before reviewing one.
+
+- Verify every behavior change through `docs/verification/SKILL.md` before committing; report each acceptance flow with its evidence.
+- After 3 failed fix rounds on the same problem, stop and escalate with what was tried and the evidence.
+- Never skip, retry or add sleeps to silence a flaky test; find the cause.
+- A PR never changes its own checks: `REVIEW.md` and `docs/verification/**` change in a separate PR.
+
 ## Agent skills
 
 ### Issue tracker
