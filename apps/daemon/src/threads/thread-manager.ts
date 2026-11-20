@@ -14,6 +14,7 @@ import {
 import type { MessageDelivery, SendMessageCommand, StartMissionCommand } from "@chef/protocol";
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "../agents/accounts";
+import type { LiveSessions } from "../agents/live-sessions";
 import type { AgentImage } from "../agents/request";
 import { runEngineTurn } from "../agents/run";
 import { unsupportedEngineOption, type RequestedEngineOptions } from "../engines/options";
@@ -48,7 +49,7 @@ export class ThreadManager {
     dataDirectory: string,
     private readonly accounts: AgentAccountManager,
     private readonly callbacks: ThreadCallbacks,
-    coalescing?: Coalescing,
+    options: { readonly coalescing?: Coalescing; readonly sessions?: LiveSessions } = {},
   ) {
     this.attachments = new AttachmentService(database, dataDirectory);
     this.runs = new RunService({
@@ -59,7 +60,8 @@ export class ThreadManager {
       attachments: this.attachments,
       prompts: new PromptAssembler(database, dataDirectory),
       runTurn: runEngineTurn,
-      coalescing,
+      sessions: options.sessions,
+      coalescing: options.coalescing,
       settled: (threadId, status) => this.settled(threadId, status),
     });
   }

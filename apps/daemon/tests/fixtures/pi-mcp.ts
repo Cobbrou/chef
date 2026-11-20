@@ -22,6 +22,7 @@ import Sqlite from "better-sqlite3";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import { AgentAccountManager } from "../../src/agents/accounts";
+import { LiveSessions } from "../../src/agents/live-sessions";
 import type { EngineEvent, OpenSessionInput } from "../../src/engines/engine";
 import type { PiAccountRuntime } from "../../src/engines/pi/account-runtime";
 import type { McpScope } from "../../src/engines/pi/mcp";
@@ -348,11 +349,13 @@ await runPromise(
               hasSealedSecrets: () => database.hasSealedSecrets(),
             });
 
+            const sessions = new LiveSessions();
             const mcp = new McpServers({
               database,
               secrets,
               dataDirectory,
               changed: () => undefined,
+              reconfigured: () => void sessions.refresh(),
             });
 
             const runtime = new PiRuntime({
@@ -448,13 +451,19 @@ await runPromise(
 
             const events: ThreadEvent[] = [];
             const failures: unknown[] = [];
-            const threads = new ThreadManager(database, dataDirectory, accounts, {
-              publish: (event) => {
-                events.push(event);
+            const threads = new ThreadManager(
+              database,
+              dataDirectory,
+              accounts,
+              {
+                publish: (event) => {
+                  events.push(event);
+                },
+                snapshotChanged: async () => undefined,
+                reportError: (cause) => failures.push(cause),
               },
-              snapshotChanged: async () => undefined,
-              reportError: (cause) => failures.push(cause),
-            });
+              { sessions },
+            );
 
             const approvals = (missionId: string) =>
               events.flatMap((event) =>
@@ -487,6 +496,10 @@ await runPromise(
               (await readLog(log)).filter((entry) => entry.event === "call");
 
             const projectId = await database.createProject("Pantry", [repository]);
+            const starts = async (log: string) =>
+              (await readLog(log)).filter((entry) => entry.event === "start");
+
+            const checkedStarts = (await starts(logs.kitchen)).length;
 
             faux.setResponses(callThenSay("mcp__kitchen__echo", "plating", "Plated."));
 
@@ -546,9 +559,6 @@ await runPromise(
 
             const sessionPid = allowedCalls[0]!.pid;
 
-            await allStopped([logs.kitchen, logs.pantry], "the allowed run");
-            assert.equal(alive(sessionPid), false);
-
             const beforeDeny = requests.length;
 
             faux.setResponses(callThenSay("mcp__kitchen__echo", "again", "Skipped."));
@@ -592,7 +602,15 @@ await runPromise(
               "a denied MCP tool call reached the server",
             );
 
-            await allStopped([logs.kitchen, logs.pantry], "the denied run");
+            assert.deepEqual(
+              (await starts(logs.kitchen)).slice(checkedStarts).map((entry) => entry.pid),
+              [sessionPid],
+              "the thread's second message started its MCP server again",
+            );
+
+            await mcp.setEnabled("cellar", false);
+            await allStopped([logs.kitchen, logs.pantry], "an MCP server change");
+            await threads.close();
 
             const pi = runtime.account(agentAccountId);
             const beforeBot = requests.length;
@@ -641,7 +659,6 @@ await runPromise(
               "a bot session started a server outside its scope",
             );
 
-            await threads.close();
             assert.deepEqual(failures, []);
             await database.close();
 

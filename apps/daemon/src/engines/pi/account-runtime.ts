@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, delimiter, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { type EffortLevel, isClassifierModelApi } from "@chef/domain";
 import type { ClassifierApi, ClassifierModel } from "@earendil-works/pi-ai";
@@ -52,6 +53,8 @@ export interface PiSessionOpen {
   readonly session: AgentSession;
   // SAFETY: bindExtensions is what emits session_start, and an extension dialog or a slow MCP connection during it must not block opening the session, or the event stream that carries the dialog to the user would never start; callers await `bound` before the first prompt instead. It never rejects: failures arrive through notify.
   readonly bound: Promise<void>;
+  // SAFETY: whether the context files (AGENTS.md and the like) Pi put in the system prompt are still what is on disk; a session kept across messages reopens once they change, as a fresh session would read them anew.
+  readonly contextCurrent: () => boolean;
 }
 
 export interface PiSessionRequest {
@@ -297,7 +300,11 @@ export class PiAccountRuntime {
         );
       });
 
-    return { session, bound };
+    const loaded = resourceLoader.getAgentsFiles().agentsFiles;
+    const contextCurrent = () =>
+      isDeepStrictEqual(sdk.loadProjectContextFiles({ cwd: request.cwd, agentDir }), loaded);
+
+    return { session, bound, contextCurrent };
   }
 
   private async createModelRuntime(): Promise<ModelRuntime> {

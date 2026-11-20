@@ -20,6 +20,7 @@ import {
 } from "@earendil-works/pi-ai";
 
 import { AgentAccountManager } from "../src/agents/accounts";
+import type { LiveSessions } from "../src/agents/live-sessions";
 import { PiRuntime, type PiExtensionsHost } from "../src/engines/pi/runtime";
 import { inspectRepository } from "../src/projects/repositories";
 import { SecretStore } from "../src/shared/secrets";
@@ -197,9 +198,14 @@ export async function piAccounts(
 
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
-type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
+export type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
-const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
+export const terminal: ReadonlySet<string> = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted",
+]);
 
 export class Threads {
   readonly events: ThreadEvent[] = [];
@@ -211,7 +217,11 @@ export class Threads {
     database: Database,
     dataDirectory: string,
     accounts: AgentAccountManager,
-    options: { readonly answered?: ReadonlySet<string>; readonly coalescing?: Coalescing } = {},
+    options: {
+      readonly answered?: ReadonlySet<string>;
+      readonly coalescing?: Coalescing;
+      readonly sessions?: LiveSessions;
+    } = {},
   ) {
     this.manager = new ThreadManager(
       database,
@@ -237,7 +247,7 @@ export class Threads {
         snapshotChanged: async () => this.wake(),
         reportError: (cause) => this.failures.push(cause),
       },
-      options.coalescing,
+      { coalescing: options.coalescing, sessions: options.sessions },
     );
   }
 
