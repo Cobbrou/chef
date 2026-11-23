@@ -217,6 +217,7 @@ export class ThreadManager {
     intent: "never" | "requested" | "required",
   ): Promise<boolean> {
     const { mission, project, agent } = await this.resolve(command);
+    const threadId = command.threadId ?? mission.id;
 
     if (
       intent === "required" &&
@@ -225,17 +226,25 @@ export class ThreadManager {
       throw new ThreadError("This agent can't take messages mid-response.");
 
     const skills = await this.runs.validate(mission, project, command.prompt, command.context);
+    // SAFETY: a steered message joins the running response, which stays on its own account; a message for another account waits for its own run.
+    const running = this.runs.runningAccount(threadId);
+    const otherAccount = running !== undefined && running !== agent.account.id;
+
+    if (intent === "required" && otherAccount)
+      throw new ThreadError(
+        "This message uses another account than the running response, so it stays queued until that response ends.",
+        "account",
+      );
 
     return (
       intent !== "never" &&
-      this.runs.steer(
-        command.threadId ?? mission.id,
-        project,
-        command.prompt,
-        command.context,
-        skills,
-      )
+      !otherAccount &&
+      this.runs.steer(threadId, project, command.prompt, command.context, skills)
     );
+  }
+
+  usesAccount(agentAccountId: string): boolean {
+    return this.runs.usesAccount(agentAccountId);
   }
 
   private async resolve(
@@ -254,19 +263,25 @@ export class ThreadManager {
         "account",
       );
 
-    if (!mission.agentAccountId)
-      throw new ThreadError("This Mission's agent account is unavailable.", "account");
+    const agentAccountId = command.agentAccountId ?? mission.agentAccountId;
 
-    const agent = await this.accounts.resolve(mission.agentAccountId);
+    if (!agentAccountId)
+      throw new ThreadError(
+        "This Mission's agent account is unavailable. Choose an account for your message.",
+        "account",
+      );
+
+    const agent = await this.accounts.resolve(agentAccountId);
 
     if (agent.account.harnessId !== mission.harnessId)
-      throw new ThreadError("This Mission's agent account association is invalid.", "account");
+      throw new ThreadError("This account can't continue this Mission's thread.", "account");
 
     assertEngineOptions(agent.account, { effort: command.effort });
 
     return {
       mission: {
         ...mission,
+        agentAccountId: agent.account.id,
         model: command.model,
         effort: command.effort,
         effortAuto: command.effortAuto ?? false,

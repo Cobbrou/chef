@@ -46,6 +46,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
+import { useEnvironmentStore } from "../../../shared/model";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -713,6 +714,7 @@ export function MissionThread({
   stopError?: string;
 }) {
   const { view, connectionLost } = useDesktopState();
+  const loadAccounts = useEnvironmentStore((state) => state.loadAccounts);
   const account =
     view.status === "ready"
       ? view.snapshot.agentAccounts.find((item) => item.id === mission.agentAccountId)
@@ -731,7 +733,12 @@ export function MissionThread({
   const shownMissionId = useRef(mission.id);
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
-  const [selection, setSelection] = useState<{ model: string | null; traits: ModelTraits }>({
+  const [selection, setSelection] = useState<{
+    agentAccountId: string | null;
+    model: string | null;
+    traits: ModelTraits;
+  }>({
+    agentAccountId: mission.agentAccountId,
     model: mission.model,
     traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
   });
@@ -741,14 +748,19 @@ export function MissionThread({
       ? threadApprovalMode(view.snapshot.threadSettings)
       : mission.approvalMode;
 
-  const catalog = useAccountModels(mission.agentAccountId);
+  const selectedAccount =
+    view.status === "ready"
+      ? view.snapshot.agentAccounts.find((item) => item.id === selection.agentAccountId)
+      : undefined;
+
+  const catalog = useAccountModels(selectedAccount?.id ?? null);
   const selectedModel =
     selection.model === null
       ? catalog.default.model
       : catalog.all.find((item) => item.id === selection.model);
 
   const active = isActive(thread.status);
-  const canSteer = engineSupports(account, "turns.steer");
+  const canSteer = engineSupports(selectedAccount, "turns.steer");
   const busyDelivery =
     view.status === "ready" ? view.snapshot.threadSettings.busyDelivery : "queue";
 
@@ -768,6 +780,11 @@ export function MissionThread({
       mounted.current = false;
     };
   }, []);
+
+  // SAFETY: every snapshot re-checks stale account statuses, so the model picker shows which accounts can take the next message.
+  useEffect(() => {
+    loadAccounts();
+  }, [view, loadAccounts]);
 
   useEffect(() => {
     if (!sending && restoreFocus.current) {
@@ -856,10 +873,11 @@ export function MissionThread({
 
   useEffect(() => {
     setSelection({
+      agentAccountId: mission.agentAccountId,
       model: mission.model,
       traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
     });
-  }, [mission.model, mission.effort, mission.effortAuto]);
+  }, [mission.agentAccountId, mission.model, mission.effort, mission.effortAuto]);
 
   useEffect(() => {
     setPrompt(projectIndependentValue);
@@ -899,6 +917,7 @@ export function MissionThread({
             threadId,
             prompt: prompt.text,
             context: promptContext(prompt, attachments),
+            agentAccountId: selectedAccount?.id,
             model: selection.model,
             effort: selection.traits.effort,
             effortAuto: selection.traits.auto && catalog.hasClassifier,
@@ -1012,7 +1031,7 @@ export function MissionThread({
               onAttachmentsChange={setAttachments}
               projectId={project.id}
               missionId={mission.id}
-              agentAccountId={mission.agentAccountId}
+              agentAccountId={selectedAccount?.id ?? null}
               repositories={project.repositories}
               onSubmit={() => void send()}
               formLabel="Send message"
@@ -1025,19 +1044,19 @@ export function MissionThread({
                 <>
                   <ModelSelector
                     value={
-                      mission.agentAccountId
-                        ? { agentAccountId: mission.agentAccountId, model: selection.model }
+                      selectedAccount
+                        ? { agentAccountId: selectedAccount.id, model: selection.model }
                         : null
                     }
                     onValueChange={(choice, entry) =>
                       setSelection((current) => ({
+                        agentAccountId: choice.agentAccountId,
                         model: choice.model,
                         traits: supportedTraits(entry, current.traits, catalog.hasClassifier),
                       }))
                     }
-                    lockedAccountId={mission.agentAccountId}
-                    placeholder="Account unavailable"
-                    disabled={sending || !mission.agentAccountId}
+                    placeholder="Choose a model"
+                    disabled={sending}
                   />
                   {hasTraits(selectedModel) && (
                     <>

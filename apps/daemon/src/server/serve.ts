@@ -126,8 +126,17 @@ export const serve = (
 
     const bots = new Bots(store);
 
-    const logins = new AgentAccountLogins(accounts, (login) =>
-      broadcast({ type: "agent-account-login-changed", login }),
+    const logins = new AgentAccountLogins(
+      accounts,
+      (login) => broadcast({ type: "agent-account-login-changed", login }),
+      (agentAccountId, { providerId, method }) => {
+        if (method !== "oauth") return;
+
+        void accounts
+          .nameFromLogin(agentAccountId, providerId)
+          .then((named) => (named ? snapshots.changed() : undefined))
+          .catch((cause: unknown) => reportError("agent_account_naming_failed", cause));
+      },
     );
 
     const threads = new ThreadManager(

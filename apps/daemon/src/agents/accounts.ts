@@ -1,7 +1,7 @@
 import { lstat, readdir, realpath, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { type Database } from "@chef/database";
+import { AgentAccountNameTakenError, type Database } from "@chef/database";
 import {
   UUID,
   type AgentAccount,
@@ -18,6 +18,7 @@ import { log } from "evlog";
 
 import type { DetectedEngine, EngineDriver } from "../engines/engine";
 import type { PiAccountRuntime } from "../engines/pi/account-runtime";
+import { piLoginIdentity } from "../engines/pi/login-identity";
 import { piProviders } from "../engines/pi/providers";
 import { PiRuntime } from "../engines/pi/runtime";
 import { EngineRegistry } from "../engines/registry";
@@ -100,6 +101,57 @@ export class AgentAccountManager {
       }),
     }),
   ) {}
+
+  async create(name: string | undefined): Promise<AgentAccount> {
+    const account = await this.nameChange(() => this.database.createAgentAccount(name ?? null));
+
+    log.info({ action: "agent_account_created", agentAccountId: account.id });
+
+    return account;
+  }
+
+  async rename(id: string, name: string): Promise<void> {
+    if (!(await this.nameChange(() => this.database.renameAgentAccount(id, name))))
+      throw new AgentAccountError("This agent account no longer exists.");
+  }
+
+  // SAFETY: the caller stops the account's sign-in and checks no run uses it first; its sealed credentials, settings and models go with it through the schema's cascades.
+  async remove(id: string): Promise<void> {
+    const removal = await this.database.removeAgentAccount(id);
+
+    if (removal === "missing") throw new AgentAccountError("This agent account no longer exists.");
+    if (removal === "last")
+      throw new AgentAccountError(
+        "Chef needs at least one account. Add another before removing this one.",
+      );
+
+    this.pi.forget(id);
+    log.info({ action: "agent_account_removed", agentAccountId: id });
+  }
+
+  // SAFETY: after a subscription sign-in, an account still carrying an automatic name takes the login's email; the email is never logged.
+  async nameFromLogin(id: string, providerId: string): Promise<boolean> {
+    const login = await piLoginIdentity(providerId, await this.pi.credentials(id).read(providerId));
+
+    const named = login === null ? null : await this.database.nameAgentAccountFromLogin(id, login);
+
+    log.info({
+      action: "agent_account_login_named",
+      agentAccountId: id,
+      providerId,
+      named: named !== null,
+    });
+
+    return named !== null;
+  }
+
+  private async nameChange<A>(change: () => Promise<A>): Promise<A> {
+    return change().catch((cause: unknown) => {
+      if (cause instanceof AgentAccountNameTakenError) throw new AgentAccountError(cause.message);
+
+      throw cause;
+    });
+  }
 
   async setDefault(
     id: string,

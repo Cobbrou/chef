@@ -322,7 +322,7 @@ async function legacyProof(directory: string) {
 
             return {
               foreignKeyViolations: raw.pragma("foreign_key_check"),
-              secondPiRejected: constraintRejected(
+              secondPiAccepted: !constraintRejected(
                 () =>
                   raw
                     .prepare(

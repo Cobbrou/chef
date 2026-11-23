@@ -55,7 +55,7 @@ export class PiRuntime {
     this.extensions = options.extensions;
   }
 
-  // SAFETY: Pi keeps one account, so the daemon holds one model runtime; it is created on first use and kept for the daemon's life.
+  // SAFETY: each account has its own model runtime over its own credentials; it is created on first use and kept until the account is removed.
   account(agentAccountId: string): PiAccountRuntime {
     let account = this.accounts.get(agentAccountId);
 
@@ -65,6 +65,10 @@ export class PiRuntime {
     }
 
     return account;
+  }
+
+  forget(agentAccountId: string): void {
+    this.accounts.delete(agentAccountId);
   }
 
   credentials(agentAccountId: string): CredentialStore {

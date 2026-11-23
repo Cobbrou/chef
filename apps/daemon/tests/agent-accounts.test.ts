@@ -74,7 +74,7 @@ const Proof = Schema.Struct({
     reopenedHistory: Replay,
     reopenedTerminal: TerminalReplay,
     foreignKeyViolations: Schema.Array(Schema.Unknown),
-    secondPiRejected: Schema.Boolean,
+    secondPiAccepted: Schema.Boolean,
     foreignKeyRejected: Schema.Boolean,
     continued: Schema.Array(Schema.String),
   }),
@@ -197,13 +197,13 @@ describe("the Pi account", () => {
     expect(afterUpdate.missions).toEqual(initial.missions);
   });
 
-  test("a missing account or a terminal Mission rejects before reserving a run or changing history, and the schema refuses a second Pi account", () => {
+  test("a missing account or a terminal Mission rejects before reserving a run or changing history, and the schema accepts a second Pi account", () => {
     const legacy = proof.legacy;
 
     expect(legacy.reservations).toEqual(["rejected", "rejected"]);
     expect(legacy.afterRejected).toEqual(legacy.afterUpdate);
     expect(legacy.unchangedHistory).toEqual(legacy.history);
-    expect(legacy.secondPiRejected).toBe(true);
+    expect(legacy.secondPiAccepted).toBe(true);
     expect(legacy.foreignKeyRejected).toBe(true);
   });
 

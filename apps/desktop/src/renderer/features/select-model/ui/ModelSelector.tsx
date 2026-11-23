@@ -32,7 +32,6 @@ import type { ModelChoice } from "../model/selection";
 export function ModelSelector({
   value,
   onValueChange,
-  lockedAccountId,
   placeholder,
   disabled = false,
   triggerProps,
@@ -40,7 +39,6 @@ export function ModelSelector({
 }: {
   value: ModelChoice | null;
   onValueChange(choice: ModelChoice, model: VisibleModel | undefined): void;
-  lockedAccountId?: string | null;
   placeholder: string;
   disabled?: boolean;
   triggerProps?: ModelPickerTriggerProps;
@@ -61,9 +59,11 @@ export function ModelSelector({
   const snapshotAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
   const accounts = accountFilter ? snapshotAccounts.filter(accountFilter) : snapshotAccounts;
   const settings = view.status === "ready" ? view.snapshot.agentAccountSettings : [];
-  const checked = lockedAccountId === undefined;
   const states = new Map(
-    accounts.map((account) => [account.id, providerState(accountStatuses[account.id], checked)]),
+    accounts.map((account) => [
+      account.id,
+      providerState(accountStatuses[account.id], account.id === value?.agentAccountId),
+    ]),
   );
 
   const catalogs = new Map(
@@ -112,6 +112,19 @@ export function ModelSelector({
     ]),
   );
 
+  // SAFETY: with several accounts, every provider names the account it bills, so a prompt can move to another subscription of the same provider knowingly.
+  const qualified = accounts.length > 1;
+  const initial = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? "";
+  // SAFETY: two accounts sharing an initial (two logins of one person) would look alike on the rail, so each then shows its position instead.
+  const tags = new Map(
+    accounts.map((account, index) => [
+      account.id,
+      accounts.filter((other) => initial(other.name) === initial(account.name)).length > 1
+        ? String(index + 1)
+        : initial(account.name),
+    ]),
+  );
+
   const providers: ModelPickerProvider[] = entries.flatMap((entry) => {
     const account = accountById.get(entry.agentAccountId);
 
@@ -122,9 +135,14 @@ export function ModelSelector({
 
     return {
       id: entry.id,
-      name: shared
-        ? `${name} · ${entry.modelProviderId === null ? harnessName(account.harnessId) : account.name}`
-        : name,
+      name:
+        entry.modelProviderId !== null && (shared || qualified)
+          ? `${name} · ${account.name}`
+          : shared
+            ? `${name} · ${harnessName(account.harnessId)}`
+            : name,
+      qualifier: qualified ? account.name : undefined,
+      qualifierTag: qualified ? tags.get(account.id) : undefined,
       icon:
         entry.modelProviderId === null ? (
           <HarnessIcon harnessId={account.harnessId} />
@@ -168,8 +186,7 @@ export function ModelSelector({
   const wanted = accounts
     .filter(
       (account) =>
-        account.id === value?.agentAccountId ||
-        (open && lockedAccountId === undefined && !states.get(account.id)?.disabled),
+        account.id === value?.agentAccountId || (open && !states.get(account.id)?.disabled),
     )
     .map((account) => account.id)
     .join(" ");
@@ -217,13 +234,6 @@ export function ModelSelector({
         );
       }}
       onFavoriteChange={(model, next) => void favorite(model, next)}
-      lockedProviderIds={
-        lockedAccountId
-          ? entries
-              .filter((entry) => entry.agentAccountId === lockedAccountId)
-              .map((entry) => entry.id)
-          : null
-      }
       loadingProviderIds={entries
         .filter((entry) => accountModels[entry.agentAccountId]?.loading)
         .map((entry) => entry.id)}
@@ -234,30 +244,24 @@ export function ModelSelector({
       triggerProps={
         value ? triggerProps : { "aria-label": `Model: ${placeholder}`, ...triggerProps }
       }
-      onAddProvider={
-        lockedAccountId === undefined
-          ? () => void navigate({ to: "/settings/models/connections" })
-          : undefined
-      }
+      onAddProvider={() => void navigate({ to: "/settings/models/connections" })}
       footer={
         <>
           <Button variant="ghost" size="sm" render={<Link to="/settings/models" />}>
             Model settings
           </Button>
-          {lockedAccountId === undefined && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={accounts.some((account) => accountStatuses[account.id]?.loading)}
-              onClick={() => {
-                setOpen(false);
-                refreshAccounts();
-              }}
-            >
-              Refresh providers
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={accounts.some((account) => accountStatuses[account.id]?.loading)}
+            onClick={() => {
+              setOpen(false);
+              refreshAccounts();
+            }}
+          >
+            Refresh providers
+          </Button>
         </>
       }
     />

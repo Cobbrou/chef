@@ -573,7 +573,7 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
   );
 });
 
-test("The composer picks model and effort, then locks the provider for follow-ups", async () => {
+test("The composer picks model and effort, and follow-ups keep or change them", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(
     async (desktop, pi) => {

@@ -80,15 +80,37 @@ const initialModels: ReadonlyArray<ModelPickerModel> = [
   },
 ];
 
+const accountProviders: ReadonlyArray<ModelPickerProvider> = [
+  {
+    id: "personal/anthropic",
+    name: "Anthropic · Personal",
+    icon: <IconAsterisk />,
+    qualifier: "Personal",
+  },
+  { id: "work/anthropic", name: "Anthropic · Work", icon: <IconAsterisk />, qualifier: "Work" },
+];
+
+const accountModels: ReadonlyArray<ModelPickerModel> = accountProviders.flatMap((provider) =>
+  initialModels
+    .filter((model) => model.providerId === "anthropic")
+    .map((model) => ({ ...model, providerId: provider.id })),
+);
+
 interface DemoProps {
   initialValue: ModelPickerValue | null;
   lockedProviderIds?: ReadonlyArray<string> | null;
   loadingProviderIds?: ReadonlyArray<string>;
+  accounts?: boolean;
 }
 
-function ModelPickerDemo({ initialValue, lockedProviderIds, loadingProviderIds }: DemoProps) {
+function ModelPickerDemo({
+  initialValue,
+  lockedProviderIds,
+  loadingProviderIds,
+  accounts = false,
+}: DemoProps) {
   const [value, setValue] = useState(initialValue);
-  const [models, setModels] = useState(initialModels);
+  const [models, setModels] = useState(accounts ? accountModels : initialModels);
   const [submits, setSubmits] = useState(0);
   const [addRequests, setAddRequests] = useState(0);
 
@@ -114,7 +136,7 @@ function ModelPickerDemo({ initialValue, lockedProviderIds, loadingProviderIds }
         <ComposerFooter>
           <ComposerFooterStart>
             <ModelPicker
-              providers={providers}
+              providers={accounts ? accountProviders : providers}
               models={models}
               value={value}
               onValueChange={setValue}
@@ -336,5 +358,36 @@ export const LockedProvider: Story = {
         within(canvasElement).getByRole("button", { name: "Model: Codex, GPT-5" }),
       ).toHaveFocus(),
     );
+  },
+};
+
+export const AccountsOfOneProvider: Story = {
+  args: {
+    initialValue: { providerId: "personal/anthropic", modelId: "claude-sonnet-4-5" },
+    accounts: true,
+  },
+  play: async ({ canvasElement }) => {
+    const { trigger, dialog, page } = await openPicker(
+      canvasElement,
+      "Model: Anthropic · Personal, Claude Sonnet 4.5",
+    );
+
+    await expect(trigger).toHaveTextContent("Claude Sonnet 4.5 · Personal");
+    await expect(dialog.getByRole("button", { name: "Anthropic · Personal" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await userEvent.click(dialog.getByRole("button", { name: "Anthropic · Work" }));
+    await expect(dialog.getByRole("listbox", { name: "Anthropic · Work models" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("option", { name: "Claude Sonnet 4.5" }));
+
+    await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
+    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+      "Selected: work/anthropic / claude-sonnet-4-5",
+    );
+
+    await expect(trigger).toHaveAccessibleName("Model: Anthropic · Work, Claude Sonnet 4.5");
+    await expect(trigger).toHaveTextContent("Claude Sonnet 4.5 · Work");
   },
 };

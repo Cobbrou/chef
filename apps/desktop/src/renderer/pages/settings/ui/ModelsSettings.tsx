@@ -4,8 +4,15 @@ import { IconKey1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/
 import type { AgentAccount, AgentAccountSettings } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
-import { Link } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@chef/ui/components/select";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Fragment, useEffect, type ReactNode } from "react";
 
 import { visibleModels } from "../../../entities/agent-model";
 import { harnessName } from "../../../features/select-model";
@@ -26,6 +33,11 @@ import {
   settingsLinkRow,
 } from "./SettingsLayout";
 
+type ModelsPath =
+  | "/settings/models"
+  | "/settings/models/available"
+  | "/settings/models/connections";
+
 type ModelsAccount = {
   account: AgentAccount & EngineAccount;
   settings: AgentAccountSettings | undefined;
@@ -33,15 +45,22 @@ type ModelsAccount = {
 };
 
 function ModelsPage({
+  to,
   title,
   description,
+  accountScoped = true,
   children,
 }: {
+  to: ModelsPath;
   title: string;
   description: string;
+  // SAFETY: an account-scoped page edits one account at a time and offers a switcher; the connections page spans every account.
+  accountScoped?: boolean;
   children: (account: ModelsAccount) => ReactNode;
 }) {
   const { view } = useDesktopState();
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false });
   const {
     accountStatuses,
     loadAccounts,
@@ -54,7 +73,10 @@ function ModelsPage({
   } = useEnvironmentStore();
 
   const accounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
-  const account = accounts[0];
+  const account =
+    (accountScoped ? accounts.find((item) => item.id === search.account) : undefined) ??
+    accounts[0];
+
   const load = account ? accountStatuses[account.id] : undefined;
   const checking = !load || load.loading;
 
@@ -83,27 +105,53 @@ function ModelsPage({
       description={
         <>
           {description}
+          {account &&
+            accountScoped &&
+            accounts.length > 1 &&
+            ` Showing the ${account.name} account.`}
           {version && ` Pi ${release ? `v${release}` : version}.`}
         </>
       }
       actions={
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          aria-label="Refresh models"
-          title="Refresh models"
-          disabled={checking}
-          onClick={() => {
-            refreshAccounts();
+        <>
+          {account && accountScoped && accounts.length > 1 && (
+            <Select
+              items={accounts.map((item) => ({ value: item.id, label: item.name }))}
+              value={account.id}
+              onValueChange={(value) => {
+                if (value) void navigate({ to, search: { account: value }, replace: true });
+              }}
+            >
+              <SelectTrigger className="w-44" aria-label="Account">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {accounts.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label="Refresh models"
+            title="Refresh models"
+            disabled={checking}
+            onClick={() => {
+              refreshAccounts();
 
-            if (!account) return;
-            if (accountModels[account.id] !== undefined) refreshAccountModels(account.id);
-            if (accountProviders[account.id] !== undefined) refreshAccountProviders(account.id);
-          }}
-        >
-          <IconArrowRotateClockwise aria-hidden="true" />
-        </Button>
+              if (!account) return;
+              if (accountModels[account.id] !== undefined) refreshAccountModels(account.id);
+              if (accountProviders[account.id] !== undefined) refreshAccountProviders(account.id);
+            }}
+          >
+            <IconArrowRotateClockwise aria-hidden="true" />
+          </Button>
+        </>
       }
     >
       {!account ? (
@@ -119,7 +167,11 @@ function ModelsPage({
           </p>
         )
       )}
-      {account && children({ account, settings, message: load?.status?.message ?? undefined })}
+      {account && (
+        <Fragment key={account.id}>
+          {children({ account, settings, message: load?.status?.message ?? undefined })}
+        </Fragment>
+      )}
     </SettingsPage>
   );
 }
@@ -127,6 +179,7 @@ function ModelsPage({
 export function ModelDefaultsSettings() {
   return (
     <ModelsPage
+      to="/settings/models"
       title="Defaults"
       description="The model and effort new threads start with, and the model that names them."
     >
@@ -149,6 +202,7 @@ export function ModelDefaultsSettings() {
 export function AvailableModelsSettings() {
   return (
     <ModelsPage
+      to="/settings/models/available"
       title="Available models"
       description="Choose which models appear in the model picker, their order and your favorites."
     >
@@ -162,12 +216,12 @@ export function AvailableModelsSettings() {
 export function ModelConnectionsSettings() {
   return (
     <ModelsPage
+      to="/settings/models/connections"
       title="API keys & sign-ins"
       description="Sign in to the services you already pay for, or add an API key. Their models become available to Pi."
+      accountScoped={false}
     >
-      {({ account, message }) => (
-        <PiModelProviders agentAccountId={account.id} description={message} />
-      )}
+      {({ message }) => <PiModelProviders description={message} />}
     </ModelsPage>
   );
 }
@@ -196,7 +250,11 @@ function ModelsOverview({
     <SettingsSection title="Overview">
       <ul aria-label="Models overview" className={settingsCard}>
         <li>
-          <Link to="/settings/models/connections" className={settingsLinkRow}>
+          <Link
+            to="/settings/models/connections"
+            search={{ account: agentAccountId }}
+            className={settingsLinkRow}
+          >
             <SettingsRow
               icon={<IconKey1 />}
               title="API keys & sign-ins"
@@ -215,7 +273,11 @@ function ModelsOverview({
           </Link>
         </li>
         <li>
-          <Link to="/settings/models/available" className={settingsLinkRow}>
+          <Link
+            to="/settings/models/available"
+            search={{ account: agentAccountId }}
+            className={settingsLinkRow}
+          >
             <SettingsRow
               icon={<IconBrain />}
               title="Available models"

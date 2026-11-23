@@ -17,6 +17,7 @@ import {
   ThreadEvent,
   ThreadId,
   AgentAccount,
+  AgentAccountName,
   AgentAccountLogin,
   AgentAccountProviders,
   AgentAccountStatus,
@@ -340,6 +341,16 @@ export const SnapshotCommand = Schema.Union([
     agentAccountId: UUID,
     ceiling: Schema.NullOr(EffortLevel),
   }),
+  Schema.Struct({
+    type: Schema.Literal("create-agent-account"),
+    name: Schema.optional(AgentAccountName),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("rename-agent-account"),
+    agentAccountId: UUID,
+    name: AgentAccountName,
+  }),
+  Schema.Struct({ type: Schema.Literal("remove-agent-account"), agentAccountId: UUID }),
 ]);
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
@@ -395,6 +406,8 @@ export const SendMessageCommand = Schema.Struct({
   type: Schema.Literal("send-message"),
   ...ThreadTarget,
   prompt: ThreadPrompt,
+  // SAFETY: the account this prompt runs on; omitted, it runs on the one the Mission used last.
+  agentAccountId: Schema.optional(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   effortAuto: Schema.optional(Schema.Boolean),
@@ -1063,6 +1076,9 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-agent-account-default": "admin",
   "set-agent-account-title-model": "admin",
   "set-agent-account-auto-effort-ceiling": "admin",
+  "create-agent-account": "admin",
+  "rename-agent-account": "admin",
+  "remove-agent-account": "admin",
   "set-rephrase-settings": "admin",
   "set-thread-settings": "admin",
   "start-agent-account-login": "admin",

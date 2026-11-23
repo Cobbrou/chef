@@ -62,6 +62,10 @@ export class AgentAccountLogins {
   constructor(
     private readonly accounts: AgentAccountManager,
     private readonly publish: (login: AgentAccountLogin) => void,
+    private readonly signedIn: (
+      agentAccountId: string,
+      request: ProviderLoginRequest,
+    ) => void = () => undefined,
   ) {}
 
   start(id: string, provider: ProviderLoginRequest): Promise<AgentAccountLogin> {
@@ -354,6 +358,8 @@ export class AgentAccountLogins {
     });
 
     this.publish(session.state);
+
+    if (outcome.ok) this.signedIn(id, { providerId: provider.providerId, method: provider.method });
   }
 
   private async stop(session: LoginSession): Promise<void> {

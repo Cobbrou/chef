@@ -10,12 +10,13 @@ export function harnessName(harnessId: AgentHarnessId) {
   return harnessNames[harnessId];
 }
 
+// SAFETY: a re-check keeps the last known status, and the selected account stays selectable until its first check answers, so a background refresh never takes the current account away mid-choice.
 export function providerState(
   load: AgentAccountStatusLoad | undefined,
-  checked: boolean,
+  selected: boolean,
 ): { status?: string; disabled: boolean } {
-  if (!checked) return { disabled: false };
-  if (!load || load.loading) return { status: "Checking", disabled: true };
+  if (load?.loading && load.status) return providerState({ ...load, loading: false }, selected);
+  if (!load || load.loading) return { status: "Checking", disabled: !selected };
   if (load.error) return { status: "Status unavailable", disabled: true };
   const status = load.status;
 

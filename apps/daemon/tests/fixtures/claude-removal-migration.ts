@@ -384,14 +384,24 @@ function inspect(filename: string, claudeAccountIds: ReadonlyArray<string>) {
     foreignKeyViolations: db.pragma("foreign_key_check"),
   };
 
+  const pi = db.prepare("SELECT name FROM agent_accounts WHERE harness_id = 'pi'").pluck().get();
+
   assert.throws(
     () =>
       db
-        .prepare("INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'pi', 'Second Pi')")
-        .run(randomUUID()),
+        .prepare("INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'pi', ?)")
+        .run(randomUUID(), pi),
     { code: "SQLITE_CONSTRAINT_UNIQUE" },
-    "the database holds a single Pi account",
+    "two Pi accounts can't share a name",
   );
+
+  const second = randomUUID();
+
+  db.prepare("INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'pi', 'Second Pi')").run(
+    second,
+  );
+
+  db.prepare("DELETE FROM agent_accounts WHERE id = ?").run(second);
 
   db.close();
 

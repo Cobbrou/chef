@@ -25,6 +25,10 @@ export interface ModelPickerProvider {
   defaultModel?: { name: string; description?: string }
   /** Set false to omit the "Default" row, e.g. when another entry already offers the same default. */
   defaultOption?: boolean
+  /** Tells apart providers that share an icon, such as two accounts of one service: shown after the model in the trigger and as an initial on the rail. Keep it in `name` too, which names the provider for assistive technology. */
+  qualifier?: string
+  /** Short rail tag for the qualifier (one or two characters); defaults to its first character. Set it when two qualifiers share an initial. */
+  qualifierTag?: string
 }
 
 export interface ModelPickerModel {
@@ -159,6 +163,11 @@ function ModelPicker({
         data-slot="model-picker-trigger"
       >
         {modelLabel}
+        {provider?.qualifier ? (
+          <span data-slot="model-picker-trigger-qualifier" className="font-normal">
+            {` · ${provider.qualifier}`}
+          </span>
+        ) : null}
       </ComposerControl>
       <PopoverContent
         aria-label="Choose model"
@@ -553,6 +562,15 @@ function ModelPickerPanel({
                       ))
                     )}
                   </span>
+                  {providerEntry?.qualifier ? (
+                    <span
+                      aria-hidden="true"
+                      data-slot="model-picker-rail-qualifier"
+                      className="absolute right-0.5 bottom-0.5 grid size-3.5 place-items-center rounded-full bg-background text-[0.5625rem] leading-none font-semibold text-foreground uppercase ring-1 ring-border"
+                    >
+                      {providerEntry.qualifierTag ?? Array.from(providerEntry.qualifier.trim())[0]}
+                    </span>
+                  ) : null}
                   {loadingProviderIds.includes(entry.id) ? (
                     <span
                       aria-hidden="true"

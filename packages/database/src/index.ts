@@ -237,6 +237,16 @@ export class BotNameTakenError extends Error {
   }
 }
 
+export class AgentAccountNameTakenError extends Error {
+  readonly field = "name";
+
+  constructor() {
+    super("Another account already uses this name. Pick a different name.");
+  }
+}
+
+export type AgentAccountRemoval = "removed" | "missing" | "last";
+
 export class ThreadRewindError extends Error {}
 
 export class AttachmentUnavailableError extends Error {
@@ -270,6 +280,13 @@ export interface Database {
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
   setThreadSettings(settings: ThreadSettings): Promise<void>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
+  // SAFETY: without a name, the account is named `Account <n>` and stays open to taking the name of the first login that identifies it.
+  createAgentAccount(name: string | null): Promise<AgentAccount>;
+  renameAgentAccount(agentAccountId: string, name: string): Promise<boolean>;
+  // SAFETY: renames only an account still carrying an automatic name, never one the user named; a login already naming another account gets a numbered suffix.
+  nameAgentAccountFromLogin(agentAccountId: string, login: string): Promise<AgentAccount | null>;
+  // SAFETY: an account is never removed while it is the last one of its harness; its Missions move to the oldest remaining one.
+  removeAgentAccount(agentAccountId: string): Promise<AgentAccountRemoval>;
   setAgentAccountModels(
     agentAccountId: string,
     models: AgentAccountSettings["models"],
@@ -1522,6 +1539,34 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`ALTER TABLE missions ADD COLUMN approval_yolo INTEGER NOT NULL DEFAULT 0
                 CHECK (approval_yolo IN (0, 1))`;
 
+            // SAFETY: a user may sign in to several accounts of one harness (two Anthropic subscriptions, say), so the one-account-per-harness index becomes a plain one. It keeps its name, so the unguarded CREATE UNIQUE INDEX IF NOT EXISTS above, which names a column version 13 dropped, stays a no-op; names stay unique per harness through the table's own constraint. Idempotent and outside user_version, so it never competes for a version number with another branch.
+            // SAFETY: marks names Chef chose, so the first login that identifies an account may rename it; the one account Chef ever seeded is named Pi, and every name a user typed stays theirs. Idempotent and outside user_version, so it never competes for a version number with another branch.
+            const autoNamedColumns = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(agent_accounts)`).map((column) => column.name);
+
+            if (!autoNamedColumns.includes("auto_named")) {
+              yield* sql`ALTER TABLE agent_accounts ADD COLUMN auto_named INTEGER NOT NULL DEFAULT 0
+                CHECK (auto_named IN (0, 1))`;
+
+              yield* sql`UPDATE agent_accounts SET auto_named = 1
+                WHERE harness_id = 'pi' AND name = 'Pi'`;
+            }
+
+            const accountIndexes = yield* sql<{
+              name: string;
+              unique: number;
+            }>`PRAGMA index_list(agent_accounts)`;
+
+            if (
+              accountIndexes.some(
+                (index) => index.name === "agent_accounts_default" && index.unique === 1,
+              )
+            ) {
+              yield* sql`DROP INDEX agent_accounts_default`;
+              yield* sql`CREATE INDEX agent_accounts_default ON agent_accounts(harness_id)`;
+            }
+
             // SAFETY: a run's checkpoint is where its engine session stood when it ended, so rewinding the thread can resume the session there. Version 13 dropped the column with the engines that wrote it; Pi writes it again. Idempotent and after every versioned step, so no earlier step drops it again and it never competes for a version number with another branch.
             const runColumnsNow = (yield* sql<{
               name: string;
@@ -1736,6 +1781,17 @@ export async function openDatabase(filename: string): Promise<Database> {
     });
   });
 
+  const claimingAccountName = <A, R>(effect: Effect.Effect<A, SqlError.SqlError, R>) =>
+    effect.pipe(
+      Effect.catchReason("SqlError", "UniqueViolation", (reason) =>
+        Effect.fail(
+          reason.constraint.includes("agent_accounts.name")
+            ? new AgentAccountNameTakenError()
+            : new SqlError.SqlError({ reason }),
+        ),
+      ),
+    );
+
   const claimingBotName = <A, R>(effect: Effect.Effect<A, SqlError.SqlError, R>) =>
     effect.pipe(
       Effect.catchReason("SqlError", "UniqueViolation", (reason) =>
@@ -1819,7 +1875,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             id: string;
             harnessId: string;
             name: string;
-          }>`SELECT id, harness_id AS harnessId, name FROM agent_accounts ORDER BY name, id`;
+          }>`SELECT id, harness_id AS harnessId, name FROM agent_accounts ORDER BY rowid`;
 
           const missions = yield* sql<{
             id: string;
@@ -1956,6 +2012,117 @@ export async function openDatabase(filename: string): Promise<Database> {
     agentAccountSettings: (agentAccountId) =>
       runtime.runPromise(
         readAgentAccountSettings([agentAccountId]).pipe(Effect.map(([settings]) => settings!)),
+      ),
+    createAgentAccount: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const taken = new Set(
+                (yield* sql<{ name: string }>`SELECT name FROM agent_accounts
+                  WHERE harness_id = 'pi'`).map((row) => row.name),
+              );
+
+              let next = taken.size + 1;
+
+              while (taken.has(`Account ${next}`)) next += 1;
+
+              const account = Schema.decodeUnknownSync(AgentAccount)({
+                id: randomUUID(),
+                harnessId: "pi",
+                name: input === null ? `Account ${next}` : input.trim(),
+              });
+
+              yield* claimingAccountName(
+                sql`INSERT INTO agent_accounts (id, harness_id, name, auto_named)
+                  VALUES (${account.id}, ${account.harnessId}, ${account.name},
+                    ${input === null ? 1 : 0})`,
+              );
+
+              return account;
+            }),
+          );
+        }),
+      ),
+    nameAgentAccountFromLogin: (agentAccountId, login) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [account] = yield* sql<{
+                id: string;
+                harnessId: string;
+              }>`SELECT id, harness_id AS harnessId FROM agent_accounts
+                WHERE id = ${agentAccountId} AND auto_named = 1`;
+
+              const base = login.trim().slice(0, 59).trim();
+
+              if (!account || !base) return null;
+
+              const taken = new Set(
+                (yield* sql<{ name: string }>`SELECT name FROM agent_accounts
+                  WHERE harness_id = ${account.harnessId} AND id <> ${agentAccountId}`).map(
+                  (row) => row.name,
+                ),
+              );
+
+              let name = base;
+
+              for (let suffix = 2; taken.has(name); suffix += 1) name = `${base} (${suffix})`;
+
+              yield* sql`UPDATE agent_accounts SET name = ${name}, auto_named = 0
+                WHERE id = ${agentAccountId}`;
+
+              return Schema.decodeUnknownSync(AgentAccount)({ ...account, name });
+            }),
+          );
+        }),
+      ),
+    renameAgentAccount: (agentAccountId, input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const name = Schema.decodeUnknownSync(AgentAccount.fields.name)(input.trim());
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* claimingAccountName(
+            sql`UPDATE agent_accounts SET name = ${name}, auto_named = 0
+              WHERE id = ${agentAccountId} RETURNING id`,
+          );
+
+          return rows.length !== 0;
+        }),
+      ),
+    removeAgentAccount: (agentAccountId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [account] = yield* sql<{
+                harnessId: string;
+              }>`SELECT harness_id AS harnessId FROM agent_accounts WHERE id = ${agentAccountId}`;
+
+              if (!account) return "missing" as const;
+
+              const [replacement] = yield* sql<{ id: string }>`SELECT id FROM agent_accounts
+                WHERE harness_id = ${account.harnessId} AND id <> ${agentAccountId}
+                ORDER BY rowid LIMIT 1`;
+
+              if (!replacement) return "last" as const;
+
+              yield* sql`UPDATE missions SET agent_account_id = ${replacement.id}
+                WHERE agent_account_id = ${agentAccountId}`;
+
+              yield* sql`DELETE FROM agent_accounts WHERE id = ${agentAccountId}`;
+
+              return "removed" as const;
+            }),
+          );
+        }),
       ),
     setRephraseSettings: (input) =>
       runtime.runPromise(
@@ -2652,23 +2819,23 @@ export async function openDatabase(filename: string): Promise<Database> {
                   const [existing] = yield* sql<{
                     projectId: string;
                     harnessId: string | null;
-                    agentAccountId: string | null;
-                  }>`SELECT project_id AS projectId, harness_id AS harnessId, agent_account_id AS agentAccountId
+                  }>`SELECT project_id AS projectId, harness_id AS harnessId
                 FROM missions WHERE id = ${mission.id}`;
 
+                  // SAFETY: each prompt may pick another account of the Mission's harness (checked above), so the Mission keeps the account its latest prompt ran on.
                   if (
                     !existing ||
                     existing.projectId !== mission.projectId ||
-                    existing.harnessId !== mission.harnessId ||
-                    existing.agentAccountId !== mission.agentAccountId
+                    existing.harnessId !== mission.harnessId
                   )
                     return yield* Effect.fail(
-                      new Error("Mission no longer belongs to this Project, harness or account"),
+                      new Error("Mission no longer belongs to this Project or harness"),
                     );
 
                   const now = new Date().toISOString();
 
-                  yield* sql`UPDATE missions SET model = ${mission.model}, effort = ${mission.effort},
+                  yield* sql`UPDATE missions SET agent_account_id = ${mission.agentAccountId},
+                    model = ${mission.model}, effort = ${mission.effort},
                     effort_auto = ${mission.effortAuto ? 1 : 0},
                     approval_mode = ${yolo ? "auto" : mission.approvalMode},
                     approval_yolo = ${yolo ? 1 : 0},

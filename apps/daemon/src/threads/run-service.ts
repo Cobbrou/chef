@@ -122,6 +122,14 @@ export class RunService {
     return this.reserving.has(threadId) || this.runs.has(threadId);
   }
 
+  runningAccount(threadId: string): string | null | undefined {
+    return this.runs.get(threadId)?.mission.agentAccountId;
+  }
+
+  usesAccount(agentAccountId: string): boolean {
+    return [...this.runs.values()].some((run) => run.mission.agentAccountId === agentAccountId);
+  }
+
   async claim<T>(threadId: string, work: () => Promise<T>): Promise<T> {
     if (this.busy(threadId)) throw new ThreadError(activeRunMessage);
 

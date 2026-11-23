@@ -1,5 +1,6 @@
 import { Effect, Match } from "effect";
 
+import { AgentAccountError } from "../../agents/accounts";
 import { attempt } from "../../shared/errors";
 import { changed, commandsOf, sent, type CommandOf, type Handler } from "../exchange";
 
@@ -15,12 +16,15 @@ const types = [
   "set-agent-account-default",
   "set-agent-account-title-model",
   "set-agent-account-auto-effort-ceiling",
+  "create-agent-account",
+  "rename-agent-account",
+  "remove-agent-account",
 ] as const;
 
 export const isAgentAccountCommand = commandsOf(types);
 
 export const agentAccountCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { accounts, logins, shutdown },
+  { accounts, logins, threads, shutdown },
   { id, send },
   command,
 ) =>
@@ -80,7 +84,21 @@ export const agentAccountCommand: Handler<CommandOf<(typeof types)[number]>> = (
       return sent;
     }
 
-    if (command.type === "set-agent-account-models") {
+    if (command.type === "create-agent-account") {
+      yield* attempt(() => accounts.create(command.name));
+    } else if (command.type === "rename-agent-account") {
+      yield* attempt(() => accounts.rename(command.agentAccountId, command.name));
+    } else if (command.type === "remove-agent-account") {
+      yield* attempt(async () => {
+        if (threads.usesAccount(command.agentAccountId))
+          throw new AgentAccountError(
+            "An agent is responding with this account. Stop it or wait for it to finish, then remove the account.",
+          );
+
+        await logins.cancel(command.agentAccountId);
+        await accounts.remove(command.agentAccountId);
+      });
+    } else if (command.type === "set-agent-account-models") {
       yield* attempt(() => accounts.setModels(command.agentAccountId, command.models));
     } else if (command.type === "set-agent-account-default") {
       yield* attempt(() =>

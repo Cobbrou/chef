@@ -86,7 +86,7 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
     await expect(providers.getByRole("listitem")).toHaveCount(1);
     await expect(lab).toContainText("Not set up");
     await expect(
-      lab.getByRole("button", { name: "Sign out of Local Lab", exact: true }),
+      lab.getByRole("button", { name: "Disconnect Pi from Local Lab", exact: true }),
     ).toHaveCount(0);
 
     const addKey = lab.getByRole("button", {
@@ -115,14 +115,14 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
     await desktop.screenshot(test.info().outputPath("api-key-prompt.png"));
     await lab.getByRole("button", { name: "Continue", exact: true }).click();
 
-    await expect(lab).toContainText("Configured · API key saved in Chef", {
+    await expect(lab).toContainText("1 account signed in", {
       timeout: 20_000,
     });
 
     await expect(key).toHaveCount(0);
     await expect(lab.getByRole("alert")).toHaveCount(0);
     await expect(
-      lab.getByRole("button", { name: "Sign out of Local Lab", exact: true }),
+      lab.getByRole("button", { name: "Disconnect Pi from Local Lab", exact: true }),
     ).toBeVisible();
 
     await expect(card).toContainText("Pi can use Local Lab", {
@@ -199,13 +199,13 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
 
     await card.getByLabel("Search providers", { exact: true }).fill("Local Lab");
 
-    await expect(lab).toContainText("Configured · API key saved in Chef");
+    await expect(lab).toContainText("1 account signed in");
 
-    await lab.getByRole("button", { name: "Sign out of Local Lab", exact: true }).click();
+    await lab.getByRole("button", { name: "Disconnect Pi from Local Lab", exact: true }).click();
 
     await expect(lab).toContainText("Not set up", { timeout: 20_000 });
     await expect(
-      lab.getByRole("button", { name: "Sign out of Local Lab", exact: true }),
+      lab.getByRole("button", { name: "Disconnect Pi from Local Lab", exact: true }),
     ).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("provider-signed-out.png"));

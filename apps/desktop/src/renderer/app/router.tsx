@@ -1,4 +1,4 @@
-import { ForgeProvider, MissionId, ProjectId } from "@chef/domain";
+import { ForgeProvider, MissionId, ProjectId, UUID } from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -78,6 +78,20 @@ const settingsIndexRoute = createRoute({
 const settingsPage = <const Path extends string>(path: Path) =>
   createRoute({ getParentRoute: () => settingsRoute, path });
 
+const modelsPage = <const Path extends string>(path: Path) =>
+  createRoute({
+    getParentRoute: () => settingsRoute,
+    path,
+    validateSearch: (search: { account?: unknown }): { account?: string } => {
+      const account = Schema.decodeUnknownOption(UUID)(search.account);
+
+      return Option.match(account, {
+        onNone: () => ({}),
+        onSome: (value) => ({ account: value }),
+      });
+    },
+  });
+
 const legacyAccountsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "accounts",
@@ -108,9 +122,9 @@ const keybindsRoute = settingsPage("keybinds");
 const notificationsRoute = settingsPage("notifications");
 const devicesRoute = settingsPage("devices");
 const behaviorRoute = settingsPage("behavior");
-const modelsRoute = settingsPage("models");
-const availableModelsRoute = settingsPage("models/available");
-const modelConnectionsRoute = settingsPage("models/connections");
+const modelsRoute = modelsPage("models");
+const availableModelsRoute = modelsPage("models/available");
+const modelConnectionsRoute = modelsPage("models/connections");
 const rephraseRoute = settingsPage("rephrase");
 const skillsRoute = settingsPage("skills");
 const mcpRoute = settingsPage("mcp");

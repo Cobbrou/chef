@@ -1,5 +1,7 @@
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
+import { IconUser } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUser";
 import type {
+  AgentAccount,
   AgentAccountLogin,
   AgentAccountLoginPrompt,
   AgentAccountProvider,
@@ -16,42 +18,66 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { Toggle } from "@chef/ui/components/toggle";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore, type AgentAccountLoginLoad } from "../../../shared/model";
 import { ProviderLogo } from "../../../shared/ui/provider-logo";
 import { SettingsSection, settingsCard } from "./SettingsLayout";
 
-export function PiModelProviders({
-  agentAccountId,
-  description,
-}: {
-  agentAccountId: string;
-  description?: string;
-}) {
-  const load = useEnvironmentStore((state) => state.accountProviders[agentAccountId]);
-  const loginLoad = useEnvironmentStore((state) => state.accountLogins[agentAccountId]);
+type ProviderAccount = {
+  account: AgentAccount;
+  provider: AgentAccountProvider | undefined;
+  loginLoad: AgentAccountLoginLoad | undefined;
+};
+
+// SAFETY: one provider row spans every account: each stored sign-in is one account, so a second sign-in to the same provider lands in an account of its own, created on demand and named after its login.
+export function PiModelProviders({ description }: { description?: string }) {
+  const { view } = useDesktopState();
+  const accounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
+  const accountProviders = useEnvironmentStore((state) => state.accountProviders);
+  const accountLogins = useEnvironmentStore((state) => state.accountLogins);
   const loadAccountProviders = useEnvironmentStore((state) => state.loadAccountProviders);
   const refreshAccountProviders = useEnvironmentStore((state) => state.refreshAccountProviders);
   const [search, setSearch] = useState("");
   const [connectedOnly, setConnectedOnly] = useState(false);
+  const ids = accounts.map((account) => account.id).join(" ");
 
   useEffect(() => {
-    loadAccountProviders(agentAccountId);
-  }, [agentAccountId, loadAccountProviders]);
+    for (const id of ids.split(" ").filter(Boolean)) loadAccountProviders(id);
+  }, [ids, loadAccountProviders]);
 
-  const providers = load?.providers?.providers ?? [];
-  const login = loginLoad?.login;
-  const waitingFor = login?.status === "waiting" ? login.provider?.providerId : undefined;
+  const primary = accounts[0];
+  const load = primary ? accountProviders[primary.id] : undefined;
+  const catalog = load?.providers?.providers ?? [];
+  const perProvider = (providerId: string): ProviderAccount[] =>
+    accounts.map((account) => ({
+      account,
+      provider: accountProviders[account.id]?.providers?.providers.find(
+        (item) => item.id === providerId,
+      ),
+      loginLoad: accountLogins[account.id],
+    }));
+
+  const waiting = (providerId: string) =>
+    accounts.some((account) => {
+      const login = accountLogins[account.id]?.login;
+
+      return login?.status === "waiting" && login.provider?.providerId === providerId;
+    });
+
+  const connected = (providerId: string) =>
+    perProvider(providerId).some((entry) => entry.provider?.configured);
+
   const query = search.trim().toLowerCase();
-  const shown = providers.filter(
+  const shown = catalog.filter(
     (provider) =>
-      provider.id === waitingFor ||
-      ((!connectedOnly || provider.configured) &&
+      waiting(provider.id) ||
+      ((!connectedOnly || connected(provider.id)) &&
         (!query ||
           provider.name.toLowerCase().includes(query) ||
           provider.id.toLowerCase().includes(query))),
   );
 
-  const configured = providers.filter((provider) => provider.configured).length;
+  const configured = catalog.filter((provider) => connected(provider.id)).length;
   const filters = [
     { connected: false, label: "All" },
     { connected: true, label: `Connected (${configured})` },
@@ -62,9 +88,9 @@ export function PiModelProviders({
       title="Model providers"
       description={description}
       action={
-        providers.length > 0 ? (
+        catalog.length > 0 ? (
           <span className="shrink-0 text-xs text-muted-foreground">
-            {configured} of {providers.length} configured
+            {configured} of {catalog.length} configured
           </span>
         ) : undefined
       }
@@ -104,7 +130,8 @@ export function PiModelProviders({
               <ThinkingShimmer>Loading providers…</ThinkingShimmer>
             </div>
           ) : (
-            load?.error && (
+            load?.error &&
+            primary && (
               <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm">
                 <span className="min-w-0 flex-1">Unable to load providers. {load.error}</span>
                 <Button
@@ -112,14 +139,14 @@ export function PiModelProviders({
                   variant="outline"
                   size="sm"
                   disabled={load.loading}
-                  onClick={() => refreshAccountProviders(agentAccountId)}
+                  onClick={() => refreshAccountProviders(primary.id)}
                 >
                   {load.loading && <Spinner />}Try again
                 </Button>
               </div>
             )
           )}
-          {providers.length > 0 && shown.length === 0 && (
+          {catalog.length > 0 && shown.length === 0 && (
             <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm text-muted-foreground">
               {query ? (
                 <>
@@ -145,7 +172,7 @@ export function PiModelProviders({
               )}
             </div>
           )}
-          {load?.providers && providers.length === 0 && !load.error && (
+          {load?.providers && catalog.length === 0 && !load.error && (
             <div className="px-3 py-2.5 text-sm text-muted-foreground">
               Pi has no model providers available.
             </div>
@@ -156,15 +183,9 @@ export function PiModelProviders({
                 {shown.map((provider) => (
                   <ProviderRow
                     key={provider.id}
-                    agentAccountId={agentAccountId}
                     provider={provider}
-                    loginLoad={loginLoad}
-                    signingOut={load?.signingOut ?? null}
-                    signOutError={
-                      load?.signOutError?.providerId === provider.id
-                        ? load.signOutError.message
-                        : undefined
-                    }
+                    entries={perProvider(provider.id)}
+                    last={accounts.length === 1}
                   />
                 ))}
               </ul>
@@ -177,64 +198,118 @@ export function PiModelProviders({
 }
 
 function ProviderRow({
-  agentAccountId,
   provider,
-  loginLoad,
-  signingOut,
-  signOutError,
+  entries,
+  last,
 }: {
-  agentAccountId: string;
   provider: AgentAccountProvider;
-  loginLoad: AgentAccountLoginLoad | undefined;
-  signingOut: string | null;
-  signOutError: string | undefined;
+  entries: ReadonlyArray<ProviderAccount>;
+  last: boolean;
 }) {
   const startProviderLogin = useEnvironmentStore((state) => state.startProviderLogin);
-  const signOutProvider = useEnvironmentStore((state) => state.signOutProvider);
-  const apiKeyButton = useRef<HTMLButtonElement>(null);
-  const signInButton = useRef<HTMLButtonElement>(null);
-  const wasWaiting = useRef(false);
-  const login = loginLoad?.login;
-  const pending = loginLoad?.pending ?? null;
-  const attempt = loginLoad?.provider;
-  const attemptMethod = attempt?.providerId === provider.id ? attempt.method : undefined;
-  const flow = login?.provider?.providerId === provider.id ? login.provider : null;
-  const waiting = login?.status === "waiting" && flow !== null;
-  const loginError = waiting
-    ? null
-    : attemptMethod && loginLoad?.error
-      ? { message: loginLoad.error, method: attemptMethod }
-      : login?.status === "failed" && flow
-        ? {
-            message: login.message ?? `Unable to sign in to ${provider.name}.`,
-            method: flow.method,
-          }
-        : null;
+  const loadAccountProviders = useEnvironmentStore((state) => state.loadAccountProviders);
+  const refreshAccountProviders = useEnvironmentStore((state) => state.refreshAccountProviders);
+  const refreshAccounts = useEnvironmentStore((state) => state.refreshAccounts);
+  const [creating, setCreating] = useState<ModelProviderLoginMethod | null>(null);
+  const [disconnecting, setDisconnecting] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const freshLogin = entries.find((entry) => entry.account.id === fresh)?.loginLoad;
 
+  // SAFETY: an account Chef created for a sign-in that then failed or was cancelled holds nothing, so it goes away again.
   useEffect(() => {
-    if (waiting) {
-      wasWaiting.current = true;
+    const login = freshLogin?.login;
+
+    if (!fresh || !login || freshLogin.pending || login.status === "waiting") return;
+    setFresh(null);
+
+    if (login.status !== "completed")
+      void desktop
+        .request({ type: "remove-agent-account", agentAccountId: fresh })
+        .catch((cause: unknown) => setError(userMessage(cause)));
+  }, [fresh, freshLogin]);
+
+  const signedIn = entries.filter((entry) => entry.provider?.signedIn);
+  const active = entries.find(
+    (entry) =>
+      entry.loginLoad?.pending ||
+      (entry.loginLoad?.login?.status === "waiting" &&
+        entry.loginLoad.login.provider?.providerId === provider.id),
+  );
+
+  const flowEntry = entries.find(
+    (entry) =>
+      entry.loginLoad?.login?.provider?.providerId === provider.id &&
+      entry.loginLoad.login.status === "waiting",
+  );
+
+  const failed = entries.find(
+    (entry) =>
+      entry.loginLoad?.provider?.providerId === provider.id &&
+      (entry.loginLoad.error ||
+        (entry.loginLoad.login?.status === "failed" &&
+          entry.loginLoad.login.provider?.providerId === provider.id)),
+  );
+
+  const environment = provider.configured && !provider.signedIn ? provider.source : null;
+  const status =
+    signedIn.length > 0
+      ? `${signedIn.length} ${signedIn.length === 1 ? "account" : "accounts"} signed in`
+      : environment
+        ? `Configured · ${environment}`
+        : "Not set up";
+
+  const busy = active !== undefined || creating !== null || disconnecting !== null;
+
+  // SAFETY: a sign-in goes to the first account not yet signed in to this provider; when every account is, a new automatically named account takes it.
+  const start = async (method: ModelProviderLoginMethod) => {
+    const free = entries.find((entry) => entry.provider && !entry.provider.signedIn);
+
+    setError(null);
+
+    if (free) {
+      startProviderLogin(free.account.id, provider.id, method);
 
       return;
     }
 
-    if (!wasWaiting.current) return;
-    wasWaiting.current = false;
+    setCreating(method);
 
-    if (document.activeElement && document.activeElement !== document.body) return;
-    (attemptMethod === "api_key" ? apiKeyButton : signInButton).current?.focus();
-  }, [waiting, attemptMethod]);
+    try {
+      const before = new Set(entries.map((entry) => entry.account.id));
+      const snapshot = await desktop.request({ type: "create-agent-account" });
+      const created = snapshot.agentAccounts.find((account) => !before.has(account.id));
 
-  const start = (method: ModelProviderLoginMethod) =>
-    startProviderLogin(agentAccountId, provider.id, method);
+      if (!created) throw new Error("Chef couldn't create an account for this sign-in.");
+      loadAccountProviders(created.id);
+      setFresh(created.id);
+      startProviderLogin(created.id, provider.id, method);
+    } catch (cause) {
+      setError(userMessage(cause));
+    } finally {
+      setCreating(null);
+    }
+  };
 
-  const status = provider.configured
-    ? provider.source
-      ? `Configured · ${provider.source}`
-      : "Configured"
-    : "Not set up";
+  // SAFETY: an account exists only to hold sign-ins, so disconnecting its last one removes it too, unless it is the only account left.
+  const disconnect = async (entry: ProviderAccount) => {
+    setError(null);
+    setDisconnecting(entry.account.id);
 
-  const locked = pending !== null || waiting || signingOut === provider.id;
+    try {
+      const remaining = await desktop.signOutAgentAccountProvider(entry.account.id, provider.id);
+
+      if (!last && !remaining.providers.some((item) => item.signedIn))
+        await desktop.request({ type: "remove-agent-account", agentAccountId: entry.account.id });
+      else refreshAccountProviders(entry.account.id);
+
+      refreshAccounts();
+    } catch (cause) {
+      setError(userMessage(cause));
+    } finally {
+      setDisconnecting(null);
+    }
+  };
 
   return (
     <li aria-label={provider.name} className="space-y-3 px-4 py-3">
@@ -247,85 +322,220 @@ function ProviderRow({
         <div className="flex shrink-0 flex-wrap gap-2">
           {provider.apiKey && (
             <Button
-              ref={apiKeyButton}
               type="button"
               variant="outline"
               size="sm"
               aria-label={`Add API key for ${provider.name}`}
-              disabled={locked}
-              onClick={() => start("api_key")}
+              disabled={busy}
+              onClick={() => void start("api_key")}
             >
-              {pending === "start" && attemptMethod === "api_key" && <Spinner />}
+              {creating === "api_key" && <Spinner />}
               Add API key
             </Button>
           )}
           {provider.oauth && (
             <Button
-              ref={signInButton}
               type="button"
               variant="outline"
               size="sm"
               aria-label={`Sign in to ${provider.name}`}
-              disabled={locked}
-              onClick={() => start("oauth")}
+              disabled={busy}
+              onClick={() => void start("oauth")}
             >
-              {pending === "start" && attemptMethod === "oauth" && <Spinner />}
-              {provider.oauthLabel ?? "Sign in"}
-            </Button>
-          )}
-          {provider.signedIn && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={`Sign out of ${provider.name}`}
-              disabled={signingOut !== null || waiting}
-              onClick={() => signOutProvider(agentAccountId, provider.id)}
-            >
-              {signingOut === provider.id && <Spinner />}Sign out
+              {creating === "oauth" && <Spinner />}
+              {signedIn.length > 0 ? "Sign in another account" : (provider.oauthLabel ?? "Sign in")}
             </Button>
           )}
         </div>
       </div>
-      {waiting && login && flow && (
+      {signedIn.length > 0 && (
+        <ul aria-label={`${provider.name} accounts`} className="space-y-1 ps-11">
+          {signedIn.map((entry) => (
+            <li
+              key={entry.account.id}
+              aria-label={entry.account.name}
+              className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-3 py-1.5"
+            >
+              <IconUser aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              <AccountName
+                account={entry.account}
+                source={entry.provider?.source ?? null}
+                disabled={busy}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`Disconnect ${entry.account.name} from ${provider.name}`}
+                disabled={busy}
+                onClick={() => void disconnect(entry)}
+              >
+                {disconnecting === entry.account.id && <Spinner />}
+                Disconnect
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {flowEntry?.loginLoad?.login?.provider && (
         <LoginPanel
-          agentAccountId={agentAccountId}
-          login={login}
-          flow={flow}
-          pending={pending}
-          error={loginLoad?.error}
-          onRetry={() => start(flow.method)}
+          agentAccountId={flowEntry.account.id}
+          login={flowEntry.loginLoad.login}
+          flow={flowEntry.loginLoad.login.provider}
+          pending={flowEntry.loginLoad.pending}
+          error={flowEntry.loginLoad.error}
+          onRetry={() =>
+            startProviderLogin(
+              flowEntry.account.id,
+              provider.id,
+              flowEntry.loginLoad?.login?.provider?.method ?? "oauth",
+            )
+          }
         />
       )}
-      {loginError && (
+      {!flowEntry && failed && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="min-w-0 flex-1">{loginError.message}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending !== null}
-            onClick={() => start(loginError.method)}
-          >
-            Try again
-          </Button>
+          <span className="min-w-0 flex-1">
+            {failed.loginLoad?.error ??
+              failed.loginLoad?.login?.message ??
+              `Unable to sign in to ${provider.name}.`}
+          </span>
         </div>
       )}
-      {signOutError && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="min-w-0 flex-1">{signOutError}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={signingOut !== null}
-            onClick={() => signOutProvider(agentAccountId, provider.id)}
-          >
-            Try again
-          </Button>
+      {error && (
+        <div role="alert" className="text-sm">
+          {error}
         </div>
       )}
     </li>
+  );
+}
+
+function AccountName({
+  account,
+  source,
+  disabled,
+}: {
+  account: AgentAccount;
+  source: string | null;
+  disabled: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(account.name);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+
+  useEffect(() => {
+    if (editing || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    renameButton.current?.focus();
+  }, [editing]);
+
+  const stop = () => {
+    setEditing(false);
+    setError(null);
+    restoreFocus.current = true;
+  };
+
+  const save = async () => {
+    const value = name.trim();
+
+    if (!value || value.length > 64) {
+      setError("Enter a name between 1 and 64 characters.");
+
+      return;
+    }
+
+    if (value === account.name) {
+      stop();
+
+      return;
+    }
+
+    setPending(true);
+    setError(null);
+
+    try {
+      await desktop.request({
+        type: "rename-agent-account",
+        agentAccountId: account.id,
+        name: value,
+      });
+
+      stop();
+    } catch (cause) {
+      setError(userMessage(cause));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  if (editing)
+    return (
+      <form
+        className="min-w-0 flex-1"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            autoFocus
+            aria-label={`Name for ${account.name}`}
+            aria-invalid={error !== null}
+            autoComplete="off"
+            maxLength={64}
+            className="w-60"
+            value={name}
+            disabled={pending}
+            onChange={(event) => setName(event.target.value)}
+            onFocus={(event) => event.target.select()}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !pending) {
+                event.preventDefault();
+                stop();
+              }
+            }}
+          />
+          <Button type="submit" size="sm" disabled={pending}>
+            {pending && <Spinner />}Save
+          </Button>
+          <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={stop}>
+            Cancel
+          </Button>
+        </div>
+        {error && (
+          <p role="alert" className="mt-1 text-xs text-destructive">
+            {error}
+          </p>
+        )}
+      </form>
+    );
+
+  return (
+    <>
+      <span className="min-w-0 flex-1 text-sm wrap-anywhere">
+        {account.name}
+        <span className="text-xs text-muted-foreground">{source ? ` · ${source}` : ""}</span>
+      </span>
+      <Button
+        ref={renameButton}
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={`Rename ${account.name}`}
+        disabled={disabled}
+        onClick={() => {
+          setName(account.name);
+          setEditing(true);
+        }}
+      >
+        Rename
+      </Button>
+    </>
   );
 }
 
