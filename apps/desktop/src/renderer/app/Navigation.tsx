@@ -1,17 +1,21 @@
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
+import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
+import { IconFolderAddLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderAddLeft";
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
+import { IconSortArrowUpDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSortArrowUpDown";
 import {
   missionActivityStatuses,
   type Project,
   type Mission,
   type MissionActivity,
+  type PullRequest,
 } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -28,7 +32,11 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import {
@@ -54,7 +62,13 @@ import { RepositoryIcon } from "../entities/repository";
 import { ProjectDrawer } from "../features/manage-project";
 import { SettingsNavigation } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
-import { usePullRequestStore } from "../shared/model";
+import {
+  activityPeriod,
+  activityPeriods,
+  useMinuteClock,
+  type ActivityPeriod,
+} from "../shared/lib/relative-time";
+import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 
 type ProjectMenuAction = {
@@ -78,6 +92,7 @@ function ProjectMenuItems({
   ));
 }
 
+// SAFETY: project null is the group of Missions outside any Project; it has no settings, only a way to start another such Mission.
 function ProjectEntry({
   project,
   missions,
@@ -85,7 +100,7 @@ function ProjectEntry({
   open,
   onOpenChange,
 }: {
-  project: Project;
+  project: Project | null;
   missions: ReadonlyArray<Mission>;
   activity: ReadonlyMap<string, MissionActivity["status"]>;
   open: boolean;
@@ -95,33 +110,36 @@ function ProjectEntry({
   const pathname = useLocation({ select: (location) => location.pathname });
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const name = project?.name ?? noProjectLabel;
 
   const newMission: ProjectMenuAction = {
-    label: "New mission",
+    label: project ? "New mission" : "New mission without a project",
     Icon: IconPlusMedium,
     link: (
       <Link
         to="/"
-        search={{ projectId: project.id }}
+        search={{ projectId: project?.id ?? null }}
         state={() => ({ newMissionDraft: crypto.randomUUID() })}
         onClick={() => setOpenMobile(false)}
       />
     ),
   };
 
-  const moreActions: ReadonlyArray<ProjectMenuAction> = [
-    {
-      label: "Project settings",
-      Icon: IconSettingsSliderHor,
-      link: (
-        <Link
-          to="/settings/projects/$projectId"
-          params={{ projectId: project.id }}
-          onClick={() => setOpenMobile(false)}
-        />
-      ),
-    },
-  ];
+  const moreActions: ReadonlyArray<ProjectMenuAction> = project
+    ? [
+        {
+          label: "Project settings",
+          Icon: IconSettingsSliderHor,
+          link: (
+            <Link
+              to="/settings/projects/$projectId"
+              params={{ projectId: project.id }}
+              onClick={() => setOpenMobile(false)}
+            />
+          ),
+        },
+      ]
+    : [];
 
   return (
     <Collapsible
@@ -141,15 +159,21 @@ function ProjectEntry({
         <ContextMenu onOpenChange={setContextMenuOpen}>
           <SidebarMenuButton
             size="sm"
-            tooltip={project.name}
+            tooltip={name}
             render={<ContextMenuTrigger render={<CollapsibleTrigger />} />}
           >
-            <ProjectIcon project={project}>
-              <RepositoryIcon
-                repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
-              />
-            </ProjectIcon>
-            <span className="min-w-0 truncate">{project.name}</span>
+            {project ? (
+              <ProjectIcon project={project}>
+                <RepositoryIcon
+                  repository={
+                    project.repositories.length === 1 ? project.repositories[0] : undefined
+                  }
+                />
+              </ProjectIcon>
+            ) : (
+              <IconCircleDashed aria-hidden="true" />
+            )}
+            <span className="min-w-0 truncate">{name}</span>
             <IconChevronRight
               aria-hidden="true"
               className="size-1.5! text-sidebar-foreground group-focus-within/project-row:me-12 group-hover/project-row:me-12 group-data-menu-open/project-row:me-12 group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
@@ -160,30 +184,32 @@ function ProjectEntry({
           </ContextMenuContent>
         </ContextMenu>
         <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/project-row:flex group-hover/project-row:flex group-data-menu-open/project-row:flex group-data-[collapsible=icon]:hidden!">
-          <DropdownMenu onOpenChange={setDropdownOpen}>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`More actions for ${project.name}`}
-                      />
-                    }
-                  />
-                }
-              >
-                <IconDotGrid1x3Horizontal aria-hidden="true" />
-              </TooltipTrigger>
-              <TooltipContent>More actions</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent className="w-44">
-              <ProjectMenuItems actions={moreActions} Item={DropdownMenuItem} />
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {moreActions.length > 0 && (
+            <DropdownMenu onOpenChange={setDropdownOpen}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`More actions for ${name}`}
+                        />
+                      }
+                    />
+                  }
+                >
+                  <IconDotGrid1x3Horizontal aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent>More actions</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent className="w-44">
+                <ProjectMenuItems actions={moreActions} Item={DropdownMenuItem} />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Tooltip>
             <TooltipTrigger
               render={
@@ -191,14 +217,14 @@ function ProjectEntry({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={`New mission in ${project.name}`}
+                  aria-label={project ? `New mission in ${project.name}` : newMission.label}
                   render={newMission.link}
                 />
               }
             >
               <IconPlusMedium aria-hidden="true" />
             </TooltipTrigger>
-            <TooltipContent>New mission</TooltipContent>
+            <TooltipContent>{newMission.label}</TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -244,6 +270,322 @@ function NewMission({ disabled }: { disabled: boolean }) {
       <IconEditSmall1 aria-hidden="true" />
       <span>New mission</span>
     </SidebarMenuButton>
+  );
+}
+
+const noProjectLabel = "No project";
+
+// SAFETY: Missions outside any Project share one sidebar group; its key can't collide with a Project id, which is a UUID.
+const noProjectGroup = "no-project";
+
+const missionSorts = ["project", "activity", "status"] as const;
+
+type MissionSort = (typeof missionSorts)[number];
+
+const missionSortKey = "chef.mission-sort";
+
+const missionSortLabels: Record<MissionSort, string> = {
+  project: "By project",
+  activity: "By activity",
+  status: "By status",
+};
+
+const pullRequestSections = ["Open", "Draft", "Merged", "Closed", "No change request"] as const;
+
+type PullRequestSection = (typeof pullRequestSections)[number];
+
+const pullRequestSectionOf: Record<PullRequest["state"], PullRequestSection> = {
+  open: "Open",
+  draft: "Draft",
+  merged: "Merged",
+  closed: "Closed",
+};
+
+// SAFETY: a Mission is filed under the state of its first found change request, the same one its sidebar icon shows; until its workspaces have loaded, it has none.
+function pullRequestSection(
+  mission: Mission,
+  load: MissionPullRequestsLoad | undefined,
+): PullRequestSection {
+  const found =
+    load?.workspaces === workspacesKey(mission)
+      ? load.pullRequests?.find((entry) => entry.result.status === "found")?.result
+      : undefined;
+
+  return found?.status === "found"
+    ? pullRequestSectionOf[found.pullRequest.state]
+    : "No change request";
+}
+
+function MissionSectionEntry({
+  label,
+  missions,
+  open,
+  onOpenChange,
+  children,
+}: {
+  label: string;
+  missions: number;
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  children: ReactNode;
+}) {
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={onOpenChange}
+      render={<SidebarMenuItem className="group-data-[collapsible=icon]:hidden" />}
+    >
+      <SidebarMenuButton size="sm" render={<CollapsibleTrigger />}>
+        <span className="min-w-0 truncate">{label}</span>
+        <span aria-hidden="true" className="text-sidebar-foreground/60 tabular-nums">
+          {missions}
+        </span>
+        <IconChevronRight
+          aria-hidden="true"
+          className="size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90"
+        />
+      </SidebarMenuButton>
+      <CollapsibleContent>
+        <SidebarMenuSub>{children}</SidebarMenuSub>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function readMissionSort(): MissionSort {
+  const stored = localStorage.getItem(missionSortKey);
+
+  return missionSorts.find((sort) => sort === stored) ?? "project";
+}
+
+function MissionsSection({
+  view,
+  activity,
+  openGroups,
+  onGroupOpenChange,
+}: {
+  view: DesktopView;
+  activity: ReadonlyMap<string, MissionActivity["status"]>;
+  openGroups: ReadonlySet<string>;
+  onGroupOpenChange(group: string, open: boolean): void;
+}) {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const [sort, setSort] = useState<MissionSort>(readMissionSort);
+  const projects =
+    view.status === "ready"
+      ? view.snapshot.projects.filter((project) => project.archivedAt === null)
+      : [];
+
+  const projectNames = new Map(projects.map((project) => [project.id, project.name]));
+  const missions =
+    view.status === "ready"
+      ? view.snapshot.missions.filter(
+          (mission) =>
+            mission.archivedAt === null &&
+            (mission.projectId === null || projectNames.has(mission.projectId)),
+        )
+      : [];
+
+  const withoutProject = missions.filter((mission) => mission.projectId === null);
+  const now = useMinuteClock();
+  const pullRequests = usePullRequestStore((store) => store.missions);
+  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(() => new Set());
+
+  const sectionOf = (mission: Mission): ActivityPeriod | PullRequestSection =>
+    sort === "status"
+      ? pullRequestSection(mission, pullRequests[mission.id])
+      : activityPeriod(mission.lastActivityAt, now);
+
+  const sectionOrder: ReadonlyArray<string> =
+    sort === "status" ? pullRequestSections : activityPeriods;
+
+  const bySection = Map.groupBy<string, Mission>(
+    missions.toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt)),
+    sectionOf,
+  );
+
+  const activeMission = missions.find((mission) => pathname === `/missions/${mission.id}`);
+  const activeSection = activeMission && `${sort}:${sectionOf(activeMission)}`;
+
+  useEffect(() => {
+    if (!activeSection) return;
+    setCollapsedSections((current) => {
+      if (!current.has(activeSection)) return current;
+      const next = new Set(current);
+
+      next.delete(activeSection);
+
+      return next;
+    });
+  }, [activeSection, pathname]);
+
+  // SAFETY: rows load their change requests when they render, but a collapsed section renders none, so sorting by status asks for every Mission up front; load ignores fresh or in-flight requests.
+  const statusLoads =
+    sort === "status"
+      ? missions.map((mission) => `${mission.id}=${workspacesKey(mission)}`).join(";")
+      : "";
+
+  useEffect(() => {
+    for (const entry of statusLoads ? statusLoads.split(";") : []) {
+      const [missionId = "", workspaces = ""] = entry.split("=");
+
+      if (workspaces) usePullRequestStore.getState().load(missionId, workspaces);
+    }
+  }, [statusLoads]);
+
+  function setSectionOpen(key: string, open: boolean) {
+    setCollapsedSections((current) => {
+      const next = new Set(current);
+
+      if (open) next.delete(key);
+      else next.add(key);
+
+      return next;
+    });
+  }
+
+  function changeSort(next: MissionSort) {
+    localStorage.setItem(missionSortKey, next);
+    setSort(next);
+  }
+
+  return (
+    <SidebarGroup>
+      <div className="flex items-center justify-between pr-1 group-data-[collapsible=icon]:hidden">
+        <SidebarGroupLabel className="h-7">Missions</SidebarGroupLabel>
+        <div className="flex items-center gap-0.5">
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        aria-label={`Sort missions: ${missionSortLabels[sort].toLowerCase()}`}
+                      />
+                    }
+                  />
+                }
+              >
+                {missionSortLabels[sort]}
+                <IconSortArrowUpDown aria-hidden="true" data-icon="inline-end" />
+              </TooltipTrigger>
+              <TooltipContent>Sort missions</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  value={sort}
+                  onValueChange={(next: MissionSort) => changeSort(next)}
+                >
+                  <DropdownMenuRadioItem value="project" closeOnClick>
+                    Project
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="activity" closeOnClick>
+                    Activity
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="status" closeOnClick>
+                    Status
+                  </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Tooltip>
+            <ProjectDrawer
+              trigger={
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="Add project"
+                      disabled={view.status !== "ready"}
+                    />
+                  }
+                >
+                  <IconFolderAddLeft aria-hidden="true" />
+                </TooltipTrigger>
+              }
+            />
+            <TooltipContent>Add project</TooltipContent>
+          </Tooltip>
+        </div>
+      </div>
+      <SidebarGroupContent>
+        {view.status === "ready" && missions.length === 0 && projects.length === 0 ? (
+          <p className="px-2 py-1 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
+            No missions yet
+          </p>
+        ) : sort !== "project" ? (
+          missions.length === 0 ? (
+            <p className="px-2 py-1 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
+              No missions yet
+            </p>
+          ) : (
+            <SidebarMenu aria-label={`Missions by ${sort}`}>
+              {sectionOrder.flatMap((section) => {
+                const entries = bySection.get(section);
+                const key = `${sort}:${section}`;
+
+                return entries
+                  ? [
+                      <MissionSectionEntry
+                        key={key}
+                        label={section}
+                        missions={entries.length}
+                        open={!collapsedSections.has(key)}
+                        onOpenChange={(open) => setSectionOpen(key, open)}
+                      >
+                        {entries.map((mission) => (
+                          <MissionNavigationItem
+                            key={mission.id}
+                            mission={mission}
+                            activity={activity.get(mission.id)}
+                            current={pathname === `/missions/${mission.id}`}
+                            projectLabel={
+                              mission.projectId === null
+                                ? noProjectLabel
+                                : projectNames.get(mission.projectId)
+                            }
+                          />
+                        ))}
+                      </MissionSectionEntry>,
+                    ]
+                  : [];
+              })}
+            </SidebarMenu>
+          )
+        ) : (
+          <SidebarMenu aria-label="Missions by project">
+            {withoutProject.length > 0 && (
+              <ProjectEntry
+                project={null}
+                missions={withoutProject}
+                activity={activity}
+                open={openGroups.has(noProjectGroup)}
+                onOpenChange={(open) => onGroupOpenChange(noProjectGroup, open)}
+              />
+            )}
+            {projects.map((project) => (
+              <ProjectEntry
+                key={project.id}
+                project={project}
+                missions={missions.filter((mission) => mission.projectId === project.id)}
+                activity={activity}
+                open={openGroups.has(project.id)}
+                onOpenChange={(open) => onGroupOpenChange(project.id, open)}
+              />
+            ))}
+          </SidebarMenu>
+        )}
+      </SidebarGroupContent>
+    </SidebarGroup>
   );
 }
 
@@ -331,44 +673,12 @@ function MainNavigation({
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
-        <SidebarGroup>
-          <div className="flex items-center justify-between pr-1 group-data-[collapsible=icon]:hidden">
-            <SidebarGroupLabel className="h-7">Projects</SidebarGroupLabel>
-            <ProjectDrawer
-              trigger={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Add project"
-                  disabled={view.status !== "ready"}
-                >
-                  <IconPlusMedium aria-hidden="true" />
-                </Button>
-              }
-            />
-          </div>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {view.status === "ready" &&
-                view.snapshot.projects
-                  .filter((project) => project.archivedAt === null)
-                  .map((project) => (
-                    <ProjectEntry
-                      key={project.id}
-                      project={project}
-                      missions={view.snapshot.missions.filter(
-                        (mission) =>
-                          mission.projectId === project.id && mission.archivedAt === null,
-                      )}
-                      activity={activity}
-                      open={openProjects.has(project.id)}
-                      onOpenChange={(open) => onProjectOpenChange(project.id, open)}
-                    />
-                  ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        <MissionsSection
+          view={view}
+          activity={activity}
+          openGroups={openProjects}
+          onGroupOpenChange={onProjectOpenChange}
+        />
       </nav>
     </SidebarContent>
   );
@@ -376,18 +686,23 @@ function MainNavigation({
 
 export function Navigation({ view }: { view: DesktopView }) {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const [openProjects, setOpenProjects] = useState<ReadonlySet<string>>(() => new Set());
-  const activeProjectId =
+  const [openProjects, setOpenProjects] = useState<ReadonlySet<string>>(
+    () => new Set([noProjectGroup]),
+  );
+
+  const activeMission =
     view.status === "ready"
-      ? view.snapshot.missions.find((mission) => pathname === `/missions/${mission.id}`)?.projectId
+      ? view.snapshot.missions.find((mission) => pathname === `/missions/${mission.id}`)
       : undefined;
 
+  const activeGroup = activeMission && (activeMission.projectId ?? noProjectGroup);
+
   useEffect(() => {
-    if (!activeProjectId) return;
+    if (!activeGroup) return;
     setOpenProjects((current) =>
-      current.has(activeProjectId) ? current : new Set([...current, activeProjectId]),
+      current.has(activeGroup) ? current : new Set([...current, activeGroup]),
     );
-  }, [activeProjectId, pathname]);
+  }, [activeGroup, pathname]);
 
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
 
