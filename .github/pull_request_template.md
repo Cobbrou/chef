@@ -1,44 +1,35 @@
-<!--
-Title: conventional commit, e.g. `feat(desktop): reorder page tabs by drag` or `fix(daemon): ...`.
-Keep every section. Delete these comments before opening the PR.
--->
+# Summary
 
-## Summary
+[summary]: #summary
 
-<!--
-What changes for the user or the codebase, and why. Lead with the behavior, then the mechanics.
-- One bullet per notable decision, edge case, or thing deliberately left untouched.
-- For structural changes, a short `text`/`diff` sketch of the touched components or call path helps reviewers.
-- Link issues: `Fixes #123`, `Supersedes #456`.
--->
+At most four sentences: what changed, and what a reviewer should look at first.
 
-## Evidence
+# Motivation
 
-<!--
-Show that it works. Paste results, not just command names.
-- UI changes: **Before:** / **After:** screenshot or GIF.
-- Tests: the commands you ran and their outcome (`bun test ...  5 pass`, playwright specs, `bun run lint`, `bun run typecheck`, `bun run format:check`).
-- **Not run:** anything you couldn't check and why. Ask for a manual check if needed.
--->
+[motivation]: #motivation
 
-- **Before:**
+What problem does this solve, and why now?
 
-  **After:**
+# Drawbacks
 
-- Tests:
+[drawbacks]: #drawbacks
 
-  ```text
+What are the costs or risks of merging this?
 
-  ```
+# Prior art
 
-- **Not run:**
+[prior-art]: #prior-art
 
-## Merge Danger
+How have similar problems been solved elsewhere — what worked, what didn't?
 
-**Door:** two-way <!-- or one-way: migration, new persisted shape, protocol change, or user data that can't be recovered -->
+# Evidence
 
-<!-- Why it can or can't be reverted cleanly: schema, persisted state, protocol, user data. -->
+[evidence]: #evidence
 
-**Blast Radius:** <!-- area(s) touched, e.g. cosmetic, small, conversations, threads, composer -->
+Optional, and strongly recommended for any change a user can see: screens, copy, layout or states. Add screenshots, a screen recording, or other proof such as a test run or a before and after. Drag the files into this box so GitHub hosts them (from the terminal, use `gh pr edit --attach <file>`, see [Attaching files with GitHub CLI](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli); never push a branch to host an image), and link a long log in a comment. Use fake data only: no real keys, tokens or personal data, and no file paths from your machine. Delete this section if it does not apply.
 
-<!-- What else could break: shared components, changed props or commands, behavior changes for other clients (mobile, remote), known gaps. -->
+# Notes
+
+[notes]: #notes
+
+One line per fact: `Closes #n`, the issue whose acceptance criteria this meets; the visual change, or "no visual change"; the tests added; any migration, breaking change or merge-order constraint.

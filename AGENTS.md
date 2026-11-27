@@ -25,6 +25,10 @@ Read the guide matching the change before editing; follow its links only when th
 
 Issues and specs live in GitHub Issues for `Romariin/chef-new`. Before reading or publishing tickets, read `docs/agents/issue-tracker.md`.
 
+### Pull requests
+
+- Attach screenshots with `gh pr create --attach <file>`, `gh pr edit --attach` or `gh pr comment --attach` ([Attaching files with GitHub CLI](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli)). Never commit images or push a branch to host them.
+
 ### Triage labels
 
 Use the five default triage labels. Before triaging issues, read `docs/agents/triage-labels.md`.
