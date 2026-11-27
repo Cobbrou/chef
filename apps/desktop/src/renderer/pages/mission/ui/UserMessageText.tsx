@@ -1,9 +1,9 @@
 import type { MessageAttachment, MessageContext, PromptMention, Repository } from "@chef/domain";
-import { ComposerMention } from "@chef/ui/components/composer";
 import type { ReactNode } from "react";
 
 import { sentMention } from "../../../shared/ui/prompt-composer";
-import { ImageMention } from "./MessageAttachments";
+import { SentAttachment } from "./MessageAttachments";
+import { AgentMention, SentMention } from "./SentMention";
 
 type MentionedTextProps = {
   missionId?: string;
@@ -40,19 +40,19 @@ export function mentionedText({
     if (start > cursor) parts.push(text.slice(cursor, start));
     const chip = text.slice(start, end);
 
-    const mention = sentMention(target, chip, repositories, attachments);
-    const image =
-      missionId && target.type === "attachment"
-        ? attachments.find(
-            (item) => item.id === target.attachmentId && item.mediaType.startsWith("image/"),
-          )
-        : undefined;
-
     parts.push(
-      missionId && image ? (
-        <ImageMention key={start} missionId={missionId} attachment={image} mention={mention} />
+      target.type === "attachment" ? (
+        <SentAttachment
+          key={start}
+          missionId={missionId}
+          attachment={attachments.find((item) => item.id === target.attachmentId)}
+          name={chip}
+          inline
+        />
+      ) : target.type === "bot" || target.type === "pi" ? (
+        <AgentMention key={start} target={target} text={chip} />
       ) : (
-        <ComposerMention key={start} mention={mention} />
+        <SentMention key={start} mention={sentMention(target, chip, repositories)} />
       ),
     );
 

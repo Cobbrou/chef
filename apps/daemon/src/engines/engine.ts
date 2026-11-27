@@ -3,6 +3,7 @@ import type {
   AgentAccountStatus,
   AgentModel,
   ApprovalMode,
+  BotSkills,
   EffortLevel,
   EngineCapabilities,
   RunUsage,
@@ -13,9 +14,10 @@ import { Data, type Effect, type Option, type Scope, type Stream } from "effect"
 import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
-  AgentDelegate,
+  AgentConsult,
   AgentEffortControl,
   AgentImage,
+  AgentManager,
   AgentRequest,
 } from "../agents/request";
 import type { EngineOptionUnsupported } from "./options";
@@ -63,6 +65,7 @@ export type EngineEvent =
     }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
+  | { readonly type: "message.sent"; readonly text: string }
   | { readonly type: "reasoning.delta"; readonly text: string }
   | { readonly type: "tool.updated"; readonly activity: ToolActivity; readonly kind?: ToolKind }
   | {
@@ -120,10 +123,14 @@ export interface OpenSessionInput {
     readonly approvalMode?: ApprovalMode;
   };
   readonly resume: Option.Option<ResumeToken>;
-  readonly delegate?: AgentDelegate;
+  readonly agents?: AgentConsult;
   readonly effortControl?: AgentEffortControl;
+  readonly messaging?: boolean;
   readonly mcp?: McpScope;
+  readonly skills?: BotSkills;
+  readonly agentManager?: AgentManager;
   readonly systemPrompt?: string;
+  readonly instructions?: string;
   readonly tools?: readonly string[];
   readonly schema?: AgentRequest["schema"];
 }

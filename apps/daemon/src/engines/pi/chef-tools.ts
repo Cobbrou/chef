@@ -1,20 +1,22 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { ApprovalQuestion, EffortDirection, EffortLevel, effortNoteLimit } from "@chef/domain";
+import { ApprovalQuestion, EffortDirection, effortNoteLimit } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import type {
   AgentApprovalAction,
   AgentApprovalDecision,
   AgentApprovalRequest,
-  AgentDelegate,
+  AgentConsult,
   AgentEffortControl,
   AgentRequest,
 } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import { inside } from "../../threads/approvals/path-guards";
+import { listAgentsToolName } from "./agent-tools";
 import type { PiExtension, PiTool } from "./sdk";
+import { text, toolReply } from "./tool-reply";
 
 export interface ChefBridge {
   readonly cwd: string;
@@ -38,9 +40,12 @@ const chefNames: ReadonlyMap<string, string> = new Map(
 );
 
 const questionToolName = "ask_user_question";
-const delegateToolName = "delegate";
+const consultToolName = "ask_agent";
 const effortToolName = "set_effort";
 export const resultToolName = "submit_result";
+export const messageToolName = "send_message";
+
+const sentMessageLimit = 32768;
 
 const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
 const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
@@ -48,10 +53,14 @@ const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
 const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
 
 const answeredTools: ReadonlySet<string> = new Set([
+  consultToolName,
   questionToolName,
   resultToolName,
   effortToolName,
+  messageToolName,
 ]);
+
+const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName]);
 
 const fileTools: ReadonlySet<string> = new Set([...editTools, ...lookupTools, ...searchTools]);
 
@@ -68,12 +77,6 @@ const Questions = Schema.Struct({ questions: Schema.Array(ApprovalQuestion) });
 
 const decodeQuestions = Schema.decodeUnknownEffect(Questions);
 
-const Delegation = Schema.Struct({
-  task: Schema.String,
-  tools: Schema.optional(Schema.Array(Schema.String)),
-  effort: Schema.optional(EffortLevel),
-});
-
 const EffortRequest = Schema.Struct({
   direction: EffortDirection,
   reason: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(effortNoteLimit)),
@@ -81,11 +84,11 @@ const EffortRequest = Schema.Struct({
 
 const decodeEffortRequest = Schema.decodeUnknownEffect(EffortRequest);
 
-const decodeDelegation = Schema.decodeUnknownEffect(Delegation);
+const Consultation = Schema.Struct({ agent: Schema.String, message: Schema.String });
+
+const decodeConsultation = Schema.decodeUnknownEffect(Consultation);
 
 const decodeResult = Schema.decodeUnknownEffect(Schema.Json);
-
-const text = (value: string) => [{ type: "text" as const, text: value }];
 
 const denial = (decision: AgentApprovalDecision) =>
   decision.message ?? "The user denied this request.";
@@ -146,7 +149,7 @@ export const chefExtension =
   (bridge: ChefBridge): PiExtension =>
   (pi) => {
     pi.on("tool_call", async (event, ctx) => {
-      if (answeredTools.has(event.toolName)) return undefined;
+      if (answeredTools.has(event.toolName) || readOnlyTools.has(event.toolName)) return undefined;
 
       const target = Option.getOrUndefined(decodeTarget(event.input));
       // SAFETY: only Pi's own file tools resolve `path` like this; another tool's `path` (an MCP server's, say) means whatever that tool defines, so it is passed on untouched.
@@ -258,44 +261,35 @@ export const questionTool = (bridge: ChefBridge): PiTool => ({
     ),
 });
 
-const delegationProperties = {
-  task: { type: "string", description: "The self-contained task for the child run." },
-  tools: {
-    type: "array",
-    items: { type: "string" },
-    description: "The tools the child run may use.",
+export const consultTool = (agents: AgentConsult): PiTool => ({
+  name: consultToolName,
+  label: "Ask agent",
+  description: agents.description,
+  promptSnippet: "Ask another agent of this chat for an answer, or hand it part of the work.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["agent", "message"],
+    properties: {
+      agent: {
+        type: "string",
+        enum: [...agents.roster],
+        description: "The agent to ask, by name.",
+      },
+      message: {
+        type: "string",
+        description:
+          "Your question or request, self-contained: the agent reads this message and the chat, not your own reasoning.",
+      },
+    },
   },
-};
-
-const childEffortProperty = (levels: readonly EffortLevel[]) => ({
-  type: "string",
-  enum: [...levels],
-  description:
-    "The reasoning effort the child run starts at; defaults to yours. Pick higher for open problems, lower for mechanical work.",
-});
-
-const delegationSchema = (autoEffortLevels: readonly EffortLevel[] | undefined) => ({
-  type: "object",
-  additionalProperties: false,
-  required: ["task"],
-  properties: autoEffortLevels
-    ? { ...delegationProperties, effort: childEffortProperty(autoEffortLevels) }
-    : delegationProperties,
-});
-
-export const delegateTool = (delegate: AgentDelegate): PiTool => ({
-  name: delegateToolName,
-  label: "Delegate",
-  description: delegate.description,
-  promptSnippet: "Hand a self-contained task to a child run that Chef supervises.",
-  parameters: delegationSchema(delegate.autoEffortLevels),
-  execute: (_toolCallId, params, signal) =>
+  execute: (toolCallId, params, signal) =>
     runPromise(
       Effect.gen(function* () {
-        const { task, tools, effort } = yield* decodeDelegation(params);
-        const result = yield* Effect.promise(() => delegate.run(task, tools, signal, effort));
+        const { agent, message } = yield* decodeConsultation(params);
+        const result = yield* Effect.promise(() => agents.ask(agent, message, signal, toolCallId));
 
-        return { content: text(result.text), details: undefined, isError: result.isError };
+        return toolReply(result);
       }),
     ),
 });
@@ -324,7 +318,7 @@ export const effortTool = (control: AgentEffortControl): PiTool => ({
         const { direction, reason } = yield* decodeEffortRequest(params);
         const result = yield* Effect.promise(() => control.request(direction, reason.trim()));
 
-        return { content: text(result.text), details: undefined, isError: result.isError };
+        return toolReply(result);
       }),
     ),
 });
@@ -347,5 +341,62 @@ export const resultTool = (
       }),
     ),
 });
+
+export interface ChefMessenger {
+  readonly send: (text: string) => string | undefined;
+}
+
+const SentMessage = Schema.Struct({ text: Schema.String });
+
+const decodeSentMessage = Schema.decodeUnknownEffect(SentMessage);
+
+export const messageTool = (messenger: ChefMessenger): PiTool => ({
+  name: messageToolName,
+  label: "Message the user",
+  description: `Show the user one chat message. This is your only way to talk to the user: text you write outside ${messageToolName} stays in your work log. Each call is one chat bubble, delivered at once.`,
+  promptSnippet:
+    "Send the user a chat message: an acknowledgement, your result or a request for their attention.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["text"],
+    properties: {
+      text: {
+        type: "string",
+        minLength: 1,
+        maxLength: sentMessageLimit,
+        description:
+          "The message, in Markdown. To show a local image, such as a screenshot, embed it as Markdown with its absolute path.",
+      },
+    },
+  },
+  execute: (_toolCallId, params) =>
+    runPromise(
+      Effect.gen(function* () {
+        const { text: message } = yield* decodeSentMessage(params);
+        const trimmed = message.trim();
+
+        const refusal = !trimmed
+          ? "The message is empty, so nothing was sent. Write the message in text."
+          : trimmed.length > sentMessageLimit
+            ? `The message is longer than ${sentMessageLimit} characters, so nothing was sent. Split it into several ${messageToolName} calls, one topic each.`
+            : messenger.send(trimmed);
+
+        return refusal === undefined
+          ? { content: text("Delivered."), details: undefined }
+          : { content: text(refusal), details: undefined, isError: true };
+      }),
+    ),
+});
+
+export const messagingGuidance = `<system_reminder>
+## Talking to the user
+${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
+- When the request needs work (reading files, running commands, several steps), first send a short acknowledgement of what you'll do, before any other tool call. When you can answer at once, skip it and send only the answer.
+- While you work, do not report progress. Message the user only when you need their attention: a blocker you cannot resolve yourself, or something they must see or do.
+- Finish with your result in ${messageToolName}. Split a long result into a few messages, one topic each. Never repeat what an earlier message already said.
+- After your final message, stop without writing anything else. A successful ${messageToolName} result means the user has the message.
+- To ask the user for a decision, use ${questionToolName} instead.
+</system_reminder>`;
 
 export const resultInstruction = `Deliver your final result by calling the ${resultToolName} tool once, with arguments that match its schema. Chef reads only that call and discards any other reply. Calling ${resultToolName} is how you return the structured result, even when you are told not to use tools.`;

@@ -29,10 +29,13 @@ import {
   type TurnInput,
 } from "../engine";
 import { EngineOptionUnsupported } from "../options";
+import { agentTools } from "./agent-tools";
 import {
   chefExtension,
-  delegateTool,
+  consultTool,
   effortTool,
+  messageTool,
+  messagingGuidance,
   questionTool,
   resultInstruction,
   resultTool,
@@ -133,7 +136,7 @@ export const openPiSession = (
   Effect.gen(function* () {
     const pi = input.pi;
 
-    // SAFETY: Chef's approvals, questions, delegation and structured result reach Pi through its inline extension and custom tools; protected paths gate reads there.
+    // SAFETY: Chef's approvals, questions, agent tools and structured result reach Pi through its inline extension and custom tools; protected paths gate reads there.
     const scope = yield* Effect.scope;
     // SAFETY: each turn reads its own queue; a finished turn hands the next one a fresh queue, so its end never reaches the next turn and what arrives between turns (notices) does.
     let queue = yield* Queue.unbounded<Envelope>();
@@ -158,11 +161,16 @@ export const openPiSession = (
     const betweenTurns = () => started && !turn;
     let submitted: Option.Option<Schema.Json> = Option.none();
     let rejected = 0;
+    let openQuestions = 0;
+    const hasOpenQuestion = () => openQuestions > 0;
+    const messaging = input.messaging === true && input.tools === undefined && !input.schema;
 
     const ask = (request: AgentApprovalRequest) => {
       const requestId = String(++requests);
+      const question = request.questions !== undefined;
 
       return Effect.gen(function* () {
+        if (question) openQuestions += 1;
         // SAFETY: between turns no run is there to answer; a request then (an extension's late dialog) is refused like one on a closed session.
         if (closed || betweenTurns()) return closedApproval;
         const decision = yield* Deferred.make<AgentApprovalDecision, unknown>();
@@ -175,9 +183,30 @@ export const openPiSession = (
         return yield* Deferred.await(decision).pipe(Effect.raceFirst(withdrawn(request.signal)));
       }).pipe(
         Effect.catch(() => Effect.succeed(unanswered)),
-        Effect.ensuring(Effect.sync(() => approvals.delete(requestId))),
+        Effect.ensuring(
+          Effect.sync(() => {
+            approvals.delete(requestId);
+
+            if (question) openQuestions -= 1;
+          }),
+        ),
       );
     };
+
+    const gateSentMessage = (text: string): string | undefined => {
+      if (closed || !turn || turn.finishing || turn.interrupted)
+        return "This turn has ended, so the message was not delivered.";
+
+      if (hasOpenQuestion())
+        return "This turn is waiting on the user's answer to your question, so this message was not delivered. Wait for their answer, then say this afterwards.";
+
+      Queue.offerUnsafe(queue, Envelope.Event({ event: { type: "message.sent", text } }));
+
+      return undefined;
+    };
+
+    const guidedTurnPrompt = (prompt: string) =>
+      messaging ? `${prompt}\n\n${messagingGuidance}` : prompt;
 
     const bridge: ChefBridge = {
       cwd: input.workspace.cwd,
@@ -229,11 +258,13 @@ export const openPiSession = (
       return decision.decision === "deny" ? undefined : (decision.answers?.[question] ?? "");
     };
 
-    // SAFETY: questions belong to full sessions; a run restricted to named tools, such as a child or a generation, gets none.
+    const isRestrictedRun = input.tools !== undefined;
     const customTools = [
-      ...(input.tools === undefined ? [questionTool(bridge)] : []),
-      ...(input.delegate ? [delegateTool(input.delegate)] : []),
+      ...(isRestrictedRun ? [] : [questionTool(bridge)]),
+      ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
+      ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
+      ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
@@ -256,8 +287,12 @@ export const openPiSession = (
           thinkingLevel: level,
           extension: chefExtension(bridge),
           customTools,
-          appendSystemPrompt: input.schema ? resultInstruction : undefined,
+          appendSystemPrompt:
+            [input.instructions, input.schema ? resultInstruction : undefined]
+              .filter((part) => part !== undefined)
+              .join("\n\n") || undefined,
           mcp: input.mcp,
+          skills: input.skills,
           extensions,
           dialog,
           notify: (level, text) =>
@@ -468,7 +503,7 @@ export const openPiSession = (
 
         const command = extensionCommand(turnInput);
 
-        return session.prompt(command ?? turnInput.prompt, {
+        return session.prompt(command ?? guidedTurnPrompt(turnInput.prompt), {
           images: piImages(turnInput),
           expandPromptTemplates: command !== undefined,
           source: "rpc",

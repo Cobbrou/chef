@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { Database } from "@chef/database";
 import {
+  addressedAgents,
   defaultMissionLayout,
   defaultMissionName,
   type ThreadStatus,
@@ -38,6 +39,9 @@ function assertEngineOptions(
 
   if (unsupported) throw unsupported;
 }
+
+const acceptsMidTurnMessage = (context: SendMessageCommand["context"]) =>
+  addressedAgents(context).botIds.length === 0;
 
 export class ThreadManager {
   private readonly attachments: AttachmentService;
@@ -221,6 +225,13 @@ export class ThreadManager {
     intent: "never" | "requested" | "required",
   ): Promise<boolean> {
     const { mission, project, agent } = await this.resolve(command);
+
+    if (!acceptsMidTurnMessage(command.context)) {
+      if (intent === "required")
+        throw new ThreadError("A message for an agent waits until the current reply ends.");
+
+      return false;
+    }
 
     if (
       intent === "required" &&

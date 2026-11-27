@@ -10,12 +10,15 @@ import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-st
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
 import { IconSortArrowUpDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSortArrowUpDown";
+import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   missionActivityStatuses,
+  type Bot,
   type Project,
   type Mission,
   type MissionActivity,
   type PullRequest,
+  botAvatar,
 } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -59,6 +62,7 @@ import { type ComponentType, type ReactElement, type ReactNode, useEffect, useSt
 import chefLogo from "../../../assets/chef.svg";
 import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
+import { DeleteAgentDialog } from "../features/manage-agent";
 import { ProjectDrawer } from "../features/manage-project";
 import { SettingsNavigation } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
@@ -69,6 +73,7 @@ import {
   type ActivityPeriod,
 } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
+import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 
 type ProjectMenuAction = {
@@ -244,6 +249,158 @@ function ProjectEntry({
           </SidebarMenuSub>
         )}
       </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function AgentEntry({ agent, onDelete }: { agent: Bot; onDelete(): void }) {
+  const { setOpenMobile } = useSidebar();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const edit = (
+    <Link
+      to="/settings/agents/$agentId"
+      params={{ agentId: agent.id }}
+      onClick={() => setOpenMobile(false)}
+    />
+  );
+
+  const actions = [
+    { label: "Edit agent", Icon: IconSettingsSliderHor, link: edit, run: undefined },
+    { label: "Delete agent", Icon: IconTrashCan, link: undefined, run: onDelete },
+  ];
+
+  return (
+    <SidebarMenuItem>
+      <div
+        className="group/agent-row relative"
+        data-menu-open={dropdownOpen || contextMenuOpen ? "" : undefined}
+      >
+        <ContextMenu onOpenChange={setContextMenuOpen}>
+          <SidebarMenuButton
+            size="sm"
+            tooltip={`${agent.name} · ${agent.title}`}
+            isActive={pathname === `/agents/${agent.id}`}
+            render={
+              <ContextMenuTrigger
+                render={
+                  <Link
+                    to="/agents/$agentId"
+                    params={{ agentId: agent.id }}
+                    aria-label={`${agent.name}, ${agent.title}`}
+                    onClick={() => setOpenMobile(false)}
+                  />
+                }
+              />
+            }
+          >
+            <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5" />
+            <span className="min-w-0 truncate">{agent.name}</span>
+          </SidebarMenuButton>
+          <ContextMenuContent>
+            {actions.map(({ label, Icon, link, run }) => (
+              <ContextMenuItem key={label} render={link} onClick={run}>
+                <Icon aria-hidden="true" />
+                {label}
+              </ContextMenuItem>
+            ))}
+          </ContextMenuContent>
+        </ContextMenu>
+        <div className="absolute top-0.5 right-1 hidden items-center group-focus-within/agent-row:flex group-hover/agent-row:flex group-data-menu-open/agent-row:flex group-data-[collapsible=icon]:hidden!">
+          <DropdownMenu onOpenChange={setDropdownOpen}>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`More actions for ${agent.name}`}
+                      />
+                    }
+                  />
+                }
+              >
+                <IconDotGrid1x3Horizontal aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>More actions</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent className="w-44">
+              {actions.map(({ label, Icon, link, run }) => (
+                <DropdownMenuItem key={label} render={link} onClick={run}>
+                  <Icon aria-hidden="true" />
+                  {label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+    </SidebarMenuItem>
+  );
+}
+
+function AgentsGroup({ view }: { view: DesktopView }) {
+  const { setOpenMobile } = useSidebar();
+  const [deleting, setDeleting] = useState<Bot | null>(null);
+  const agents =
+    view.status === "ready" ? view.snapshot.bots.filter((bot) => bot.archivedAt === null) : [];
+
+  return (
+    <Collapsible defaultOpen render={<SidebarGroup />}>
+      <div className="flex items-center justify-between pr-1 group-data-[collapsible=icon]:hidden">
+        <SidebarGroupLabel
+          className="group/agents-trigger h-7 min-w-0 flex-1 cursor-pointer"
+          render={<CollapsibleTrigger />}
+        >
+          Agents
+          <IconChevronRight
+            aria-hidden="true"
+            className="ml-1 size-1.5! transition-transform group-data-panel-open/agents-trigger:rotate-90"
+          />
+        </SidebarGroupLabel>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Add agent"
+                render={<Link to="/settings/agents/new" onClick={() => setOpenMobile(false)} />}
+              />
+            }
+          >
+            <IconPlusMedium aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>Add agent</TooltipContent>
+        </Tooltip>
+      </div>
+      <CollapsibleContent render={<SidebarGroupContent />}>
+        {view.status === "ready" && agents.length === 0 ? (
+          <p className="py-1 pr-2 pl-2 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
+            No agents yet. Messages go to Pi.
+          </p>
+        ) : (
+          <SidebarMenu>
+            {agents.map((agent) => (
+              <AgentEntry key={agent.id} agent={agent} onDelete={() => setDeleting(agent)} />
+            ))}
+          </SidebarMenu>
+        )}
+      </CollapsibleContent>
+      {deleting && (
+        <DeleteAgentDialog
+          agent={deleting}
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeleting(null);
+          }}
+        />
+      )}
     </Collapsible>
   );
 }
@@ -673,6 +830,7 @@ function MainNavigation({
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
+        <AgentsGroup view={view} />
         <MissionsSection
           view={view}
           activity={activity}

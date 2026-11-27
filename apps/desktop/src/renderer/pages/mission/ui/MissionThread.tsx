@@ -1,17 +1,18 @@
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import {
+  type AgentAvatarId,
+  botAvailableIn,
+  type Bot,
+  piAvatar,
+  type Recipient,
   replyExcerptLimit,
+  sameAuthor,
   threadApprovalMode,
   type MessageImage,
   type Project,
   type Mission,
 } from "@chef/domain";
-import {
-  AgentActivity,
-  type AgentActivityContentType,
-  type AgentActivityItem,
-} from "@chef/ui/agentui/agent-activity";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
@@ -21,12 +22,15 @@ import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { Separator } from "@chef/ui/components/separator";
 import { Effect, Match } from "effect";
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
   useRef,
+  useMemo,
   useState,
   type ReactNode,
   type RefObject,
@@ -43,9 +47,16 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
+import {
+  availableRecipient,
+  RecipientPicker,
+  recipientNames,
+  useMentionedRecipient,
+} from "../../../features/select-recipient";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
+import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -59,26 +70,33 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { useCookingPhrase } from "../model/cooking-phrases";
-import { effortStepText } from "../model/effort-step";
 import { promptDelivery } from "../model/prompt-delivery";
+import { pickedRecipient, replyRecipient } from "../model/recipients";
 import { rewindBlocker } from "../model/rewind";
 import type {
   ThreadMessage,
   ThreadNotice,
   Delegation,
-  EffortChange,
-  PrimaryActivity,
+  ThreadProjection,
 } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
+import {
+  AgentConversation,
+  type AgentIdentity,
+  agentIdentity,
+  AgentName,
+  DelegatedRun,
+  isConsult,
+  PrimaryRunTrace,
+} from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { CookingPan } from "./CookingPan";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
-import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
+import { RunningSubagents } from "./RunningSubagents";
 import { Message } from "./thread-transcript";
-import { unmentionedAttachments, UserMessageText } from "./UserMessageText";
+import { UserMessageText } from "./UserMessageText";
 
 export const statusLabels = {
   idle: "No active agent Run",
@@ -89,16 +107,6 @@ export const statusLabels = {
   failed: "Agent failed",
   cancelled: "Agent stopped",
   interrupted: "Agent interrupted",
-};
-
-const delegationStatusLabels: Record<Delegation["status"], string> = {
-  preparing: "Starting",
-  running: "Running",
-  "awaiting-approval": "Waiting for your approval",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Stopped",
-  interrupted: "Interrupted",
 };
 
 const isActive = (status: Delegation["status"] | "idle") =>
@@ -130,279 +138,7 @@ function restoredPrompt(
   );
 }
 
-function effortItem(id: string, change: EffortChange): AgentActivityItem {
-  return {
-    id,
-    type: "text",
-    content: (
-      <div className="space-y-0.5">
-        <p className="text-xs font-medium">Effort</p>
-        <p className="break-words">{effortStepText(change)}</p>
-      </div>
-    ),
-  };
-}
-
-const noActivityItems: AgentActivityItem[] = [];
-
-// SAFETY: a collapsed activity renders no rows, so its items are built only once it has been opened.
-function useOpenedOnce() {
-  const [opened, setOpened] = useState(false);
-  const onOpenChange = useCallback((open: boolean) => {
-    if (open) setOpened(true);
-  }, []);
-
-  return [opened, onOpenChange] as const;
-}
-
-function delegationItems(delegation: Delegation): AgentActivityItem[] {
-  const items: AgentActivityItem[] = [
-    {
-      id: `${delegation.id}-mission`,
-      type: "text",
-      content: (
-        <div className="space-y-2">
-          <p className="whitespace-pre-wrap break-words">{delegation.mission}</p>
-          <p>{`Tools: ${delegation.tools.join(", ")}`}</p>
-        </div>
-      ),
-    },
-    ...delegation.efforts.map((change, index) =>
-      effortItem(`${delegation.id}-effort-${index}`, change),
-    ),
-  ];
-
-  if (delegation.text)
-    items.push({
-      id: `${delegation.id}-output`,
-      type: "text",
-      content: <ResponseMarkdown text={delegation.text} />,
-    });
-
-  return items;
-}
-
 const noRepositories: Project["repositories"] = [];
-
-const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: Delegation }) {
-  const active = isActive(delegation.status);
-  const label = `Delegated mission · ${delegationStatusLabels[delegation.status]}`;
-  const [opened, onOpenChange] = useOpenedOnce();
-  const items = opened ? delegationItems(delegation) : noActivityItems;
-
-  return (
-    <section
-      id={delegationEntryId(delegation.id)}
-      tabIndex={-1}
-      aria-label="Delegated mission"
-      className="offscreen-entry min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    >
-      <AgentActivity
-        items={items}
-        contentType="text"
-        status={active ? "working" : "complete"}
-        expandWhileWorking={false}
-        onOpenChange={onOpenChange}
-        activeLabel={label}
-        summary={label}
-      />
-      {delegation.statusMessage &&
-        (delegation.status === "failed" || delegation.status === "interrupted" ? (
-          <div className="mt-2 space-y-2">
-            <p role="alert" className="text-xs text-muted-foreground">
-              {delegation.status === "failed"
-                ? "The delegated mission failed."
-                : "The delegated mission was interrupted."}
-            </p>
-            <details>
-              <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
-                Error details
-              </summary>
-              <div className="mt-2 overflow-hidden rounded-md border border-border bg-muted">
-                <ScrollArea
-                  className="flex max-h-40 flex-col"
-                  viewportProps={{
-                    role: "region",
-                    "aria-label": "Delegated mission error details",
-                  }}
-                >
-                  <pre className="p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
-                    {delegation.statusMessage}
-                  </pre>
-                </ScrollArea>
-              </div>
-            </details>
-          </div>
-        ) : (
-          <p className="mt-2 text-sm break-words text-muted-foreground">
-            {isActive(delegation.status) ? (
-              <ThinkingShimmer>{delegation.statusMessage}</ThinkingShimmer>
-            ) : (
-              delegation.statusMessage
-            )}
-          </p>
-        ))}
-    </section>
-  );
-});
-
-const PrimaryRunActivity = memo(function PrimaryRunActivity({
-  activity,
-}: {
-  activity: PrimaryActivity;
-}) {
-  const active =
-    !activity.settled && ["preparing", "running", "awaiting-approval"].includes(activity.status);
-
-  const completed = activity.tools.filter((tool) => tool.status === "completed").length;
-  const failed = activity.tools.filter((tool) => tool.status === "failed").length;
-  const unresolved = activity.tools.length - completed - failed;
-  const count = `${activity.tools.length} ${activity.tools.length === 1 ? "tool" : "tools"}`;
-  const phrase = useCookingPhrase(activity.runId, active, activity.steps.length);
-  const summary =
-    activity.tools.length === 0
-      ? "Thought process"
-      : [
-          count,
-          ...(completed ? [`${completed} completed`] : []),
-          ...(failed ? [`${failed} failed`] : []),
-          ...(unresolved
-            ? [
-                Match.value(activity.status).pipe(
-                  Match.when("cancelled", () => "Stopped"),
-                  Match.when("interrupted", () => "Interrupted"),
-                  Match.orElse(() => `${unresolved} without a result`),
-                ),
-              ]
-            : []),
-        ].join(" · ");
-
-  const [opened, onOpenChange] = useOpenedOnce();
-  const items = opened ? primaryActivityItems(activity, active) : noActivityItems;
-
-  return (
-    <section aria-label="Agent activity" className="offscreen-entry min-w-0">
-      <AgentActivity
-        items={items}
-        contentType={primaryActivityContent(activity)}
-        status={active ? "working" : "complete"}
-        expandWhileWorking={false}
-        onOpenChange={onOpenChange}
-        maxHeight={208}
-        activeLabel={statusLabels["awaiting-approval"]}
-        renderWorkingStatus={
-          activity.status === "awaiting-approval"
-            ? undefined
-            : () => (
-                <span className="inline-flex items-center gap-1.5">
-                  <CookingPan className="text-muted-foreground" />
-                  <span
-                    key={phrase}
-                    aria-hidden="true"
-                    className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
-                  >
-                    <ThinkingShimmer>{phrase}</ThinkingShimmer>
-                  </span>
-                  <span className="sr-only">Agent working</span>
-                  {activity.tools.length > 0 && (
-                    <ThinkingShimmer className="tabular-nums">· {count}</ThinkingShimmer>
-                  )}
-                </span>
-              )
-        }
-        summary={summary}
-      />
-    </section>
-  );
-});
-
-function primaryActivityContent(activity: PrimaryActivity): AgentActivityContentType {
-  const tools = activity.steps.filter((step) => step.kind === "tool").length;
-
-  return tools === activity.steps.length ? "step" : tools === 0 ? "text" : "mixed";
-}
-
-function primaryActivityItems(activity: PrimaryActivity, active: boolean): AgentActivityItem[] {
-  const tools = new Map(activity.tools.map((tool) => [tool.callId, tool]));
-
-  return activity.steps.flatMap((step): AgentActivityItem[] => {
-    if (step.kind === "narration")
-      return [{ id: step.id, type: "text", content: <ResponseMarkdown text={step.text} /> }];
-
-    if (step.kind === "thinking")
-      return [
-        {
-          id: step.id,
-          type: "text",
-          content: (
-            <div className="space-y-0.5">
-              <p className="text-xs font-medium">Thinking</p>
-              <p className="whitespace-pre-wrap break-words italic">{step.text}</p>
-            </div>
-          ),
-        },
-      ];
-
-    if (step.kind === "effort") return [effortItem(step.id, step)];
-
-    const tool = tools.get(step.callId);
-
-    if (!tool) return [];
-
-    const terminal = tool.status === "completed" || tool.status === "failed";
-    const label = terminal
-      ? tool.status === "failed"
-        ? "Failed"
-        : "Completed"
-      : Match.value(activity.status).pipe(
-          Match.when("cancelled", () => "Stopped"),
-          Match.when("interrupted", () => "Interrupted"),
-          Match.whenOr("failed", "completed", () => "Result unavailable"),
-          Match.orElse(() =>
-            tool.awaitingApproval
-              ? "Waiting for your approval"
-              : tool.status === "pending"
-                ? "Receiving input"
-                : "Running",
-          ),
-        );
-
-    const detail = [
-      tool.operation.command,
-      tool.operation.path,
-      tool.operation.pattern ? `Search: ${tool.operation.pattern}` : undefined,
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    return [
-      {
-        id: tool.callId,
-        type: "step",
-        status:
-          tool.status === "completed" ? "complete" : active && !terminal ? "active" : "pending",
-        label: (
-          <div className="min-w-0">
-            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="break-words">{tool.toolName}</span>
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                {tool.status === "failed" && (
-                  <IconExclamationTriangle aria-hidden="true" className="size-3.5" />
-                )}
-                {label}
-              </span>
-            </span>
-            {detail && (
-              <p className="font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
-                {detail}
-              </p>
-            )}
-          </div>
-        ),
-      },
-    ];
-  });
-}
 
 function AssistantMarkdown({
   missionId,
@@ -440,6 +176,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
   message,
   missionId,
   label,
+  showAuthor,
+  continued,
+  avatar,
   live,
   streaming,
   repositories,
@@ -450,6 +189,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
   message: ThreadMessage;
   missionId: string;
   label: string;
+  showAuthor: boolean;
+  continued: boolean;
+  avatar: AgentAvatarId | null;
   live: boolean;
   streaming: boolean;
   repositories: Project["repositories"];
@@ -461,13 +203,27 @@ const TranscriptMessage = memo(function TranscriptMessage({
     <Message
       from={message.role}
       label={label}
+      author={
+        showAuthor
+          ? {
+              name: label,
+              continued,
+              avatar: avatar ? (
+                <AgentAvatarBadge avatar={avatar} className="size-8" />
+              ) : (
+                <span className="grid size-6 place-items-center rounded-full bg-muted text-muted-foreground">
+                  <span className="text-xs font-semibold">{label.slice(0, 1).toUpperCase()}</span>
+                </span>
+              ),
+            }
+          : undefined
+      }
       context={
-        message.context && (
-          <MessageAttachments
-            missionId={missionId}
-            attachments={unmentionedAttachments(message.context)}
-          />
-        )
+        <>
+          {message.context && (
+            <MessageAttachments missionId={missionId} attachments={message.context.attachments} />
+          )}
+        </>
       }
       actions={
         message.role === "assistant" && live ? null : (
@@ -529,11 +285,13 @@ const ThreadTranscript = memo(function ThreadTranscript({
   connectionLost,
   pullRequests,
   account,
+  bots,
   onReply,
   onRewind,
   onFollowChange,
   viewportRef,
 }: {
+  bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
   mission: Mission;
   threadId: string;
   project: Project | null;
@@ -548,17 +306,29 @@ const ThreadTranscript = memo(function ThreadTranscript({
   viewportRef: RefObject<HTMLElement | null>;
 }) {
   const agentLabel = mission.harnessId ? harnessName(mission.harnessId) : "Agent";
+  const authorLabel = (message: ThreadMessage) =>
+    Match.value(message.author).pipe(
+      Match.discriminatorsExhaustive("type")({
+        person: (person) => person.name ?? "You",
+        pi: () => agentLabel,
+        bot: (bot) => bot.name,
+      }),
+    );
+
+  const switches = interlocutorSwitches(thread.entries, agentLabel, bots);
+
   const responseIssue = Match.value(thread.status).pipe(
     Match.when("failed", () => "Response failed"),
     Match.when("interrupted", () => "Response interrupted"),
     Match.orElse(() => undefined),
   );
 
+  // SAFETY: the transcript owns one 28px gap between entries. A message with actions already ends in its 28px hover-actions zone, so a trace right after it takes that zone as its gap; the chain of thought then sits 28px from the message above and the entry below.
   return (
     <MessageScroller
       className="h-full"
       navigation="rail"
-      contentClassName="mx-auto w-full max-w-3xl space-y-7 pt-1 pb-10"
+      contentClassName="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-1 pb-10 [&>[data-slot=message]:has([data-slot=message-actions])+[data-slot=run-trace]]:-mt-7"
       smooth={false}
       onFollowChange={onFollowChange}
       viewportRef={viewportRef}
@@ -576,16 +346,31 @@ const ThreadTranscript = memo(function ThreadTranscript({
       }}
     >
       {pullRequests}
-      {thread.entries.map((entry) =>
-        Match.value(entry).pipe(
+      {thread.entries.map((entry, index) => {
+        const switched = switches.get(entry.id);
+        const rendered = Match.value(entry).pipe(
           Match.discriminatorsExhaustive("kind")({
             activity: (activity) =>
               activity.steps.length > 0 ? (
-                <PrimaryRunActivity key={activity.id} activity={activity} />
+                <PrimaryRunTrace
+                  key={activity.id}
+                  activity={activity}
+                  agentLabel={agentLabel}
+                  bots={bots}
+                  previous={thread.entries[index - 1]?.id ?? null}
+                />
               ) : null,
-            delegation: (delegation) => (
-              <DelegatedRun key={delegation.id} delegation={delegation} />
-            ),
+            delegation: (delegation) =>
+              isConsult(delegation) ? (
+                <AgentConversation
+                  key={delegation.id}
+                  delegation={delegation}
+                  agentLabel={agentLabel}
+                  bots={bots}
+                />
+              ) : (
+                <DelegatedRun key={delegation.id} delegation={delegation} />
+              ),
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
             message: (message) => {
               const live = active && !message.complete;
@@ -595,13 +380,25 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   key={message.id}
                   message={message}
                   missionId={mission.id}
-                  label={message.role === "user" ? "You" : agentLabel}
+                  label={authorLabel(message)}
+                  showAuthor={
+                    message.role === "assistant" ||
+                    (message.author.type === "person" && message.author.name !== null)
+                  }
+                  continued={continuesBurst(thread.entries[index - 1], message)}
+                  avatar={
+                    message.author.type === "person" ? null : agentAvatarFor(message.author, bots)
+                  }
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={project?.repositories ?? noRepositories}
                   rewindBlocked={rewindBlocker(
                     account,
-                    { entries: thread.entries, active, connected: !connectionLost },
+                    {
+                      entries: thread.entries,
+                      active,
+                      connected: !connectionLost,
+                    },
                     message,
                   )}
                   onReply={onReply}
@@ -610,8 +407,17 @@ const ThreadTranscript = memo(function ThreadTranscript({
               );
             },
           }),
-        ),
-      )}
+        );
+
+        return switched && rendered ? (
+          <Fragment key={entry.id}>
+            <InterlocutorDivider agent={switched} />
+            {rendered}
+          </Fragment>
+        ) : (
+          rendered
+        );
+      })}
       {thread.loading && (
         <div className="flex items-center justify-center">
           <ThinkingShimmer>Restoring thread…</ThinkingShimmer>
@@ -660,7 +466,10 @@ const ThreadTranscript = memo(function ThreadTranscript({
                 </summary>
                 <ScrollArea
                   className="mt-2 flex max-h-40 flex-col break-words"
-                  viewportProps={{ role: "region", "aria-label": "Technical error details" }}
+                  viewportProps={{
+                    role: "region",
+                    "aria-label": "Technical error details",
+                  }}
                 >
                   {thread.statusMessage && (
                     <pre className="font-mono whitespace-pre-wrap break-words">
@@ -721,6 +530,34 @@ export function MissionThread({
       : undefined;
 
   const [prompt, setPrompt] = useState(emptyComposerValue);
+  const agents = useMemo(
+    () =>
+      view.status === "ready"
+        ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project?.id ?? null))
+        : [],
+    [view, project?.id],
+  );
+
+  const lastPrompt = thread.entries.findLast(
+    (entry): entry is ThreadMessage => entry.kind === "message" && entry.role === "user",
+  );
+
+  const lastPromptContext = lastPrompt?.context ?? null;
+  const lastPromptKey = `${threadId}:${lastPrompt?.messageId ?? ""}`;
+  const [recipient, setRecipient] = useState<Recipient>(() => pickedRecipient(lastPromptContext));
+
+  const [recipientFollow, setRecipientFollow] = useState(lastPromptKey);
+
+  if (recipientFollow !== lastPromptKey) {
+    setRecipientFollow(lastPromptKey);
+    setRecipient(pickedRecipient(lastPromptContext));
+  }
+
+  useMentionedRecipient(promptContext(prompt, []).mentions, setRecipient);
+
+  const shownRecipient = availableRecipient(recipient, agents);
+  const [recipientName] = recipientNames([shownRecipient], agents);
+  const forBots = shownRecipient.type === "bot";
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
@@ -733,7 +570,10 @@ export function MissionThread({
   const shownMissionId = useRef(mission.id);
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
-  const [selection, setSelection] = useState<{ model: string | null; traits: ModelTraits }>({
+  const [selection, setSelection] = useState<{
+    model: string | null;
+    traits: ModelTraits;
+  }>({
     model: mission.model,
     traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
   });
@@ -760,7 +600,8 @@ export function MissionThread({
       : undefined;
 
   const runningDelegations = thread.entries.filter(
-    (entry): entry is Delegation => entry.kind === "delegation" && isActive(entry.status),
+    (entry): entry is Delegation =>
+      entry.kind === "delegation" && entry.consult === null && isActive(entry.status),
   );
 
   useEffect(() => {
@@ -800,6 +641,9 @@ export function MissionThread({
         message.role === "user" ? "you" : harness,
       );
 
+      const continued = replyRecipient(message.author);
+
+      if (continued) setRecipient(continued);
       focusComposer.current = true;
       setPrompt((current) => {
         if (current.mentions.some((item) => item.mention.key === mention.key)) return current;
@@ -810,7 +654,11 @@ export function MissionThread({
           text: `${lead}${mention.text} `,
           mentions: [
             ...current.mentions,
-            { start: lead.length, end: lead.length + mention.text.length, mention },
+            {
+              start: lead.length,
+              end: lead.length + mention.text.length,
+              mention,
+            },
           ],
         };
       });
@@ -900,12 +748,15 @@ export function MissionThread({
             missionId: mission.id,
             threadId,
             prompt: prompt.text,
-            context: promptContext(prompt, attachments),
+            context: {
+              ...promptContext(prompt, attachments),
+              recipients: [shownRecipient],
+            },
             model: selection.model,
             effort: selection.traits.effort,
             effortAuto: selection.traits.auto && catalog.hasClassifier,
             approvalMode,
-            delivery: promptDelivery(active, busyDelivery, canSteer),
+            delivery: promptDelivery(active, busyDelivery, canSteer && !forBots),
           }),
         catch: (failure) => failure,
       }).pipe(
@@ -956,6 +807,7 @@ export function MissionThread({
           connectionLost={connectionLost}
           pullRequests={pullRequests}
           account={account}
+          bots={view.status === "ready" ? view.snapshot.bots : agents}
           onReply={reply}
           onRewind={rewind}
           onFollowChange={setFollowing}
@@ -1019,16 +871,26 @@ export function MissionThread({
               onSubmit={() => void send()}
               formLabel="Send message"
               label="Message"
-              placeholder="Ask a follow-up…"
+              placeholder={`Message ${recipientName}… @ to address another agent`}
               disabled={sending || !!thread.error}
               blocked={thread.loading}
               error={error}
               controls={
                 <>
+                  <RecipientPicker
+                    recipient={shownRecipient}
+                    bots={agents}
+                    disabled={sending}
+                    onRecipientChange={setRecipient}
+                  />
+                  <ComposerControlSeparator />
                   <ModelSelector
                     value={
                       mission.agentAccountId
-                        ? { agentAccountId: mission.agentAccountId, model: selection.model }
+                        ? {
+                            agentAccountId: mission.agentAccountId,
+                            model: selection.model,
+                          }
                         : null
                     }
                     onValueChange={(choice, entry) =>
@@ -1098,5 +960,73 @@ export function MissionThread({
         </div>
       </div>
     </section>
+  );
+}
+
+function continuesBurst(
+  previous: ThreadProjection["entries"][number] | undefined,
+  message: ThreadMessage,
+): boolean {
+  if (message.role !== "assistant" || previous?.kind !== "message") return false;
+  if (previous.role !== "assistant" || !previous.text || previous.turn !== message.turn)
+    return false;
+
+  return sameAuthor(previous.author, message.author);
+}
+
+function interlocutorOf(
+  entry: ThreadProjection["entries"][number],
+  piLabel: string,
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+): AgentIdentity | null {
+  if (entry.kind === "activity")
+    return entry.steps.length === 0
+      ? null
+      : agentIdentity(entry.agent ?? { botId: null, name: piLabel }, piLabel, bots);
+
+  if (entry.kind !== "message" || entry.role !== "assistant" || !entry.text) return null;
+
+  return entry.author.type === "bot"
+    ? agentIdentity({ botId: entry.author.botId, name: entry.author.name }, piLabel, bots)
+    : { name: piLabel, avatar: piAvatar };
+}
+
+function interlocutorSwitches(
+  entries: ThreadProjection["entries"],
+  piLabel: string,
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+): Map<string, AgentIdentity> {
+  const switches = new Map<string, AgentIdentity>();
+  let current: string | null = null;
+
+  for (const entry of entries) {
+    const interlocutor = interlocutorOf(entry, piLabel, bots);
+
+    if (interlocutor === null) continue;
+    if (current !== null && interlocutor.name !== current) switches.set(entry.id, interlocutor);
+    current = interlocutor.name;
+  }
+
+  return switches;
+}
+
+function InterlocutorDivider({ agent }: { agent: AgentIdentity }) {
+  const { name } = agent;
+
+  return (
+    <div
+      role="separator"
+      aria-label={`Now talking with ${name}`}
+      className="flex items-center gap-3"
+    >
+      <Separator className="flex-1" aria-hidden="true" />
+      <span className="shrink-0 text-xs text-muted-foreground">
+        Now talking with{" "}
+        <span className="font-medium text-foreground">
+          <AgentName agent={agent} />
+        </span>
+      </span>
+      <Separator className="flex-1" aria-hidden="true" />
+    </div>
   );
 }

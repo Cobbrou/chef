@@ -1,6 +1,8 @@
 import type {
   ApprovalMode,
   ApprovalQuestion,
+  Bot,
+  BotSkills,
   EffortDirection,
   EffortLevel,
   HarnessId,
@@ -43,15 +45,40 @@ export interface AgentToolReply {
   readonly isError: boolean;
 }
 
-export interface AgentDelegate {
+export const refuse = (text: string): AgentToolReply => ({ text, isError: true });
+
+export interface AgentConsult {
   description: string;
-  autoEffortLevels?: readonly EffortLevel[];
-  run(
-    mission: string,
-    tools: readonly string[] | undefined,
+  roster: readonly string[];
+  ask(
+    agent: string,
+    message: string,
     signal: AbortSignal | undefined,
-    effort?: EffortLevel,
+    callId: string,
   ): Promise<AgentToolReply>;
+}
+
+export type AgentSettings = Pick<
+  Bot,
+  | "name"
+  | "title"
+  | "description"
+  | "instructions"
+  | "model"
+  | "effort"
+  | "approvalMode"
+  | "availability"
+  | "skills"
+  | "mcpServers"
+>;
+
+export interface AgentManager {
+  list(): Promise<AgentToolReply>;
+  create(
+    settings: Pick<AgentSettings, "name" | "title"> & Partial<AgentSettings>,
+  ): Promise<AgentToolReply>;
+  update(agent: string, patch: Partial<AgentSettings>): Promise<AgentToolReply>;
+  remove(agent: string): Promise<AgentToolReply>;
 }
 
 export interface AgentEffortControl {
@@ -83,6 +110,7 @@ export interface AgentRequest {
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
   systemPrompt?: string;
+  instructions?: string;
   onSession?(sessionId: string): Promise<void>;
   onText?(text: string): Promise<void>;
   onThinking?(text: string): Promise<void>;
@@ -90,9 +118,12 @@ export interface AgentRequest {
   onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   tools?: readonly string[];
-  delegate?: AgentDelegate;
+  agents?: AgentConsult;
   effortControl?: AgentEffortControl;
+  messaging?: boolean;
   mcp?: McpScope;
+  skills?: BotSkills;
+  agentManager?: AgentManager;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;
 }

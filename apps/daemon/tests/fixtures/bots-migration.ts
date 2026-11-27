@@ -20,11 +20,12 @@ const developer = {
   instructions:
     "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
   image: null,
+  avatar: null,
   harnessId: "pi",
   model: null,
   effort: null,
   approvalMode: "ask",
-  skills: [],
+  skills: { type: "all" },
   mcpServers: [],
   availability: { type: "everywhere" },
 } as const;
@@ -121,6 +122,24 @@ await runPromise(
         assert.deepEqual(after.bots, [bot], "bots survive reopening a migrated database");
         assert.equal(after.defaultBotId, bot.id);
         assert.equal(inspect(filename).version, 18);
+
+        const legacy = new Sqlite(filename);
+        legacy
+          .prepare("UPDATE bots SET avatar = 'retired-avatar', skills_json = ? WHERE id = ?")
+          .run(JSON.stringify(["release-notes"]), bot.id);
+
+        legacy.close();
+
+        const upgraded = await openDatabase(filename);
+        const [stored] = (await upgraded.snapshot()).bots;
+        await upgraded.close();
+
+        assert.equal(stored?.avatar, null, "an avatar dropped from the set falls back to none");
+        assert.deepEqual(
+          stored?.skills,
+          { type: "selected", names: ["release-notes"] },
+          "a legacy skill list keeps the names it listed",
+        );
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

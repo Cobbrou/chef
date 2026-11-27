@@ -3,6 +3,7 @@ import { Data, Option, Schema } from "effect";
 
 import type { EngineEvent, ToolKind } from "../engine";
 import { advanceTool, type ToolUpdate } from "../tool-states";
+import { messageToolName } from "./chef-tools";
 
 export const PiRecord = Schema.StructWithRest(Schema.Struct({ type: Schema.String }), [
   Schema.Record(Schema.String, Schema.Unknown),
@@ -209,6 +210,7 @@ class Step {
   }
 
   tool(update: ToolUpdate) {
+    if (update.toolName === messageToolName) return;
     const activity = advanceTool(this.state.tools.get(update.callId), update);
 
     if (!activity) return;

@@ -1,4 +1,4 @@
-import { ForgeProvider, MissionId, ProjectId } from "@chef/domain";
+import { BotId, ForgeProvider, MissionId, ProjectId } from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -109,6 +109,17 @@ const appearanceRoute = settingsPage("appearance");
 const keybindsRoute = settingsPage("keybinds");
 const notificationsRoute = settingsPage("notifications");
 const devicesRoute = settingsPage("devices");
+const agentsRoute = settingsPage("agents");
+const newAgentRoute = settingsPage("agents/new");
+
+const agentSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "agents/$agentId",
+  params: {
+    parse: (params) => ({ agentId: Schema.decodeUnknownSync(BotId)(params.agentId) }),
+  },
+});
+
 const behaviorRoute = settingsPage("behavior");
 const modelsRoute = settingsPage("models");
 const availableModelsRoute = settingsPage("models/available");
@@ -147,9 +158,18 @@ const missionRoute = createRoute({
   },
 });
 
+const agentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "agents/$agentId",
+  params: {
+    parse: (params) => ({ agentId: Schema.decodeUnknownSync(BotId)(params.agentId) }),
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   missionRoute,
+  agentRoute,
   pullRequestsRoute,
   draftsRoute,
   analyticsRoute,
@@ -160,6 +180,9 @@ const routeTree = rootRoute.addChildren([
     keybindsRoute,
     notificationsRoute,
     devicesRoute,
+    agentsRoute,
+    newAgentRoute,
+    agentSettingsRoute,
     behaviorRoute,
     modelsRoute,
     availableModelsRoute,

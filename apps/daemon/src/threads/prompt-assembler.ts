@@ -3,9 +3,15 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { Database } from "@chef/database";
 import {
+  addressedAgents,
+  type Bot,
+  defaultAgentName,
+  type Author,
+  messageAuthor,
   type MessageContext,
   type Mission,
   type Project,
+  type Recipient,
   type ThreadEvent,
   withoutRewoundRuns,
 } from "@chef/domain";
@@ -21,10 +27,113 @@ import { ThreadError } from "./errors";
 
 const transcriptCharacterLimit = 200_000;
 
+const chatCharacterLimit = 40_000;
+
 export interface PromptDatabase {
   threadReplay: Database["threadReplay"];
   missionThreads: Database["missionThreads"];
   snapshot(): Promise<{ missions: ReadonlyArray<Mission> }>;
+  bots(): Promise<ReadonlyArray<Bot>>;
+}
+
+export interface ChatMessage {
+  readonly runId: string;
+  readonly author: Author;
+  readonly context: MessageContext | undefined;
+  text: string;
+}
+
+function authorName(author: Author): string {
+  if (author.type === "person") return author.name ?? "User";
+
+  return author.type === "pi" ? defaultAgentName : author.name;
+}
+
+function wasPromptOf(message: ChatMessage, participant: Recipient): boolean {
+  const addressed = addressedAgents(message.context ?? { mentions: [] });
+
+  return participant.type === "pi" ? addressed.pi : addressed.botIds.includes(participant.botId);
+}
+
+function speaks(author: Author, participant: Recipient): boolean {
+  return participant.type === "pi"
+    ? author.type === "pi"
+    : author.type === "bot" && author.botId === participant.botId;
+}
+
+export interface ChatLog {
+  readonly messages: ChatMessage[];
+  readonly parents: ReadonlyMap<string, string>;
+}
+
+export function chatMessages(events: ReadonlyArray<ThreadEvent>): ChatLog {
+  const hidden = new Set<string>();
+  const parents = new Map<string, string>();
+  const messages = new Map<string, ChatMessage>();
+
+  for (const event of withoutRewoundRuns(events)) {
+    if (event.type === "run-started") {
+      parents.set(event.runId, event.parentRunId);
+
+      if (event.kind !== "reply") hidden.add(event.runId);
+    }
+
+    if (hidden.has(event.runId)) continue;
+
+    if (event.type === "message-start")
+      messages.set(event.messageId, {
+        runId: event.runId,
+        author: messageAuthor(event),
+        context: event.context,
+        text: "",
+      });
+    else if (event.type === "message-delta") {
+      const message = messages.get(event.messageId);
+
+      if (message) message.text += event.text;
+    }
+  }
+
+  return {
+    messages: [...messages.values()].filter((message) => message.text.trim()),
+    parents,
+  };
+}
+
+function kept(body: string, limit: number): string {
+  return body.length > limit ? `(Earlier messages omitted.)\n\n${body.slice(-limit)}` : body;
+}
+
+export function chatContext(
+  { messages, parents }: ChatLog,
+  participant: Recipient,
+  currentRunId: string,
+  fresh: boolean,
+): string {
+  const earlier = messages.filter(
+    (message) => message.runId !== currentRunId && parents.get(message.runId) !== currentRunId,
+  );
+
+  const last = fresh ? -1 : earlier.findLastIndex((message) => speaks(message.author, participant));
+  const rootOf = (message: ChatMessage) => parents.get(message.runId) ?? message.runId;
+  const answered = last === -1 ? null : rootOf(earlier[last]!);
+  const sinceLastSpoke = (index: number) => index > last;
+  const answersSameMessage = (message: ChatMessage) =>
+    answered !== null && rootOf(message) === answered;
+
+  const unread = earlier.filter((message, index) => {
+    if (speaks(message.author, participant)) return false;
+    if (message.author.type === "person")
+      return sinceLastSpoke(index) && (fresh || !wasPromptOf(message, participant));
+
+    return sinceLastSpoke(index) || answersSameMessage(message);
+  });
+
+  const body = unread
+    .map((message) => `[${authorName(message.author)}]: ${message.text.trim()}`)
+    .join("\n\n");
+
+  return kept(body, chatCharacterLimit);
 }
 
 export class PromptAssembler {
@@ -33,52 +142,45 @@ export class PromptAssembler {
     private readonly dataDirectory: string,
   ) {}
 
-  async transcript(mission: Mission): Promise<string> {
-    const children = new Set<string>();
-    const messages = new Map<string, { role: string; text: string }>();
+  private async replay(threadId: string): Promise<ThreadEvent[]> {
     const events: ThreadEvent[] = [];
 
-    for (const threadId of await this.database.missionThreads(mission.id)) {
-      const thread: ThreadEvent[] = [];
+    for (let cursor = 0; ;) {
+      const replay = await this.database.threadReplay(threadId, cursor);
 
-      for (let cursor = 0; ;) {
-        const replay = await this.database.threadReplay(threadId, cursor);
+      events.push(...replay.events);
 
-        thread.push(...replay.events);
-
-        if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
-        cursor = replay.cursor;
-      }
-
-      events.push(...withoutRewoundRuns(thread));
+      if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
+      cursor = replay.cursor;
     }
 
-    for (const event of events) {
-      if (event.type === "run-started") children.add(event.runId);
-      if (children.has(event.runId)) continue;
-      if (event.type === "message-start")
-        messages.set(event.messageId, { role: event.role, text: "" });
-      else if (event.type === "message-delta") {
-        const message = messages.get(event.messageId);
+    return events;
+  }
 
-        if (message) message.text += event.text;
-      }
-    }
+  async transcript(mission: Mission): Promise<string> {
+    const messages: ChatMessage[] = [];
 
-    const body = [...messages.values()]
-      .filter((message) => message.text.trim())
-      .map(
-        (message) =>
-          `## ${message.role === "user" ? "User" : "Assistant"}\n\n${message.text.trim()}`,
-      )
+    for (const threadId of await this.database.missionThreads(mission.id))
+      messages.push(...chatMessages(await this.replay(threadId)).messages);
+
+    const body = messages
+      .map((message) => {
+        const heading =
+          message.author.type === "person"
+            ? (message.author.name ?? "User")
+            : message.author.type === "pi"
+              ? "Assistant"
+              : message.author.name;
+
+        return `## ${heading}\n\n${message.text.trim()}`;
+      })
       .join("\n\n");
 
-    const kept =
-      body.length > transcriptCharacterLimit
-        ? `(Earlier messages omitted.)\n\n${body.slice(-transcriptCharacterLimit)}`
-        : body;
+    return `# Chef Mission ${JSON.stringify(mission.name)}\n\n${kept(body, transcriptCharacterLimit) || "(No messages yet.)"}\n`;
+  }
 
-    return `# Chef Mission ${JSON.stringify(mission.name)}\n\n${kept || "(No messages yet.)"}\n`;
+  async chatLog(threadId: string): Promise<ChatLog> {
+    return chatMessages(await this.replay(threadId));
   }
 
   async attachedContext(
@@ -106,6 +208,10 @@ export class PromptAssembler {
     const meanings = new Map<string, string>();
     const missions = request.mentions.some(({ target }) => target.type === "mission")
       ? (await this.database.snapshot()).missions
+      : [];
+
+    const bots = request.mentions.some(({ target }) => target.type === "bot")
+      ? await this.database.bots()
       : [];
 
     for (const mention of request.mentions) {
@@ -171,6 +277,18 @@ export class PromptAssembler {
         meanings.set(
           key,
           `- ${text} means the attached ${attachment.mediaType.startsWith("image/") ? "image" : "file"} ${JSON.stringify(attachment.name)}, listed below`,
+        );
+      } else if (target.type === "bot") {
+        const bot = bots.find((item) => item.id === target.botId);
+
+        meanings.set(
+          key,
+          `- ${text} means the Chef agent ${bot ? `${bot.name} (${bot.title})` : "that was deleted"}; Chef routes this message to every agent it mentions, and each one answers in the chat`,
+        );
+      } else if (target.type === "pi") {
+        meanings.set(
+          key,
+          `- ${text} means ${defaultAgentName}, the chat's default agent; Chef routes this message to it along with any other agent it mentions`,
         );
       } else if (target.type === "message") {
         const quoted = target.excerpt

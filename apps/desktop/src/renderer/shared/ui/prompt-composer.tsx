@@ -9,6 +9,9 @@ import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-st
 import {
   attachmentByteLimit,
   attachmentCountLimit,
+  botAvailableIn,
+  defaultAgentName,
+  type Bot,
   type FileReference,
   type MentionTarget,
   type MessageAttachment,
@@ -16,6 +19,8 @@ import {
   type Skill,
   type Mission,
   type WorkspaceEntry,
+  botAvatar,
+  piAvatar,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
@@ -43,6 +48,7 @@ import {
 } from "@chef/ui/components/composer-editor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import {
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -59,6 +65,7 @@ import { desktop, useDesktopState, userMessage } from "../api";
 import { ellipsize } from "../lib/ellipsize";
 import { formatByteSize } from "../lib/format-bytes";
 import { playSound } from "../lib/sound";
+import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
 
 export type ComposerAttachment = {
   key: string;
@@ -74,6 +81,8 @@ export type PromptComposerHandle = { focus(): void; focusEnd(): void };
 type MentionPayload = { target: MentionTarget; projectScoped: boolean; attachmentKey?: string };
 
 export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
+
+const noBots: ReadonlyArray<Bot> = [];
 
 function payloadOf(mention: ComposerMentionData) {
   // SAFETY: every mention in the editor is built by the mention constructors below.
@@ -159,6 +168,25 @@ export function skillMention(skill: Skill): ComposerMentionData {
   };
 }
 
+export function agentMention(
+  agent: Pick<Bot, "id" | "name" | "title"> | null,
+): ComposerMentionData {
+  const name = agent?.name ?? defaultAgentName;
+
+  return {
+    key: `agent:${agent?.id ?? "pi"}`,
+    kind: "agent",
+    text: `@${name}`,
+    label: name,
+    title: name,
+    description: agent?.title ?? "Default agent",
+    payload: {
+      target: agent ? { type: "bot", botId: agent.id } : { type: "pi" },
+      projectScoped: false,
+    } satisfies MentionPayload,
+  };
+}
+
 const messageLabelLimit = 32;
 
 export function messageMention(
@@ -230,22 +258,18 @@ export function withoutMention(value: ComposerEditorValue, key: string): Compose
   };
 }
 
+export const withoutAtSign = (text: string) => text.replace(/^@/, "");
+
 export function sentMention(
   target: MentionTarget,
   text: string,
   repositories: ReadonlyArray<Repository>,
-  attachments: ReadonlyArray<MessageAttachment> = [],
 ): ComposerMentionData {
-  if (target.type === "attachment") {
-    const attachment = attachments.find((item) => item.id === target.attachmentId);
-
+  if (target.type === "attachment")
     return attachmentMention(
-      attachment
-        ? { ...attachment, key: attachment.id }
-        : { key: target.attachmentId, name: text, mediaType: "application/octet-stream", size: 0 },
+      { key: target.attachmentId, name: text, mediaType: "application/octet-stream", size: 0 },
       target.attachmentId,
     );
-  }
 
   if (target.type === "skill")
     return {
@@ -262,6 +286,18 @@ export function sentMention(
   if (target.type === "message")
     return messageMention(target, target.role === "user" ? "you" : "the agent");
 
+  if (target.type === "pi") return agentMention(null);
+
+  if (target.type === "bot")
+    return {
+      ...agentMention({
+        id: target.botId,
+        name: withoutAtSign(text) || "Agent",
+        title: "Agent",
+      }),
+      description: undefined,
+    };
+
   const repository = repositories.find((item) => item.id === target.repositoryId);
 
   if (target.type === "repository")
@@ -271,7 +307,7 @@ export function sentMention(
           key: `repository:${target.repositoryId}`,
           kind: "repository",
           text,
-          label: text.replace(/^@/, ""),
+          label: withoutAtSign(text),
           description: "No longer in this project",
           payload: { target, projectScoped: true } satisfies MentionPayload,
         };
@@ -381,7 +417,7 @@ function carriesFiles(transfer: DataTransfer) {
 
 type MenuItem = {
   key: string;
-  group: "Actions" | "Repositories" | "Folders" | "Files" | "Skills" | "Missions";
+  group: "Actions" | "Agents" | "Repositories" | "Folders" | "Files" | "Skills" | "Missions";
   icon: ReactNode;
   label: string;
   description: string;
@@ -605,6 +641,24 @@ export function PromptComposer({
           .toSorted((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))
       : [];
 
+  const mentionableAgents =
+    view.status === "ready"
+      ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, projectId))
+      : [];
+
+  const bots = view.status === "ready" ? view.snapshot.bots : noBots;
+  const renderMentionIcon = useCallback(
+    (mention: ComposerMentionData) => {
+      const { target } = payloadOf(mention);
+
+      if (target.type === "pi") return <AgentAvatar avatar={piAvatar} />;
+      if (target.type === "bot") return <AgentAvatar avatar={botAvatarById(bots, target.botId)} />;
+
+      return undefined;
+    },
+    [bots],
+  );
+
   function menuItems(current: ComposerTrigger, draft: ComposerEditorValue) {
     const mentioned = new Set(draft.mentions.map(({ mention }) => mention.key));
     const items: MenuItem[] = [];
@@ -614,6 +668,21 @@ export function PromptComposer({
     const query = current.query.toLocaleLowerCase();
 
     if (current.character === "@") {
+      for (const agent of [null, ...mentionableAgents]) {
+        const mention = agentMention(agent);
+
+        if (!mentioned.has(mention.key) && mention.label.toLocaleLowerCase().includes(query))
+          items.push(
+            mentionItem(
+              "Agents",
+              <AgentAvatarBadge avatar={agent ? botAvatar(agent) : piAvatar} className="size-5" />,
+              mention.description ?? "",
+              "end",
+              mention,
+            ),
+          );
+      }
+
       for (const repository of repositories) {
         const mention = repositoryMention(repository);
 
@@ -706,7 +775,7 @@ export function PromptComposer({
 
   const active = Math.min(cursor, Math.max(0, items.length - 1));
   const groups = (
-    ["Actions", "Repositories", "Folders", "Files", "Skills", "Missions"] as const
+    ["Actions", "Agents", "Repositories", "Folders", "Files", "Skills", "Missions"] as const
   ).flatMap((group) => {
     const entries = items.flatMap((item, index) => (item.group === group ? [{ item, index }] : []));
 
@@ -979,6 +1048,7 @@ export function PromptComposer({
           onSubmit={() => form.current?.requestSubmit()}
           onPasteFiles={attach}
           placeholder={placeholder}
+          renderMentionIcon={renderMentionIcon}
           disabled={disabled}
           busy={rephrasing}
           autoFocus={autoFocus}
@@ -1066,8 +1136,8 @@ export function PromptComposer({
       />
       <p id={`${id}-help`} className="sr-only">
         {repositories.length > 0
-          ? "Type @ to mention a repository, folder or file, # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
-          : "Type # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+          ? "Type @ to address an agent or mention a repository, folder or file, # to mention another mission, or / to mention a skill. A message that addresses no agent goes to Pi. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
+          : "Type @ to address an agent, # to mention another mission, or / to mention a skill. A message that addresses no agent goes to Pi. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>

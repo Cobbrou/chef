@@ -1,13 +1,14 @@
 import type { Database } from "@chef/database";
-import type { ThreadEvent, ThreadStatus } from "@chef/domain";
+import type { ChildRunKind, ThreadEvent, ThreadStatus } from "@chef/domain";
 
 import type { LiveSessions } from "../agents/live-sessions";
+import type { AgentManager } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { EngineSession } from "../engines/engine";
 import type { Generate } from "../generation/generation";
+import type { AgentService } from "./agent-service";
 import type { ApprovalBroker, ApprovalRun } from "./approvals/approval-broker";
 import type { AutoEffortMonitor } from "./auto-effort-monitor";
-import type { DelegationService } from "./delegation-service";
 import type { Coalescing, EventBody, EventProjector } from "./event-projector";
 import type { PromptAssembler } from "./prompt-assembler";
 
@@ -18,6 +19,7 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   children: Map<string, LiveRun>;
   status: ThreadStatus;
   readonly threadId: string;
+  readonly kind?: ChildRunKind;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 
@@ -37,9 +39,22 @@ export interface RunHost {
   readonly sessions: LiveSessions;
   readonly coalescing?: Coalescing;
   readonly approvals: ApprovalBroker<LiveRun>;
-  readonly delegations: DelegationService;
+  readonly agents: AgentService;
+  readonly agentManager: AgentManager;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;
   exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T>;
+}
+
+export function runFailure(
+  run: Pick<LiveRun, "controller">,
+  closing: () => boolean,
+  cause: unknown,
+  fallback: string,
+): { status: "interrupted" | "cancelled" | "failed"; message: string } {
+  return {
+    status: run.controller.signal.aborted ? (closing() ? "interrupted" : "cancelled") : "failed",
+    message: (cause instanceof Error ? cause.message : fallback).slice(0, 4096),
+  };
 }

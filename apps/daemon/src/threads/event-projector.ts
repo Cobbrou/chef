@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { ThreadEventInput } from "@chef/database";
+import type { Author } from "@chef/domain";
 import { Deferred, Effect, Match, Semaphore, Stream, type Duration, type Scope } from "effect";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../agents/request";
@@ -22,6 +23,7 @@ export const deltaCoalescing: Coalescing = { window: "50 millis", size: 4096 };
 export interface ProjectorOptions {
   readonly messageId: string;
   readonly phase: "response" | "delegation";
+  readonly author?: Author;
   readonly replyLimit: number;
   readonly emit: (events: ReadonlyArray<EventBody>) => Effect.Effect<void, unknown>;
   readonly approve: (
@@ -29,6 +31,7 @@ export interface ProjectorOptions {
   ) => Effect.Effect<AgentApprovalDecision, unknown>;
   readonly ready?: (token: ResumeToken) => Effect.Effect<void, unknown>;
   readonly checkpoint?: (sessionId: string, checkpoint: string) => Effect.Effect<void, unknown>;
+  readonly end?: (messageId: string, text: string) => Effect.Effect<EventBody, unknown>;
   readonly coalescing?: Coalescing;
 }
 
@@ -50,6 +53,15 @@ export interface EventProjector {
 
 type DeltaType = "message-delta" | "thinking-delta";
 
+function slices(text: string): string[] {
+  const parts: string[] = [];
+
+  for (let offset = 0; offset < text.length; offset += deltaTextLimit)
+    parts.push(text.slice(offset, offset + deltaTextLimit));
+
+  return parts;
+}
+
 export function makeEventProjector(options: ProjectorOptions): EventProjector {
   const { window, size } = options.coalescing ?? deltaCoalescing;
   const lock = Semaphore.makeUnsafe(1);
@@ -63,16 +75,23 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
   const delta = (type: DeltaType, text: string): EventBody =>
     type === "message-delta" ? { type, messageId, text } : { type: "thinking-delta", text };
 
+  const attribution = options.author ? { author: options.author } : undefined;
+  const messageStart = (id: string, extra: { sent?: true } = {}): EventBody => ({
+    type: "message-start",
+    messageId: id,
+    role: "assistant",
+    ...attribution,
+    ...extra,
+  });
+
   // SAFETY: callers hold the lock, so a timer and the stream never persist the same buffer twice.
   const persistBuffer = Effect.suspend(() => {
     const pending = buffered;
-    const events: EventBody[] = [];
 
     buffered = undefined;
     epoch += 1;
 
-    for (let offset = 0; pending && offset < pending.text.length; offset += deltaTextLimit)
-      events.push(delta(pending.type, pending.text.slice(offset, offset + deltaTextLimit)));
+    const events = pending ? slices(pending.text).map((text) => delta(pending.type, text)) : [];
 
     return events.length ? options.emit(events) : Effect.void;
   });
@@ -81,6 +100,26 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
 
   const emitNow = (events: ReadonlyArray<EventBody>) =>
     Semaphore.withPermit(lock, Effect.andThen(persistBuffer, options.emit(events)));
+
+  const sendMessage = (text: string) =>
+    Semaphore.withPermit(
+      lock,
+      Effect.gen(function* () {
+        yield* persistBuffer;
+        const id = randomUUID();
+        const chunks = slices(text).map((part): EventBody => ({
+          type: "message-delta",
+          messageId: id,
+          text: part,
+        }));
+
+        const end = options.end
+          ? yield* options.end(id, text)
+          : { type: "message-end" as const, messageId: id };
+
+        yield* options.emit([messageStart(id, { sent: true }), ...chunks, end]);
+      }),
+    );
 
   const append = (
     type: DeltaType,
@@ -96,7 +135,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
 
         if (type === "message-delta") {
           if (!started) {
-            yield* options.emit([{ type: "message-start", messageId, role: "assistant" }]);
+            yield* options.emit([messageStart(messageId)]);
 
             started = true;
           }
@@ -142,6 +181,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
             : Effect.void,
         "turn.started": () => flush,
         "message.delta": ({ text }) => append("message-delta", text, scope, failed),
+        "message.sent": ({ text }) => sendMessage(text),
         "reasoning.delta": ({ text }) => append("thinking-delta", text, scope, failed),
         "tool.updated": ({ activity }) => emitNow([{ type: "tool-activity", ...activity }]),
         // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.

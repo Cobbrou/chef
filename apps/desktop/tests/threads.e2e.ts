@@ -27,6 +27,20 @@ import {
   type PiModelRequest,
 } from "./pi-model-server";
 
+const textOutsideMentions = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const copy = element.cloneNode(true);
+
+    if (!(copy instanceof HTMLElement)) return "";
+    copy
+      .querySelectorAll(
+        '[data-slot="composer-mention"], [data-slot="message-mention"], [data-slot="message-attachment"]',
+      )
+      .forEach((chip) => chip.remove());
+
+    return copy.textContent ?? "";
+  });
+
 async function openControlledThread(
   pi: PiFixture,
   prompt: string,
@@ -583,7 +597,10 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     await expect(suggestions).toHaveCount(2);
 
-    const frontendIndex = (await suggestions.allTextContents()).findIndex((value) =>
+    await expect(menu.getByRole("group", { name: "Agents", exact: true })).toBeVisible();
+
+    const options = menu.getByRole("option");
+    const frontendIndex = (await options.allTextContents()).findIndex((value) =>
       value.startsWith("frontend"),
     );
 
@@ -593,16 +610,16 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     for (let index = 0; index < frontendIndex; index += 1) await prompt.press("ArrowDown");
 
-    await expect(suggestions.nth(frontendIndex)).toHaveAttribute("aria-selected", "true");
+    await expect(options.nth(frontendIndex)).toHaveAttribute("aria-selected", "true");
     await expect(prompt).toHaveAttribute(
       "aria-activedescendant",
-      (await suggestions.nth(frontendIndex).getAttribute("id"))!,
+      (await options.nth(frontendIndex).getAttribute("id"))!,
     );
 
     await prompt.press("Enter");
 
     await expect(mention("frontend")).toBeVisible();
-    await expect(prompt).not.toContainText("@");
+    await expect.poll(() => textOutsideMentions(prompt)).not.toContain("@");
     await expect(prompt).toBeFocused();
     await expect(menu).toHaveCount(0);
 
@@ -615,7 +632,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await menu.getByRole("option", { name: /frontend\/README\.txt/ }).click();
 
     await expect(mention("README.txt")).toBeVisible();
-    await expect(prompt).not.toContainText("@READ");
+    await expect.poll(() => textOutsideMentions(prompt)).not.toContain("@READ");
     await expect(prompt).toBeFocused();
 
     await form.locator('input[type="file"]').setInputFiles({
@@ -700,11 +717,11 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await expect(form.getByRole("button", { name: /^Model: / })).toBeFocused();
 
     await clearPrompt(prompt);
-    await prompt.pressSequentially("Review @");
+    await prompt.pressSequentially("Review @front");
     await prompt.press("Enter");
 
     await expect(mention("frontend")).toBeVisible();
-    await expect(prompt).not.toContainText("@");
+    await expect.poll(() => textOutsideMentions(prompt)).not.toContain("@");
 
     expect(state.snapshot.missions).toEqual([]);
 
@@ -2118,17 +2135,13 @@ test("real Chef delegated activity exposes working, completed and stopped output
       activity.getByRole("region", { name: "Delegated mission · Completed", exact: true }),
     ).toHaveCount(0);
 
-    await expect
-      .poll(() =>
-        activity
-          .getByRole("region", {
-            name: "Delegated mission · Completed",
-            exact: true,
-            includeHidden: true,
-          })
-          .evaluate((element) => element.getBoundingClientRect().height),
-      )
-      .toBe(0);
+    await expect(
+      activity.getByRole("region", {
+        name: "Delegated mission · Completed",
+        exact: true,
+        includeHidden: true,
+      }),
+    ).toHaveCount(0);
 
     await disclosure.press("Enter");
 
@@ -2652,14 +2665,17 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await expect(activity).toBeVisible();
     await expect(activity.getByRole("listitem")).toHaveCount(0);
-    await expect(activity.getByRole("status")).toContainText("1 tool");
+    await expect(activity.getByRole("status")).toBeVisible();
 
     await openLiveActivity(activity);
 
     await expect(activity.getByRole("listitem")).toHaveCount(1);
-    await expect(activity.getByRole("listitem")).toContainText("bash");
+    await expect(activity.getByRole("listitem")).toContainText("Running a command");
     await expect(activity.getByRole("listitem")).toContainText("cat src/main.ts");
-    await expect(activity.getByRole("listitem")).toContainText("Running");
+    await expect(activity.getByRole("button", { expanded: true })).toContainText(
+      "Running a command",
+    );
+
     await expect(activity.getByText("Completed", { exact: true })).toHaveCount(0);
 
     await window.reload();
@@ -2672,18 +2688,28 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await writeFile(resultGate, "");
 
-    const edit = activity
-      .getByRole("listitem")
-      .filter({ has: window.getByText("edit", { exact: true }) });
+    const edit = activity.getByRole("listitem").filter({ hasText: "Editing main.ts" });
 
     await expect(activity.getByRole("listitem")).toHaveCount(5);
     await expect(activity.getByText("projectConversation", { exact: false })).toBeVisible();
     await expect(activity.getByText("bun run typecheck", { exact: false })).toBeVisible();
-    await expect(activity.getByText("read", { exact: true })).toBeVisible();
+    await expect(activity.getByText("Read main.ts", { exact: true })).toBeVisible();
     await expect(edit).toContainText("Failed");
     await expect(activity).not.toContainText("private-argument-not-for-activity");
     await expect(activity).not.toContainText("private-source-not-for-activity");
     await expect(activity).not.toContainText("Private tool result");
+
+    const stepsViewport = activity.locator('[data-slot="scroll-area-viewport"]');
+
+    await expect
+      .poll(() =>
+        stepsViewport.evaluate((node) => ({
+          capped: node.clientHeight <= 208 && node.scrollHeight > node.clientHeight,
+          followsTheTail: node.scrollHeight - node.clientHeight - node.scrollTop <= 4,
+          focusable: node.tabIndex === 0,
+        })),
+      )
+      .toEqual({ capped: true, followsTheTail: true, focusable: true });
 
     await desktop.screenshot(proof("primary-tools-live.png"));
 
@@ -2707,7 +2733,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     ]) {
       await desktop.resize(viewport.width, viewport.height, viewport.zoom);
 
-      await expect(activity.getByText("read", { exact: true })).toBeVisible();
+      await expect(activity.getByText("Read main.ts", { exact: true })).toBeVisible();
       await expect
         .poll(() =>
           activity.evaluate((element) => ({
@@ -2730,10 +2756,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await desktop.screenshot(proof("primary-tool-error-before-answer.png"));
     pi.server.release("primary-answer");
-    const summary = activity.getByRole("button", {
-      name: "5 tools · 4 completed · 1 failed",
-      exact: true,
-    });
+    const summary = activity.first().getByRole("button", { name: /^Worked for / });
 
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(
@@ -2861,10 +2884,10 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await openLiveActivity(stopped);
 
     await expect(stopped.getByRole("listitem")).toContainText("sleep 3600");
-    await expect(stopped.getByRole("listitem")).toContainText("Running");
+    await expect(stopped.getByRole("listitem")).toContainText("Running a command");
 
     await window.getByRole("button", { name: "Stop agent", exact: true }).click();
-    const stoppedSummary = stopped.getByRole("button", { name: "1 tool · Stopped", exact: true });
+    const stoppedSummary = stopped.getByRole("button", { name: /^Pi stopped after / });
 
     await expect(stoppedSummary).toBeVisible();
     await expect(stoppedSummary).toHaveAttribute("aria-expanded", "true");
@@ -2890,7 +2913,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await openLiveActivity(activity.last());
 
-    await expect(activity.last().getByRole("listitem")).toContainText("Running");
+    await expect(activity.last().getByRole("listitem")).toContainText("Running a command");
 
     await desktop.close();
     await desktop.stopDaemon();
@@ -2899,17 +2922,12 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const restored = reopened.getByRole("region", { name: "Agent activity", exact: true });
 
     await expect(restored).toHaveCount(3);
-    await expect(
-      restored.getByRole("button", { name: "5 tools · 4 completed · 1 failed", exact: true }),
-    ).toBeVisible();
-
-    await expect(
-      restored.getByRole("button", { name: "1 tool · Stopped", exact: true }),
-    ).toBeVisible();
+    await expect(restored.first().getByRole("button", { name: /^Worked for / })).toBeVisible();
+    await expect(restored.nth(1).getByRole("button", { name: /^Pi stopped after / })).toBeVisible();
 
     await restored
       .last()
-      .getByRole("button", { name: "1 tool · Interrupted", exact: true })
+      .getByRole("button", { name: /^Pi was interrupted after / })
       .click();
 
     await expect(restored.last().getByRole("listitem")).toContainText("Interrupted");
@@ -2961,9 +2979,9 @@ test("a primary Run folds its narration and tools into one collapsed activity in
     const answers = log.locator('article[data-from="assistant"]');
     const work = [
       "I read the entry point first.",
-      "read",
+      "Read main.ts",
       "Then I search for its callers.",
-      "bash",
+      "grep -rn bootstrap src",
     ];
 
     for (const reload of [false, true]) {
@@ -2975,7 +2993,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
       await expect(answers).toHaveCount(1);
       await expect(activity.getByRole("listitem")).toHaveCount(0);
 
-      const summary = activity.getByRole("button", { name: "2 tools · 2 completed", exact: true });
+      const summary = activity.getByRole("button", { name: /^Worked for / });
 
       await expect(summary).toHaveAttribute("aria-expanded", "false");
 
@@ -2991,6 +3009,123 @@ test("a primary Run folds its narration and tools into one collapsed activity in
 
     await desktop.screenshot(
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "interleaved.png"),
+    );
+  });
+});
+
+test("an agent's sent messages are bubbles of their own around one unbroken chain of thought, and its plain text after the last one stays in that work log, also after replay", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const repository = path.join(desktop.directory, "workspace");
+
+    await commitRepository(repository, {
+      "src/main.ts": "export const bootstrap = () => undefined;\n",
+    });
+
+    const script = pi.server.script(
+      "fixture:messaging",
+      steps(
+        {
+          toolCall: {
+            name: "send_message",
+            arguments: { text: "On it: reading the entry point." },
+          },
+        },
+        {
+          chunks: ["Reading now."],
+          toolCall: { name: "read", arguments: { path: "src/main.ts" } },
+        },
+        {
+          toolCall: {
+            name: "send_message",
+            arguments: { text: "The entry point exports bootstrap." },
+          },
+        },
+        { text: "I sent the answer." },
+      ),
+    );
+
+    const { window } = await openControlledThread(pi, "fixture:messaging", {
+      sources: [{ type: "local", path: repository }],
+      approvalMode: "auto",
+    });
+
+    const log = window
+      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("log");
+
+    const sections = log.locator(
+      ':scope > article[data-from="assistant"], :scope > section[aria-label="Agent activity"]',
+    );
+
+    for (const reload of [false, true]) {
+      if (reload) await window.reload();
+
+      await expect(sections).toHaveCount(3);
+      await expect(sections.nth(0)).toHaveAttribute("data-from", "assistant");
+      await expect(sections.nth(0)).toContainText("On it: reading the entry point.");
+      await expect(sections.nth(1)).toHaveAttribute("aria-label", "Agent activity");
+      await expect(sections.nth(2)).toContainText("The entry point exports bootstrap.");
+      await expect(log.locator('article[data-from="assistant"]')).toHaveCount(2);
+      await expect(log).not.toContainText("I sent the answer.");
+
+      const work = sections.nth(1).getByRole("button", { name: /^Worked for / });
+
+      await work.click();
+
+      const steps = sections.nth(1).getByRole("listitem");
+
+      await expect(steps).toHaveCount(4);
+      await expect(steps.first()).toContainText("Reading now.");
+      await expect(steps.nth(1)).toContainText("Read main.ts");
+      await expect(steps.nth(2)).toContainText("Sent you a message");
+      await expect(steps.last()).toContainText("I sent the answer.");
+      await expect(sections.nth(1)).not.toContainText("send_message");
+    }
+
+    const first = script.requests[0]!;
+    const prompt = first.messages.at(-1);
+
+    expect(first.tools).toContain("send_message");
+    expect(JSON.stringify(prompt)).toContain("send_message is your only way to talk to the user");
+
+    await desktop.screenshot(
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "sent-messages.png"),
+    );
+  });
+});
+
+test("messages an agent sends back to back read as one burst under a single author name", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script(
+      "fixture:burst",
+      steps(
+        { toolCall: { name: "send_message", arguments: { text: "Short answer: yes." } } },
+        {
+          toolCall: {
+            name: "send_message",
+            arguments: { text: "Longer answer: the shelf holds basil and thyme." },
+          },
+        },
+        { text: "" },
+      ),
+    );
+
+    const { window } = await openControlledThread(pi, "fixture:burst");
+    const log = window
+      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("log");
+
+    const replies = log.locator('article[data-from="assistant"]');
+
+    await expect(replies).toHaveCount(2);
+    await expect(replies.nth(1)).toContainText("Longer answer");
+    await expect(replies.locator('[data-slot="message-author"]')).toHaveCount(1);
+    await expect(replies.first().locator('[data-slot="message-author"]')).toHaveText("Pi");
+
+    await desktop.screenshot(
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "sent-burst.png"),
     );
   });
 });
@@ -3090,7 +3225,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     }, waiting.activity);
 
     await approval.getByRole("button", { name: "Deny", exact: true }).click();
-    const summary = activity.getByRole("button", { name: "1 tool · 1 failed", exact: true });
+    const summary = activity.getByRole("button", { name: /^Worked for / });
 
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(activity.getByRole("listitem")).toContainText("Failed");
@@ -3262,27 +3397,35 @@ test("a sent message shows inline repository and file mentions, attachment chips
     }, started.missionId);
 
     const message = window.getByRole("article", { name: "You message", exact: true });
-    const mentions = message.locator('[data-slot="composer-mention"]');
-    const files = message.getByRole("list", { name: "Attached files", exact: true });
+    const mentions = message.locator('[data-slot="message-mention"]');
+    const attachments = message.getByRole("list", { name: "Attachments", exact: true });
 
     await expect(message).toContainText("Review the plating in");
-    await expect(message).not.toContainText("@kitchen");
+    await expect.poll(() => textOutsideMentions(message)).not.toContain("@kitchen");
     await expect(mentions).toHaveCount(2);
     await expect(mentions.nth(0)).toContainText(kitchen.name);
     await expect(mentions.nth(1)).toContainText("recipe.ts");
     await expect(mentions.nth(1)).toContainText("src/recipe.ts");
-    await expect(files.getByRole("listitem")).toHaveCount(1);
-    await expect(files.getByRole("listitem").nth(0)).toContainText("notes.txt");
-    await expect(files.getByRole("listitem").nth(0)).toContainText("10 B");
+    await expect(attachments.getByRole("listitem")).toHaveCount(2);
 
-    const images = message.getByRole("list", { name: "Attached images", exact: true });
-    const open = images.getByRole("button", { name: "Open image plating.png", exact: true });
+    const notes = attachments.getByRole("listitem").filter({ hasText: "notes.txt" });
+    const open = attachments.getByRole("button", { name: "Open image plating.png", exact: true });
+    const preview = window.locator('[data-slot="message-attachment-preview"]');
 
-    await expect(images.getByRole("listitem")).toHaveCount(1);
+    await expect(notes).toContainText("10 B");
     await expect(open).toBeVisible();
     await expect
-      .poll(() => images.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .poll(() => open.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth))
       .toBe(1);
+
+    await open.hover();
+
+    await expect(preview.locator("img")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("sent-attachment-preview.png"));
+    await notes.hover();
+
+    await expect(preview).toHaveCount(0);
 
     await open.focus();
     await window.keyboard.press("Enter");
@@ -3374,7 +3517,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     await menu.getByRole("option", { name: /^kitchen/ }).click();
 
     await expect(mention("kitchen")).toBeVisible();
-    await expect(draft).not.toContainText("@kit");
+    await expect.poll(() => textOutsideMentions(draft)).not.toContain("@kit");
 
     await draft.pressSequentially("with @recipe");
     const file = menu
@@ -3386,7 +3529,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     await draft.press("Enter");
 
     await expect(mention("recipe.ts")).toBeVisible();
-    await expect(draft).not.toContainText("@recipe");
+    await expect.poll(() => textOutsideMentions(draft)).not.toContain("@recipe");
 
     await draft.pressSequentially("in red /better");
     const skills = window.getByRole("listbox", { name: "Skills and actions", exact: true });
@@ -3418,18 +3561,24 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     await draft.press("Enter");
 
     const sent = window.getByRole("article", { name: "You message", exact: true }).nth(1);
-    const sentMentions = sent.locator('[data-slot="composer-mention"]');
+    const sentMentions = sent.locator('[data-slot="message-mention"]');
+    const inlineAttachments = sent.locator('p [data-slot="message-attachment"]');
+    const tray = sent.getByRole("list", { name: "Attachments", exact: true });
 
     await expect(sent).toContainText("Season it");
-    await expect(sent).not.toContainText("@kit");
-    await expect(sentMentions).toHaveCount(4);
+    await expect.poll(() => textOutsideMentions(sent)).not.toContain("@kit");
+    await expect(sentMentions).toHaveCount(3);
     await expect(sentMentions.nth(0)).toContainText("kitchen");
     await expect(sentMentions.nth(1)).toContainText("src/recipe.ts");
     await expect(sentMentions.nth(2)).toContainText("better-ui");
-    await expect(sentMentions.nth(3)).toContainText("plating.png");
-    await expect(sent.getByRole("list", { name: "Attached images", exact: true })).toHaveCount(0);
+    await expect(inlineAttachments).toHaveCount(1);
+    await expect(inlineAttachments).toContainText("plating.png");
+    await expect(tray.getByRole("listitem")).toHaveCount(1);
+    await expect(tray).toContainText("plating.png");
+    await expect(inlineAttachments).toHaveAccessibleName("Open image plating.png");
 
-    await sent.getByRole("button", { name: "Open image plating.png", exact: true }).click();
+    await inlineAttachments.click();
+
     const preview = window.getByRole("dialog", { name: "plating.png", exact: true });
 
     await expect(preview.getByRole("img", { name: "plating.png", exact: true })).toBeVisible();
@@ -3518,7 +3667,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
       .click();
 
     await expect(mention("folder")).toContainText("ui");
-    await expect(draft).not.toContainText("@packages");
+    await expect.poll(() => textOutsideMentions(draft)).not.toContain("@packages");
 
     await draft.pressSequentially("like #soup");
     const missions = window.getByRole("listbox", { name: "Missions", exact: true });
@@ -3541,7 +3690,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     await draft.press("Enter");
 
     const sent = window.getByRole("article", { name: "You message", exact: true }).nth(1);
-    const sentMentions = sent.locator('[data-slot="composer-mention"]');
+    const sentMentions = sent.locator('[data-slot="message-mention"]');
 
     await expect(sentMentions).toHaveCount(2);
     await expect(sentMentions.nth(0)).toHaveAttribute("data-kind", "folder");

@@ -1,13 +1,19 @@
 import type { Database } from "@chef/database";
-import { mentionedRepositoryId, type Mission, type Project } from "@chef/domain";
+import {
+  botAvailableIn,
+  addressedAgents,
+  mentionedRepositoryId,
+  type Mission,
+  type Project,
+} from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 
-import { skillLocation } from "../skills/catalog";
-import { resolveSkill, type LocatedSkill } from "../skills/locate";
+import { skillDirectories, skillLocation } from "../skills/catalog";
+import { locateSkills, type LocatedSkill } from "../skills/locate";
 import { ThreadError } from "./errors";
 
 export async function validatePrompt(
-  database: Pick<Database, "snapshot">,
+  database: Pick<Database, "snapshot" | "bots">,
   dataDirectory: string,
   mission: Mission,
   project: Project | null,
@@ -55,6 +61,25 @@ export async function validatePrompt(
     mentions.flatMap(({ target }) => (target.type === "mission" ? [target.missionId] : [])),
   );
 
+  const botIds = addressedAgents(requested).botIds;
+
+  if (botIds.length > 0) {
+    const bots = await database.bots();
+
+    for (const botId of botIds) {
+      const bot = bots.find((item) => item.id === botId);
+
+      if (!bot || bot.archivedAt !== null)
+        throw new ThreadError(
+          "An agent this message is for was deleted. Choose another and try again.",
+          "context",
+        );
+
+      if (!botAvailableIn(bot, project?.id ?? null))
+        throw new ThreadError(`${bot.name} isn't available in this project.`, "context");
+    }
+  }
+
   if (missionIds.size > 0) {
     const { missions } = await database.snapshot();
 
@@ -85,11 +110,18 @@ export async function validatePrompt(
     ...new Set(mentions.flatMap(({ target }) => (target.type === "skill" ? [target.name] : []))),
   ];
 
-  const skillsDirectory = skillLocation(dataDirectory).directory;
+  const available = new Map(
+    skillNames.length > 0
+      ? (await locateSkills(await skillDirectories(skillLocation(dataDirectory)))).map(
+          (skill) => [skill.name, skill] as const,
+        )
+      : [],
+  );
+
   const located: LocatedSkill[] = [];
 
   for (const name of skillNames) {
-    const skill = await resolveSkill(skillsDirectory, name);
+    const skill = available.get(name);
 
     if (!skill) throw new ThreadError(`The skill "${name}" is no longer available.`, "context");
 

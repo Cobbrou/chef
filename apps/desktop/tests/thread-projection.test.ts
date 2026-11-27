@@ -236,6 +236,183 @@ describe("thread Run outcome projection", () => {
     ]);
   });
 
+  describe("messages an agent sends", () => {
+    const sending = () => {
+      const { events, append, message } = history();
+      const send = (messageId: string, text: string) => {
+        append("run", { type: "message-start", messageId, role: "assistant", sent: true });
+        append("run", { type: "message-delta", messageId, text });
+        append("run", { type: "message-end", messageId });
+      };
+
+      const tool = (callId: string) =>
+        append("run", {
+          type: "tool-activity",
+          callId,
+          toolName: "Read",
+          status: "completed",
+          operation: { path: `/workspace/${callId}.ts` },
+        });
+
+      const shape = () =>
+        projectThread(events).entries.map((entry) =>
+          entry.kind === "activity"
+            ? entry.steps.map((step) =>
+                step.kind === "tool"
+                  ? step.callId
+                  : step.kind === "effort"
+                    ? `effort:${step.effort}`
+                    : `${step.kind}:${step.text}`,
+              )
+            : entry.kind === "message"
+              ? `${entry.sent ? "sent" : "reply"}:${entry.text}`
+              : entry.kind,
+        );
+
+      append("run", { type: "run-status", status: "running", message: null });
+
+      return { events, append, message, send, tool, shape };
+    };
+
+    test("messages sent mid-thought sit above the one chain of thought that folds all the turn's work and marks where each went out, and the final message stays below it", () => {
+      const { append, message, send, tool, shape } = sending();
+
+      message("run", "log", "Let me acknowledge first.");
+      send("ack", "On it: reading the router.");
+      tool("read-a");
+      append("run", { type: "message-delta", messageId: "log", text: "Router read." });
+      tool("read-b");
+      send("progress", "Found the bug in the matcher.");
+      tool("read-c");
+      send("result", "Fixed: the matcher now trims slashes.");
+      append("run", { type: "message-delta", messageId: "log", text: "I sent the summary." });
+
+      expect(shape()).toEqual([
+        "sent:On it: reading the router.",
+        "sent:Found the bug in the matcher.",
+        [
+          "narration:Let me acknowledge first.",
+          "sent:On it: reading the router.",
+          "read-a",
+          "narration:Router read.",
+          "read-b",
+          "sent:Found the bug in the matcher.",
+          "read-c",
+          "sent:Fixed: the matcher now trims slashes.",
+          "narration:I sent the summary.",
+        ],
+        "sent:Fixed: the matcher now trims slashes.",
+      ]);
+
+      const shown = shape();
+
+      append("run", { type: "message-end", messageId: "log" });
+      append("run", { type: "run-status", status: "completed", message: null });
+
+      expect(shape()).toEqual(shown);
+    });
+
+    test("plain text that ends the turn after more work than the last sent message is shown as the reply", () => {
+      const { append, message, send, tool, shape } = sending();
+
+      send("ack", "On it.");
+      tool("read-a");
+      message("run", "answer", "The matcher drops trailing slashes.");
+      append("run", { type: "message-end", messageId: "answer" });
+      append("run", { type: "run-status", status: "completed", message: null });
+
+      expect(shape()).toEqual([
+        "sent:On it.",
+        ["read-a"],
+        "reply:The matcher drops trailing slashes.",
+      ]);
+    });
+
+    test("sending a message mid-thought keeps the chain of thought live, below the message once more work follows it", () => {
+      const { events, append, send, tool, shape } = sending();
+      const fold = () => projectThread(events).entries.find((entry) => entry.kind === "activity");
+
+      append("run", { type: "thinking-delta", text: "Read the router first." });
+      tool("read-a");
+      send("progress", "Found the matcher.");
+
+      expect(shape()).toEqual([
+        ["thinking:Read the router first.", "read-a", "sent:Found the matcher."],
+        "sent:Found the matcher.",
+      ]);
+
+      expect(fold()).toMatchObject({ settled: false, status: "running" });
+
+      append("run", { type: "thinking-delta", text: "Now the fix." });
+      tool("read-b");
+      send("result", "Fixed.");
+
+      expect(shape()).toEqual([
+        "sent:Found the matcher.",
+        [
+          "thinking:Read the router first.",
+          "read-a",
+          "sent:Found the matcher.",
+          "thinking:Now the fix.",
+          "read-b",
+          "sent:Fixed.",
+        ],
+        "sent:Fixed.",
+      ]);
+
+      expect(fold()).toMatchObject({ settled: false, status: "running" });
+
+      append("run", { type: "run-status", status: "completed", message: null });
+
+      expect(fold()).toMatchObject({ status: "completed" });
+    });
+
+    test("work-log text still streaming keeps its fold working, and a bot's work log names the bot", () => {
+      const { events, append } = history();
+      const author = {
+        type: "bot" as const,
+        botId: "00000000-0000-4000-8000-0000000000b0",
+        name: "Dev",
+      };
+
+      append("reply", {
+        type: "run-started",
+        parentRunId: "root",
+        mission: "Answer",
+        tools: [],
+        kind: "reply",
+        agent: { botId: author.botId, name: "Dev" },
+      });
+
+      append("reply", {
+        type: "message-start",
+        messageId: "ack",
+        role: "assistant",
+        author,
+        sent: true,
+      });
+
+      append("reply", { type: "message-delta", messageId: "ack", text: "On it." });
+      append("reply", { type: "message-end", messageId: "ack" });
+      append("reply", { type: "message-start", messageId: "log", role: "assistant", author });
+      append("reply", { type: "message-delta", messageId: "log", text: "Thinking aloud." });
+
+      const activity = projectThread(events).entries.find((entry) => entry.kind === "activity");
+
+      expect(activity).toMatchObject({
+        agent: { name: "Dev" },
+        settled: false,
+        status: "running",
+      });
+
+      append("reply", { type: "message-end", messageId: "log" });
+
+      expect(
+        projectThread(events).entries.find((entry) => entry.kind === "activity"),
+      ).toMatchObject({ settled: true });
+    });
+  });
+
   test("a message steered into a running Run starts a new turn, so later work and replies follow it", () => {
     const { events, append, message } = history();
     const tool = (callId: string) =>
@@ -538,6 +715,213 @@ describe("Auto effort in the thread", () => {
 
     expect(activity?.kind === "activity" && activity.steps.map((step) => step.kind)).toEqual([
       "effort",
+    ]);
+  });
+});
+
+describe("agents in the chat", () => {
+  const dev = { botId: "dev", name: "Dev" };
+  const reviewer = { botId: "reviewer", name: "Reviewer" };
+
+  test("a mentioned agent's reply is its own message and activity, attributed to it, beside Pi's reply", () => {
+    const { events, append, message } = history();
+
+    append("root", { type: "message-start", messageId: "prompt", role: "user" });
+    append("root", { type: "message-delta", messageId: "prompt", text: "@Pi @Dev check it" });
+    append("root", { type: "run-status", status: "running", message: null });
+    append("reply", {
+      type: "run-started",
+      parentRunId: "root",
+      mission: "@Pi @Dev check it",
+      tools: [],
+      kind: "reply",
+      agent: dev,
+    });
+
+    append("reply", {
+      type: "tool-activity",
+      callId: "read",
+      toolName: "Read",
+      status: "completed",
+      operation: { path: "src/app.ts" },
+    });
+
+    append("reply", {
+      type: "message-start",
+      messageId: "dev-answer",
+      role: "assistant",
+      author: { type: "bot", ...dev },
+    });
+
+    append("reply", { type: "message-delta", messageId: "dev-answer", text: "Looks good." });
+    message("root", "pi-answer", "Pi agrees.");
+    append("reply", { type: "message-end", messageId: "dev-answer" });
+    append("reply", { type: "run-status", status: "completed", message: null });
+
+    const projection = projectThread(events);
+
+    expect(projection.agents).toBe(true);
+    expect(projection.status).toBe("running");
+
+    expect(
+      projection.entries.flatMap((entry): unknown[][] =>
+        entry.kind === "message"
+          ? [[entry.text, entry.author.type, entry.rootRunId, entry.agentReply, entry.complete]]
+          : entry.kind === "activity"
+            ? [["activity", entry.agent?.name, entry.tools.length]]
+            : [[entry.kind]],
+      ),
+    ).toEqual([
+      ["@Pi @Dev check it", "person", "root", false, false],
+      ["activity", "Dev", 1],
+      ["Looks good.", "bot", "root", true, true],
+      ["Pi agrees.", "pi", "root", false, false],
+    ]);
+  });
+
+  test("agents consulting each other fold into one discussion entry, and a failed reply says which agent failed", () => {
+    const { events, append } = history();
+
+    append("root", { type: "run-status", status: "running", message: null });
+    append("reply", {
+      type: "run-started",
+      parentRunId: "root",
+      mission: "@Dev ship it",
+      tools: [],
+      kind: "reply",
+      agent: dev,
+    });
+
+    append("consult", {
+      type: "run-started",
+      parentRunId: "root",
+      mission: "Is the migration safe?",
+      tools: [],
+      kind: "consult",
+      agent: reviewer,
+      requestedBy: dev,
+    });
+
+    append("consult", {
+      type: "message-start",
+      messageId: "review",
+      role: "assistant",
+      author: { type: "bot", ...reviewer },
+    });
+
+    append("consult", {
+      type: "message-delta",
+      messageId: "review",
+      text: "Yes, it's reversible.",
+    });
+
+    append("consult", { type: "run-status", status: "completed", message: null });
+    append("reply", { type: "run-status", status: "failed", message: "Model unavailable." });
+
+    const { entries } = projectThread(events);
+    const discussion = entries.find((entry) => entry.kind === "delegation");
+
+    expect(discussion?.kind === "delegation" && discussion.consult).toEqual({
+      agent: reviewer,
+      requestedBy: dev,
+    });
+
+    expect(discussion?.kind === "delegation" && discussion.text).toBe("Yes, it's reversible.");
+    expect(entries.some((entry) => entry.kind === "message")).toBe(false);
+    expect(
+      entries.flatMap((entry) => (entry.kind === "notice" ? [[entry.level, entry.text]] : [])),
+    ).toEqual([["error", "Dev couldn't finish: Model unavailable."]]);
+  });
+
+  test("every ask between the same two agents in one run folds into one conversation, in the order asked", () => {
+    const { events, append } = history();
+    const tester = { botId: "tester", name: "Tester" };
+    const ask = (runId: string, agent: typeof dev, mission: string) =>
+      append(runId, {
+        type: "run-started",
+        parentRunId: "reply",
+        requesterRunId: "reply",
+        mission,
+        tools: [],
+        kind: "consult",
+        agent,
+        requestedBy: dev,
+      });
+
+    append("root", { type: "run-status", status: "running", message: null });
+    ask("first", reviewer, "Is the migration safe?");
+    ask("tests", tester, "Do the tests pass?");
+    ask("second", reviewer, "And the rollback?");
+
+    const conversations = projectThread(events).entries.flatMap((entry) =>
+      entry.kind === "delegation"
+        ? [[entry.consult?.agent.name, [entry, ...entry.rounds].map((round) => round.mission)]]
+        : [],
+    );
+
+    expect(conversations).toEqual([
+      ["Reviewer", ["Is the migration safe?", "And the rollback?"]],
+      ["Tester", ["Do the tests pass?"]],
+    ]);
+  });
+
+  test("a request a consulted agent passes on folds inside the exchange it came from, in the order it was made", () => {
+    const { events, append, message } = history();
+    const tester = { botId: "tester", name: "Tester" };
+    const writer = { botId: "writer", name: "Writer" };
+    const consult = (
+      runId: string,
+      agent: typeof dev,
+      requestedBy: typeof dev,
+      requesterRunId: string,
+      mission: string,
+    ) =>
+      append(runId, {
+        type: "run-started",
+        parentRunId: "root",
+        mission,
+        tools: [],
+        kind: "consult",
+        agent,
+        requestedBy,
+        requesterRunId,
+      });
+
+    append("root", { type: "run-status", status: "running", message: null });
+    append("reply", {
+      type: "run-started",
+      parentRunId: "root",
+      mission: "@Dev build the shelf",
+      tools: [],
+      kind: "reply",
+      agent: dev,
+    });
+
+    consult("review", reviewer, dev, "reply", "Review the shelf.");
+    consult("test", tester, reviewer, "review", "Test the shelf.");
+    consult("log", writer, reviewer, "review", "Log the review.");
+    message("test", "tested", "It holds.");
+    append("test", { type: "run-status", status: "completed", message: null });
+    message("review", "reviewed", "Approved; Tester says it holds.");
+
+    const [discussion, ...others] = projectThread(events).entries.filter(
+      (entry) => entry.kind === "delegation",
+    );
+
+    expect(others).toEqual([]);
+    expect(discussion?.consult).toEqual({ agent: reviewer, requestedBy: dev });
+    expect(discussion?.text).toBe("Approved; Tester says it holds.");
+    expect(
+      discussion?.exchanges.map((item) => [
+        item.consult?.requestedBy.name,
+        item.consult?.agent.name,
+        item.mission,
+        item.status,
+        item.text,
+      ]),
+    ).toEqual([
+      ["Reviewer", "Tester", "Test the shelf.", "completed", "It holds."],
+      ["Reviewer", "Writer", "Log the review.", "running", ""],
     ]);
   });
 });

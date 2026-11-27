@@ -12,6 +12,7 @@ import {
   useFloating,
 } from "@floating-ui/react-dom"
 import { createPortal } from "react-dom"
+import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent"
 import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft"
 import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp"
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
@@ -342,6 +343,7 @@ type ComposerMentionKind =
   | "mission"
   | "message"
   | "image"
+  | "agent"
 
 type ComposerMentionData = {
   key: string
@@ -361,7 +363,15 @@ const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
   mission: <IconBubbleText aria-hidden="true" />,
   message: <IconArrowShareLeft aria-hidden="true" />,
   image: <IconImages1 aria-hidden="true" />,
+  agent: <IconAgent aria-hidden="true" />,
 }
+
+type ComposerMentionIconRenderer = (
+  mention: ComposerMentionData
+) => React.ReactNode | undefined
+
+const ComposerMentionIcon =
+  React.createContext<ComposerMentionIconRenderer | null>(null)
 
 type ComposerMentionProps = Omit<
   React.ComponentProps<"span">,
@@ -378,6 +388,7 @@ function ComposerMention({
   ...props
 }: ComposerMentionProps) {
   const hasTooltip = mention.title != null || mention.description != null
+  const renderIcon = React.useContext(ComposerMentionIcon)
 
   const chip = (
     <span
@@ -391,11 +402,12 @@ function ComposerMention({
       )}
       {...props}
     >
-      {mentionIcons[mention.kind]}
+      {renderIcon?.(mention) ?? mentionIcons[mention.kind]}
       <span
         data-slot="composer-mention-label"
         className="max-w-64 min-w-0 truncate"
       >
+        {mention.text.startsWith("@") && !mention.label.startsWith("@") ? "@" : null}
         {mention.label}
         {mention.kind === "skill" ? (
           <span className="text-muted-foreground"> skill</span>
@@ -712,6 +724,7 @@ export {
   ComposerFooterEnd,
   ComposerFooterStart,
   ComposerMention,
+  ComposerMentionIcon,
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
@@ -725,6 +738,7 @@ export type {
   ComposerControlProps,
   ComposerDropOverlayProps,
   ComposerMentionData,
+  ComposerMentionIconRenderer,
   ComposerMentionKind,
   ComposerMentionProps,
   ComposerMenuGroupProps,

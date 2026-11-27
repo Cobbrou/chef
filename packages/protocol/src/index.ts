@@ -119,6 +119,7 @@ const BotPatch = {
   description: Schema.optional(Bot.fields.description),
   instructions: Schema.optional(Bot.fields.instructions),
   image: Schema.optional(Bot.fields.image),
+  avatar: Schema.optional(Bot.fields.avatar),
   harnessId: Schema.optional(Bot.fields.harnessId),
   agentAccountId: Schema.optional(Bot.fields.agentAccountId),
   model: Schema.optional(Bot.fields.model),
@@ -364,6 +365,7 @@ const ThreadPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLen
 export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
   attachmentIds: Schema.Array(UUID).check(Schema.isMaxLength(attachmentCountLimit)),
+  recipients: MessageContext.fields.recipients,
 });
 
 export type PromptContext = typeof PromptContext.Type;
@@ -958,7 +960,11 @@ export const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: UUID }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
-  Schema.Struct({ type: Schema.Literal("activity"), projectId: Schema.NullOr(ProjectId) }),
+  Schema.Struct({
+    type: Schema.Literal("activity"),
+    projectId: Schema.NullOr(ProjectId),
+    botId: Schema.optional(BotId),
+  }),
   Schema.Struct({ type: Schema.Literal("spending") }),
   Schema.Struct({ type: Schema.Literal("forge-items") }),
 ]);

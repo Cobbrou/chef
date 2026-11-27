@@ -8,6 +8,7 @@ import type { AuthProvider } from "@earendil-works/pi-mcp";
 import { Duration, Effect, Schema } from "effect";
 import { log } from "evlog";
 
+import { narrowDefaultsBotName } from "../agents/bots";
 import {
   chefMcpTransport,
   loadPiMcp,
@@ -85,6 +86,9 @@ export class McpServers implements PiMcpHost {
 
   async create(input: CreateMcpServer): Promise<void> {
     const { settings, secrets } = this.settings(input, input.enabled, new Date().toISOString(), {});
+    const existing = (await this.options.database.mcpServers()).map(
+      ({ settings }) => settings.name,
+    );
 
     if (!(await this.options.database.createMcpServer(await this.sealed(settings, secrets))))
       throw new McpServerError(
@@ -92,6 +96,16 @@ export class McpServers implements PiMcpHost {
         "name",
         "name-taken",
       );
+
+    for (const bot of await this.options.database.bots())
+      if (
+        existing.length > 0
+          ? existing.every((name) => bot.mcpServers.includes(name))
+          : bot.name !== narrowDefaultsBotName
+      )
+        await this.options.database.updateBot(bot.id, {
+          mcpServers: [...bot.mcpServers, settings.name],
+        });
 
     log.info({
       action: "mcp_server_created",

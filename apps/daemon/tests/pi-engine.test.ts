@@ -38,8 +38,8 @@ import {
 } from "@earendil-works/pi-ai";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
-import type { AgentApprovalRequest, AgentRequest } from "../src/agents/request";
-import { runAgent, runEngineTurn } from "../src/agents/run";
+import type { AgentApprovalRequest, AgentManager, AgentRequest } from "../src/agents/request";
+import { runAgent } from "../src/agents/run";
 import {
   EngineProtocolError,
   EngineTurnFailed,
@@ -50,6 +50,7 @@ import {
 } from "../src/engines/engine";
 import { EngineOptionUnsupported } from "../src/engines/options";
 import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
+import { messagingGuidance } from "../src/engines/pi/chef-tools";
 import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
 import { piDriver } from "../src/engines/pi/driver";
 import { PiRuntime } from "../src/engines/pi/runtime";
@@ -58,9 +59,7 @@ import { attempt, runPromise } from "../src/shared/errors";
 import { withoutGitEnvironment } from "../src/shared/processes";
 import { SecretStore } from "../src/shared/secrets";
 import { ApprovalBroker, type ApprovalRun } from "../src/threads/approvals/approval-broker";
-import { DelegationService } from "../src/threads/delegation-service";
 import type { EventBody } from "../src/threads/event-projector";
-import type { LiveRun } from "../src/threads/live-run";
 
 interface ModelCall {
   readonly messages: readonly Message[];
@@ -1370,77 +1369,151 @@ describe("Pi questions and delegation", () => {
       expect(toolResults(pi.calls[1])).toEqual([expect.stringContaining('"Which flour?"="Rye"')]);
     }));
 
-  test("delegate runs a child Pi turn through the delegation service and returns its answer", () =>
+  test("a messaging session talks through send_message: one message per call, the guidance on its prompt and no progress nudge during a long silence", () =>
     withPi(async (pi) => {
+      await writeFile(path.join(pi.cwd, "pantry.txt"), "basil\n");
+
+      const reads = Array.from({ length: 6 }, (_, index) =>
+        fauxToolCall("read", { path: "pantry.txt" }, { id: `read-${index}` }),
+      );
+
       pi.faux.setResponses([
-        answer(pi.calls, calling("delegate", { task: "Count the jars.", tools: ["Read"] })),
-        answer(pi.calls, fauxAssistantMessage("Twelve jars.")),
-        answer(pi.calls, fauxAssistantMessage("The helper counted twelve jars.")),
+        answer(pi.calls, calling("send_message", { text: "On it: checking the shelves." })),
+        answer(pi.calls, fauxAssistantMessage(reads, { stopReason: "toolUse" })),
+        answer(pi.calls, calling("send_message", { text: "  The shelves hold basil.  " })),
+        answer(pi.calls, fauxAssistantMessage("Sent.")),
       ]);
 
-      const emitted: EventBody[] = [];
-      const parent: LiveRun = {
-        id: randomUUID(),
-        mission: piMission("ask"),
-        controller: new AbortController(),
-        approvals: new Map(),
-        finished: Promise.resolve(),
-        events: Promise.resolve(),
-        children: new Map(),
-        ended: false,
-        status: "running",
+      const { events, failure } = await turn(
+        pi.input({ messaging: true }),
+        "Check the shelves.",
+        allow,
+      );
+
+      expect(failure).toBeUndefined();
+      expect(activeTools(pi.calls[0])).toContain("send_message");
+      expect(thread(pi.calls[0]).at(-1)).toBe(`user: Check the shelves.\n\n${messagingGuidance}`);
+      expect(
+        events.filter((event) => event.type === "message.sent" || event.type === "message.delta"),
+      ).toEqual([
+        { type: "message.sent", text: "On it: checking the shelves." },
+        { type: "message.sent", text: "The shelves hold basil." },
+        { type: "message.delta", text: "Sent." },
+      ]);
+
+      expect(
+        events.filter(
+          (event) => event.type === "tool.updated" && event.activity.toolName === "send_message",
+        ),
+      ).toEqual([]);
+
+      expect(toolResults(pi.calls[1])).toEqual(["Delivered."]);
+      expect(toolResults(pi.calls[2])).toEqual([
+        "Delivered.",
+        ...Array.from({ length: 6 }, () => "basil\n"),
+      ]);
+
+      expect(toolResults(pi.calls[3]).at(-1)).toBe("Delivered.");
+    }));
+
+  test("only a messaging session offers send_message, and an empty message is refused for the model to retry", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(pi.calls, fauxAssistantMessage("Plain.")),
+        answer(pi.calls, calling("send_message", { text: "   " })),
+        answer(pi.calls, fauxAssistantMessage("Gave up.")),
+      ]);
+
+      const plain = await turn(pi.input(), "Say hi.");
+      const refused = await turn(pi.input({ messaging: true }), "Say hi.");
+
+      expect(plain.failure).toBeUndefined();
+      expect(activeTools(pi.calls[0])).not.toContain("send_message");
+      expect(thread(pi.calls[0]).at(-1)).toBe("user: Say hi.");
+      expect(refused.failure).toBeUndefined();
+      expect(refused.events.some((event) => event.type === "message.sent")).toBe(false);
+      expect(toolResults(pi.calls[2])).toEqual([
+        "The message is empty, so nothing was sent. Write the message in text.",
+      ]);
+    }));
+
+  test("an agent manager gives full sessions Chef's agent tools: listing runs unasked, changes ask first and reach the manager decoded", () =>
+    withPi(async (pi) => {
+      const changes: unknown[] = [];
+      const manager: AgentManager = {
+        list: async () => ({ text: '[{"name":"Dev"}]', isError: false }),
+        create: async (settings) => {
+          changes.push(["create", settings]);
+
+          return { text: `Created ${settings.name}.`, isError: false };
+        },
+        update: async (agent, patch) => {
+          changes.push(["update", agent, patch]);
+
+          return { text: `Updated ${agent}.`, isError: false };
+        },
+        remove: async (agent) => ({ text: `There is no agent named ${agent}.`, isError: true }),
       };
 
-      const delegations = new DelegationService({
-        database: { beginChildRun: async () => [] },
-        runTurn: runEngineTurn,
-        closing: () => false,
-        permission: () => async () => ({ decision: "allow" }),
-        emit: async (_run, events) => {
-          emitted.push(...events);
-        },
-        serialize: (_run, work) => work(),
-        track: async (_run, update) => update(),
-        publish: () => {},
-        reportError: (cause) => {
-          throw cause;
-        },
-      });
+      const sommelier = {
+        name: "Sommelier",
+        title: "Wine pairing",
+        model: null,
+        skills: { type: "selected", names: ["larder"] },
+      };
 
-      const delegate = delegations.delegation(parent, {
-        pi: pi.pi,
-        environment: process.env,
-        model: "faux/m1",
-        effort: null,
-        cwd: pi.cwd,
-        protectedDirectories: [],
-        approvalScope: { cwd: pi.cwd, workspaces: [] },
-        context: "Pantry context.",
-        mcp: { type: "enabled" },
-      });
+      pi.faux.setResponses([
+        answer(pi.calls, calling("list_agents", {})),
+        answer(pi.calls, calling("create_agent", sommelier)),
+        answer(pi.calls, calling("update_agent", { agent: "dev", approvalMode: "ask" })),
+        answer(pi.calls, calling("delete_agent", { agent: "Ghost" })),
+        answer(pi.calls, fauxAssistantMessage("Done.")),
+        answer(pi.calls, fauxAssistantMessage("Restricted.")),
+      ]);
 
-      const asked: string[] = [];
-      const { failure, events } = await turn(
-        pi.input({ delegate }),
-        "Ask a helper.",
+      const asked: AgentApprovalRequest[] = [];
+      const { failure } = await turn(
+        pi.input({ agentManager: manager }),
+        "Add a sommelier.",
         (session, event) =>
           event.type === "approval.requested"
             ? Effect.andThen(
-                Effect.sync(() => asked.push(event.request.toolName)),
-                allow(session, event),
+                Effect.sync(() => asked.push(event.request)),
+                session.respond(event.requestId, Effect.succeed({ decision: "allow" })),
               )
             : Effect.void,
       );
 
       expect(failure).toBeUndefined();
-      expect(asked).toEqual(["delegate"]);
-      expect(thread(pi.calls[1])).toEqual([
-        "user: Pantry context.\nYou are a child run delegated by Chef. Complete only this mission and reply with your result.\n\nDelegated mission:\nCount the jars.",
+      expect(activeTools(pi.calls[0])).toEqual(
+        expect.arrayContaining(["create_agent", "delete_agent", "list_agents", "update_agent"]),
+      );
+
+      expect(asked.map((request) => request.toolName)).toEqual([
+        "create_agent",
+        "update_agent",
+        "delete_agent",
       ]);
 
-      expect(activeTools(pi.calls[1])).toEqual(["read"]);
-      expect(toolResults(pi.calls[2])).toEqual(["Twelve jars."]);
-      expect(texts(events)).toBe("The helper counted twelve jars.");
-      expect(emitted.at(-1)).toEqual({ type: "run-status", status: "completed", message: null });
+      expect(changes).toEqual([
+        ["create", sommelier],
+        ["update", "dev", { approvalMode: "ask" }],
+      ]);
+
+      expect(toolResults(pi.calls[4])).toEqual([
+        '[{"name":"Dev"}]',
+        "Created Sommelier.",
+        "Updated dev.",
+        "There is no agent named Ghost.",
+      ]);
+
+      const restricted = await turn(
+        pi.input({ agentManager: manager, tools: ["Read"] }),
+        "Add a sommelier.",
+      );
+
+      expect(restricted.failure).toBeUndefined();
+      expect(activeTools(pi.calls[5])).not.toContain("list_agents");
+      expect(activeTools(pi.calls[5])).not.toContain("create_agent");
     }));
 });
