@@ -48,6 +48,9 @@ jobs:
       - name: Format check
         run: bun run format:check
 
+      - name: Triage scripts
+        run: bunx tsc -p scripts/triage && bun test scripts/triage
+
       # Bun's install scripts compile for Bun's ABI; fixtures that exec `node` need Node's.
       - name: Rebuild native modules for Node
         working-directory: apps/daemon

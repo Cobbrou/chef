@@ -8,6 +8,7 @@
         "@feature-sliced/steiger-plugin": "^0.7.0",
         "@shadcn/lint": "^0.2.0",
         "bun-types": "^1.4.4",
+        "effect": "4.0.5",
         "oxfmt": "^0.70.0",
         "oxlint": "1.85.0",
         "oxslop": "^0.1.2",
