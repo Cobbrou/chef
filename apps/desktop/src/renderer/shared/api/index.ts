@@ -52,6 +52,7 @@ import {
   type MessageDelivery,
   type ForgePage,
   type McpServerCommand,
+  type NavigationCommand,
   type ForgeQuery,
   type Reply,
   type RequestField,
@@ -61,6 +62,8 @@ import {
   type TerminalReplay,
 } from "@chef/protocol";
 import { Schema } from "effect";
+
+import { requestCache } from "../lib/request-cache";
 
 export { DesktopStateContext, useBusyMissionIds, useDesktopState, type DesktopView } from "./state";
 
@@ -132,6 +135,11 @@ async function send(command: Command): Promise<Reply> {
   return response;
 }
 
+// SAFETY: a Mission tab re-selects itself each time it is shown; the last destination is written only when it changes. Snapshot commands can clear it (select-project, archive, delete), so any of them forgets what was written, as does a pushed snapshot whose last destination differs, such as one written by another client.
+let selectedMissionId: string | undefined;
+
+const skillListing = requestCache<ReadonlyArray<Skill>>();
+
 async function acknowledge(command: Command): Promise<MessageDelivery> {
   const response = await send(command);
 
@@ -164,10 +172,28 @@ export const desktop = {
     return response.snapshot;
   },
   request: async (command: SnapshotCommand): Promise<Snapshot> => {
+    selectedMissionId = undefined;
     const response = await send(command);
 
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
     return response.snapshot;
+  },
+  navigate: async (command: NavigationCommand): Promise<void> => {
+    if (command.type === "select-mission") {
+      if (selectedMissionId === command.missionId) return;
+      selectedMissionId = command.missionId;
+    }
+
+    const sending = send(command);
+
+    sending.catch(() => {
+      if (command.type === "select-mission" && selectedMissionId === command.missionId)
+        selectedMissionId = undefined;
+    });
+
+    const response = await sending;
+
+    if (response.type !== "ack") throw new Error("Unexpected response from the local service");
   },
   createProject: async (
     command: CreateProjectCommand,
@@ -278,7 +304,7 @@ export const desktop = {
   refreshMission: async (missionId: string): Promise<void> => {
     const response = await send({ type: "refresh-mission", missionId });
 
-    if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
+    if (response.type !== "ack") throw new Error("Unexpected response from the local service");
   },
   missionPullRequests: async (missionId: string): Promise<ReadonlyArray<WorkspacePullRequest>> => {
     const response = await send({ type: "mission-pull-requests", missionId });
@@ -471,12 +497,14 @@ export const desktop = {
     if (response.type !== "files") throw new Error("Unexpected response from the local service");
     return response.files;
   },
-  listSkills: async (): Promise<ReadonlyArray<Skill>> => {
-    const response = await send({ type: "list-skills" });
+  // SAFETY: a maxAge reuses a listing read within that many milliseconds, or one still in flight; changing skills through Chef drops it.
+  listSkills: (maxAge = 0): Promise<ReadonlyArray<Skill>> =>
+    skillListing.read("skills", maxAge, async () => {
+      const response = await send({ type: "list-skills" });
 
-    if (response.type !== "skills") throw new Error("Unexpected response from the local service");
-    return response.skills;
-  },
+      if (response.type !== "skills") throw new Error("Unexpected response from the local service");
+      return response.skills;
+    }),
   skillCatalog: async (): Promise<SkillCatalog> => {
     const response = await send({ type: "skill-catalog" });
 
@@ -498,7 +526,7 @@ export const desktop = {
   changeSkills: async (
     command: Exclude<SkillCommand, { type: "skill-catalog" | "read-skill" }>,
   ): Promise<SkillCatalog> => {
-    const response = await send(command);
+    const response = await send(command).finally(() => skillListing.clear());
 
     if (response.type !== "skill-catalog")
       throw new Error("Unexpected response from the local service");
@@ -633,9 +661,12 @@ export const desktop = {
   chooseDirectory: async (): Promise<string | null> =>
     Schema.decodeUnknownSync(Schema.NullOr(Schema.String))(await window.chef.chooseDirectory()),
   onSnapshotChange: (listener: (snapshot: Snapshot) => void): (() => void) =>
-    window.chef.onSnapshotChange((snapshot) =>
-      listener(Schema.decodeUnknownSync(Snapshot)(snapshot)),
-    ),
+    window.chef.onSnapshotChange((pushed) => {
+      const snapshot = Schema.decodeUnknownSync(Snapshot)(pushed);
+
+      if (snapshot.lastMissionId !== selectedMissionId) selectedMissionId = undefined;
+      listener(snapshot);
+    }),
   remoteAccess: async (): Promise<{
     listener: RemoteListener;
     offers: ReadonlyArray<PairingOffer>;

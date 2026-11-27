@@ -2,7 +2,8 @@ import { tmpdir } from "node:os";
 
 import { Effect, Option, Schema } from "effect";
 
-import { attempt, hasErrorCode } from "../../shared/errors";
+import { hasErrorCode } from "../../shared/errors";
+import { forgeProcess } from "../../shared/processes";
 import { execute } from "../cli-tools";
 
 export const CommandOutput = Schema.Struct({
@@ -21,7 +22,7 @@ export const glabApi = (
   endpoint: string,
   { method = "GET", fields = {}, paginate = false }: GlabRequest = {},
 ) =>
-  attempt(() =>
+  forgeProcess(() =>
     execute(
       "glab",
       [
