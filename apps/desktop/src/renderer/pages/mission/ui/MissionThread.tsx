@@ -29,8 +29,9 @@ import {
   memo,
   useCallback,
   useEffect,
-  useRef,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
   type RefObject,
@@ -78,6 +79,7 @@ import type {
   ThreadNotice,
   Delegation,
   ThreadProjection,
+  ThreadInterface,
 } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
 import {
@@ -91,6 +93,7 @@ import {
 } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { CookingPan } from "./CookingPan";
+import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
@@ -155,6 +158,59 @@ function AssistantMarkdown({
 
   return <ResponseMarkdown text={text} streaming={streaming} renderImage={renderImage} />;
 }
+
+// SAFETY: an interface is Pi's, not a message: it sits in Pi's column with its avatar and name like a message, but in its own frame at the column's full width, since a chart or form needs the room a bubble lacks.
+const TranscriptInterface = memo(function TranscriptInterface({
+  entry,
+  agentName,
+  continued,
+  onPrompt,
+}: {
+  entry: ThreadInterface;
+  agentName: string;
+  continued: boolean;
+  onPrompt(prompt: string): void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (entry.status === "withdrawn")
+    return (
+      <p className="offscreen-entry pl-10.5 text-sm text-muted-foreground">
+        {entry.title ? `“${entry.title}” couldn't be shown.` : "This interface couldn't be shown."}
+      </p>
+    );
+
+  return (
+    <div
+      className={`offscreen-entry flex w-full min-w-0 items-start gap-2.5 ${continued ? "-mt-3" : ""}`}
+    >
+      <span aria-hidden="true" className={`mt-0.5 shrink-0 ${continued ? "invisible" : ""}`}>
+        <AgentAvatarBadge avatar={piAvatar} className="size-8" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <p className="text-xs font-medium text-muted-foreground">
+          {continued ? null : <>{agentName} · </>}
+          <span className="font-normal">{entry.title || "Interface"}</span>
+        </p>
+        <div className="relative w-full min-w-0 rounded-2xl border border-border bg-card p-3 shadow-xs">
+          <div className={expanded ? "" : "max-h-112 overflow-y-auto"}>
+            <GenerativeUiBlock
+              title={entry.title}
+              program={entry.program}
+              streaming={entry.status === "streaming"}
+              onPrompt={onPrompt}
+            />
+          </div>
+        </div>
+        {entry.status === "shown" && (
+          <Button variant="ghost" size="sm" onClick={() => setExpanded((open) => !open)}>
+            {expanded ? "Collapse" : "Expand"}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+});
 
 const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: ThreadNotice }) {
   return (
@@ -288,6 +344,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
   bots,
   onReply,
   onRewind,
+  onPrompt,
   onFollowChange,
   viewportRef,
 }: {
@@ -302,6 +359,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
   account: EngineAccount | undefined;
   onReply(message: ThreadMessage): void;
   onRewind(message: ThreadMessage): Promise<boolean>;
+  onPrompt(prompt: string): void;
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
 }) {
@@ -371,6 +429,15 @@ const ThreadTranscript = memo(function ThreadTranscript({
               ) : (
                 <DelegatedRun key={delegation.id} delegation={delegation} />
               ),
+            interface: (entry) => (
+              <TranscriptInterface
+                key={entry.id}
+                entry={entry}
+                agentName={agentLabel}
+                continued={followsPi(thread.entries[index - 1], entry)}
+                onPrompt={onPrompt}
+              />
+            ),
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
             message: (message) => {
               const live = active && !message.complete;
@@ -717,6 +784,46 @@ export function MissionThread({
     setNotice(undefined);
   }, [mission.id]);
 
+  // SAFETY: a button or form in a generated interface sends its message with the composer's current model and delivery choices, leaving the composer's draft untouched.
+  const sendInterfacePrompt = useRef<(text: string) => void>(() => {});
+
+  useLayoutEffect(() => {
+    sendInterfacePrompt.current = (text) => {
+      if (thread.loading || thread.error) return;
+
+      if (text.length > 16384) {
+        toast.error("This action's message is longer than 16,384 characters, so it wasn't sent.");
+
+        return;
+      }
+
+      void Effect.runPromise(
+        Effect.tryPromise({
+          try: () =>
+            desktop.sendMessage({
+              type: "send-message",
+              missionId: mission.id,
+              threadId,
+              prompt: text,
+              // SAFETY: only Pi's replies carry generated interfaces, so an interface's action answers Pi.
+              context: { ...promptContext(emptyComposerValue, []), recipients: [{ type: "pi" }] },
+              model: selection.model,
+              effort: selection.traits.effort,
+              effortAuto: selection.traits.auto && catalog.hasClassifier,
+              approvalMode,
+              delivery: promptDelivery(active, busyDelivery, canSteer),
+            }),
+          catch: (failure) => failure,
+        }).pipe(
+          Effect.asVoid,
+          Effect.catch((failure) => Effect.sync(() => toast.error(userMessage(failure)))),
+        ),
+      );
+    };
+  });
+
+  const sendFromInterface = useCallback((text: string) => sendInterfacePrompt.current(text), []);
+
   async function send() {
     if (submitting.current || thread.loading || thread.error) return;
 
@@ -810,6 +917,7 @@ export function MissionThread({
           bots={view.status === "ready" ? view.snapshot.bots : agents}
           onReply={reply}
           onRewind={rewind}
+          onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}
         />
@@ -960,6 +1068,21 @@ export function MissionThread({
         </div>
       </div>
     </section>
+  );
+}
+
+function followsPi(
+  previous: ThreadProjection["entries"][number] | undefined,
+  entry: ThreadInterface,
+): boolean {
+  if (previous?.kind === "interface")
+    return previous.status !== "withdrawn" && previous.runId === entry.runId;
+
+  return (
+    previous?.kind === "message" &&
+    previous.role === "assistant" &&
+    previous.author.type === "pi" &&
+    previous.runId === entry.runId
   );
 }
 

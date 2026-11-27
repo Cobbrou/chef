@@ -81,6 +81,12 @@ export interface AgentManager {
   remove(agent: string): Promise<AgentToolReply>;
 }
 
+export interface AgentInterfaces {
+  readonly reference: string;
+  readonly limit: number;
+  readonly validate: (program: string) => string | undefined;
+}
+
 export interface AgentEffortControl {
   request(direction: EffortDirection, reason: string): Promise<AgentToolReply>;
 }
@@ -119,6 +125,7 @@ export interface AgentRequest {
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   tools?: readonly string[];
   agents?: AgentConsult;
+  interfaces?: AgentInterfaces;
   effortControl?: AgentEffortControl;
   messaging?: boolean;
   mcp?: McpScope;

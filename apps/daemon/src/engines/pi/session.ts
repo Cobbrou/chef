@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 
+import { showUiToolName } from "@chef/domain";
 import {
   Cause,
   Data,
@@ -37,12 +38,15 @@ import {
   messageTool,
   messagingGuidance,
   questionTool,
+  referenceTool,
   resultInstruction,
   resultTool,
   resultToolName,
+  showTool,
   type ChefBridge,
 } from "./chef-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
+import { interfaceStream } from "./interface-stream";
 import {
   beginPiTurn,
   endPiTurn,
@@ -165,6 +169,12 @@ export const openPiSession = (
     const hasOpenQuestion = () => openQuestions > 0;
     const messaging = input.messaging === true && input.tools === undefined && !input.schema;
 
+    const streamedInterfaces = interfaceStream({
+      toolName: showUiToolName,
+      limit: input.interfaces?.limit ?? 0,
+      emit: (event) => Queue.offerUnsafe(queue, Envelope.Event({ event })),
+    });
+
     const ask = (request: AgentApprovalRequest) => {
       const requestId = String(++requests);
       const question = request.questions !== undefined;
@@ -263,6 +273,9 @@ export const openPiSession = (
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
       ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
       ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
+      ...(input.interfaces
+        ? [referenceTool(input.interfaces), showTool(input.interfaces, streamedInterfaces)]
+        : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
       ...(input.schema
@@ -462,6 +475,8 @@ export const openPiSession = (
     };
 
     const unsubscribe = session.subscribe((event) => {
+      streamedInterfaces.observe(event);
+
       const record = Option.getOrUndefined(decodeRecord(event));
 
       if (!record) return;
@@ -602,6 +617,7 @@ export const openPiSession = (
           state = beginPiTurn(state);
           submitted = Option.none();
           rejected = 0;
+          streamedInterfaces.reset();
 
           offer([
             { type: "turn.started" },

@@ -2,6 +2,7 @@ import {
   type AgentReference,
   type Author,
   messageAuthor,
+  generativeUiToolNames,
   type ThreadEvent,
   type ThreadStatus,
   type MessageContext,
@@ -90,6 +91,15 @@ export type PrimaryActivity = {
   endedAt: string | null;
 };
 
+export type ThreadInterface = {
+  kind: "interface";
+  id: string;
+  runId: string;
+  title: string;
+  program: string;
+  status: "streaming" | "shown" | "withdrawn";
+};
+
 export type ThreadNotice = {
   kind: "notice";
   id: string;
@@ -101,7 +111,7 @@ export type ThreadNotice = {
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
 export type ThreadProjection = {
-  entries: Array<ThreadMessage | Delegation | PrimaryActivity | ThreadNotice>;
+  entries: Array<ThreadMessage | Delegation | PrimaryActivity | ThreadInterface | ThreadNotice>;
   approvals: Approval[];
   status: ThreadStatus | "idle";
   statusMessage: string | null;
@@ -111,6 +121,8 @@ export type ThreadProjection = {
 
 const terminal = (status: ThreadStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
+
+const draftKey = (runId: string, callId: string) => `${runId}:${callId}`;
 
 const failed = (status: ThreadStatus) => status === "failed" || status === "interrupted";
 
@@ -277,6 +289,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const activities = new Map<string, PrimaryActivity[]>();
   const latest = new Map<string, ThreadMessage | PrimaryActivity>();
   const tools = new Map<string, PrimaryActivity["tools"][number]>();
+  const drafts = new Map<string, ThreadInterface>();
   const steers = new Map<string, number>();
   const replies = new Map<string, { agent: AgentReference; parentRunId: string }>();
   const asks: Delegation[] = [];
@@ -368,6 +381,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
     switch (event.type) {
       case "tool-activity": {
+        // SAFETY: Chef's interface tools are presentation, not work; what they show arrives as its own interface event.
+        if (generativeUiToolNames.has(event.toolName)) break;
+
         if (delegation) {
           const { callId, toolName, status, operation } = event;
 
@@ -646,7 +662,13 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         statusMessage = event.message;
         settleRun(event.runId, event.status, event.createdAt);
 
-        if (terminal(event.status)) approvals.clear();
+        if (terminal(event.status)) {
+          approvals.clear();
+
+          for (const draft of drafts.values())
+            if (draft.runId === event.runId && draft.status === "streaming")
+              draft.status = "withdrawn";
+        }
 
         break;
       }
@@ -656,6 +678,55 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       case "approval-resolved":
         approvals.delete(event.approvalId);
         break;
+      case "interface-started": {
+        if (delegation) break;
+        const draft: ThreadInterface = {
+          kind: "interface",
+          id: draftKey(event.runId, event.callId),
+          runId: event.runId,
+          title: event.title ?? "",
+          program: "",
+          status: "streaming",
+        };
+
+        drafts.set(draft.id, draft);
+        entries.push(draft);
+
+        break;
+      }
+      case "interface-delta": {
+        const draft = drafts.get(draftKey(event.runId, event.callId));
+
+        if (draft) draft.program += event.text;
+        break;
+      }
+      case "interface": {
+        if (delegation) break;
+        // SAFETY: the accepted program replaces its streamed draft in place, keeping its position and key.
+        const draft = event.callId ? drafts.get(draftKey(event.runId, event.callId)) : undefined;
+
+        if (draft) {
+          draft.title = event.title;
+          draft.program = event.program;
+          draft.status = "shown";
+        } else
+          entries.push({
+            kind: "interface",
+            id: event.interfaceId,
+            runId: event.runId,
+            title: event.title,
+            program: event.program,
+            status: "shown",
+          });
+
+        break;
+      }
+      case "interface-withdrawn": {
+        const draft = drafts.get(draftKey(event.runId, event.callId));
+
+        if (draft) draft.status = "withdrawn";
+        break;
+      }
       case "notice":
         entries.push({
           kind: "notice",

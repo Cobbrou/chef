@@ -303,10 +303,16 @@ export const PromptDelivery = Schema.Literals(["queue", "steer"]);
 
 export type PromptDelivery = typeof PromptDelivery.Type;
 
+export const GenerativeUiMode = Schema.Literals(["off", "when-asked", "auto"]);
+
+export type GenerativeUiMode = typeof GenerativeUiMode.Type;
+
 export const ThreadSettings = Schema.Struct({
   busyDelivery: PromptDelivery,
   // SAFETY: settings saved before this field existed decode without it; absent means "auto", the mode every new thread already started in.
   approvalMode: Schema.optional(ApprovalMode),
+  // SAFETY: settings saved before generative UI existed decode without it; absent means "when-asked".
+  generativeUi: Schema.optional(GenerativeUiMode),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
@@ -314,11 +320,33 @@ export type ThreadSettings = typeof ThreadSettings.Type;
 export const defaultThreadSettings: ThreadSettings = {
   busyDelivery: "queue",
   approvalMode: "auto",
+  generativeUi: "when-asked",
 };
 
 export function threadApprovalMode(settings: ThreadSettings): ApprovalMode {
   return settings.approvalMode ?? "auto";
 }
+
+export function threadGenerativeUi(settings: ThreadSettings): GenerativeUiMode {
+  return settings.generativeUi ?? "when-asked";
+}
+
+// SAFETY: an interface is an OpenUI Lang program the agent showed through Chef's show_ui tool; the daemon validates it and enforces these limits before it reaches a thread.
+export const interfaceProgramLimit = 32768;
+
+export const interfaceTitleLimit = 120;
+
+export const interfacesPerReply = 2;
+
+export const openuiReferenceToolName = "openui_reference";
+
+export const showUiToolName = "show_ui";
+
+// SAFETY: Chef's own presentation tools; a thread shows what they produce, never them as agent work.
+export const generativeUiToolNames: ReadonlySet<string> = new Set([
+  openuiReferenceToolName,
+  showUiToolName,
+]);
 
 export const AgentModel = Schema.Struct({
   id: ModelId,
@@ -1495,6 +1523,32 @@ export const ThreadEvent = Schema.Union([
     requesterRunId: Schema.optional(UUID),
     // SAFETY: the requester's ask_agent tool call this consult answers, so the chain of thought shows the exchange in that step.
     requesterCallId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface-started"),
+    callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+    title: Schema.optional(Schema.String.check(Schema.isMaxLength(interfaceTitleLimit))),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface-delta"),
+    callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface"),
+    interfaceId: UUID,
+    // SAFETY: names the streamed draft this validated program replaces; absent when nothing streamed.
+    callId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
+    title: Schema.NonEmptyString.check(Schema.isMaxLength(interfaceTitleLimit)),
+    program: Schema.NonEmptyString.check(Schema.isMaxLength(interfaceProgramLimit)),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface-withdrawn"),
+    callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
   }),
   Schema.Struct({
     ...ThreadIdentity,

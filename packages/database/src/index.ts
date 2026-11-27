@@ -272,6 +272,7 @@ export interface Database {
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
   setThreadSettings(settings: ThreadSettings): Promise<void>;
+  threadSettings(): Promise<ThreadSettings>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
   setAgentAccountModels(
     agentAccountId: string,
@@ -587,6 +588,19 @@ export class NewerDatabaseError extends Error {
     );
   }
 }
+
+const readThreadSettings = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const [thread] = yield* sql<{
+    settings: string;
+  }>`SELECT settings FROM thread_settings WHERE singleton = 1`;
+
+  return thread
+    ? Schema.decodeUnknownOption(Schema.fromJsonString(ThreadSettings))(thread.settings).pipe(
+        Option.getOrElse(() => defaultThreadSettings),
+      )
+    : defaultThreadSettings;
+});
 
 export async function openDatabase(filename: string): Promise<Database> {
   const runtime = ManagedRuntime.make(SqliteClient.layer(filename));
@@ -1928,9 +1942,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             settings: string;
           }>`SELECT settings FROM rephrase_settings WHERE singleton = 1`;
 
-          const [thread] = yield* sql<{
-            settings: string;
-          }>`SELECT settings FROM thread_settings WHERE singleton = 1`;
+          const threadSettings = yield* readThreadSettings;
 
           const agentAccounts = yield* sql<{
             id: string;
@@ -2063,11 +2075,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   rephrase.settings,
                 ).pipe(Option.getOrElse(() => defaultRephraseSettings))
               : defaultRephraseSettings,
-            threadSettings: thread
-              ? Schema.decodeUnknownOption(Schema.fromJsonString(ThreadSettings))(
-                  thread.settings,
-                ).pipe(Option.getOrElse(() => defaultThreadSettings))
-              : defaultThreadSettings,
+            threadSettings,
           };
         }),
       ),
@@ -2087,6 +2095,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
         }),
       ),
+    threadSettings: () => runtime.runPromise(readThreadSettings),
     setThreadSettings: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
