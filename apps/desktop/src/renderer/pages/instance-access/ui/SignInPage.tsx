@@ -29,18 +29,16 @@ export function SignInPage({ instanceId }: { instanceId: string }) {
           }
           footer={
             <div className="flex flex-col gap-3">
-              {auth.signUp && (
-                <p>
-                  New to {instance.name}?{" "}
-                  <Link
-                    to="/instances/$instanceId/sign-up"
-                    params={{ instanceId: instance.id }}
-                    className={accessLink}
-                  >
-                    Create an account
-                  </Link>
-                </p>
-              )}
+              <p>
+                {auth.signUp ? `New to ${instance.name}?` : "Invited?"}{" "}
+                <Link
+                  to="/instances/$instanceId/sign-up"
+                  params={{ instanceId: instance.id }}
+                  className={accessLink}
+                >
+                  Create an account
+                </Link>
+              </p>
               <p>
                 <BackToThisComputer />
               </p>

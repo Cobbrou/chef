@@ -106,6 +106,7 @@ const legacyArchivedRoute = createRoute({
 
 const profileRoute = settingsPage("profile");
 const instancesRoute = settingsPage("instances");
+const usersRoute = settingsPage("users");
 const generalRoute = settingsPage("general");
 const appearanceRoute = settingsPage("appearance");
 const keybindsRoute = settingsPage("keybinds");
@@ -197,6 +198,7 @@ const routeTree = rootRoute.addChildren([
     settingsIndexRoute,
     profileRoute,
     instancesRoute,
+    usersRoute,
     generalRoute,
     appearanceRoute,
     keybindsRoute,

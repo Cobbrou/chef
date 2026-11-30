@@ -39,6 +39,7 @@ import {
   RephraseSettings,
   SkillsSettings,
   SourceControlSettings,
+  UsersSettings,
 } from "../pages/settings";
 import { useDesktopState, type DesktopView } from "../shared/api";
 import { AgentAvatar } from "../shared/ui/agent-avatar";
@@ -71,6 +72,8 @@ export function renderPage(match: PageMatch) {
       return <ProfileSettings />;
     case "/settings/instances":
       return <InstancesSettings />;
+    case "/settings/users":
+      return <UsersSettings />;
     case "/settings/general":
       return <GeneralSettings />;
     case "/settings/appearance":

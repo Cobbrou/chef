@@ -5,17 +5,14 @@ import { Input } from "@chef/ui/components/input";
 import { useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 
-import { localInstanceId, useActiveRemote, useInstanceStore } from "../../../entities/instance";
+import {
+  initials,
+  localInstanceId,
+  useActiveRemote,
+  useInstanceStore,
+} from "../../../entities/instance";
 import { useDesktopState } from "../../../shared/api";
 import { SettingsPage, SettingsSection } from "./SettingsLayout";
-
-const initials = (name: string) =>
-  name
-    .split(/[\s._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("") || "?";
 
 export function ProfileSettings() {
   const { view } = useDesktopState();

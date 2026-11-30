@@ -3,9 +3,11 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@chef/ui/components/f
 import { Input } from "@chef/ui/components/input";
 import { useState, type FormEvent } from "react";
 
+import { useInstanceStore } from "../../../entities/instance";
 import { isEmail, useEnterInstance } from "../model/enter-instance";
 
 export function PasswordSignIn({ instanceId }: { instanceId: string }) {
+  const signIn = useInstanceStore((state) => state.signIn);
   const enter = useEnterInstance(instanceId);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,7 +23,13 @@ export function PasswordSignIn({ instanceId }: { instanceId: string }) {
       return;
     }
 
-    enter({ name: trimmed.split("@")[0] ?? trimmed, email: trimmed });
+    if (!signIn(instanceId, trimmed).ok) {
+      setError("No account on this instance uses this email. Ask an admin to invite you.");
+
+      return;
+    }
+
+    enter();
   };
 
   return (

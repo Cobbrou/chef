@@ -22,3 +22,4 @@ export { ProjectsSettings } from "./ui/ProjectsSettings";
 export { RephraseSettings } from "./ui/RephraseSettings";
 export { SettingsNavigation } from "./ui/SettingsNavigation";
 export { SkillsSettings } from "./ui/SkillsSettings";
+export { UsersSettings } from "./ui/UsersSettings";

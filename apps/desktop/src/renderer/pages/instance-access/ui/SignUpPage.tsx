@@ -10,13 +10,15 @@ import { Input } from "@chef/ui/components/input";
 import { Link } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 
+import { useInstanceStore } from "../../../entities/instance";
 import { isEmail, minimumPasswordLength, useEnterInstance } from "../model/enter-instance";
 import { AccessLayout } from "./AccessLayout";
 import { accessLink, BackToThisComputer, InstanceAccess } from "./InstanceAccess";
 
 type Errors = { name?: string; email?: string; password?: string };
 
-function SignUpForm({ instanceId }: { instanceId: string }) {
+function SignUpForm({ instanceId, open }: { instanceId: string; open: boolean }) {
+  const signUp = useInstanceStore((state) => state.signUp);
   const enter = useEnterInstance(instanceId);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -35,7 +37,20 @@ function SignUpForm({ instanceId }: { instanceId: string }) {
     setErrors(next);
 
     if (Object.keys(next).length > 0) return;
-    enter({ name: name.trim(), email: email.trim() });
+    const result = signUp(instanceId, { name: name.trim(), email: email.trim() }, open);
+
+    if (!result.ok) {
+      setErrors({
+        email:
+          result.reason === "exists"
+            ? "An account already uses this email. Sign in instead."
+            : "This email has no invite. Ask an admin to invite you.",
+      });
+
+      return;
+    }
+
+    enter();
   };
 
   const clear = (field: keyof Errors) => setErrors(({ [field]: _cleared, ...rest }) => rest);
@@ -114,14 +129,20 @@ export function SignUpPage({ instanceId }: { instanceId: string }) {
           </Link>
         );
 
-        return auth.signUp ? (
+        return (
           <AccessLayout
-            title={`Create your account on ${instance.name}`}
+            title={
+              auth.signUp ? `Create your account on ${instance.name}` : "Sign-up is invite-only"
+            }
             description={
-              <>
-                You’re joining{" "}
-                <span className="font-medium text-foreground">{instance.address}</span>.
-              </>
+              auth.signUp ? (
+                <>
+                  You’re joining{" "}
+                  <span className="font-medium text-foreground">{instance.address}</span>.
+                </>
+              ) : (
+                `${instance.name} doesn’t accept new accounts. If an admin invited you, use the email the invite was sent to.`
+              )
             }
             footer={
               <div className="flex flex-col gap-3">
@@ -132,21 +153,7 @@ export function SignUpPage({ instanceId }: { instanceId: string }) {
               </div>
             }
           >
-            <SignUpForm instanceId={instance.id} />
-          </AccessLayout>
-        ) : (
-          <AccessLayout
-            title="Sign-up is turned off"
-            description={`${instance.name} doesn’t accept new accounts. Ask its admin to create one for you.`}
-            footer={<BackToThisComputer />}
-          >
-            <Button
-              render={
-                <Link to="/instances/$instanceId/sign-in" params={{ instanceId: instance.id }} />
-              }
-            >
-              Go to sign-in
-            </Button>
+            <SignUpForm instanceId={instance.id} open={auth.signUp} />
           </AccessLayout>
         );
       }}
