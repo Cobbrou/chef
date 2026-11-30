@@ -169,7 +169,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await createDrawer.getByLabel("Project name").fill("sample-project");
     await window.keyboard.press("Meta+b");
 
-    await expect(window.getByText("chef.")).toBeVisible();
+    await expect(window.getByText("This computer", { exact: true })).toBeVisible();
     await expect(createDrawer.getByLabel("Project name")).toBeFocused();
 
     await createDrawer.getByRole("button", { name: "Create project", exact: true }).click();
@@ -255,22 +255,22 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     const prompt = missionForm.getByLabel("Prompt", { exact: true });
 
     await expect(prompt).toBeVisible();
-    await expect(window.getByText("chef.")).toBeVisible();
+    await expect(window.getByText("This computer", { exact: true })).toBeVisible();
 
     await prompt.click();
     await window.keyboard.press("Meta+b");
 
-    await expect(window.getByText("chef.")).toBeVisible();
+    await expect(window.getByText("This computer", { exact: true })).toBeVisible();
     await expect(prompt).toBeFocused();
 
     await prompt.blur();
     await window.keyboard.press("Meta+b");
 
-    await expect(window.getByText("chef.")).toBeHidden();
+    await expect(window.getByText("This computer", { exact: true })).toBeHidden();
 
     await window.keyboard.press("Meta+b");
 
-    await expect(window.getByText("chef.")).toBeVisible();
+    await expect(window.getByText("This computer", { exact: true })).toBeVisible();
     await expect(missionForm.getByRole("button", { name: /^Model: / })).toBeVisible();
 
     await expect(
@@ -297,19 +297,19 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await window.getByRole("button", { name: "Toggle sidebar" }).click();
 
-    await expect(window.getByText("chef.")).toBeHidden();
+    await expect(window.getByText("This computer", { exact: true })).toBeHidden();
 
     await window.keyboard.press("Meta+b");
 
-    await expect(window.getByText("chef.")).toBeVisible();
+    await expect(window.getByText("This computer", { exact: true })).toBeVisible();
 
     await window.keyboard.press("Meta+b");
 
-    await expect(window.getByText("chef.")).toBeHidden();
+    await expect(window.getByText("This computer", { exact: true })).toBeHidden();
 
     await sampleProject.click();
 
-    await expect(window.getByText("chef.")).toBeVisible();
+    await expect(window.getByText("This computer", { exact: true })).toBeVisible();
     await expect(noMissions).toBeVisible();
 
     const nativeWindow = await app.browserWindow(window);

@@ -3,6 +3,7 @@ import {
   type Capabilities,
   type CommandScope,
   type HelloReply,
+  type InstanceAuth,
   protocolVersion,
   requestPayloadLimit,
 } from "@chef/protocol";
@@ -28,6 +29,14 @@ export function capabilities(tcpListening: boolean): Capabilities {
   };
 }
 
+// SAFETY: sign-up is open unless the host sets CHEF_SIGN_UP_DISABLED=1; clients read this before anyone signs in.
+export function instanceAuth(environment: NodeJS.ProcessEnv): InstanceAuth {
+  return {
+    signUp: environment.CHEF_SIGN_UP_DISABLED !== "1",
+    methods: [{ type: "password" }],
+  };
+}
+
 export function helloReply(
   id: string,
   machine: Machine,
@@ -45,5 +54,6 @@ export function helloReply(
     capabilities: capabilities(tcpListening),
     managed: environment.CHEF_DAEMON_MANAGED === "1",
     scopes,
+    auth: instanceAuth(environment),
   };
 }

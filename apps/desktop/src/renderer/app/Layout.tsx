@@ -14,7 +14,7 @@ import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useActiveRemote } from "../entities/instance";
-import { ConnectInstancePage, SignInPage } from "../pages/instance-access";
+import { ConnectInstancePage, SignInPage, SignUpPage } from "../pages/instance-access";
 import { forgetWorkspaceRefreshes } from "../pages/mission";
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
 import { reuseEqual } from "../shared/lib/reuse-equal";
@@ -124,6 +124,8 @@ export function Layout() {
   if (onAccessRoute)
     return pathname === "/instances/connect" ? (
       <ConnectInstancePage />
+    ) : pathname.endsWith("/sign-up") ? (
+      <SignUpPage instanceId={params.instanceId ?? ""} />
     ) : (
       <SignInPage instanceId={params.instanceId ?? ""} />
     );

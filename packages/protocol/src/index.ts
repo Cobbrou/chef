@@ -1129,6 +1129,18 @@ export const RequestField = Schema.Literals([
 
 export type RequestField = typeof RequestField.Type;
 
+// SAFETY: each way to sign in to an instance is its own tagged member, so OIDC or GitHub/Google/Apple sign-in join this union with their own fields instead of reshaping it.
+export const SignInMethod = Schema.Union([Schema.Struct({ type: Schema.Literal("password") })]);
+
+export type SignInMethod = typeof SignInMethod.Type;
+
+export const InstanceAuth = Schema.Struct({
+  signUp: Schema.Boolean,
+  methods: Schema.Array(SignInMethod),
+});
+
+export type InstanceAuth = typeof InstanceAuth.Type;
+
 export const HelloReply = Schema.Struct({
   id: Schema.String,
   type: Schema.Literal("hello"),
@@ -1139,6 +1151,8 @@ export const HelloReply = Schema.Struct({
   capabilities: Capabilities,
   managed: Schema.Boolean,
   scopes: Schema.Array(CommandScope),
+  // SAFETY: optional so clients still accept a hello from daemons that predate instance sign-in.
+  auth: Schema.optional(InstanceAuth),
 });
 
 export type HelloReply = typeof HelloReply.Type;

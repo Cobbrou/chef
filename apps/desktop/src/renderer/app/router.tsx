@@ -178,10 +178,16 @@ const signInRoute = createRoute({
   path: "instances/$instanceId/sign-in",
 });
 
+const signUpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "instances/$instanceId/sign-up",
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   connectInstanceRoute,
   signInRoute,
+  signUpRoute,
   missionRoute,
   agentRoute,
   pullRequestsRoute,

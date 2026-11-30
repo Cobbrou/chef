@@ -59,13 +59,16 @@ export function InstanceSwitcher({ view }: { view: DesktopView }) {
               }
             >
               <img src={chefLogo} alt="" className="size-6 shrink-0" />
-              <span className="grid min-w-0 flex-1 text-start leading-tight">
+              <span className="grid min-w-0 flex-1 text-start leading-tight group-data-[collapsible=icon]:hidden">
                 <span className="truncate font-semibold">{active?.name ?? localName}</span>
                 <span className="truncate text-xs text-muted-foreground">
                   {active ? (active.account?.email ?? active.address) : "This computer"}
                 </span>
               </span>
-              <IconChevronGrabberVertical aria-hidden="true" className="ms-auto" />
+              <IconChevronGrabberVertical
+                aria-hidden="true"
+                className="ms-auto group-data-[collapsible=icon]:hidden"
+              />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-64">
               <DropdownMenuGroup>

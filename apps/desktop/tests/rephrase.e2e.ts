@@ -127,7 +127,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
 
     await expect(enabled).not.toBeChecked();
 
-    await window.getByRole("link", { name: "Chef home", exact: true }).click();
+    await window.getByRole("link", { name: "Exit settings", exact: true }).click();
 
     await expect(form.getByLabel("Prompt", { exact: true })).toBeVisible();
     await expect(form.getByRole("button", { name: "Rephrase prompt" })).toHaveCount(0);

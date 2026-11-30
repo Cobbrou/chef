@@ -94,7 +94,7 @@ test("Settings > Skills creates, edits and deletes a skill the composer can ment
     await expect(edit).toHaveCount(0);
     await expect(row).toContainText("Check every plate before service");
 
-    await window.getByRole("link", { name: "Chef home", exact: true }).click();
+    await window.getByRole("link", { name: "Exit settings", exact: true }).click();
     const form = window.getByRole("form", { name: "New mission", exact: true });
     const prompt = form.getByLabel("Prompt", { exact: true });
 
