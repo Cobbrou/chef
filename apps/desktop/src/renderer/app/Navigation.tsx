@@ -48,7 +48,6 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -59,7 +58,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/too
 import { Link, useLocation } from "@tanstack/react-router";
 import { type ComponentType, type ReactElement, type ReactNode, useEffect, useState } from "react";
 
-import chefLogo from "../../../assets/chef.svg";
 import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { DeleteAgentDialog } from "../features/manage-agent";
@@ -75,6 +73,7 @@ import {
 } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
+import { InstanceSwitcher } from "./InstanceSwitcher";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 
 type ProjectMenuAction = {
@@ -747,24 +746,6 @@ function MissionsSection({
   );
 }
 
-function ChefHeader() {
-  const { setOpenMobile } = useSidebar();
-
-  return (
-    <SidebarHeader data-title-bar className="h-10 justify-center mac:h-18 mac:justify-end">
-      <Link
-        to="/"
-        aria-label="Chef home"
-        onClick={() => setOpenMobile(false)}
-        className="flex h-6 items-center gap-2 rounded-md px-1 text-base font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        <img src={chefLogo} alt="" className="size-6 shrink-0" />
-        <span className="group-data-[collapsible=icon]:hidden">chef.</span>
-      </Link>
-    </SidebarHeader>
-  );
-}
-
 function MainNavigation({
   view,
   openProjects,
@@ -896,7 +877,7 @@ export function Navigation({ view }: { view: DesktopView }) {
 
   return (
     <Sidebar collapsible="icon">
-      <ChefHeader />
+      <InstanceSwitcher view={view} />
       {inSettings ? (
         <SettingsNavigation pathname={pathname} />
       ) : (

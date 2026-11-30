@@ -26,12 +26,14 @@ import {
   ExtensionsSettings,
   ForgeSettings,
   GeneralSettings,
+  InstancesSettings,
   KeybindsSettings,
   McpSettings,
   ModelConnectionsSettings,
   ModelDefaultsSettings,
   NewAgentSettings,
   NotificationsSettings,
+  ProfileSettings,
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
@@ -65,6 +67,10 @@ export function renderPage(match: PageMatch) {
       return <DraftsPage />;
     case "/analytics":
       return <AnalyticsPage />;
+    case "/settings/profile":
+      return <ProfileSettings />;
+    case "/settings/instances":
+      return <InstancesSettings />;
     case "/settings/general":
       return <GeneralSettings />;
     case "/settings/appearance":

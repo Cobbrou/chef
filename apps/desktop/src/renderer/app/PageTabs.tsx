@@ -20,6 +20,8 @@ import { TabStrip } from "../shared/ui/tab-strip";
 import { usePageTabsStore, type PageTab } from "./page-tabs";
 import { PageIcon, pageKey, pageTitle, renderPage } from "./pages";
 
+export const isAccessRoute = (routeId: string) => routeId.startsWith("/instances/");
+
 export function usePageTabsSync(view: DesktopView) {
   const router = useRouter();
   // SAFETY: the tab follows the location as soon as its matches are committed, not `resolvedLocation`, which waits for the router's transition and starves while a visible transcript streams urgent updates; redirects never commit matches, so a redirected-away location opens no tab.
@@ -32,7 +34,7 @@ export function usePageTabsSync(view: DesktopView) {
   useLayoutEffect(() => {
     const match = router.state.matches.at(-1);
 
-    if (!location || !match) return;
+    if (!location || !match || isAccessRoute(match.routeId)) return;
     usePageTabsStore
       .getState()
       .visit({ key: pageKey(match), href: location.href, match }, location.state.replacesTab);

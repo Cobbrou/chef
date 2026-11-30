@@ -104,6 +104,8 @@ const legacyArchivedRoute = createRoute({
   },
 });
 
+const profileRoute = settingsPage("profile");
+const instancesRoute = settingsPage("instances");
 const generalRoute = settingsPage("general");
 const appearanceRoute = settingsPage("appearance");
 const keybindsRoute = settingsPage("keybinds");
@@ -166,8 +168,20 @@ const agentRoute = createRoute({
   },
 });
 
+const connectInstanceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "instances/connect",
+});
+
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "instances/$instanceId/sign-in",
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
+  connectInstanceRoute,
+  signInRoute,
   missionRoute,
   agentRoute,
   pullRequestsRoute,
@@ -175,6 +189,8 @@ const routeTree = rootRoute.addChildren([
   analyticsRoute,
   settingsRoute.addChildren([
     settingsIndexRoute,
+    profileRoute,
+    instancesRoute,
     generalRoute,
     appearanceRoute,
     keybindsRoute,

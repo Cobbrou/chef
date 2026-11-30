@@ -15,6 +15,8 @@ export {
   ModelDefaultsSettings,
 } from "./ui/ModelsSettings";
 export { NotificationsSettings } from "./ui/NotificationsSettings";
+export { InstancesSettings } from "./ui/InstancesSettings";
+export { ProfileSettings } from "./ui/ProfileSettings";
 export { ProjectSettings } from "./ui/ProjectSettings";
 export { ProjectsSettings } from "./ui/ProjectsSettings";
 export { RephraseSettings } from "./ui/RephraseSettings";

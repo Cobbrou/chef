@@ -10,9 +10,11 @@ import { IconKeyboard } from "@central-icons-react/round-outlined-radius-3-strok
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
 import { IconPuzzle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPuzzle";
+import { IconServer1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer1";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
+import { IconUser } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUser";
 
 export const forgePages = [
   { forge: "github", label: "GitHub", cli: "gh" },
@@ -30,6 +32,13 @@ export const modelPages = [
 ] as const;
 
 export const settingsGroups = [
+  {
+    label: "Account",
+    items: [
+      { to: "/settings/profile", label: "Profile", icon: IconUser, submenu: null },
+      { to: "/settings/instances", label: "Instances", icon: IconServer1, submenu: null },
+    ],
+  },
   {
     label: "Preferences",
     items: [

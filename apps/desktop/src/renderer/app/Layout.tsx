@@ -10,15 +10,18 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
+import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useActiveRemote } from "../entities/instance";
+import { ConnectInstancePage, SignInPage } from "../pages/instance-access";
 import { forgetWorkspaceRefreshes } from "../pages/mission";
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
 import { reuseEqual } from "../shared/lib/reuse-equal";
 import { useEnvironmentStore } from "../shared/model";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
-import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
+import { isAccessRoute, PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
 import { UpdateSounds } from "./UpdateSounds";
 
 export function Layout() {
@@ -100,6 +103,30 @@ export function Layout() {
   }, [refresh, show]);
 
   usePageTabsSync(view);
+
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const params = useParams({ strict: false });
+  const navigate = useNavigate();
+  const activeRemote = useActiveRemote();
+  const onAccessRoute = isAccessRoute(pathname);
+  const signedOutRemote = activeRemote && !activeRemote.account ? activeRemote.id : undefined;
+
+  // SAFETY: a joined instance without an account, or one the user was signed out of, only shows its sign-in screen.
+  useEffect(() => {
+    if (signedOutRemote && !onAccessRoute)
+      void navigate({
+        to: "/instances/$instanceId/sign-in",
+        params: { instanceId: signedOutRemote },
+        replace: true,
+      });
+  }, [signedOutRemote, onAccessRoute, navigate]);
+
+  if (onAccessRoute)
+    return pathname === "/instances/connect" ? (
+      <ConnectInstancePage />
+    ) : (
+      <SignInPage instanceId={params.instanceId ?? ""} />
+    );
 
   return (
     <DesktopStateContext.Provider value={{ view, refresh, connectionLost }}>
