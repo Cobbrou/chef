@@ -73,62 +73,75 @@ test("an agent passes work on to another, which passes it on again; the exchange
     await expect(toggle).toContainText("Waiting for Reviewer");
 
     await expect(
-      window.getByRole("region", { name: /^Conversation between/ }),
-      "the exchange lives in the chain of thought, not in a fold of its own",
+      window.getByRole("log", { name: /^Conversation between/ }),
+      "the exchange is read in Activity, not in the chat",
     ).toHaveCount(0);
 
-    await toggle.click();
+    const row = trace.locator('[data-slot="hand-offs"]').getByRole("listitem");
 
-    const step = trace.getByRole("button", { name: /^Waiting for Reviewer/ });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Review the new shelf.");
+    await expect(row).toContainText("In progress");
 
-    await expect(step).toHaveAttribute("aria-expanded", "true");
+    await row.getByRole("button").click();
 
-    const thread = trace.getByRole("log", {
+    const panel = window.getByRole("complementary", { name: "Agent conversation", exact: true });
+
+    await expect(
+      panel.getByRole("heading", { name: "Review the new shelf.", exact: true }),
+    ).toBeVisible();
+
+    const thread = panel.getByRole("log", {
       name: "Conversation between Dev and Reviewer",
       exact: true,
     });
 
-    const authors = thread.locator('[data-slot="agent-trace-message-author"]');
-    const contents = thread.locator('[data-slot="agent-trace-message-content"]');
-    const metas = thread.locator('[data-slot="agent-trace-message"] > div:first-child');
+    const authors = thread.locator('[data-slot="message-author"]');
+    const contents = thread.locator('[data-slot="message-content"]');
 
-    await expect(authors).toHaveText(["Dev", "Reviewer", "Lead", "Reviewer"]);
-    await expect(metas.nth(0)).toContainText(/asked · \d/);
-    await expect(metas.nth(1)).toContainText("asked Lead");
-    await expect(metas.nth(2)).toContainText("is working…");
-    await expect(metas.nth(3)).toContainText("is working…");
-
-    await expect(contents).toHaveText([
-      "Review the new shelf.",
-      "Test the new shelf.",
-      /Loaded the shelf/,
+    await expect(authors).toHaveText([
+      "Dev → Reviewer",
+      "Reviewer → Lead",
+      "Lead → Reviewer",
+      "Reviewer → Dev",
     ]);
+
+    await expect(contents.nth(2)).toContainText("Loaded the shelf");
+    await expect(contents.nth(3)).toContainText("Reviewer is working…");
+
+    await expect(contents.nth(0)).toHaveText("Review the new shelf.");
+    await expect(contents.nth(1)).toHaveText("Test the new shelf.");
 
     await desktop.screenshot(test.info().outputPath("handoff-working.png"));
 
     pi.server.release("tester");
 
-    const reply = window.getByRole("article", { name: "Dev message", exact: true });
+    const reply = window
+      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("article", { name: "Dev message", exact: true });
 
     await expect(reply).toContainText("Shelf shipped; Reviewer and Lead signed off.", {
       timeout: 30_000,
     });
 
     await expect(toggle).toHaveAccessibleName(/^Worked for /);
-    await expect(toggle).toContainText("Reviewer");
+    await expect(row).toContainText("Completed");
 
     if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
 
     await expect(
-      trace.getByRole("button", { name: /^Talked to Reviewer 2 messages · \d/ }),
+      trace.getByText(/^Talked to Reviewer/),
       "the ask reads as the exchange itself, not as a generic step",
     ).toHaveCount(1);
 
     await expect(trace.getByText(/^(Asking|Asked) another agent$/)).toHaveCount(0);
     await expect(thread).toHaveCount(1);
-    await expect(authors).toHaveText(["Dev", "Reviewer", "Lead", "Reviewer"]);
-    await expect(metas.nth(2)).toContainText(/answered Reviewer · \d/);
-    await expect(metas.nth(3)).toContainText(/^Reviewer\s*answered · \d/);
+    await expect(authors).toHaveText([
+      "Dev → Reviewer",
+      "Reviewer → Lead",
+      "Lead → Reviewer",
+      "Reviewer → Dev",
+    ]);
 
     await expect(contents).toHaveText([
       "Review the new shelf.",
@@ -143,8 +156,6 @@ test("an agent passes work on to another, which passes it on again; the exchange
     ).toHaveCount(1);
 
     await desktop.screenshot(test.info().outputPath("handoff-open.png"));
-    await trace.getByRole("button", { name: /^Talked to Reviewer/ }).scrollIntoViewIfNeeded();
-    await desktop.screenshot(test.info().outputPath("handoff-open-step.png"));
 
     expect(
       pi.server
