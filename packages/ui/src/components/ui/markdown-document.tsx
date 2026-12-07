@@ -72,7 +72,7 @@ import {
 } from "lexical"
 import { cn } from "cn"
 
-import { ComposerMenu, ComposerMenuItem, ComposerSparkles } from "./composer"
+import { ComposerMenu, ComposerMenuItem, ComposerWave } from "./composer"
 import { BlockHandlePlugin } from "./markdown-document-blocks"
 import {
   MarkdownTablePlugin,
@@ -326,12 +326,10 @@ function clearHighlight() {
 function DocumentBridge({
   handle,
   onChange,
-  onMarkedChange,
   readOnly,
 }: {
   handle: React.Ref<MarkdownDocumentHandle> | undefined
   onChange: React.RefObject<((markdown: string) => void) | undefined>
-  onMarkedChange(marked: boolean): void
   readOnly: boolean
 }) {
   const [editor] = useLexicalComposerContext()
@@ -342,9 +340,8 @@ function DocumentBridge({
       marked.current = selection
 
       if (selection === null) clearHighlight()
-      onMarkedChange(selection !== null)
     },
-    [onMarkedChange]
+    []
   )
 
   React.useEffect(() => clearHighlight, [])
@@ -472,7 +469,6 @@ function MarkdownDocument({
   "aria-describedby": ariaDescribedBy,
 }: MarkdownDocumentProps) {
   const onChangeRef = React.useRef(onChange)
-  const [hasMarked, setHasMarked] = React.useState(false)
   const [anchor, setAnchor] = React.useState<HTMLDivElement | null>(null)
   const locked = readOnly || assist === "working"
 
@@ -528,7 +524,6 @@ function MarkdownDocument({
       <div
         data-slot="markdown-document"
         data-assist={assist === "idle" ? undefined : assist}
-        data-assist-scope={hasMarked ? "selection" : "document"}
         className={cn("relative -m-4 rounded-2xl p-4", className)}
       >
         <div ref={setAnchor} className="relative -ms-12 ps-12">
@@ -568,18 +563,9 @@ function MarkdownDocument({
         <DocumentBridge
           handle={ref}
           onChange={onChangeRef}
-          onMarkedChange={setHasMarked}
           readOnly={locked}
         />
-        <ComposerSparkles
-          state={
-            assist === "working"
-              ? "active"
-              : assist === "landed"
-                ? "done"
-                : "idle"
-          }
-        />
+        <ComposerWave state={assist} />
       </div>
     </LexicalComposer>
   )
