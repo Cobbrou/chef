@@ -156,9 +156,7 @@ export class PiAccountRuntime {
   }
 
   async availableModel(provider: string, id: string): Promise<PiModel | undefined> {
-    return (await this.availableModels()).find(
-      (model) => model.provider === provider && model.id === id,
-    );
+    return (await (await this.models()).getAvailable(provider)).find((model) => model.id === id);
   }
 
   // SAFETY: returns a classifier model (Pi's ClassifierModel) Chef can call for its own built-in operations, preferring a recognized classifier/decision API family (Jev, Clef, decisions) and otherwise any available one, since classify() answers the effort question regardless of provider. getAvailableOfType only lists classifiers whose provider has working credentials.

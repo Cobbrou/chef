@@ -35,7 +35,7 @@ import {
   ComposerMenuGroup,
   ComposerMenuItem,
   ComposerMenuPopover,
-  ComposerSparkles,
+  ComposerWave,
   ComposerSubmit,
   type ComposerMentionData,
   type ComposerSubmitProps,
@@ -1118,7 +1118,7 @@ export function PromptComposer({
             {submit}
           </ComposerFooterEnd>
         </ComposerFooter>
-        <ComposerSparkles state={rephrasing ? "active" : landed ? "done" : "idle"} />
+        <ComposerWave state={rephrasing ? "working" : landed ? "landed" : "idle"} />
         <ComposerDropOverlay visible={dragging} />
       </Composer>
       <input

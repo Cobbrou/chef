@@ -17,7 +17,7 @@ import {
   ComposerControl,
   ComposerControlSeparator,
   ComposerDropOverlay,
-  ComposerSparkles,
+  ComposerWave,
   ComposerFooter,
   ComposerFooterEnd,
   ComposerFooterStart,
@@ -1152,7 +1152,7 @@ function RephraseDemo() {
             <ComposerSubmit label="Send message" disabled={busy} />
           </ComposerFooterEnd>
         </ComposerFooter>
-        <ComposerSparkles state={busy ? "active" : landed ? "done" : "idle"} />
+        <ComposerWave state={busy ? "working" : landed ? "landed" : "idle"} />
       </Composer>
     </div>
   );
@@ -1163,13 +1163,16 @@ export const Rephrasing: Story = {
   play: async ({ canvas, canvasElement }) => {
     const input = canvas.getByRole("combobox", { name: "Message" });
     const composer = canvasElement.querySelector<HTMLElement>("[data-slot=composer]")!;
-    await expect(getComputedStyle(composer).animationName).toBe("none");
+    await expect(composer.querySelector("[data-slot=composer-wave]")).toBeNull();
 
     await userEvent.click(canvas.getByRole("button", { name: "Rephrase" }));
     await expect(input).toHaveAttribute("aria-busy", "true");
     await expect(input).toHaveAttribute("contenteditable", "false");
     await expect(input).not.toHaveAttribute("aria-disabled");
-    await expect(getComputedStyle(composer).animationName).toContain("composer-glow-pulse");
+    await expect(composer.querySelector("[data-slot=composer-wave]")).toHaveAttribute(
+      "data-state",
+      "working",
+    );
 
     await waitFor(() => expect(input).toHaveTextContent(/Add a Rephrase action/));
     await expect(input).not.toHaveAttribute("aria-busy");

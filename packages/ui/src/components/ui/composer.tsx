@@ -659,59 +659,155 @@ function ComposerDropOverlay({
   )
 }
 
-// Spread with golden-ratio steps so the field looks random but renders the same every time.
-const composerSparkles = Array.from({ length: 18 }, (_, index) => {
-  const tones = ["a", "b", "c"] as const
+const WAVE_PIXEL = 3
+const WAVE_PERIOD = 2600
+const WAVE_LANDING = 1100
+const BAYER_4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(
+  (rank) => (rank + 0.5) / 16
+)
 
-  return {
-    x: `${((index * 0.618034 + 0.08) % 1) * 100}%`,
-    y: `${(((index * 0.414214 + 0.21) % 1) * 0.8 + 0.12) * 100}%`,
-    size: index % 3 === 0 ? 3 : 6 + ((index * 5) % 5),
-    shape: index % 3 === 0 ? "dot" : "star",
-    tone: `var(--composer-glow-${tones[index % 3]})`,
-    delay: `${((index * 0.29) % 1.6).toFixed(2)}s`,
-    duration: `${(2.2 + ((index * 0.53) % 1.4)).toFixed(2)}s`,
-  }
-})
+type ComposerWaveState = "idle" | "working" | "landed"
 
-type ComposerSparklesProps = Omit<React.ComponentProps<"div">, "children"> & {
-  state: "idle" | "active" | "done"
+type ComposerWaveProps = Omit<React.ComponentProps<"canvas">, "children"> & {
+  state: ComposerWaveState
 }
 
-/** Decorative particles for AI work on the prompt: drifting while `active`, one burst on `done`. */
-function ComposerSparkles({ className, state, ...props }: ComposerSparklesProps) {
+function resolveRgb(color: string): [number, number, number] {
+  const probe = document
+    .createElement("canvas")
+    .getContext("2d", { willReadFrequently: true })
+  if (!probe) return [255, 255, 255]
+  probe.fillStyle = color
+  probe.fillRect(0, 0, 1, 1)
+  const [r = 255, g = 255, b = 255] = probe.getImageData(0, 0, 1, 1).data
+  return [r, g, b]
+}
+
+function waveFront(elapsed: number, state: ComposerWaveState) {
+  if (state === "landed") return elapsed / WAVE_LANDING
+  return (elapsed % WAVE_PERIOD) / WAVE_PERIOD
+}
+
+/** Pixel dither wave over content the AI is editing: looping while `working`, one last pass on `landed`. */
+function ComposerWave({ className, state, ...props }: ComposerWaveProps) {
+  const ref = React.useRef<HTMLCanvasElement>(null)
+
+  React.useEffect(() => {
+    const canvas = ref.current
+    const context = canvas?.getContext("2d")
+    if (!canvas || !context || state === "idle") return
+
+    const styles = getComputedStyle(canvas)
+    const palette = [
+      "--composer-wave-c",
+      "--composer-wave-b",
+      "--composer-wave-a",
+    ].map((name) => resolveRgb(styles.getPropertyValue(name).trim()))
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches
+    let cols = 0
+    let rows = 0
+    let image = context.createImageData(1, 1)
+
+    const resize = () => {
+      cols = Math.max(1, Math.ceil(canvas.clientWidth / WAVE_PIXEL))
+      rows = Math.max(1, Math.ceil(canvas.clientHeight / WAVE_PIXEL))
+      canvas.width = cols
+      canvas.height = rows
+      image = context.createImageData(cols, rows)
+    }
+
+    const draw = (elapsed: number) => {
+      const front = waveFront(elapsed, state)
+      const fade = state === "landed" ? Math.max(0, 1 - front * 0.6) : 1
+      const radius = front * 1.5 - 0.25
+      const time = elapsed / 1000
+      const data = image.data
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const u = (x + 0.5) / cols - 0.5
+          const v = 1 - (y + 0.5) / rows
+          const wobble =
+            Math.sin(x * 0.18 + time * 3) * 0.03 +
+            Math.sin(y * 0.3 - time * 2) * 0.02
+          const distance = Math.hypot(u * 1.1, v * 0.9) + wobble
+          const offset = (radius - distance) / 0.22
+          const edge = Math.min(x, y, cols - 1 - x, rows - 1 - y)
+          const aura =
+            still || state === "working" ? Math.max(0, 1 - edge / 4) * 0.55 : 0
+          const band = still
+            ? 0
+            : Math.exp(-offset * offset) * (offset < 0 ? 1 : 0.85)
+          const intensity = Math.max(band, aura) * fade
+          const index = (y * cols + x) * 4
+
+          if (intensity <= (BAYER_4[(y % 4) * 4 + (x % 4)] ?? 1)) {
+            data[index + 3] = 0
+            continue
+          }
+
+          const tone =
+            band >= aura
+              ? Math.min(2, Math.max(0, Math.round(1 - offset)))
+              : (x + y + Math.floor(time * 6)) % 3
+          const [r, g, b] = palette[tone] ?? [255, 255, 255]
+          data[index] = r
+          data[index + 1] = g
+          data[index + 2] = b
+          data[index + 3] = Math.round(90 + intensity * 110)
+        }
+      }
+
+      context.putImageData(image, 0, 0)
+    }
+
+    const observer = new ResizeObserver(() => {
+      resize()
+      if (still && state === "working") draw(0)
+    })
+    resize()
+    observer.observe(canvas)
+
+    if (still) {
+      if (state === "working") draw(0)
+      return () => {
+        observer.disconnect()
+        context.clearRect(0, 0, canvas.width, canvas.height)
+      }
+    }
+
+    const start = performance.now()
+    let frame = requestAnimationFrame(function tick(now) {
+      const elapsed = now - start
+      if (state === "landed" && elapsed > WAVE_LANDING * 1.25) {
+        context.clearRect(0, 0, canvas.width, canvas.height)
+        return
+      }
+      draw(elapsed)
+      frame = requestAnimationFrame(tick)
+    })
+
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      context.clearRect(0, 0, canvas.width, canvas.height)
+    }
+  }, [state])
+
   if (state === "idle") return null
 
   return (
-    <div
-      data-slot="composer-sparkles"
+    <canvas
+      ref={ref}
+      data-slot="composer-wave"
       data-state={state}
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute inset-0 z-1 overflow-hidden rounded-[inherit]",
+        "pointer-events-none absolute inset-0 z-1 size-full rounded-[inherit]",
         className
       )}
       {...props}
-    >
-      {state === "done" ? <span data-slot="composer-sparkles-sheen" /> : null}
-      {composerSparkles.map((sparkle, index) => (
-        <span
-          key={index}
-          data-slot="composer-sparkle"
-          data-shape={sparkle.shape}
-          style={
-            {
-              "--x": sparkle.x,
-              "--y": sparkle.y,
-              "--size": `${sparkle.size}px`,
-              "--tone": sparkle.tone,
-              "--delay": sparkle.delay,
-              "--duration": sparkle.duration,
-            } as React.CSSProperties
-          }
-        />
-      ))}
-    </div>
+    />
   )
 }
 
@@ -731,11 +827,11 @@ export {
   ComposerMenuGroup,
   ComposerMenuItem,
   ComposerMenuPopover,
-  ComposerSparkles,
   ComposerSubmit,
+  ComposerWave,
 }
 export type {
-  ComposerSparklesProps,
+  ComposerWaveProps,
   ComposerChipProps,
   ComposerControlProps,
   ComposerDropOverlayProps,
