@@ -439,7 +439,7 @@ const gate = ${JSON.stringify(gate)};
   return { directory: gitDirectory, gate };
 }
 
-test("Mission header identifies only its actual workspaces, never its Project as a branch", async () => {
+test("Mission header shows only the conversation and identifies only its actual workspaces, never its Project as a branch", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withPiDesktop(async (desktop) => {
     const bin = await isolatedBin(desktop.directory);
@@ -495,7 +495,9 @@ test("Mission header identifies only its actual workspaces, never its Project as
       });
 
       await expect(header).toBeVisible();
-      await expect(header.getByRole("link", { name: target.name, exact: true })).toBeVisible();
+      await expect(header.getByRole("link")).toHaveCount(0);
+      await expect(header.getByText(target.name, { exact: true })).toHaveCount(0);
+      await expect(header.getByRole("button", { name: /^Conversation: / })).toBeVisible();
       await expect(stop).toHaveCount(0);
 
       if (count === 0) {
@@ -526,30 +528,6 @@ test("Mission header identifies only its actual workspaces, never its Project as
       }
 
       await desktop.screenshot(test.info().outputPath(`mission-header-${count}-workspaces.png`));
-      await header.getByRole("link", { name: target.name, exact: true }).focus();
-      await window.keyboard.press("Enter");
-
-      await expect(window).toHaveURL(new RegExp(`/settings/projects/${target.id}$`));
-      await expect(
-        window.getByRole("heading", {
-          name: target.name,
-          exact: true,
-          level: 1,
-        }),
-      ).toBeVisible();
-
-      const projectRepositories = window.getByRole("list", {
-        name: "Project repositories",
-        exact: true,
-      });
-
-      for (const repository of target.repositories) {
-        await expect(projectRepositories.getByText(repository.name, { exact: true })).toBeVisible();
-      }
-
-      await window.goBack();
-
-      await expect(header).toBeVisible();
     }
   });
 });
@@ -5042,5 +5020,70 @@ test("a sidebar Mission is deleted permanently from its context menu and leaves 
 
     expect(missions).toContain(keptId);
     expect(missions).not.toContain(doomedId);
+  });
+});
+
+test("sidebar Mission rows keep hover actions clear of their title and hide a collapsed Project's count", async () => {
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
+
+    const empty = await project(window, []);
+    const longId = await start(window, empty, "Plan the menu", []);
+    const shortId = await start(window, empty, "Plan the dessert", []);
+    const long = "Rework the seasonal tasting menu around local produce and wine pairings";
+
+    await finished(window, longId);
+    await finished(window, shortId);
+    await request(window, { type: "rename-mission", missionId: longId, name: long });
+    await request(window, { type: "rename-mission", missionId: shortId, name: "Dessert" });
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, shortId);
+
+    const sidebar = window.getByRole("navigation").first();
+    const row = sidebar.getByRole("link", { name: long, exact: true });
+    const title = row.getByText(long, { exact: true });
+
+    await expect(row).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("mission-rows.png"));
+
+    const tooltip = window
+      .getByText(`${long} · Completed · No pull request`)
+      .filter({ visible: true });
+
+    await row.hover();
+    const archive = window.getByRole("button", { name: `Archive ${long}`, exact: true });
+    const more = window.getByRole("button", { name: `More actions for ${long}`, exact: true });
+
+    await expect(archive).toBeVisible();
+    await expect(more).toBeVisible();
+    await expect(tooltip).toBeHidden();
+
+    const titleBox = (await title.boundingBox())!;
+    const archiveBox = (await archive.boundingBox())!;
+
+    await desktop.screenshot(test.info().outputPath("mission-row-hover.png"));
+
+    expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(archiveBox.x);
+
+    await expect(tooltip).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("mission-row-tooltip.png"));
+
+    const product = sidebar.getByRole("button", { name: "Product", exact: true });
+    const count = product.getByText("2", { exact: true });
+
+    await expect(count).toBeVisible();
+
+    await product.click();
+
+    await expect(row).toBeHidden();
+    await expect(count).toBeHidden();
+
+    await desktop.screenshot(test.info().outputPath("project-collapsed.png"));
+    await product.click();
+
+    await expect(count).toBeVisible();
   });
 });
