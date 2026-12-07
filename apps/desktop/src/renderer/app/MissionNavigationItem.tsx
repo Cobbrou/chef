@@ -258,6 +258,11 @@ export function MissionNavigationItem({
             }
           >
             <MissionStatusIcon status={status} />
+            {attention && (
+              <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
+                <span className="size-1.5 rounded-full bg-sidebar-primary" />
+              </span>
+            )}
             <span
               className={
                 attention ? "min-w-0 flex-1 truncate font-semibold" : "min-w-0 flex-1 truncate"
@@ -269,7 +274,6 @@ export function MissionNavigationItem({
               aria-hidden="true"
               className="flex shrink-0 items-center justify-end gap-1.5 group-focus-within/mission-row:invisible group-focus-within/mission-row:w-10 group-hover/mission-row:invisible group-hover/mission-row:w-10 group-data-menu-open/mission-row:invisible group-data-menu-open/mission-row:w-10"
             >
-              {attention && <span className="size-1.5 shrink-0 rounded-full bg-sidebar-primary" />}
               <PullRequestIcon pullRequest={pullRequest} />
             </span>
           </SidebarMenuButton>
