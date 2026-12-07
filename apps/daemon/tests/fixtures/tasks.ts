@@ -306,6 +306,7 @@ await runPromise(
             let firstEditDone = false;
             let secondAfterFirst: boolean | undefined;
             let readRefusal: ReturnType<typeof results>[number] | undefined;
+            let readListing: ReturnType<typeof results>[number] | undefined;
 
             handlers.set("MAIN-TWO", (context) => {
               if (delivered(context)) return reply("Noted.");
@@ -361,8 +362,13 @@ await runPromise(
             });
 
             handlers.set("TASK-R1", (context) => {
-              if (results(context).length === 0) return act(bash("r1-bash", "ls"));
-              readRefusal = results(context)[0];
+              const made = results(context);
+
+              if (made.length === 0) return act(bash("r1-bash", "git diff; ls"));
+              readListing = made[0];
+
+              if (made.length === 1) return act(bash("r1-commit", "git commit -m r1"));
+              readRefusal = made[1];
 
               return reply("R1 read.");
             });
@@ -372,6 +378,7 @@ await runPromise(
             await statusIs("Read one", "done");
             assert.equal((await named("Edit one")).status, "running");
             assert.equal((await named("Edit two")).status, "ready", "one edit task at a time");
+            assert.doesNotMatch(readListing?.text ?? "", /read-only|changing this Mission/);
             assert.equal(readRefusal?.isError, true);
             assert.match(readRefusal?.text ?? "", /read-only/);
 
@@ -379,15 +386,23 @@ await runPromise(
               ["USER-YOLO", "yolo"],
               ["USER-AUTO", "auto"],
             ] as const satisfies ReadonlyArray<readonly [string, ApprovalMode]>) {
-              let refusal: ReturnType<typeof results>[number] | undefined;
+              const reads = ["git diff; ls", "rg pantry .; git log -1; ls"];
+              const writes = [
+                "touch side.txt",
+                "echo x > side.txt",
+                "git commit -m side",
+                "sed -i s/a/b/ side.txt",
+                "make-side-file",
+              ];
+
+              const commands = [...reads, ...writes];
+              let made: ReturnType<typeof results> = [];
 
               handlers.set(token, (context) => {
-                if (results(context).length === 0)
-                  return act(bash(`${token}-bash`, "touch side.txt"));
+                made = results(context);
+                const next = commands[made.length];
 
-                refusal = results(context)[0];
-
-                return reply("Blocked.");
+                return next ? act(bash(`${token}-bash-${made.length}`, next)) : reply("Blocked.");
               });
 
               const threadId = await threads.manager.create(two.id);
@@ -404,8 +419,21 @@ await runPromise(
               });
 
               assert.deepEqual(await endedIn(threadId, 1), ["completed"]);
-              assert.equal(refusal?.isError, true, `${mode}: the command was refused`);
-              assert.match(refusal?.text ?? "", /working on the task "Edit one"/);
+
+              for (const [index, result] of made.slice(0, reads.length).entries())
+                assert.doesNotMatch(
+                  result.text,
+                  /changing this Mission/,
+                  `${mode}: ${reads[index]} reads without the lease`,
+                );
+
+              for (const [index, result] of made.slice(reads.length).entries()) {
+                assert.equal(result.isError, true, `${mode}: ${writes[index]} was refused`);
+                assert.match(result.text, /working on the task "Edit one"/);
+                assert.match(result.text, /git diff/);
+              }
+
+              assert.equal(made.length, commands.length);
             }
 
             await assert.rejects(access(path.join(pantry, "side.txt")));

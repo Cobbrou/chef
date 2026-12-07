@@ -2,7 +2,11 @@
 
 import { expect, test } from "bun:test";
 
-import { actionGuard, commandGuard } from "../src/threads/approvals/command-guards";
+import {
+  actionGuard,
+  commandGuard,
+  readOnlyShellCommand,
+} from "../src/threads/approvals/command-guards";
 import type { GuardContext } from "../src/threads/approvals/path-guards";
 
 const home = "/Users/cook";
@@ -223,4 +227,44 @@ test("a worktree nested in the checkout's data folder stays usable", () => {
   expect(commandGuard(nested, `echo x > ${checkout}/src/a.ts`)).toBe(
     "Writes to the Repository's original checkout.",
   );
+});
+
+test("read-only shell commands are told apart from those that may modify the workspace", () => {
+  for (const line of [
+    "git diff",
+    "git --no-pager log --oneline -5",
+    "git show HEAD",
+    "git status",
+    "git blame a.ts",
+    "git branch --list",
+    "git -C repo diff main...HEAD",
+    "rg lease src",
+    "grep -rn x . | head -3",
+    "ls -la && cat a.ts | wc -l",
+    "find . -name '*.ts'",
+    "tail -n 5 a.log 2>/dev/null",
+    "echo $(git rev-parse HEAD)",
+  ])
+    expect(readOnlyShellCommand(line), line).toBe(true);
+
+  for (const line of [
+    "echo x > f",
+    "cat a >> b",
+    "git diff | tee out.txt",
+    "git commit -m x",
+    "git branch feature",
+    "git diff --output=x",
+    "git -c core.pager=sh log",
+    "sed -i s/a/b/ f",
+    "find . -delete",
+    "find . -exec rm {} ;",
+    "ls && rm -rf x",
+    "ls; touch x",
+    "rg --pre sh x",
+    "echo $(touch x)",
+    "unknown-tool",
+    "$CMD",
+    "ls 'unterminated",
+  ])
+    expect(readOnlyShellCommand(line), line).toBe(false);
 });

@@ -10,7 +10,7 @@ import { EngineRegistry } from "../../engines/registry";
 import { attempt, runPromise } from "../../shared/errors";
 import { ThreadError } from "../errors";
 import type { EventBody } from "../event-projector";
-import { actionGuard } from "./command-guards";
+import { actionGuard, readOnlyShellCommand } from "./command-guards";
 import { rememberableApproval, type ApprovalScope, type RememberableApproval } from "./rules";
 
 export interface PendingApproval {
@@ -39,7 +39,7 @@ export interface ApprovalHost<Run> {
   readonly database: Pick<Database, "approvalRules" | "addApprovalRule">;
   run(threadId: string): Run | undefined;
   emit(run: Run, events: readonly EventBody[]): Promise<void>;
-  // SAFETY: the workspace lease; returns why the run may not run a command or edit a file now, or null when it may.
+  // SAFETY: the workspace lease; returns why the run may not change the workspace now, or null when it may.
   lease(run: Run): string | null;
 }
 
@@ -57,7 +57,11 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
 
       // SAFETY: the workspace lease comes before every shortcut, YOLO and auto mode included: a run that may not change the workspace now is refused at once, never asked.
-      const refused = action ? this.host.lease(run) : null;
+      const modifies =
+        action !== undefined &&
+        !(action.kind === "command" && readOnlyShellCommand(action.command));
+
+      const refused = modifies ? this.host.lease(run) : null;
 
       if (refused !== null) return { decision: "deny", message: refused };
 

@@ -472,3 +472,134 @@ export function actionGuard(
 
   return fileEditGuard(context, action.path);
 }
+
+const readers: ReadonlySet<string> = new Set([
+  "basename",
+  "cat",
+  "cd",
+  "cmp",
+  "comm",
+  "cut",
+  "df",
+  "diff",
+  "dirname",
+  "du",
+  "echo",
+  "egrep",
+  "false",
+  "fgrep",
+  "file",
+  "grep",
+  "head",
+  "less",
+  "ls",
+  "md5sum",
+  "nl",
+  "printf",
+  "pwd",
+  "readlink",
+  "realpath",
+  "rg",
+  "sha256sum",
+  "stat",
+  "tail",
+  "test",
+  "tr",
+  "tree",
+  "true",
+  "type",
+  "wc",
+  "which",
+  "[",
+]);
+
+const findWriters = /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/;
+
+const gitReaders: ReadonlySet<string> = new Set([
+  "blame",
+  "cat-file",
+  "describe",
+  "diff",
+  "grep",
+  "log",
+  "ls-files",
+  "ls-tree",
+  "merge-base",
+  "rev-list",
+  "rev-parse",
+  "shortlog",
+  "show",
+  "status",
+]);
+
+const branchWriters =
+  /^(-[dDmMcCuf]|--delete|--move|--copy|--force|--set-upstream-to.*|--unset-upstream|--edit-description)$/;
+
+function readOnlyGit(values: readonly string[]): boolean {
+  let index = 0;
+
+  while (values[index]?.startsWith("-")) {
+    const option = values[index]!;
+
+    if (option === "-C") index += 2;
+    else if (option === "--no-pager" || option === "-P" || option === "--no-optional-locks")
+      index++;
+    else return false;
+  }
+
+  const [subcommand, ...args] = values.slice(index);
+
+  if (subcommand === undefined) return false;
+  if (gitReaders.has(subcommand)) return !args.some((arg) => /^--(output|ext-diff)/.test(arg));
+  if (subcommand === "branch") {
+    const listing = args.some((arg) => /^(--list|-l|-a|--all|-r|--remotes)$/.test(arg));
+
+    return !args.some((arg) => branchWriters.test(arg) || (!listing && !arg.startsWith("-")));
+  }
+
+  if (subcommand === "tag")
+    return (
+      args.length === 0 ||
+      (args.some((arg) => arg === "-l" || arg === "--list") &&
+        !args.some((arg) => /^(-[dasfmFu]|--delete|--force|--annotate|--sign)/.test(arg)))
+    );
+
+  if (subcommand === "remote") return args.every((arg) => arg === "-v" || arg === "--verbose");
+
+  return false;
+}
+
+function readOnlyScript(script: Script): boolean {
+  return script.commands.every(readOnlyCommand);
+}
+
+function readOnlyCommand(command: Command): boolean {
+  if (
+    !command.outputs.every((output) => isStatic(output) && evaluate(blank, output) === "/dev/null")
+  )
+    return false;
+
+  if (!scriptsIn(command.words).every(readOnlyScript)) return false;
+
+  let words = command.words;
+
+  while (words.length && /^\w+=/.test(evaluate(blank, words[0]!))) words = words.slice(1);
+
+  if (!words.length) return true;
+  if (!isStatic(words[0]!)) return false;
+
+  const [program, ...args] = words.map((word) => evaluate(blank, word));
+  const literal = words.every(isStatic);
+
+  if (program === "git") return literal && readOnlyGit(args);
+  if (program === "find") return literal && !args.some((arg) => findWriters.test(arg));
+  if (program === "rg") return literal && !args.some((arg) => arg.startsWith("--pre"));
+
+  return readers.has(program!);
+}
+
+export function readOnlyShellCommand(command: string): boolean {
+  const script = ShellParser.parse(command);
+
+  return script !== null && readOnlyScript(script);
+}

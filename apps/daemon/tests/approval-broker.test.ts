@@ -52,7 +52,10 @@ function mission(approvalMode: Mission["approvalMode"]): Mission {
   };
 }
 
-function harness(approvalMode: Mission["approvalMode"]) {
+function harness(
+  approvalMode: Mission["approvalMode"],
+  lease: (run: TestRun) => string | null = () => null,
+) {
   const rules = new Map<string, ApprovalRule[]>();
   const emitted: EventBody[] = [];
   const root: TestRun = {
@@ -72,7 +75,7 @@ function harness(approvalMode: Mission["approvalMode"]) {
       },
     },
     run: (missionId) => (missionId === root.mission.id ? root : undefined),
-    lease: () => null,
+    lease,
     emit: async (_run, events) => {
       emitted.push(...events);
     },
@@ -433,3 +436,35 @@ test("auto mode and remembered rules still ask, with a reason, before guarded co
   expect((await removal).decision).toBe("deny");
   expect((await force).decision).toBe("deny");
 });
+
+function command(line: string): AgentApprovalRequest {
+  return request({ input: line, action: { kind: "command", command: line } });
+}
+
+for (const mode of ["yolo", "auto"] as const)
+  test(`${mode}: only actions that may change the workspace take the lease`, async () => {
+    const leased: string[] = [];
+    const { root, broker } = harness(mode, () => {
+      leased.push("lease");
+
+      return "Another run is changing this Mission's workspace right now.";
+    });
+
+    const approve = broker.permission(root, policy());
+
+    for (const line of ["git diff", "rg lease src | head -5", "ls && git log -1 2>/dev/null"])
+      expect(await approve(command(line))).toEqual({ decision: "allow" });
+
+    expect(leased).toEqual([]);
+
+    for (const action of [
+      command("echo x > f"),
+      command("git commit -m x"),
+      command("sed -i s/a/b/ f"),
+      command("make-something"),
+      edit(path.join(workspace, "a.ts")),
+    ])
+      expect(await approve(action)).toMatchObject({ decision: "deny" });
+
+    expect(leased).toHaveLength(5);
+  });

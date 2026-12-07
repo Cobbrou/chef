@@ -82,7 +82,7 @@ export class RunService {
   private readonly reserving = new Set<string>();
   // SAFETY: chats of one Mission share its workspaces, so they may run in parallel; only workspace preparation is serialized per Mission.
   private readonly preparing = new Map<string, Promise<void>>();
-  // SAFETY: the workspace lease: one run per Mission may change its workspace (commands and file edits) at a time, from its first such action until the run ends, approvals included. Held in memory: no run outlives the daemon.
+  // SAFETY: the workspace lease: one run per Mission may change its workspace (file edits and commands that may modify it) at a time, from its first such action until the run ends, approvals included. Held in memory: no run outlives the daemon.
   private readonly leases = new Map<string, LiveRun>();
   private stopping = false;
   private readonly database: Database;
@@ -585,7 +585,7 @@ export class RunService {
 
   private lease(run: LiveRun): string | null {
     if (run.readOnly || run.parent?.readOnly)
-      return "This run is read-only: Chef refuses its commands and file edits. Read files with the read tools, and report what should change instead.";
+      return "This run is read-only: Chef refuses its file edits and commands that may change the workspace. Read files with the read tools or read-only commands such as `git diff`, and report what should change instead.";
 
     const missionId = run.mission.id;
     const holder = this.leases.get(missionId);
@@ -605,7 +605,7 @@ export class RunService {
         ? `${holder.task.assignee.name}, working on the task "${holder.task.title}",`
         : `${holder.agentName ?? defaultAgentName} ${holder.threadId === run.threadId ? "in this thread" : "in another thread of this Mission"}`;
 
-    return `${who} is changing this Mission's workspace right now, and only one run may change it at a time. Wait until it finishes, or ask the user to stop it, then try again. You can still read files meanwhile.`;
+    return `${who} is changing this Mission's workspace right now, and only one run may change it at a time. Changes are blocked until it finishes; wait, or ask the user to stop it, then try again. Reading still works meanwhile, including read-only commands such as \`git diff\`.`;
   }
 
   private exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T> {
