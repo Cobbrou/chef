@@ -70,6 +70,17 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
 
     await desktop.screenshot(test.info().outputPath("extensions-settings.png"));
 
+    await window.getByRole("button", { name: "Extension folders", exact: true }).click();
+
+    await expect(
+      window.getByRole("menuitem", { name: "Show Pi settings folder", exact: true }),
+    ).toBeVisible();
+
+    await expect(window.getByRole("menu")).toHaveCSS("opacity", "1");
+
+    await desktop.screenshot(test.info().outputPath("extensions-folders-menu.png"));
+    await window.keyboard.press("Escape");
+
     const created = await request(window, {
       type: "create-project",
       name: "Extensions",
@@ -172,6 +183,12 @@ test("Settings > Extensions installs a Pi package from a folder, explains a fail
     await desktop.screenshot(test.info().outputPath("extensions-package-installed.png"));
 
     await installed.getByRole("button", { name: "Actions for shelf", exact: true }).click();
+
+    await expect(window.getByRole("menuitem", { name: "Copy source", exact: true })).toBeVisible();
+
+    await expect(window.getByRole("menu")).toHaveCSS("opacity", "1");
+
+    await desktop.screenshot(test.info().outputPath("extensions-row-menu.png"));
     await window.getByRole("menuitem", { name: "Remove package…", exact: true }).click();
 
     const confirm = window.getByRole("alertdialog");
@@ -183,5 +200,99 @@ test("Settings > Extensions installs a Pi package from a folder, explains a fail
 
     await expect(confirm).toBeHidden();
     await expect(toggle).toHaveCount(0);
+  });
+});
+
+const bridge = `
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+export default function (pi: ExtensionAPI) {
+  pi.registerProvider("pantry-bridge", {
+    name: "Pantry Bridge",
+    baseUrl: "pantry-bridge",
+    apiKey: "not-used",
+    api: "pantry-bridge",
+    models: [
+      {
+        id: "sous",
+        name: "Sous Chef",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 100000,
+        maxTokens: 4096,
+      },
+    ],
+    streamSimple: (model) => {
+      const stream = createAssistantMessageEventStream();
+      const message = {
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text: "Bridged reply." }],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop" as const,
+        timestamp: Date.now(),
+      };
+
+      queueMicrotask(() => {
+        stream.push({ type: "start", partial: { ...message, content: [] } });
+        stream.push({ type: "text_start", contentIndex: 0, partial: message });
+        stream.push({ type: "text_delta", contentIndex: 0, delta: "Bridged reply.", partial: message });
+        stream.push({ type: "text_end", contentIndex: 0, content: "Bridged reply.", partial: message });
+        stream.push({ type: "done", reason: "stop", message });
+      });
+
+      return stream;
+    },
+  });
+}
+`;
+
+test("A model provider registered by a Pi extension shows in the model picker and answers a thread", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const folder = path.join(desktop.dataDirectory, "pi", "agent", "extensions");
+
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, "pantry-bridge.ts"), bridge);
+
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+
+    const created = await request(window, {
+      type: "create-project",
+      name: "Bridge",
+      sources: [],
+    });
+
+    if (created.type !== "project-created") throw new Error("Expected a real Project");
+
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
+
+    await choosePi(window, form, "Sous Chef", "Pantry Bridge");
+
+    await desktop.screenshot(test.info().outputPath("extension-provider-picker.png"));
+
+    await form.getByLabel("Prompt", { exact: true }).fill("Plate the soup.");
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/missions\//);
+
+    await expect(window.getByRole("article", { name: "Chef message", exact: true })).toContainText(
+      "Bridged reply.",
+      { timeout: 20_000 },
+    );
   });
 });
