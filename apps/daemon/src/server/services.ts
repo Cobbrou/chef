@@ -37,7 +37,7 @@ export interface Services {
   readonly remote: RemoteEndpoint;
   readonly deletion: MissionDeletion;
   readonly refreshMission: MissionRefresher;
-  readonly broadcast: (push: Push) => void;
+  readonly broadcast: (push: Push, missionId?: string) => void;
   // SAFETY: publishes a snapshot read after this call, shared with every change made meanwhile; use it when a reply doesn't carry its own snapshot.
   readonly snapshotChanged: () => Promise<void>;
   readonly readSnapshot: () => Promise<Snapshot>;

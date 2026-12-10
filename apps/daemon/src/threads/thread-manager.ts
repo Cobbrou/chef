@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "@chef/database";
 import {
   addressedAgents,
+  type Author,
   defaultMissionName,
   type AgentReference,
   type AgentConversation,
@@ -24,6 +25,7 @@ import { unsupportedEngineOption, type RequestedEngineOptions } from "../engines
 import { EngineRegistry } from "../engines/registry";
 import { makeGenerate } from "../generation/generation";
 import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
+import type { MissionOwners } from "../missions/owners";
 import { authorOf, participantOf, sameAgent } from "./agent-service";
 import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
@@ -103,6 +105,7 @@ export class ThreadManager {
   private readonly queue = new PromptQueue();
   private readonly prompts: PromptAssembler;
   private readonly scheduling = new Map<string, Promise<void>>();
+  private readonly owners: Pick<MissionOwners, "record"> | undefined;
 
   constructor(
     private readonly database: Database,
@@ -112,8 +115,10 @@ export class ThreadManager {
     options: {
       readonly coalescing?: Coalescing;
       readonly sessions?: LiveSessions;
+      readonly owners?: Pick<MissionOwners, "record">;
     } = {},
   ) {
+    this.owners = options.owners;
     this.attachments = new AttachmentService(database, dataDirectory);
     this.prompts = new PromptAssembler(database, dataDirectory);
     this.runs = new RunService({
@@ -134,7 +139,11 @@ export class ThreadManager {
 
   async start(
     command: StartMissionCommand,
-    parentMissionId: string | null = null,
+    {
+      parentMissionId = null,
+      createdBy = null,
+      author,
+    }: { parentMissionId?: string | null; createdBy?: string | null; author?: Author } = {},
   ): Promise<Mission> {
     const snapshot = await this.database.snapshot();
     const project =
@@ -165,6 +174,7 @@ export class ThreadManager {
       lastReadAt: createdAt,
       archivedAt: null,
       parentMissionId,
+      createdBy,
     };
 
     const requested = [
@@ -200,6 +210,8 @@ export class ThreadManager {
         AbortSignal.timeout(10000),
       );
 
+    this.owners?.record(mission.id, createdBy);
+
     await this.runs.reserve(
       mission,
       project,
@@ -208,6 +220,8 @@ export class ThreadManager {
       command.context,
       true,
       branches,
+      mission.id,
+      { author },
     );
 
     return mission;
@@ -242,7 +256,10 @@ export class ThreadManager {
         prompt,
         context: { mentions: [], attachmentIds: [] },
       },
-      subMission ? parent.id : null,
+      {
+        parentMissionId: subMission ? parent.id : null,
+        createdBy: parent.createdBy ?? null,
+      },
     );
 
     await this.callbacks.snapshotChanged();
@@ -250,19 +267,24 @@ export class ThreadManager {
     return mission;
   }
 
-  async send(command: SendMessageCommand): Promise<MessageDelivery> {
+  async send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
     const threadId = command.threadId ?? command.missionId;
 
     if (!this.runs.busy(threadId)) {
-      await this.begin(command, true);
+      await this.begin(command, true, author);
 
       return "started";
     }
 
-    if (await this.steer(command, command.delivery === "steer" ? "requested" : "never"))
+    if (await this.steer(command, command.delivery === "steer" ? "requested" : "never", author))
       return "steered";
 
-    this.queue.add(command, await this.attachments.stagedMetadata(command.context.attachmentIds));
+    this.queue.add(
+      command,
+      await this.attachments.stagedMetadata(command.context.attachmentIds),
+      author,
+    );
+
     await this.callbacks.snapshotChanged();
     this.drainIfIdle(threadId);
 
@@ -308,12 +330,12 @@ export class ThreadManager {
 
     const result = await (async () => {
       if (!this.runs.busy(threadId)) {
-        await this.begin(message.command, false);
+        await this.begin(message.command, false, message.author);
 
         return "started" as const;
       }
 
-      if (!(await this.steer(message.command, "required")))
+      if (!(await this.steer(message.command, "required", message.author)))
         throw new ThreadError("The agent can't take this message right now, so it stays queued.");
 
       return "steered" as const;
@@ -331,6 +353,7 @@ export class ThreadManager {
   private async steer(
     command: SendMessageCommand,
     intent: "never" | "requested" | "required",
+    author?: Author,
   ): Promise<boolean> {
     const { mission, project, agent } = await this.resolve(command);
 
@@ -357,6 +380,7 @@ export class ThreadManager {
         command.prompt,
         command.context,
         skills,
+        author,
       )
     );
   }
@@ -401,7 +425,7 @@ export class ThreadManager {
     };
   }
 
-  private begin(command: SendMessageCommand, resume: boolean): Promise<void> {
+  private begin(command: SendMessageCommand, resume: boolean, author?: Author): Promise<void> {
     const threadId = command.threadId ?? command.missionId;
 
     return this.runs.claim(threadId, async () => {
@@ -416,6 +440,7 @@ export class ThreadManager {
         false,
         new Map(),
         threadId,
+        { author },
       );
 
       if (resume) this.queue.resume(threadId);
@@ -733,7 +758,7 @@ export class ThreadManager {
 
     if (!message) return;
 
-    await this.begin(message.command, true).catch(async (cause: unknown) => {
+    await this.begin(message.command, true, message.author).catch(async (cause: unknown) => {
       this.queue.restore(message);
 
       if (!this.runs.busy(threadId)) {

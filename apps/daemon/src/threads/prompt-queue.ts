@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  type Author,
   messageContext,
   type MessageAttachment,
   type PromptQueue as PromptQueueView,
@@ -11,6 +12,7 @@ export interface QueuedMessage {
   readonly id: string;
   readonly command: SendMessageCommand;
   readonly attachments: ReadonlyArray<MessageAttachment>;
+  readonly author: Author | undefined;
 }
 
 interface ThreadQueue {
@@ -22,8 +24,12 @@ interface ThreadQueue {
 export class PromptQueue {
   private readonly threads = new Map<string, ThreadQueue>();
 
-  add(command: SendMessageCommand, attachments: ReadonlyArray<MessageAttachment>): void {
-    const message = { id: randomUUID(), command, attachments };
+  add(
+    command: SendMessageCommand,
+    attachments: ReadonlyArray<MessageAttachment>,
+    author?: Author,
+  ): void {
+    const message = { id: randomUUID(), command, attachments, author };
     const threadId = command.threadId ?? command.missionId;
     const queue = this.threads.get(threadId);
 

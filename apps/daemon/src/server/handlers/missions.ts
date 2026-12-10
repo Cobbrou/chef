@@ -25,10 +25,13 @@ export const isMissionCommand = commandsOf(types);
 
 export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
   { store, threads, terminals, deletion, refreshMission, readSnapshot, snapshotChanged },
-  { id, send },
+  { id, send, connection },
   command,
 ) =>
   Effect.gen(function* () {
+    const owns = (mission: { readonly createdBy?: string | null }) =>
+      connection.user === null || mission.createdBy === connection.user.id;
+
     const { deleteMissions, deleteIdleArchivedMissions } = deletion;
 
     const stopMission = (snapshot: Snapshot, missionId: string) =>
@@ -93,7 +96,7 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
       yield* deleteIdleArchivedMissions(
         snapshot,
-        (mission) => mission.archivedAt !== null && mission.archivedAt <= cutoff,
+        (mission) => owns(mission) && mission.archivedAt !== null && mission.archivedAt <= cutoff,
       );
     } else if (command.type === "delete-mission") {
       const snapshot = yield* attempt(readSnapshot);

@@ -1,5 +1,6 @@
 import { Effect, Match } from "effect";
 
+import { authorOf } from "../../remote/access";
 import { attempt } from "../../shared/errors";
 import { commandsOf, sent, type CommandOf, type Handler } from "../exchange";
 
@@ -25,10 +26,12 @@ export const isThreadCommand = commandsOf(types);
 
 export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
   { store, threads, broadcast, readSnapshot, snapshotChanged },
-  { id, send },
+  { id, send, connection },
   command,
 ) =>
   Effect.gen(function* () {
+    const author = authorOf(connection);
+
     if (command.type === "stage-attachment") {
       const attachment = yield* attempt(() => threads.stageAttachment(command));
       send({ id, type: "attachment-staged", attachment });
@@ -57,7 +60,9 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
     }
 
     if (command.type === "start-mission") {
-      const mission = yield* attempt(() => threads.start(command));
+      const mission = yield* attempt(() =>
+        threads.start(command, { author, createdBy: connection.user?.id ?? null }),
+      );
 
       const { draftId } = command;
 
@@ -89,7 +94,9 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
     }
 
     const delivery = yield* Match.value(command).pipe(
-      Match.when({ type: "send-message" }, (message) => attempt(() => threads.send(message))),
+      Match.when({ type: "send-message" }, (message) =>
+        attempt(() => threads.send(message, author)),
+      ),
       Match.when({ type: "steer-queued-prompt" }, (queued) =>
         attempt(async () =>
           threads.steerQueued(

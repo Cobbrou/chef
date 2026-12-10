@@ -9,6 +9,7 @@ import type { RemoteAuthConfig } from "../remote/auth-config";
 import { DeviceRegistry } from "../remote/devices";
 import { RemoteGate } from "../remote/gate";
 import { TcpListener, type ListenerOptions } from "../remote/listener";
+import { Users } from "../remote/users";
 import type { Connections } from "./connections";
 import { reportError } from "./report-error";
 
@@ -61,6 +62,21 @@ export function openRemoteEndpoint(
     stillValid: (identity) => registry.stillValid(identity),
   });
 
+  const disconnectUser = (userId: string, code: number, reason: string) => {
+    gate.forget((identity) => identity.kind === "device" && identity.user?.id === userId);
+
+    for (const client of tcpClients((connection) => connection.user?.id === userId))
+      client.close(code, reason);
+  };
+
+  const users = new Users(store, registry, gate.limiter, remoteAuth.openSignUp, {
+    userRevoked: (userId) => {
+      disconnectUser(userId, 4401, "revoked");
+      void publishDevices();
+    },
+    userRoleChanged: (userId) => disconnectUser(userId, 1012, "scopes-changed"),
+  });
+
   const upgradeTcp = async (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     // SAFETY: Node hands an upgrade socket over without an error listener; a client resetting it (e.g. after a refusal) would otherwise crash the daemon.
     socket.on("error", () => socket.destroy());
@@ -97,7 +113,13 @@ export function openRemoteEndpoint(
       const { deviceId } = connection;
 
       if (deviceId) {
-        client.once("close", () => void publishDevices());
+        client.once("close", () => {
+          void registry
+            .markSeen(deviceId, connection.ip)
+            .catch((cause: unknown) => reportError("device_seen_failed", cause))
+            .then(publishDevices);
+        });
+
         void registry
           .markSeen(deviceId, connection.ip)
           .catch((cause: unknown) => reportError("device_seen_failed", cause))
@@ -144,7 +166,7 @@ export function openRemoteEndpoint(
   const listenerChanged = () =>
     broadcast({ type: "remote-listener-changed", listener: listener.status() });
 
-  return { registry, listener, overlayDomains, closePairing, listenerChanged };
+  return { registry, users, listener, overlayDomains, closePairing, listenerChanged };
 }
 
 export type RemoteEndpoint = ReturnType<typeof openRemoteEndpoint>;

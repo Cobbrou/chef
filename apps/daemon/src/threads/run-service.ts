@@ -273,6 +273,7 @@ export class RunService {
     prompt: string,
     requested: PromptContext,
     skills: readonly LocatedSkill[],
+    author?: Author,
   ): Promise<boolean> {
     const run = this.runs.get(threadId);
     const steering = run?.steering;
@@ -301,7 +302,7 @@ export class RunService {
           Effect.catch(() => Effect.succeed(false)),
           Effect.tap((accepted) =>
             accepted
-              ? attempt(() => this.recordSteer(run, previous, prompt, requested)).pipe(
+              ? attempt(() => this.recordSteer(run, previous, prompt, requested, author)).pipe(
                   Effect.tap(() => Effect.sync(() => steering.autoEffort?.steered(prompt))),
                 )
               : Effect.void,
@@ -316,13 +317,14 @@ export class RunService {
     previous: Reply,
     prompt: string,
     requested: PromptContext,
+    author: Author | undefined,
   ): Promise<void> {
     if (previous.started)
       await this.emit(run, [await this.endResponse(run, previous.messageId, previous.text)]);
 
     await this.serialize(run, async () => {
       const events = await this.database
-        .appendUserMessage(run.mission.id, run.id, prompt, requested)
+        .appendUserMessage(run.mission.id, run.id, prompt, requested, author)
         .catch((cause: unknown) => {
           throw cause instanceof AttachmentUnavailableError
             ? new ThreadError(cause.message, cause.field)

@@ -21,6 +21,7 @@ import { DraftAssistant } from "../generation/draft-assistant";
 import { PromptRephraser } from "../generation/rephrase";
 import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
+import { MissionOwners } from "../missions/owners";
 import { missionRefresher } from "../missions/refresh";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
@@ -62,8 +63,11 @@ export const serve = (
       ),
     );
 
+    const owners = new MissionOwners();
+    yield* attempt(() => owners.load(database));
+
     const server = createServer();
-    const connections = openConnections(server);
+    const connections = openConnections(server, owners);
     const { sockets, broadcast } = connections;
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
@@ -77,6 +81,7 @@ export const serve = (
 
     const remote = openRemoteEndpoint(store, remoteAuth, connections);
     const { registry, listener } = remote;
+    const setupCode = yield* attempt(() => remote.users.start());
 
     const closeConnections = Effect.gen(function* () {
       for (const client of sockets.clients) client.terminate();
@@ -85,7 +90,7 @@ export const serve = (
     });
 
     const terminals = new TerminalManager(store, {
-      publish: (event) => broadcast({ type: "terminal-event", event }),
+      publish: (event, missionId) => broadcast({ type: "terminal-event", event }, missionId),
       snapshotChanged: () => snapshots.changed(),
       reportError: (cause) => reportError("terminal_failed", cause),
     });
@@ -148,11 +153,12 @@ export const serve = (
       dataDir,
       accounts,
       {
-        publish: (event, threadId) => broadcast({ type: "thread-event", threadId, event }),
+        publish: (event, threadId) =>
+          broadcast({ type: "thread-event", threadId, event }, event.missionId),
         snapshotChanged: () => snapshots.changed(),
         reportError: (cause) => reportError("thread_failed", cause),
       },
-      { sessions },
+      { sessions, owners },
     );
 
     yield* attempt(() => threads.sweepAttachments());
@@ -270,6 +276,11 @@ export const serve = (
       });
 
     log.info({ action: "Chef daemon ready" });
+
+    if (setupCode !== null)
+      process.stdout.write(
+        `Chef setup code: ${setupCode}\nCreate the first account (the admin) with it. Show it again with: chef-daemon setup-code\n`,
+      );
 
     // SAFETY: starts the conversations left ready and delivers results that never reached their creator, once the snapshot and the listeners exist.
     yield* attempt(() => threads.recover()).pipe(
