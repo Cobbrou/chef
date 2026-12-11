@@ -15,7 +15,6 @@ export const startDaemon = (config: DaemonConfig) =>
   Effect.gen(function* () {
     process.umask(0o077);
 
-    // SAFETY: terminals and agents inherit this environment; a dev Chef started from one of them must use its own checkout's data, not take over this daemon's socket and lock.
     delete process.env.CHEF_DATA_DIR;
     delete process.env.CHEF_PROJECTS_DIR;
     delete process.env.CHEF_DAEMON_SOCKET;
