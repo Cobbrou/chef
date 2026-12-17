@@ -6,6 +6,8 @@ import type { Database } from "@chef/database";
 import {
   addressedAgents,
   type Author,
+  botAvailableIn,
+  defaultAgentName,
   defaultMissionName,
   type AgentReference,
   type AgentConversation,
@@ -66,8 +68,7 @@ function scopeOf(
   return mission && project !== undefined ? { mission, project } : undefined;
 }
 
-// SAFETY: the default agent shows as Chef in the interface, so the texts users read name it that way.
-const shownName = (agent: AgentReference) => (agent.botId === null ? "Chef" : agent.name);
+const shownName = (agent: AgentReference) => (agent.botId === null ? defaultAgentName : agent.name);
 
 function conversationBrief(conversation: AgentConversation): string {
   return [
@@ -108,6 +109,11 @@ const acceptsMidTurnMessage = (context: SendMessageCommand["context"]) =>
   addressedAgents(context).botIds.length === 0;
 
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
+
+const unrouted = ({ mentions, attachmentIds }: SendMessageCommand["context"]) => ({
+  mentions,
+  attachmentIds,
+});
 
 export class ThreadManager {
   private readonly attachments: AttachmentService;
@@ -163,6 +169,18 @@ export class ThreadManager {
 
     if (project === undefined) throw new ThreadError("This Project no longer exists.", "project");
     const repositories = project?.repositories ?? [];
+    const ownerBotId = command.ownerBotId ?? null;
+    const owner = ownerBotId === null ? null : snapshot.bots.find((bot) => bot.id === ownerBotId);
+
+    if (owner === undefined || owner?.archivedAt)
+      throw new ThreadError("This agent no longer exists. Choose another and try again.");
+
+    if (owner && !botAvailableIn(owner, project?.id ?? null))
+      throw new ThreadError(
+        `${owner.name} isn't available ${project ? "in this Project" : "outside Projects"}.`,
+        "project",
+      );
+
     const agent = await this.accounts.resolve(command.agentAccountId);
 
     assertEngineOptions(agent.account, { effort: command.effort });
@@ -185,6 +203,7 @@ export class ThreadManager {
       archivedAt: null,
       parentMissionId,
       createdBy,
+      ownerBotId,
     };
 
     const requested = [
@@ -227,7 +246,7 @@ export class ThreadManager {
       project,
       agent,
       command.prompt,
-      command.context,
+      unrouted(command.context),
       true,
       branches,
       mission.id,
@@ -277,7 +296,9 @@ export class ThreadManager {
     return mission;
   }
 
-  send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
+  async send(sent: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
+    const command = await this.routed(sent);
+
     return this.dispatch(
       { threadId: command.threadId ?? command.missionId, missionId: command.missionId },
       command,
@@ -415,6 +436,19 @@ export class ThreadManager {
       if (resume) this.queue.resume(threadId);
       await this.callbacks.snapshotChanged();
     });
+  }
+
+  private async routed(command: SendMessageCommand): Promise<SendMessageCommand> {
+    const conversation = await this.database.threadConversation(
+      command.threadId ?? command.missionId,
+    );
+
+    return {
+      ...command,
+      context: conversation
+        ? { ...unrouted(command.context), recipients: [participantOf(conversation.assignee)] }
+        : unrouted(command.context),
+    };
   }
 
   queues(): PromptQueueView[] {

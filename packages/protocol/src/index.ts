@@ -393,6 +393,7 @@ export const StartMissionCommand = Schema.Struct({
   mode: Schema.Literals(["worktree", "checkout"]),
   prompt: ThreadPrompt,
   context: PromptContext,
+  ownerBotId: Schema.optional(Schema.NullOr(BotId)),
   draftId: Schema.optional(DraftId),
   baseBranches: Schema.optional(
     Schema.Array(Schema.Struct({ repositoryId: UUID, branch: Schema.NonEmptyString })),

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { AttachmentUnavailableError, ThreadRewindError, type Database } from "@chef/database";
 import type {
   Author,
+  Bot,
   ThreadEvent,
   ThreadStatus,
   MessageContext,
@@ -364,11 +365,12 @@ export class RunService {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
     if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
 
+    const owner = await this.answeringOwner(mission, requested);
     const reservation = Promise.withResolvers<void>();
     const run: MissionRun = {
       id: randomUUID(),
       mission,
-      approvalMode: mission.approvalMode,
+      approvalMode: owner?.approvalMode === "ask" ? "ask" : mission.approvalMode,
       controller: new AbortController(),
       approvals: new Map(),
       finished: reservation.promise,
@@ -379,6 +381,8 @@ export class RunService {
       threadId,
       conversation,
       readOnly: conversation?.access === "read",
+      agent: owner ? botReference(owner) : undefined,
+      agentName: owner?.name,
     };
 
     // SAFETY: an edit conversation takes the workspace lease before it starts, so it is never refused partway through; the lease goes with the run, or right away if it never starts.
@@ -404,7 +408,7 @@ export class RunService {
     const { located } = events;
 
     this.launch(run, events.recorded, requested, reservation, (context) =>
-      executeRun(this.execution, run, project, agent, prompt, context, located, branches),
+      executeRun(this.execution, run, project, agent, prompt, context, located, branches, owner),
     );
   }
 
@@ -482,6 +486,21 @@ export class RunService {
       );
 
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
+  private async answeringOwner(mission: Mission, requested: PromptContext): Promise<Bot | null> {
+    const recipients = requested.recipients ?? [];
+    const addressed =
+      recipients.length === 0 ||
+      (recipients.length === 1 &&
+        recipients[0]?.type === "bot" &&
+        recipients[0].botId === mission.ownerBotId);
+
+    if (mission.ownerBotId === null || !addressed) return null;
+
+    const owner = await this.database.bot(mission.ownerBotId);
+
+    return owner && owner.archivedAt === null ? owner : null;
   }
 
   // SAFETY: the new Mission takes the settings the starting run uses now, which a later message may change, and the thread records it so the user can follow it.
