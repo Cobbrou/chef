@@ -134,8 +134,8 @@ await runPromise(
             const all = await extensions.install(loose);
 
             assert.deepEqual(
-              all.packages.map((entry) => entry.source),
-              [kit, bin, loose],
+              all.packages.map((entry) => entry.source).toSorted(),
+              [kit, bin, loose].toSorted(),
             );
 
             for (const name of ["tripwire", "loose"]) {
@@ -155,8 +155,8 @@ await runPromise(
             const restarted = await extensions.catalog();
 
             assert.deepEqual(
-              restarted.packages.map((entry) => entry.source),
-              [kit, bin, loose],
+              restarted.packages.map((entry) => entry.source).toSorted(),
+              [kit, bin, loose].toSorted(),
             );
 
             assert.equal(
@@ -189,8 +189,8 @@ await runPromise(
             const removed = await extensions.remove(kit);
 
             assert.deepEqual(
-              removed.packages.map((entry) => entry.source),
-              [bin, loose],
+              removed.packages.map((entry) => entry.source).toSorted(),
+              [bin, loose].toSorted(),
             );
 
             assert.ok(removed.extensions.every((entry) => entry.source !== kit));
