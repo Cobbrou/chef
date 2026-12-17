@@ -3,7 +3,13 @@ import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { isThreadUnread, type Mission, type MissionActivity, type Thread } from "@chef/domain";
+import {
+  isThreadUnread,
+  noAgentLabel,
+  type Mission,
+  type MissionActivity,
+  type Thread,
+} from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   DropdownMenu,
@@ -24,9 +30,11 @@ import {
   PopoverTrigger,
 } from "@chef/ui/components/popover";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
+import { missionOwner, OwnerIcon } from "../../../features/select-owner";
 import { desktop, useDesktopState } from "../../../shared/api";
 import { RenameDialog } from "../../../shared/ui/rename-dialog";
 import { WorkStatus } from "./AgentTraces";
@@ -64,7 +72,7 @@ export function missionConversations(
   }));
 }
 
-// SAFETY: the header is one line on every mission screen: the conversation shown, which is also the menu to switch conversations or start one. Branch, workspaces and cost sit behind "⋯".
+// SAFETY: the header is one line on every mission screen: the conversation shown, which is also the menu to switch conversations or start one, then the mission's owner. Branch, workspaces and cost sit behind "⋯".
 export function MissionHeader({
   mission,
   conversations,
@@ -91,6 +99,7 @@ export function MissionHeader({
           />
         )}
       </div>
+      <MissionOwnerLink mission={mission} />
       <Popover>
         <PopoverTrigger
           render={
@@ -118,6 +127,40 @@ export function MissionHeader({
         </PopoverContent>
       </Popover>
     </header>
+  );
+}
+
+function MissionOwnerLink({ mission }: { mission: Mission }) {
+  const { view } = useDesktopState();
+  const owner = view.status === "ready" ? missionOwner(mission, view.snapshot.bots) : undefined;
+
+  if (!owner)
+    return (
+      <span className="flex shrink-0 items-center gap-1.5 px-2 text-sm text-muted-foreground">
+        <OwnerIcon owner={undefined} className="size-4" />
+        <span className="sr-only">Owner: </span>
+        <span>{noAgentLabel}</span>
+      </span>
+    );
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Owner: ${owner.name}`}
+            className="max-w-48 min-w-0 shrink"
+            render={<Link to="/agents/$agentId" params={{ agentId: owner.id }} />}
+          />
+        }
+      >
+        <OwnerIcon owner={owner} className="size-5" />
+        <span className="truncate">{owner.name}</span>
+      </TooltipTrigger>
+      <TooltipContent>Open {owner.name}'s chat</TooltipContent>
+    </Tooltip>
   );
 }
 
