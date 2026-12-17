@@ -1,0 +1,122 @@
+import type { Command, Reply } from "@chef/protocol";
+import { expect, test, type Page } from "@playwright/test";
+
+import { type PiFixture, withPiDesktop } from "./pi-fixture";
+import { lastUserText } from "./pi-model-server";
+
+function request(window: Page, command: Command): Promise<Reply> {
+  return window.evaluate((value) => globalThis.window.chef.request(value), command);
+}
+
+async function completedRuns(window: Page, missionId: string) {
+  let completed = 0;
+  let cursor = 0;
+
+  for (;;) {
+    const reply = await request(window, { type: "thread", missionId, after: cursor });
+
+    if (reply.type !== "thread-state") throw new Error("Expected thread replay");
+    completed += reply.events.filter(
+      (event) => event.type === "run-status" && event.status === "completed",
+    ).length;
+
+    if (reply.cursor >= reply.watermark) return completed;
+    cursor = reply.cursor;
+  }
+}
+
+async function openCompletedMission(pi: PiFixture) {
+  const { window } = await pi.launch();
+  await window.emulateMedia({ reducedMotion: "reduce" });
+  const project = await request(window, { type: "create-project", name: "Steering", sources: [] });
+
+  if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+
+  expect(project.snapshot.threadSettings).toEqual({
+    approvalMode: "auto",
+    generativeUi: "when-asked",
+  });
+
+  const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+
+  if (!account) throw new Error("Expected the seeded Pi account");
+  const started = await request(window, {
+    type: "start-mission",
+    projectId: project.projectId,
+    agentAccountId: account.id,
+    mode: "checkout",
+    prompt: "Say hello",
+    context: { mentions: [], attachmentIds: [] },
+    model: null,
+    effort: null,
+    approvalMode: "auto",
+  });
+
+  if (started.type !== "mission-started") throw new Error("Expected a thread");
+  const { missionId } = started;
+
+  await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(1);
+
+  await window.evaluate((id) => {
+    location.hash = `/missions/${id}`;
+  }, missionId);
+
+  return { window, missionId };
+}
+
+test("A message sent while the agent works steers its running turn, with no queue and no Queue/Steer setting", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script("fixture:steer", () => ({
+      chunks: ["Working ", { hold: "steer" }, "on it."],
+    }));
+
+    const { window, missionId } = await openCompletedMission(pi);
+    const chat = window.getByRole("form", { name: "Send message", exact: true });
+    const message = chat.getByLabel("Message", { exact: true });
+    const stop = chat.getByRole("button", { name: "Stop agent", exact: true });
+
+    await message.fill("fixture:steer Keep going");
+    await message.press("Enter");
+    await pi.server.waiting("steer");
+
+    await expect(stop).toBeEnabled();
+    await expect(message).toBeEditable();
+
+    await message.fill("Use pnpm instead");
+
+    await expect(chat.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
+    await expect(chat.getByRole("button", { name: /^(Queue|Steer) message$/ })).toHaveCount(0);
+
+    await desktop.screenshot(test.info().outputPath("composer-while-working.png"));
+    await message.press("Enter");
+
+    await expect(message).toHaveText("");
+    await expect(
+      window.getByRole("article", { name: "You message", exact: true }).last(),
+    ).toContainText("Use pnpm instead");
+
+    await expect(window.getByText("Steered into Chef's reply")).toBeVisible();
+    await expect(window.getByRole("region", { name: /queued|waiting/ })).toHaveCount(0);
+    await expect(stop).toBeEnabled();
+
+    await desktop.screenshot(test.info().outputPath("steered-message.png"));
+    pi.server.release("steer");
+
+    await expect
+      .poll(() => pi.server.conversationRequests().map((request) => lastUserText(request).trim()))
+      .toContain("Use pnpm instead");
+
+    await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
+    await expect(window.getByRole("region", { name: /queued|waiting/ })).toHaveCount(0);
+
+    await window.evaluate(() => {
+      location.hash = "/settings/behavior";
+    });
+
+    await expect(window.getByRole("group", { name: "Approve agent actions" })).toBeVisible();
+    await expect(window.getByRole("group", { name: "While the agent is working" })).toHaveCount(0);
+
+    await desktop.screenshot(test.info().outputPath("behavior-settings.png"));
+  });
+});

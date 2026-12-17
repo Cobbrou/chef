@@ -57,7 +57,7 @@ import {
 } from "../../../features/select-recipient";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
-import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
+import type { EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
@@ -72,7 +72,6 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { promptDelivery } from "../model/prompt-delivery";
 import { pickedRecipient, replyRecipient } from "../model/recipients";
 import { rewindBlocker } from "../model/rewind";
 import type {
@@ -93,9 +92,9 @@ import {
 } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { GenerativeUiBlock } from "./GenerativeUiBlock";
+import { HeldMessages } from "./HeldMessages";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
-import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
 import { TaskList } from "./TaskList";
 import { Message } from "./thread-transcript";
 import { UserMessageText } from "./UserMessageText";
@@ -647,11 +646,9 @@ export function MissionThread({
 
   const shownRecipient = availableRecipient(recipient, agents);
   const [recipientName] = recipientNames([shownRecipient], agents);
-  const forBots = shownRecipient.type === "bot";
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
-  const [notice, setNotice] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
   const input = useRef<PromptComposerHandle>(null);
@@ -676,14 +673,13 @@ export function MissionThread({
   const catalog = useAccountModels(mission.agentAccountId);
 
   const active = isActive(thread.status);
-  const canSteer = engineSupports(account, "turns.steer");
-  const busyDelivery =
-    view.status === "ready" ? view.snapshot.threadSettings.busyDelivery : "queue";
-
-  const queue =
-    view.status === "ready"
-      ? view.snapshot.promptQueues.find((item) => item.threadId === threadId)
-      : undefined;
+  const held = useMemo(
+    () =>
+      view.status === "ready"
+        ? view.snapshot.heldMessages.filter((item) => item.threadId === threadId)
+        : [],
+    [view, threadId],
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -795,10 +791,9 @@ export function MissionThread({
   useEffect(() => {
     setPrompt(projectIndependentValue);
     setAttachments([]);
-    setNotice(undefined);
   }, [mission.id]);
 
-  // SAFETY: a button or form in a generated interface sends its message with the composer's current model and delivery choices, leaving the composer's draft untouched.
+  // SAFETY: a button or form in a generated interface sends its message with the composer's current model choice, leaving the composer's draft untouched.
   const sendInterfacePrompt = useRef<(text: string) => void>(() => {});
 
   useLayoutEffect(() => {
@@ -825,7 +820,6 @@ export function MissionThread({
               effort: selection.traits.effort,
               effortAuto: selection.traits.auto && catalog.hasClassifier,
               approvalMode,
-              delivery: promptDelivery(active, busyDelivery, canSteer),
             }),
           catch: (failure) => failure,
         }).pipe(
@@ -858,8 +852,6 @@ export function MissionThread({
     submitting.current = true;
     setSending(true);
     setError(undefined);
-    setNotice(undefined);
-    const steering = active && busyDelivery === "steer";
 
     await Effect.runPromise(
       Effect.tryPromise({
@@ -877,21 +869,13 @@ export function MissionThread({
             effort: selection.traits.effort,
             effortAuto: selection.traits.auto && catalog.hasClassifier,
             approvalMode,
-            delivery: promptDelivery(active, busyDelivery, canSteer && !forBots),
           }),
         catch: (failure) => failure,
       }).pipe(
-        Effect.map((delivery) => {
+        Effect.map(() => {
           if (mounted.current) {
             setPrompt(emptyComposerValue);
             setAttachments([]);
-
-            if (steering && delivery === "queued")
-              setNotice(
-                canSteer
-                  ? "The agent couldn't take your message yet, so it's queued."
-                  : `${steerUnsupported} Your message is queued instead.`,
-              );
           }
         }),
         Effect.catch((failure) =>
@@ -960,20 +944,11 @@ export function MissionThread({
               </AlertDescription>
             </Alert>
           )}
-          {notice && (
-            <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
-              {notice}
-            </p>
-          )}
           <div className="relative">
-            <QueuedPrompts
-              missionId={mission.id}
+            <HeldMessages
               threadId={threadId}
-              queue={queue}
+              messages={held}
               repositories={project?.repositories ?? noRepositories}
-              active={active}
-              canSteer={canSteer}
-              disabled={connectionLost}
             />
             <TeaserFruit active={active} threadId={threadId} />
           </div>
@@ -993,7 +968,7 @@ export function MissionThread({
               label="Message"
               placeholder={
                 active
-                  ? `${recipientName} is working. Messages queue; steer one in to change course.`
+                  ? `${recipientName} is working. Your messages reach it as it works.`
                   : `Message ${recipientName}… @ to address another agent`
               }
               disabled={sending || !!thread.error}
@@ -1031,9 +1006,7 @@ export function MissionThread({
                   <>
                     {prompt.text.trim() && (
                       <PromptSubmit
-                        label={
-                          busyDelivery === "steer" && canSteer ? "Steer message" : "Queue message"
-                        }
+                        label="Send message"
                         busy={sending}
                         disabled={sending || !!thread.error}
                       />

@@ -2904,13 +2904,12 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
         effort: null,
         approvalMode: "ask",
       }),
-    ).toMatchObject({ type: "thread-ack", delivery: "queued" });
+    ).toMatchObject({ type: "thread-ack", delivery: "steered" });
 
     expect(
-      (await snapshot(window)).promptQueues
-        .filter((queue) => queue.missionId === id)
-        .flatMap((queue) => queue.prompts.map((prompt) => prompt.prompt)),
-    ).toEqual(["Overlapping turn"]);
+      (await snapshot(window)).heldMessages.some((held) => held.missionId === id),
+      "the agent waiting on an approval takes the message as steering",
+    ).toBe(false);
 
     expect(
       (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.status,
@@ -2935,11 +2934,19 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
           ).length,
         { timeout: 20000 },
       )
-      .toBe(2);
+      .toBe(1);
 
-    expect((await snapshot(window)).promptQueues.some((queue) => queue.missionId === id)).toBe(
-      false,
-    );
+    const steeredRun = (await events(window, id)).filter(
+      (event) => event.type === "run-status" && event.status === "completed",
+    )[0]?.runId;
+
+    expect(
+      (await events(window, id)).filter(
+        (event) =>
+          event.runId === steeredRun && event.type === "message-start" && event.role === "user",
+      ).length,
+      "the steered message joined the running turn instead of starting another",
+    ).toBe(2);
 
     await finished(window, id);
     await request(window, {

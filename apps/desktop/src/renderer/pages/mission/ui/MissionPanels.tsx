@@ -465,14 +465,9 @@ export function ChangesPanel({
   onPromptSent(): void;
   onClose(): void;
 }) {
-  const { view } = useDesktopState();
   const prompt = useMissionPrompt(mission, threadId ?? mission.id, {
     loading: false,
     error: undefined,
-    status:
-      (view.status === "ready"
-        ? view.snapshot.activity.find((entry) => entry.threadId === threadId)?.status
-        : undefined) ?? "idle",
   });
 
   const [repositoryId, setRepositoryId] = useState<string | null>(null);

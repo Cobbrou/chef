@@ -1,11 +1,8 @@
-import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconBubbleQuestion } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleQuestion";
-import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
 import { IconChart3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChart3";
 import { IconCircleBanSign } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleBanSign";
 import { IconEyeSparkle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEyeSparkle";
 import { IconHand5Finger } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHand5Finger";
-import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
 import { IconZap } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconZap";
@@ -14,7 +11,6 @@ import {
   threadGenerativeUi,
   type ApprovalMode,
   type GenerativeUiMode,
-  type PromptDelivery,
   type ThreadSettings as Settings,
 } from "@chef/domain";
 import { Toggle } from "@chef/ui/components/toggle";
@@ -22,22 +18,6 @@ import { type ComponentType, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
-
-const deliveries = [
-  {
-    value: "queue",
-    label: "Queue",
-    icon: IconListBullets,
-    description: "Queue sends your message as the next turn once the agent finishes.",
-  },
-  {
-    value: "steer",
-    label: "Steer",
-    icon: IconArrowCornerDownRight,
-    description:
-      "Steer hands your message to the agent right away, when it can take messages mid-response.",
-  },
-] as const;
 
 const approvals = [
   {
@@ -130,7 +110,6 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
   const [announcement, setAnnouncement] = useState("");
   const saving = useRef(false);
   const approvalMode = threadApprovalMode(settings);
-  const delivery = deliveries.find((item) => item.value === settings.busyDelivery)!;
   const approval = approvals.find((item) => item.value === approvalMode)!;
   const interfaceMode = threadGenerativeUi(settings);
   const generativeUi = interfaces.find((item) => item.value === interfaceMode)!;
@@ -148,17 +127,6 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
     } finally {
       saving.current = false;
     }
-  }
-
-  function chooseDelivery(busyDelivery: PromptDelivery) {
-    if (busyDelivery === settings.busyDelivery) return;
-
-    void save(
-      { ...settings, busyDelivery },
-      busyDelivery === "queue"
-        ? "Messages sent while the agent works are queued."
-        : "Messages sent while the agent works steer it.",
-    );
   }
 
   function chooseApproval(next: ApprovalMode) {
@@ -196,25 +164,6 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
               value={approvalMode}
               options={approvals}
               onChoose={chooseApproval}
-            />
-          </SettingsRow>
-        </div>
-      </SettingsSection>
-      <SettingsSection
-        title="Messages"
-        description="What happens when you send a message before the agent is done."
-      >
-        <div className={settingsCard}>
-          <SettingsRow
-            icon={<IconBubbleText />}
-            title="While the agent is working"
-            description={delivery.description}
-          >
-            <ToggleGroup
-              label="While the agent is working"
-              value={settings.busyDelivery}
-              options={deliveries}
-              onChoose={chooseDelivery}
             />
           </SettingsRow>
         </div>

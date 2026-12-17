@@ -72,8 +72,7 @@ import {
   PullRequestMergeMethod,
   RephraseSettings,
   ThreadSettings,
-  PromptDelivery,
-  PromptQueue,
+  HeldMessage,
   WorkspacePullRequest,
   WorkspaceChanges,
   WorkspaceFileDiff,
@@ -113,7 +112,7 @@ export const Snapshot = Schema.Struct({
   agentAccountSettings: Schema.Array(AgentAccountSettings),
   rephraseSettings: RephraseSettings,
   threadSettings: ThreadSettings,
-  promptQueues: Schema.Array(PromptQueue),
+  heldMessages: Schema.Array(HeldMessage),
   bots: Schema.Array(Bot),
   defaultBotId: Schema.NullOr(BotId),
   mcpServers: Schema.Array(McpServer),
@@ -418,12 +417,11 @@ export const SendMessageCommand = Schema.Struct({
   effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
   context: PromptContext,
-  delivery: Schema.optional(PromptDelivery),
 });
 
 export type SendMessageCommand = typeof SendMessageCommand.Type;
 
-export const MessageDelivery = Schema.Literals(["started", "queued", "steered"]);
+export const MessageDelivery = Schema.Literals(["started", "steered", "held"]);
 
 export type MessageDelivery = typeof MessageDelivery.Type;
 
@@ -438,24 +436,6 @@ export const ThreadCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("create-thread"), missionId: UUID }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), ...ThreadTarget }),
   Schema.Struct({ type: Schema.Literal("rewind-thread"), ...ThreadTarget, messageId: UUID }),
-  Schema.Struct({
-    type: Schema.Literal("remove-queued-prompt"),
-    ...ThreadTarget,
-    promptId: UUID,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("move-queued-prompt"),
-    ...ThreadTarget,
-    promptId: UUID,
-    toIndex: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("steer-queued-prompt"),
-    ...ThreadTarget,
-    promptId: UUID,
-  }),
-  Schema.Struct({ type: Schema.Literal("resume-queued-prompts"), ...ThreadTarget }),
-  Schema.Struct({ type: Schema.Literal("clear-queued-prompts"), ...ThreadTarget }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
     ...ThreadTarget,
@@ -1097,11 +1077,6 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "send-message": "operate",
   "cancel-run": "operate",
   "rewind-thread": "operate",
-  "remove-queued-prompt": "operate",
-  "move-queued-prompt": "operate",
-  "steer-queued-prompt": "operate",
-  "resume-queued-prompts": "operate",
-  "clear-queued-prompts": "operate",
   "respond-approval": "operate",
   "restart-conversation": "operate",
   "stage-attachment": "operate",

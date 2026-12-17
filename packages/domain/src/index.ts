@@ -333,16 +333,11 @@ export const defaultRephraseSettings: RephraseSettings = {
   instructions: "",
 };
 
-export const PromptDelivery = Schema.Literals(["queue", "steer"]);
-
-export type PromptDelivery = typeof PromptDelivery.Type;
-
 export const GenerativeUiMode = Schema.Literals(["off", "when-asked", "auto"]);
 
 export type GenerativeUiMode = typeof GenerativeUiMode.Type;
 
 export const ThreadSettings = Schema.Struct({
-  busyDelivery: PromptDelivery,
   // SAFETY: settings saved before this field existed decode without it; absent means "auto", the mode every new thread already started in.
   approvalMode: Schema.optional(ApprovalMode),
   // SAFETY: settings saved before generative UI existed decode without it; absent means "when-asked".
@@ -352,7 +347,6 @@ export const ThreadSettings = Schema.Struct({
 export type ThreadSettings = typeof ThreadSettings.Type;
 
 export const defaultThreadSettings: ThreadSettings = {
-  busyDelivery: "queue",
   approvalMode: "auto",
   generativeUi: "when-asked",
 };
@@ -1148,22 +1142,15 @@ export function messageContext(
   return requested.recipients?.length ? { ...context, recipients: requested.recipients } : context;
 }
 
-export const QueuedPrompt = Schema.Struct({
+export const HeldMessage = Schema.Struct({
   id: UUID,
+  missionId: MissionId,
+  threadId: ThreadId,
   prompt: Schema.String,
   context: MessageContext,
 });
 
-export type QueuedPrompt = typeof QueuedPrompt.Type;
-
-export const PromptQueue = Schema.Struct({
-  missionId: MissionId,
-  threadId: ThreadId,
-  paused: Schema.Boolean,
-  prompts: Schema.Array(QueuedPrompt),
-});
-
-export type PromptQueue = typeof PromptQueue.Type;
+export type HeldMessage = typeof HeldMessage.Type;
 
 export const DraftId = UUID;
 

@@ -59,6 +59,7 @@ export interface RunHost {
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;
   exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T>;
+  steerable(run: LiveRun): void;
 }
 
 export function runFailure(

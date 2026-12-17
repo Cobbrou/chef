@@ -13,6 +13,7 @@ import {
   Draft,
   type EffortLevel,
   ForgeHost,
+  HeldMessage,
   Machine,
   MessageAttachment,
   AgentAvatarId,
@@ -301,6 +302,7 @@ export interface Database {
     bots: ReadonlyArray<Bot>;
     defaultBotId: string | null;
     agentConversations: ReadonlyArray<AgentConversationSummary>;
+    heldMessages: ReadonlyArray<HeldMessage>;
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
   setThreadSettings(settings: ThreadSettings): Promise<void>;
@@ -403,6 +405,7 @@ export interface Database {
     delivers?: ReadonlyArray<string>,
     // SAFETY: who wrote the prompt when it isn't the user: an agent's conversation brief or conversation result.
     author?: Author,
+    releases?: string,
   ): Promise<ReadonlyArray<ThreadEvent>>;
   appendUserMessage(
     missionId: string,
@@ -410,7 +413,12 @@ export interface Database {
     prompt: string,
     context: ThreadRunContext,
     author?: Author,
+    releases?: string,
   ): Promise<ReadonlyArray<ThreadEvent>>;
+  holdMessage(message: HeldMessage, request: string): Promise<void>;
+  heldRequests(threadId: string): Promise<ReadonlyArray<{ id: string; request: string }>>;
+  heldThreads(): Promise<ReadonlyArray<string>>;
+  releaseHeldMessage(id: string): Promise<boolean>;
   createThread(missionId: string): Promise<string>;
   threadMission(threadId: string): Promise<string | null>;
   missionThreads(missionId: string): Promise<ReadonlyArray<string>>;
@@ -680,6 +688,11 @@ const StoredDeviceScopes = Schema.fromJsonString(Schema.Array(Schema.String));
 function storedDevice(row: DeviceRow): StoredDevice {
   return { ...row, scopes: Schema.decodeUnknownSync(StoredDeviceScopes)(row.scopes) };
 }
+
+const StoredHeldMessage = Schema.Struct({
+  ...HeldMessage.fields,
+  context: Schema.fromJsonString(HeldMessage.fields.context),
+});
 
 const userColumns = "id, email, name, role, created_at AS createdAt";
 
@@ -1846,6 +1859,18 @@ export async function openDatabase(filename: string): Promise<Database> {
               PRIMARY KEY (thread_id, bot_id)
             )`;
 
+            yield* sql`CREATE TABLE IF NOT EXISTS held_messages (
+              id TEXT PRIMARY KEY,
+              mission_id TEXT NOT NULL,
+              thread_id TEXT NOT NULL,
+              prompt TEXT NOT NULL,
+              context_json TEXT NOT NULL,
+              request_json TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            )`;
+
+            yield* sql`CREATE INDEX IF NOT EXISTS held_messages_thread ON held_messages (thread_id)`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS users (
               id TEXT PRIMARY KEY,
               email TEXT NOT NULL,
@@ -2046,10 +2071,13 @@ export async function openDatabase(filename: string): Promise<Database> {
     prompt: string,
     requested: ThreadRunContext,
     author?: Author,
+    releases?: string,
   ) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const attachments: MessageAttachment[] = [];
+
+      if (releases !== undefined) yield* sql`DELETE FROM held_messages WHERE id = ${releases}`;
 
       for (const attachmentId of requested.attachmentIds) {
         const [row] = yield* sql<{
@@ -2324,7 +2352,12 @@ export async function openDatabase(filename: string): Promise<Database> {
             Struct.omit(["brief", "result"]),
           );
 
+          const heldMessages = yield* sql`SELECT id, mission_id AS missionId, thread_id AS threadId,
+              prompt, context_json AS context
+            FROM held_messages ORDER BY rowid`;
+
           return {
+            heldMessages: Schema.decodeUnknownSync(Schema.Array(StoredHeldMessage))(heldMessages),
             bots: yield* readBots,
             defaultBotId: brigade?.defaultBotId ?? null,
             agentConversations,
@@ -2841,6 +2874,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM diff_sessions WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM agent_conversations WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM held_messages WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM threads WHERE mission_id IN (${missions})`;
@@ -2978,6 +3012,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM diff_sessions WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM agent_conversations WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM held_messages WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM threads WHERE mission_id IN ${missions}`;
@@ -3145,6 +3180,7 @@ export async function openDatabase(filename: string): Promise<Database> {
       threadId = input.id,
       delivers = [],
       author,
+      releases,
     ) =>
       runtime
         .runPromiseExit(
@@ -3226,7 +3262,14 @@ export async function openDatabase(filename: string): Promise<Database> {
                     WHERE id IN ${sql.in(delivers)} AND creator_thread_id = ${threadId}`;
 
                 return [
-                  ...(yield* insertUserMessage(mission.id, runId, prompt, requested, author)),
+                  ...(yield* insertUserMessage(
+                    mission.id,
+                    runId,
+                    prompt,
+                    requested,
+                    author,
+                    releases,
+                  )),
                   yield* insertThreadEvent({
                     type: "run-status",
                     status: "preparing",
@@ -3245,14 +3288,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
-    appendUserMessage: (missionId, runId, prompt, requested, author) =>
+    appendUserMessage: (missionId, runId, prompt, requested, author, releases) =>
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
 
             return yield* sql.withTransaction(
-              insertUserMessage(missionId, runId, prompt, requested, author),
+              insertUserMessage(missionId, runId, prompt, requested, author, releases),
             );
           }),
         )
@@ -3262,6 +3305,45 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
+    holdMessage: (input, request) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const message = Schema.decodeUnknownSync(HeldMessage)(input);
+
+          yield* sql`INSERT INTO held_messages (id, mission_id, thread_id, prompt, context_json,
+              request_json, created_at)
+            VALUES (${message.id}, ${message.missionId}, ${message.threadId}, ${message.prompt},
+              ${JSON.stringify(message.context)}, ${request}, ${new Date().toISOString()})`;
+        }),
+      ),
+    heldRequests: (threadId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql<{ id: string; request: string }>`SELECT id, request_json AS request
+            FROM held_messages WHERE thread_id = ${threadId} ORDER BY rowid`;
+        }),
+      ),
+    heldThreads: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return (yield* sql<{ threadId: string }>`SELECT DISTINCT thread_id AS threadId
+            FROM held_messages`).map((row) => row.threadId);
+        }),
+      ),
+    releaseHeldMessage: (id) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const released = yield* sql`DELETE FROM held_messages WHERE id = ${id} RETURNING id`;
+
+          return released.length > 0;
+        }),
+      ),
     stageAttachment: (attachment, missionId) =>
       runtime.runPromise(
         Effect.gen(function* () {

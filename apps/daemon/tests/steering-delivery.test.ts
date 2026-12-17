@@ -13,18 +13,18 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("prompts sent during a run queue in order, pause on stop or failure, and steer into Pi's running turn", async () => {
+test("messages sent while the agent works steer its turn, or are held for its next step or turn, across a restart", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
     Effect.acquireUseRelease(
-      attempt(() => mkdtemp(path.join(tmpdir(), "chef-prompt-queue-node-"))),
+      attempt(() => mkdtemp(path.join(tmpdir(), "chef-steering-node-"))),
       (directory) =>
         attempt(async () => {
-          const outfile = path.join(directory, "prompt-queue.mjs");
+          const outfile = path.join(directory, "steering-delivery.mjs");
           await execute(process.execPath, [
             "build",
-            fileURLToPath(new URL("./fixtures/prompt-queue.ts", import.meta.url)),
+            fileURLToPath(new URL("./fixtures/steering-delivery.ts", import.meta.url)),
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,

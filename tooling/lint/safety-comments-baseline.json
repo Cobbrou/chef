@@ -90,7 +90,6 @@
   "apps/daemon/tests/fixtures/pi-model-discovery.ts": 2,
   "apps/daemon/tests/fixtures/pi-provider-login.ts": 4,
   "apps/daemon/tests/fixtures/pi-user-directory.ts": 1,
-  "apps/daemon/tests/fixtures/prompt-queue.ts": 1,
   "apps/daemon/tests/fixtures/remote-pairing.ts": 1,
   "apps/daemon/tests/fixtures/removed-engines-migration.ts": 2,
   "apps/daemon/tests/fixtures/rewind.ts": 2,

@@ -215,7 +215,7 @@ export class Threads {
   private waiting: Array<() => void> = [];
 
   constructor(
-    database: Database,
+    private readonly database: Database,
     dataDirectory: string,
     accounts: AgentAccountManager,
     options: {
@@ -353,9 +353,9 @@ export class Threads {
     );
   }
 
-  queued(missionId: string) {
-    const queue = this.manager.queues().find((item) => item.missionId === missionId);
-
-    return { paused: queue?.paused ?? false, prompts: queue?.prompts.map((item) => item.prompt) };
+  async held(threadId: string): Promise<string[]> {
+    return (await this.database.snapshot()).heldMessages.flatMap((item) =>
+      item.threadId === threadId ? [item.prompt] : [],
+    );
   }
 }

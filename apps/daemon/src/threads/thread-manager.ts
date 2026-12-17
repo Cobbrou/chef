@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import type { Database } from "@chef/database";
 import {
-  addressedAgents,
   type Author,
   defaultMissionName,
   type AgentReference,
@@ -10,8 +9,8 @@ import {
   agentConversationResultLimit,
   type ThreadStatus,
   type MessageAttachment,
+  messageContext,
   type Project,
-  type PromptQueue as PromptQueueView,
   type Mission,
   type MissionActivity,
 } from "@chef/domain";
@@ -30,9 +29,9 @@ import { authorOf, participantOf, sameAgent } from "./agent-service";
 import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing } from "./event-projector";
+import { decodeHeldRequest, encodeHeldRequest } from "./held-request";
 import type { ThreadCallbacks } from "./live-run";
 import { PromptAssembler } from "./prompt-assembler";
-import { PromptQueue } from "./prompt-queue";
 import { RunService, WorkspaceBusyError } from "./run-service";
 
 // SAFETY: at most this many conversations of one Mission run at once; edit conversations take one of them at a time.
@@ -96,15 +95,12 @@ function assertEngineOptions(
   if (unsupported) throw unsupported;
 }
 
-const acceptsMidTurnMessage = (context: SendMessageCommand["context"]) =>
-  addressedAgents(context).botIds.length === 0;
-
 export class ThreadManager {
   private readonly attachments: AttachmentService;
   private readonly runs: RunService;
-  private readonly queue = new PromptQueue();
   private readonly prompts: PromptAssembler;
   private readonly scheduling = new Map<string, Promise<void>>();
+  private readonly releasing = new Map<string, Promise<void>>();
   private readonly owners: Pick<MissionOwners, "record"> | undefined;
 
   constructor(
@@ -134,6 +130,7 @@ export class ThreadManager {
       settled: (threadId, status) => this.settled(threadId, status),
       conversationStarted: (conversation) => this.conversationStarted(conversation),
       startMission: (from, request) => this.startFrom(from, request),
+      deliverable: (threadId) => this.release(threadId),
     });
   }
 
@@ -270,119 +267,127 @@ export class ThreadManager {
   async send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
     const threadId = command.threadId ?? command.missionId;
 
-    if (!this.runs.busy(threadId)) {
-      await this.begin(command, true, author);
+    if (!this.runs.busy(threadId) && !(await this.holds(threadId))) {
+      const started = await this.begin(command, author).then(
+        () => true,
+        (cause: unknown) => {
+          if (this.runs.busy(threadId)) return false;
 
-      return "started";
+          throw cause;
+        },
+      );
+
+      if (started) return "started";
     }
 
-    if (await this.steer(command, command.delivery === "steer" ? "requested" : "never", author))
-      return "steered";
-
-    this.queue.add(
-      command,
-      await this.attachments.stagedMetadata(command.context.attachmentIds),
-      author,
-    );
-
-    await this.callbacks.snapshotChanged();
-    this.drainIfIdle(threadId);
-
-    return "queued";
-  }
-
-  queues(): PromptQueueView[] {
-    return this.queue.view();
-  }
-
-  async removeQueued(threadId: string, promptId: string): Promise<void> {
-    if (!this.queue.take(threadId, promptId))
-      throw new ThreadError("This queued message was already sent or removed.");
-
-    await this.callbacks.snapshotChanged();
-  }
-
-  async moveQueued(threadId: string, promptId: string, toIndex: number): Promise<void> {
-    const moved = this.queue.move(threadId, promptId, toIndex);
-
-    if (moved === "missing")
-      throw new ThreadError("This queued message was already sent or removed.");
-
-    if (moved === "moved") await this.callbacks.snapshotChanged();
-  }
-
-  async resumeQueued(threadId: string): Promise<void> {
-    if (!this.queue.resume(threadId)) return;
-
-    await this.callbacks.snapshotChanged();
-    this.drainIfIdle(threadId);
-  }
-
-  async clearQueued(threadId: string): Promise<void> {
-    if (this.queue.clear(threadId)) await this.callbacks.snapshotChanged();
-  }
-
-  async steerQueued(threadId: string, promptId: string): Promise<MessageDelivery> {
-    const taken = this.queue.take(threadId, promptId);
-
-    if (!taken) throw new ThreadError("This queued message was already sent or removed.");
-    const { message, index, paused } = taken;
-
-    const result = await (async () => {
-      if (!this.runs.busy(threadId)) {
-        await this.begin(message.command, false, message.author);
-
-        return "started" as const;
-      }
-
-      if (!(await this.steer(message.command, "required", message.author)))
-        throw new ThreadError("The agent can't take this message right now, so it stays queued.");
-
-      return "steered" as const;
-    })()
-      .catch((cause: unknown) => {
-        this.queue.restore(message, index, paused);
-
-        throw cause;
-      })
-      .finally(() => this.callbacks.snapshotChanged());
-
-    return result;
-  }
-
-  private async steer(
-    command: SendMessageCommand,
-    intent: "never" | "requested" | "required",
-    author?: Author,
-  ): Promise<boolean> {
-    const { mission, project, agent } = await this.resolve(command);
-
-    if (!acceptsMidTurnMessage(command.context)) {
-      if (intent === "required")
-        throw new ThreadError("A message for an agent waits until the current reply ends.");
-
-      return false;
-    }
-
-    if (
-      intent === "required" &&
-      !EngineRegistry.find(agent.account.harnessId)?.capabilities.turns.steer
-    )
-      throw new ThreadError("This agent can't take messages mid-response.");
-
+    const { mission, project } = await this.resolve(command);
     const skills = await this.runs.validate(mission, project, command.prompt, command.context);
 
-    return (
-      intent !== "never" &&
-      this.runs.steer(
-        command.threadId ?? mission.id,
-        project,
-        command.prompt,
-        command.context,
-        skills,
-        author,
-      )
+    if (
+      !(await this.holds(threadId)) &&
+      (await this.runs.steer(threadId, project, command.prompt, command.context, skills, author))
+    )
+      return "steered";
+
+    await this.database.holdMessage(
+      {
+        id: randomUUID(),
+        missionId: mission.id,
+        threadId,
+        prompt: command.prompt,
+        context: messageContext(
+          command.context,
+          await this.attachments.stagedMetadata(command.context.attachmentIds),
+        ),
+      },
+      encodeHeldRequest({ command, author }),
     );
+
+    await this.callbacks.snapshotChanged();
+    this.release(threadId);
+
+    return "held";
+  }
+
+  private async holds(threadId: string): Promise<boolean> {
+    return (await this.database.heldRequests(threadId)).length > 0;
+  }
+
+  private release(threadId: string): void {
+    const pass = (this.releasing.get(threadId) ?? Promise.resolve())
+      .then(() => this.deliverHeld(threadId))
+      .catch((cause: unknown) => this.callbacks.reportError(cause));
+
+    this.releasing.set(threadId, pass);
+    void pass.then(() => {
+      if (this.releasing.get(threadId) === pass) this.releasing.delete(threadId);
+    });
+  }
+
+  private async deliverHeld(threadId: string): Promise<void> {
+    for (const held of await this.database.heldRequests(threadId)) {
+      if (this.runs.closing) return;
+      const request = decodeHeldRequest(held.request);
+
+      if (!request) {
+        await this.drop(held.id, new ThreadError("A held message could no longer be read."));
+
+        continue;
+      }
+
+      const { command, author } = request;
+
+      if (!this.runs.busy(threadId)) {
+        const outcome = await this.begin(command, author, held.id).then(
+          () => "started" as const,
+          async (cause: unknown) => {
+            if (this.runs.closing) return "closing" as const;
+            if (this.runs.busy(threadId)) return "busy" as const;
+            await this.drop(held.id, cause);
+
+            return "dropped" as const;
+          },
+        );
+
+        if (outcome === "closing") return;
+        if (outcome !== "busy") continue;
+      }
+
+      const steered = await this.steerHeld(command, author, held.id).catch(
+        async (cause: unknown) => {
+          await this.drop(held.id, cause);
+
+          return true;
+        },
+      );
+
+      if (!steered) return;
+      await this.callbacks.snapshotChanged();
+    }
+  }
+
+  private async steerHeld(
+    command: SendMessageCommand,
+    author: Author | undefined,
+    heldId: string,
+  ): Promise<boolean> {
+    const { mission, project } = await this.resolve(command);
+    const skills = await this.runs.validate(mission, project, command.prompt, command.context);
+
+    return this.runs.steer(
+      command.threadId ?? mission.id,
+      project,
+      command.prompt,
+      command.context,
+      skills,
+      author,
+      heldId,
+    );
+  }
+
+  private async drop(heldId: string, cause: unknown): Promise<void> {
+    if (await this.database.releaseHeldMessage(heldId)) await this.callbacks.snapshotChanged();
+    this.callbacks.reportError(cause);
   }
 
   private async resolve(command: SendMessageCommand): Promise<{
@@ -425,7 +430,7 @@ export class ThreadManager {
     };
   }
 
-  private begin(command: SendMessageCommand, resume: boolean, author?: Author): Promise<void> {
+  private begin(command: SendMessageCommand, author?: Author, releases?: string): Promise<void> {
     const threadId = command.threadId ?? command.missionId;
 
     return this.runs.claim(threadId, async () => {
@@ -440,27 +445,20 @@ export class ThreadManager {
         false,
         new Map(),
         threadId,
-        { author },
+        { author, releases },
       );
 
-      if (resume) this.queue.resume(threadId);
       await this.callbacks.snapshotChanged();
     });
   }
 
-  // SAFETY: how a conversation ended is saved even while the daemon shuts down; queued prompts start only after it is, so the conversation's result is read from the turn that just ended.
+  // SAFETY: how a conversation ended is saved even while the daemon shuts down; held messages start the next turn only after it is, so the conversation's result is read from the turn that just ended.
   private settled(threadId: string, status: ThreadStatus): void {
     const ending = this.ended(threadId, status).catch((cause: unknown) =>
       this.callbacks.reportError(cause),
     );
 
-    if (this.runs.closing) return;
-
-    if (status === "completed") void ending.then(() => this.drainSoon(threadId));
-    else if (this.queue.pause(threadId))
-      void this.callbacks
-        .snapshotChanged()
-        .catch((cause: unknown) => this.callbacks.reportError(cause));
+    if (!this.runs.closing) void ending.then(() => this.release(threadId));
   }
 
   // SAFETY: a run ended: save how its conversation ended, deliver the results waiting for this thread and for the conversation's creator, and start what the freed workspace lease allows.
@@ -579,6 +577,8 @@ export class ThreadManager {
       ),
     ))
       await this.deliver(threadId);
+
+    for (const threadId of await this.database.heldThreads()) this.release(threadId);
   }
 
   // SAFETY: one scheduler pass per Mission at a time; claims are atomic in the database, so a pass never starts a conversation twice.
@@ -742,32 +742,6 @@ export class ThreadManager {
       if (!(cause instanceof WorkspaceBusyError) && !this.runs.busy(threadId))
         this.callbacks.reportError(cause);
     }
-  }
-
-  private drainIfIdle(threadId: string): void {
-    if (!this.runs.busy(threadId)) this.drainSoon(threadId);
-  }
-
-  private drainSoon(threadId: string): void {
-    void this.drain(threadId).catch((cause: unknown) => this.callbacks.reportError(cause));
-  }
-
-  private async drain(threadId: string): Promise<void> {
-    if (this.runs.busy(threadId) || this.runs.closing) return;
-    const message = this.queue.next(threadId);
-
-    if (!message) return;
-
-    await this.begin(message.command, true, message.author).catch(async (cause: unknown) => {
-      this.queue.restore(message);
-
-      if (!this.runs.busy(threadId)) {
-        this.queue.pause(threadId);
-        this.callbacks.reportError(cause);
-      }
-
-      await this.callbacks.snapshotChanged();
-    });
   }
 
   async create(missionId: string): Promise<string> {
