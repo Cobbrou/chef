@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import type { AttachmentOwner } from "@chef/database";
 import type { MessageAttachment } from "@chef/domain";
 
 import { AttachmentService, type AttachmentDatabase } from "../src/threads/attachment-service";
@@ -16,28 +17,44 @@ const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3
 interface Row {
   attachment: MessageAttachment;
   missionId: string | null;
+  threadId: string | null;
   createdAt: number;
 }
 
 function fakeDatabase() {
   const rows = new Map<string, Row>();
   const database: AttachmentDatabase = {
-    stageAttachment: async (attachment: MessageAttachment, missionId?: string) => {
-      rows.set(attachment.id, { attachment, missionId: missionId ?? null, createdAt: Date.now() });
+    stageAttachment: async (attachment: MessageAttachment, owner?: AttachmentOwner) => {
+      rows.set(attachment.id, {
+        attachment,
+        missionId: owner?.kind === "mission" ? owner.missionId : null,
+        threadId: owner?.kind === "chat" ? owner.threadId : null,
+        createdAt: Date.now(),
+      });
     },
     stagedAttachment: async (id: string) => {
       const row = rows.get(id);
 
-      return row && row.missionId === null ? row.attachment : null;
+      return row && row.missionId === null && row.threadId === null ? row.attachment : null;
     },
     missionAttachment: async (missionId: string, id: string) => {
       const row = rows.get(id);
 
       return row && row.missionId === missionId ? row.attachment : null;
     },
+    chatAttachment: async (threadId: string, id: string) => {
+      const row = rows.get(id);
+
+      return row && row.threadId === threadId ? row.attachment : null;
+    },
     discardUnsentAttachments: async (stagedBefore: Date, storedIds: readonly string[]) => {
       for (const [id, row] of rows)
-        if (row.missionId === null && row.createdAt < stagedBefore.getTime()) rows.delete(id);
+        if (
+          row.missionId === null &&
+          row.threadId === null &&
+          row.createdAt < stagedBefore.getTime()
+        )
+          rows.delete(id);
 
       return storedIds.filter((id) => !rows.has(id));
     },
@@ -113,7 +130,7 @@ test("embedded local images are stored for the Mission and readable as its conte
   await writeFile(hidden, png);
 
   const images = await service.keepEmbeddedImages(
-    "mission-1",
+    { kind: "mission", missionId: "mission-1" },
     `Here: ![diagram](${source}) and ![missing](/nowhere.png)\n\`\`\`\n![hidden](${hidden})\n\`\`\``,
   );
 
@@ -125,14 +142,14 @@ test("embedded local images are stored for the Mission and readable as its conte
 
   const id = images[0]!.attachment.id;
 
-  expect(await service.attachmentContent("mission-1", id)).toEqual({
+  expect(await service.attachmentContent({ kind: "mission", missionId: "mission-1" }, id)).toEqual({
     attachment: images[0]!.attachment,
     data: png.toString("base64"),
   });
 
-  await expect(service.attachmentContent("mission-2", id)).rejects.toThrow(
-    "This attachment doesn't belong to this Mission.",
-  );
+  await expect(
+    service.attachmentContent({ kind: "mission", missionId: "mission-2" }, id),
+  ).rejects.toThrow("This attachment doesn't belong to this Mission.");
 
   await expect(service.stagedAttachments([id])).rejects.toThrow(ThreadError);
 });

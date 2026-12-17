@@ -1,9 +1,14 @@
 import { Author } from "@chef/domain";
-import { SendMessageCommand } from "@chef/protocol";
+import { SendAgentMessageCommand, SendMessageCommand } from "@chef/protocol";
 import { Option, Schema } from "effect";
 
+export type MessageCommand = SendMessageCommand | SendAgentMessageCommand;
+
 const HeldRequest = Schema.fromJsonString(
-  Schema.Struct({ command: SendMessageCommand, author: Schema.optional(Author) }),
+  Schema.Struct({
+    command: Schema.Union([SendMessageCommand, SendAgentMessageCommand]),
+    author: Schema.optional(Author),
+  }),
 );
 
 export type HeldRequest = typeof HeldRequest.Type;

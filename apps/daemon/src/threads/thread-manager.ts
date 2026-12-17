@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 
 import type { Database } from "@chef/database";
 import {
   type Author,
+  botAvailableIn,
+  defaultAgentName,
   defaultMissionName,
   type AgentReference,
   type AgentConversation,
@@ -14,7 +18,12 @@ import {
   type Mission,
   type MissionActivity,
 } from "@chef/domain";
-import type { MessageDelivery, SendMessageCommand, StartMissionCommand } from "@chef/protocol";
+import type {
+  MessageDelivery,
+  SendAgentMessageCommand,
+  SendMessageCommand,
+  StartMissionCommand,
+} from "@chef/protocol";
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "../agents/accounts";
 import type { LiveSessions } from "../agents/live-sessions";
@@ -25,11 +34,12 @@ import { EngineRegistry } from "../engines/registry";
 import { makeGenerate } from "../generation/generation";
 import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
 import type { MissionOwners } from "../missions/owners";
+import { type AgentChat, agentChatDirectory } from "./agent-chat-run";
 import { authorOf, participantOf, sameAgent } from "./agent-service";
 import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing } from "./event-projector";
-import { decodeHeldRequest, encodeHeldRequest } from "./held-request";
+import { decodeHeldRequest, encodeHeldRequest, type MessageCommand } from "./held-request";
 import type { ThreadCallbacks } from "./live-run";
 import { PromptAssembler } from "./prompt-assembler";
 import { RunService, WorkspaceBusyError } from "./run-service";
@@ -57,8 +67,7 @@ function scopeOf(
   return mission && project !== undefined ? { mission, project } : undefined;
 }
 
-// SAFETY: the default agent shows as Chef in the interface, so the texts users read name it that way.
-const shownName = (agent: AgentReference) => (agent.botId === null ? "Chef" : agent.name);
+const shownName = (agent: AgentReference) => (agent.botId === null ? defaultAgentName : agent.name);
 
 function conversationBrief(conversation: AgentConversation): string {
   return [
@@ -95,6 +104,13 @@ function assertEngineOptions(
   if (unsupported) throw unsupported;
 }
 
+const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
+
+const unrouted = ({ mentions, attachmentIds }: SendMessageCommand["context"]) => ({
+  mentions,
+  attachmentIds,
+});
+
 export class ThreadManager {
   private readonly attachments: AttachmentService;
   private readonly runs: RunService;
@@ -105,7 +121,7 @@ export class ThreadManager {
 
   constructor(
     private readonly database: Database,
-    dataDirectory: string,
+    private readonly dataDirectory: string,
     private readonly accounts: AgentAccountManager,
     private readonly callbacks: ThreadCallbacks,
     options: {
@@ -150,6 +166,18 @@ export class ThreadManager {
 
     if (project === undefined) throw new ThreadError("This Project no longer exists.", "project");
     const repositories = project?.repositories ?? [];
+    const ownerBotId = command.ownerBotId ?? null;
+    const owner = ownerBotId === null ? null : snapshot.bots.find((bot) => bot.id === ownerBotId);
+
+    if (owner === undefined || owner?.archivedAt)
+      throw new ThreadError("This agent no longer exists. Choose another and try again.");
+
+    if (owner && !botAvailableIn(owner, project?.id ?? null))
+      throw new ThreadError(
+        `${owner.name} isn't available ${project ? "in this Project" : "outside Projects"}.`,
+        "project",
+      );
+
     const agent = await this.accounts.resolve(command.agentAccountId);
 
     assertEngineOptions(agent.account, { effort: command.effort });
@@ -172,6 +200,7 @@ export class ThreadManager {
       archivedAt: null,
       parentMissionId,
       createdBy,
+      ownerBotId,
     };
 
     const requested = [
@@ -214,7 +243,7 @@ export class ThreadManager {
       project,
       agent,
       command.prompt,
-      command.context,
+      unrouted(command.context),
       true,
       branches,
       mission.id,
@@ -264,8 +293,40 @@ export class ThreadManager {
     return mission;
   }
 
-  async send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
-    const threadId = command.threadId ?? command.missionId;
+  async send(sent: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
+    const command = await this.routed(sent);
+
+    return this.dispatch(
+      { threadId: command.threadId ?? command.missionId, missionId: command.missionId },
+      command,
+      author,
+    );
+  }
+
+  async sendToAgent(
+    command: SendAgentMessageCommand,
+    author?: Author,
+  ): Promise<{ threadId: string; delivery: MessageDelivery }> {
+    if (this.runs.closing) throw new ThreadError("The local service is shutting down.");
+    const { bot } = await this.chatAgent(command.botId);
+    const existing = await this.database.agentChat(bot.id);
+    const threadId = existing ?? (await this.database.openAgentChat(bot.id));
+
+    if (!threadId) throw new ThreadError(`${bot.name} is archived, so its chat is read-only.`);
+    if (!existing) await this.callbacks.snapshotChanged();
+
+    return {
+      threadId,
+      delivery: await this.dispatch({ threadId, missionId: null }, command, author),
+    };
+  }
+
+  private async dispatch(
+    target: { readonly threadId: string; readonly missionId: string | null },
+    command: MessageCommand,
+    author?: Author,
+  ): Promise<MessageDelivery> {
+    const { threadId } = target;
 
     if (!this.runs.busy(threadId) && !(await this.holds(threadId))) {
       const started = await this.begin(command, author).then(
@@ -280,19 +341,13 @@ export class ThreadManager {
       if (started) return "started";
     }
 
-    const { mission, project } = await this.resolve(command);
-    const skills = await this.runs.validate(mission, project, command.prompt, command.context);
-
-    if (
-      !(await this.holds(threadId)) &&
-      (await this.runs.steer(threadId, project, command.prompt, command.context, skills, author))
-    )
+    if (await this.steerMessage(command, author, undefined, !(await this.holds(threadId))))
       return "steered";
 
     await this.database.holdMessage(
       {
         id: randomUUID(),
-        missionId: mission.id,
+        missionId: target.missionId,
         threadId,
         prompt: command.prompt,
         context: messageContext(
@@ -307,6 +362,101 @@ export class ThreadManager {
     this.release(threadId);
 
     return "held";
+  }
+
+  async agentChat(botId: string, before?: number) {
+    if (!(await this.database.bot(botId))) throw new ThreadError("This agent no longer exists.");
+
+    const threadId = await this.database.agentChat(botId);
+
+    return threadId
+      ? { botId, threadId, ...(await this.database.agentChatPage(threadId, before)) }
+      : { botId, ...emptyChat };
+  }
+
+  async deleteAgent(botId: string): Promise<void> {
+    const threadId = await this.database.agentChat(botId);
+
+    if (!(await this.database.setBotArchived(botId, true)))
+      throw new ThreadError("This agent no longer exists.");
+
+    if (threadId) await this.runs.stop(threadId);
+
+    const deleted = await this.database.deleteBot(botId);
+
+    if (!deleted) throw new ThreadError("This agent no longer exists.");
+
+    if (deleted.chatThreadId) await this.runs.discardSessions(deleted.chatThreadId);
+    await Promise.all(
+      [
+        agentChatDirectory(this.dataDirectory, botId),
+        ...(deleted.chatThreadId
+          ? [join(this.dataDirectory, "mission-mentions", deleted.chatThreadId)]
+          : []),
+        ...deleted.attachmentIds.map((id) => join(this.dataDirectory, "attachments", id)),
+      ].map((path) => rm(path, { recursive: true, force: true })),
+    );
+
+    await this.callbacks.snapshotChanged();
+  }
+
+  private async chatAgent(botId: string): Promise<Omit<AgentChat, "threadId">> {
+    const snapshot = await this.database.snapshot();
+    const bot = await this.database.bot(botId);
+
+    if (!bot) throw new ThreadError("This agent no longer exists.");
+    if (bot.archivedAt !== null)
+      throw new ThreadError(`${bot.name} is archived, so its chat is read-only.`);
+
+    const accountId =
+      bot.agentAccountId ??
+      snapshot.agentAccounts.find((account) => account.harnessId === bot.harnessId)?.id;
+
+    if (!accountId) throw new ThreadError(`${bot.name}'s agent account is unavailable.`, "account");
+
+    return { bot, account: await this.accounts.resolve(accountId) };
+  }
+
+  private async beginChat(
+    command: SendAgentMessageCommand,
+    author?: Author,
+    releases?: string,
+  ): Promise<void> {
+    const { bot, account } = await this.chatAgent(command.botId);
+    const threadId = await this.database.agentChat(bot.id);
+
+    if (!threadId) throw new ThreadError(`${bot.name}'s chat no longer exists.`);
+
+    return this.runs.claim(threadId, async () => {
+      const snapshot = await this.database.snapshot();
+
+      await this.runs.reserveChat(
+        { threadId, bot, account },
+        {
+          others: snapshot.bots.filter((other) => other.id !== bot.id),
+          projects: snapshot.projects.filter((project) => project.archivedAt === null),
+        },
+        command.prompt,
+        command.context,
+        author,
+        releases,
+      );
+
+      await this.callbacks.snapshotChanged();
+    });
+  }
+
+  private async routed(command: SendMessageCommand): Promise<SendMessageCommand> {
+    const conversation = await this.database.threadConversation(
+      command.threadId ?? command.missionId,
+    );
+
+    return {
+      ...command,
+      context: conversation
+        ? { ...unrouted(command.context), recipients: [participantOf(conversation.assignee)] }
+        : unrouted(command.context),
+    };
   }
 
   private async holds(threadId: string): Promise<boolean> {
@@ -353,7 +503,7 @@ export class ThreadManager {
         if (outcome !== "busy") continue;
       }
 
-      const steered = await this.steerHeld(command, author, held.id).catch(
+      const steered = await this.steerMessage(command, author, held.id).catch(
         async (cause: unknown) => {
           await this.drop(held.id, cause);
 
@@ -366,13 +516,37 @@ export class ThreadManager {
     }
   }
 
-  private async steerHeld(
-    command: SendMessageCommand,
+  private async steerMessage(
+    command: MessageCommand,
     author: Author | undefined,
-    heldId: string,
+    heldId: string | undefined,
+    deliver = true,
   ): Promise<boolean> {
+    if (command.type === "send-agent-message") {
+      const { bot } = await this.chatAgent(command.botId);
+      const threadId = await this.database.agentChat(bot.id);
+
+      if (!threadId) throw new ThreadError(`${bot.name}'s chat no longer exists.`);
+
+      const skills = await this.runs.validate(null, null, command.prompt, command.context);
+
+      if (!deliver) return false;
+
+      return this.runs.steer(
+        threadId,
+        null,
+        command.prompt,
+        command.context,
+        skills,
+        author,
+        heldId,
+      );
+    }
+
     const { mission, project } = await this.resolve(command);
     const skills = await this.runs.validate(mission, project, command.prompt, command.context);
+
+    if (!deliver) return false;
 
     return this.runs.steer(
       command.threadId ?? mission.id,
@@ -430,7 +604,8 @@ export class ThreadManager {
     };
   }
 
-  private begin(command: SendMessageCommand, author?: Author, releases?: string): Promise<void> {
+  private begin(command: MessageCommand, author?: Author, releases?: string): Promise<void> {
+    if (command.type === "send-agent-message") return this.beginChat(command, author, releases);
     const threadId = command.threadId ?? command.missionId;
 
     return this.runs.claim(threadId, async () => {
@@ -758,11 +933,22 @@ export class ThreadManager {
     return this.database.createThread(missionId);
   }
 
-  async target(missionId: string, threadId = missionId): Promise<string> {
-    if ((await this.database.threadMission(threadId)) !== missionId)
+  async target(missionId: string | null, threadId?: string): Promise<string> {
+    const id = threadId ?? missionId;
+
+    if (missionId === null) {
+      const thread = id === null ? null : await this.database.thread(id);
+
+      if (id === null || thread?.missionId !== null)
+        throw new ThreadError("This agent chat no longer exists.");
+
+      return id;
+    }
+
+    if (id === null || (await this.database.threadMission(id)) !== missionId)
       throw new ThreadError("This conversation no longer belongs to the Mission.");
 
-    return threadId;
+    return id;
   }
 
   async replay(missionId: string, threadId = missionId, after = 0) {
@@ -828,11 +1014,17 @@ export class ThreadManager {
     return this.attachments.stageAttachment(input);
   }
 
-  attachmentContent(
-    missionId: string,
+  async attachmentContent(
+    missionId: string | null,
+    threadId: string | undefined,
     attachmentId: string,
   ): Promise<{ attachment: MessageAttachment; data: string }> {
-    return this.attachments.attachmentContent(missionId, attachmentId);
+    return this.attachments.attachmentContent(
+      missionId === null
+        ? { kind: "chat", threadId: await this.target(null, threadId) }
+        : { kind: "mission", missionId },
+      attachmentId,
+    );
   }
 
   stagedAttachments(

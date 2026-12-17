@@ -3,6 +3,7 @@ import type {
   AgentReference,
   ChildRunKind,
   AgentConversation,
+  Mission,
   ThreadEvent,
   ThreadStatus,
 } from "@chef/domain";
@@ -28,12 +29,14 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   readonly kind?: ChildRunKind;
   // SAFETY: a read-only run never gets a command or a file edit; its children inherit it.
   readonly readOnly?: boolean;
-  // SAFETY: the agent answering in a child run; a root run answers as Pi.
+  // SAFETY: the agent answering in the run; a root run without one answers as Pi.
   readonly agent?: AgentReference;
   // SAFETY: the conversation this root run works on, when the scheduler started it.
   readonly conversation?: AgentConversation;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
+
+export type MissionRun = LiveRun & { mission: Mission };
 
 export interface ThreadCallbacks {
   publish(event: ThreadEvent, threadId: string): void;

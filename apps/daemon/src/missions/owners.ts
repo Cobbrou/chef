@@ -25,8 +25,9 @@ export function visibleSnapshot(snapshot: Snapshot, userId: string): Snapshot {
   const missionIds = new Set(missions.map((mission) => mission.id));
   const drafts = snapshot.drafts.filter((draft) => draft.createdBy === userId);
   const draftIds = new Set(drafts.map((draft) => draft.id));
-  const visible = <Item extends { readonly missionId: string }>(items: ReadonlyArray<Item>) =>
-    items.filter((item) => missionIds.has(item.missionId));
+  const visible = <Item extends { readonly missionId: string | null }>(
+    items: ReadonlyArray<Item>,
+  ) => items.filter((item) => item.missionId !== null && missionIds.has(item.missionId));
 
   return {
     ...snapshot,
@@ -67,6 +68,9 @@ export async function assertOwnTargets(
   userId: string,
   command: Command,
 ): Promise<void> {
+  if (command.type === "send-agent-message" || command.type === "agent-chat")
+    throw new RepositoryError("Agent chats are only available to this machine's owner.");
+
   const targets = decodeTargets(command);
   const missionIds = new Set<string>(targets.missionIds);
 

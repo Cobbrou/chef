@@ -240,7 +240,7 @@ export class Threads {
           ) {
             this.failures.push(new Error(`Unexpected approval request for ${event.callId}`));
             void this.manager
-              .respond(event.missionId, event.approvalId, "deny")
+              .respond(threadId, event.approvalId, "deny")
               .catch((cause: unknown) => this.failures.push(cause));
           }
 

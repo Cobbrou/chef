@@ -51,8 +51,9 @@ function authorName(author: Author): string {
   return author.type === "pi" ? defaultAgentName : author.name;
 }
 
-function wasPromptOf(message: ChatMessage, participant: Recipient): boolean {
-  const addressed = addressedAgents(message.context ?? { mentions: [] });
+function wasPromptOf(message: ChatMessage, participant: Recipient, root: boolean): boolean {
+  if (!message.context?.recipients?.length) return root;
+  const addressed = addressedAgents(message.context);
 
   return participant.type === "pi" ? addressed.pi : addressed.botIds.includes(participant.botId);
 }
@@ -112,6 +113,7 @@ export function chatContext(
   participant: Recipient,
   currentRunId: string,
   fresh: boolean,
+  root = participant.type === "pi",
 ): string {
   const earlier = messages.filter(
     (message) => message.runId !== currentRunId && parents.get(message.runId) !== currentRunId,
@@ -127,7 +129,7 @@ export function chatContext(
   const unread = earlier.filter((message, index) => {
     if (speaks(message.author, participant)) return false;
     if (message.author.type === "person")
-      return sinceLastSpoke(index) && (fresh || !wasPromptOf(message, participant));
+      return sinceLastSpoke(index) && (fresh || !wasPromptOf(message, participant, root));
 
     return sinceLastSpoke(index) || answersSameMessage(message);
   });
@@ -187,7 +189,7 @@ export class PromptAssembler {
   }
 
   async attachedContext(
-    mission: Mission,
+    scope: Pick<Mission, "id" | "workspaces">,
     project: Project | null,
     prompt: string,
     request: MessageContext,
@@ -195,7 +197,7 @@ export class PromptAssembler {
   ): Promise<{ section: string; images: AgentImage[] }> {
     const workspaceOf = (repositoryId: string) => {
       const repository = project?.repositories.find((item) => item.id === repositoryId);
-      const root = mission.workspaces.find(
+      const root = scope.workspaces.find(
         (workspace) => workspace.repositoryId === repositoryId,
       )?.workspacePath;
 
@@ -247,7 +249,7 @@ export class PromptAssembler {
 
         if (!mentioned) throw new ThreadError("A mentioned Mission no longer exists.", "context");
 
-        const directory = join(this.dataDirectory, "mission-mentions", mission.id);
+        const directory = join(this.dataDirectory, "mission-mentions", scope.id);
         const path = join(directory, `${mentioned.id}.md`);
         await mkdir(directory, { recursive: true, mode: 0o700 });
         await writeFile(path, await this.transcript(mentioned), { mode: 0o600 });
@@ -286,12 +288,12 @@ export class PromptAssembler {
 
         meanings.set(
           key,
-          `- ${text} means the Chef agent ${bot ? `${bot.name} (${bot.title})` : "that was deleted"}; Chef routes this message to every agent it mentions, and each one answers in the chat`,
+          `- ${text} means the Chef agent ${bot ? `${bot.name} (${bot.title})` : "that was deleted"}; mentioning it doesn't send it this message`,
         );
       } else if (target.type === "pi") {
         meanings.set(
           key,
-          `- ${text} means ${defaultAgentName}, the chat's default agent; Chef routes this message to it along with any other agent it mentions`,
+          `- ${text} means ${defaultAgentName}, the agent that answers missions with no owner agent`,
         );
       } else if (target.type === "message") {
         const quoted = target.excerpt

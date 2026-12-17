@@ -124,8 +124,8 @@ export const BotName = Schema.String.check(
 );
 
 export const defaultAgentName = "Pi";
-// SAFETY: the product presents the default agent as Chef, with the Chef logo as its avatar; Pi still runs behind it and keeps defaultAgentName in prompts and the daemon, but never shows in the interface.
-export const chefAgentLabel = "Chef";
+
+export const noAgentLabel = "No agent";
 
 export const nameList = (names: ReadonlyArray<string>): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
@@ -531,6 +531,7 @@ export const Mission = Schema.Struct({
   // SAFETY: the Mission whose agent started this one with create_mission; null for a Mission the user started, or once its parent is deleted.
   parentMissionId: Schema.NullOr(MissionId),
   createdBy: Schema.optional(Schema.NullOr(UserId)),
+  ownerBotId: Schema.NullOr(BotId),
 });
 
 export type Mission = typeof Mission.Type;
@@ -545,7 +546,8 @@ export const ThreadName = Schema.NonEmptyString.check(
 
 export const Thread = Schema.Struct({
   id: ThreadId,
-  missionId: MissionId,
+  missionId: Schema.NullOr(MissionId),
+  botId: Schema.NullOr(BotId),
   name: Schema.NullOr(ThreadName),
   createdAt: Schema.String,
   lastActivityAt: Schema.String,
@@ -785,7 +787,7 @@ export function sameAuthor(left: Author, right: Author): boolean {
 
 // SAFETY: every thread item may name its author, so a message or an action (an approval, a rewind, a cancel) by anyone is stored and replayed without a new event shape. Absent means the item's implicit author: a message falls back to its role (see messageAuthor), any other item to whoever drives its run.
 const ThreadIdentity = {
-  missionId: MissionId,
+  missionId: Schema.NullOr(MissionId),
   runId: UUID,
   sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   createdAt: Schema.String,
@@ -1080,18 +1082,12 @@ export const MentionTarget = Schema.Union([
 
 export type MentionTarget = typeof MentionTarget.Type;
 
-function mentionedBotIds(mentions: ReadonlyArray<{ target: MentionTarget }>): string[] {
-  return [
-    ...new Set(mentions.flatMap(({ target }) => (target.type === "bot" ? [target.botId] : []))),
-  ];
-}
-
-export function addressedAgents(context: {
-  readonly mentions: ReadonlyArray<{ target: MentionTarget }>;
-  readonly recipients?: ReadonlyArray<Recipient>;
-}): { pi: boolean; botIds: string[] } {
-  const botIds = new Set(mentionedBotIds(context.mentions));
-  let pi = context.mentions.some(({ target }) => target.type === "pi");
+export function addressedAgents(context: { readonly recipients?: ReadonlyArray<Recipient> }): {
+  pi: boolean;
+  botIds: string[];
+} {
+  const botIds = new Set<string>();
+  let pi = false;
 
   for (const recipient of context.recipients ?? [])
     if (recipient.type === "pi") pi = true;
@@ -1144,7 +1140,7 @@ export function messageContext(
 
 export const HeldMessage = Schema.Struct({
   id: UUID,
-  missionId: MissionId,
+  missionId: Schema.NullOr(MissionId),
   threadId: ThreadId,
   prompt: Schema.String,
   context: MessageContext,

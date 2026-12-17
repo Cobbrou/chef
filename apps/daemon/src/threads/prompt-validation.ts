@@ -15,7 +15,7 @@ import { ThreadError } from "./errors";
 export async function validatePrompt(
   database: Pick<Database, "snapshot" | "bots">,
   dataDirectory: string,
-  mission: Mission,
+  mission: Mission | null,
   project: Project | null,
   prompt: string,
   requested: PromptContext,
@@ -23,6 +23,20 @@ export async function validatePrompt(
   if (!prompt.trim()) throw new ThreadError("Enter a prompt to start the conversation.", "prompt");
 
   const { mentions, attachmentIds } = requested;
+
+  if (
+    mission === null &&
+    (requested.recipients?.length ||
+      mentions.some(
+        ({ target }) =>
+          mentionedRepositoryId(target) !== null || target.type === "bot" || target.type === "pi",
+      ))
+  )
+    throw new ThreadError(
+      "An agent chat talks to its own agent: mention skills, Missions and attached files only.",
+      "context",
+    );
+
   const projectRepositoryIds = new Set(
     (project?.repositories ?? []).map((repository) => repository.id),
   );
@@ -85,13 +99,19 @@ export async function validatePrompt(
 
     for (const missionId of missionIds)
       if (
-        missionId === mission.id ||
-        !missions.some((item) => item.id === missionId && item.projectId === (project?.id ?? null))
+        mission === null
+          ? !missions.some((item) => item.id === missionId)
+          : missionId === mission.id ||
+            !missions.some(
+              (item) => item.id === missionId && item.projectId === (project?.id ?? null),
+            )
       )
         throw new ThreadError(
-          project
-            ? "Mention other Missions that still belong to this Project."
-            : "Mention other Missions that aren't in a Project either.",
+          mission === null
+            ? "A mentioned Mission no longer exists."
+            : project
+              ? "Mention other Missions that still belong to this Project."
+              : "Mention other Missions that aren't in a Project either.",
           "context",
         );
   }

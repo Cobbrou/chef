@@ -121,6 +121,7 @@ await runPromise(
                 lastReadAt: null,
                 archivedAt: null,
                 parentMissionId: null,
+                ownerBotId: null,
               };
 
               const runId = randomUUID();
