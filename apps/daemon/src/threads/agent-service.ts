@@ -8,7 +8,6 @@ import {
   botUsesSkill,
   defaultAgentName,
   type Author,
-  type Mission,
   nameList,
   type Recipient,
   type ThreadEvent,
@@ -32,7 +31,7 @@ import type { ApprovalPolicy } from "./approvals/approval-broker";
 import type { ApprovalScope } from "./approvals/rules";
 import { ThreadError } from "./errors";
 import { makeEventProjector, type Coalescing, type EventBody } from "./event-projector";
-import { type LiveRun, runFailure } from "./live-run";
+import { type LiveRun, type MissionRun, runFailure } from "./live-run";
 import { type ChatLog, chatContext } from "./prompt-assembler";
 
 // SAFETY: a reply's run records the user's prompt as its mission, cut to this length.
@@ -125,7 +124,7 @@ function addressedLine(self: AgentReference, addressed: ReadonlyArray<AgentRefer
 export class AgentService {
   constructor(private readonly host: AgentHost) {}
 
-  async reply(root: LiveRun, bot: Bot, stage: AgentStage): Promise<void> {
+  async reply(root: MissionRun, bot: Bot, stage: AgentStage): Promise<void> {
     const self = botReference(bot);
     const child = await this.begin(root, stage, bot, { kind: "reply", agent: self });
 
@@ -197,7 +196,7 @@ export class AgentService {
   }
 
   private async begin(
-    root: LiveRun,
+    root: MissionRun,
     stage: AgentStage,
     bot: Bot,
     participation: ChildRunParticipation & { agent: AgentReference },
@@ -205,12 +204,10 @@ export class AgentService {
     if (root.ended || root.controller.signal.aborted || this.host.closing()) return null;
 
     const finished = Promise.withResolvers<void>();
-    const mission: Mission =
-      bot.approvalMode === "ask" ? { ...root.mission, approvalMode: "ask" } : root.mission;
-
     const run: LiveRun = {
       id: randomUUID(),
-      mission,
+      mission: root.mission,
+      approvalMode: bot.approvalMode === "ask" ? "ask" : root.approvalMode,
       controller: new AbortController(),
       approvals: new Map(),
       finished: finished.promise,

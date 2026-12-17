@@ -18,7 +18,7 @@ const defaultCapacity = 8;
 
 export interface SessionOwner {
   readonly threadId: string;
-  readonly missionId: string;
+  readonly missionId: string | null;
   readonly agent?: string;
 }
 
@@ -35,7 +35,7 @@ interface RunBindings {
 interface Entry {
   readonly key: string;
   readonly threadId: string;
-  readonly missionId: string;
+  readonly missionId: string | null;
   readonly fingerprint: string;
   readonly scope: Scope.Closeable;
   readonly bindings: RunBindings;
@@ -197,7 +197,11 @@ export class LiveSessions {
   discardMissions(missionIds: ReadonlyArray<string>): Promise<void> {
     const wanted = new Set(missionIds);
 
-    return this.retire([...this.entries.values()].filter((entry) => wanted.has(entry.missionId)));
+    return this.retire(
+      [...this.entries.values()].filter(
+        (entry) => entry.missionId !== null && wanted.has(entry.missionId),
+      ),
+    );
   }
 
   // SAFETY: what an engine loads when it opens a session (MCP servers, extensions, skills) changed; every session reopens before its next run so the run sees the change.

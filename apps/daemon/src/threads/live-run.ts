@@ -3,6 +3,7 @@ import type {
   AgentReference,
   ChildRunKind,
   AgentConversation,
+  Mission,
   ThreadEvent,
   ThreadStatus,
 } from "@chef/domain";
@@ -34,6 +35,8 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   readonly conversation?: AgentConversation;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
+
+export type MissionRun = LiveRun & { mission: Mission };
 
 export interface ThreadCallbacks {
   publish(event: ThreadEvent, threadId: string): void;

@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import { attempt, runPromise } from "../shared/errors";
-import type { LiveRun, RunHost } from "./live-run";
+import type { MissionRun, RunHost } from "./live-run";
 
 const conventionalCommitTypes = [
   "feat",
@@ -77,7 +77,7 @@ export function missionBranch(name: BranchName | null, prompt: string): string {
 
 export function titleAndBranch(
   host: Pick<RunHost, "database" | "generate" | "callbacks" | "emit">,
-  run: LiveRun,
+  run: MissionRun,
   agent: ResolvedAgentAccount,
   cwd: string,
   prompt: string,

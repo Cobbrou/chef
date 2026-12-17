@@ -6,17 +6,21 @@ import {
   type MessageAttachment,
   type PromptQueue as PromptQueueView,
 } from "@chef/domain";
-import type { SendMessageCommand } from "@chef/protocol";
+import type { SendAgentMessageCommand, SendMessageCommand } from "@chef/protocol";
+
+export type MessageCommand = SendMessageCommand | SendAgentMessageCommand;
 
 export interface QueuedMessage {
   readonly id: string;
-  readonly command: SendMessageCommand;
+  readonly threadId: string;
+  readonly missionId: string | null;
+  readonly command: MessageCommand;
   readonly attachments: ReadonlyArray<MessageAttachment>;
   readonly author: Author | undefined;
 }
 
 interface ThreadQueue {
-  missionId: string;
+  missionId: string | null;
   paused: boolean;
   messages: QueuedMessage[];
 }
@@ -25,25 +29,21 @@ export class PromptQueue {
   private readonly threads = new Map<string, ThreadQueue>();
 
   add(
-    command: SendMessageCommand,
+    target: { readonly threadId: string; readonly missionId: string | null },
+    command: MessageCommand,
     attachments: ReadonlyArray<MessageAttachment>,
     author?: Author,
   ): void {
-    const message = { id: randomUUID(), command, attachments, author };
-    const threadId = command.threadId ?? command.missionId;
+    const { threadId, missionId } = target;
+    const message = { id: randomUUID(), threadId, missionId, command, attachments, author };
     const queue = this.threads.get(threadId);
 
     if (queue) queue.messages.push(message);
-    else
-      this.threads.set(threadId, {
-        missionId: command.missionId,
-        paused: false,
-        messages: [message],
-      });
+    else this.threads.set(threadId, { missionId, paused: false, messages: [message] });
   }
 
   restore(message: QueuedMessage, index = 0, paused = false): void {
-    const { missionId, threadId = missionId } = message.command;
+    const { missionId, threadId } = message;
     const queue = this.threads.get(threadId);
 
     if (queue) queue.messages.splice(index, 0, message);

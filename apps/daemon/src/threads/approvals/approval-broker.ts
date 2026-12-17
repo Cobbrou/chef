@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { ApprovalQuestion, Mission } from "@chef/domain";
+import type { ApprovalMode, ApprovalQuestion, Mission } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { AgentApprovalDecision, AgentRequest } from "../../agents/request";
@@ -21,7 +21,8 @@ export interface PendingApproval {
 
 export interface ApprovalRun<Run> {
   readonly id: string;
-  mission: Mission;
+  mission: Mission | null;
+  readonly approvalMode: ApprovalMode;
   readonly controller: AbortController;
   readonly approvals: Map<string, PendingApproval>;
   readonly parent?: Run;
@@ -51,7 +52,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     { scope, protectedDirectories }: ApprovalPolicy,
   ): AgentRequest["onApproval"] {
     return async ({ toolName, input, signal, callId, questions, action }) => {
-      const mode = run.mission.approvalMode;
+      const mode = run.approvalMode;
 
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
@@ -103,7 +104,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       run.approvals.set(approvalId, approval);
       const engine =
         run.agentName ??
-        (run.mission.harnessId ? EngineRegistry.displayName(run.mission.harnessId) : "The agent");
+        (run.mission?.harnessId ? EngineRegistry.displayName(run.mission.harnessId) : "The agent");
 
       const abort = () =>
         pending.resolve({

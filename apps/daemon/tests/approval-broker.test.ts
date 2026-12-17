@@ -17,6 +17,7 @@ import {
 import type { EventBody } from "../src/threads/event-projector";
 
 interface TestRun extends ApprovalRun<TestRun> {
+  mission: Mission;
   children: Map<string, TestRun>;
 }
 
@@ -58,6 +59,7 @@ function harness(approvalMode: Mission["approvalMode"]) {
   const root: TestRun = {
     id: randomUUID(),
     mission: mission(approvalMode),
+    approvalMode,
     controller: new AbortController(),
     approvals: new Map(),
     children: new Map(),

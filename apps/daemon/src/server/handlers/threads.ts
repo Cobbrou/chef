@@ -8,9 +8,11 @@ const types = [
   "stage-attachment",
   "attachment-content",
   "thread",
+  "agent-chat",
   "start-mission",
   "create-thread",
   "send-message",
+  "send-agent-message",
   "steer-queued-prompt",
   "remove-queued-prompt",
   "move-queued-prompt",
@@ -41,7 +43,7 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
     if (command.type === "attachment-content") {
       const content = yield* attempt(() =>
-        threads.attachmentContent(command.missionId, command.attachmentId),
+        threads.attachmentContent(command.missionId, command.threadId, command.attachmentId),
       );
 
       send({ id, type: "attachment-content", ...content });
@@ -55,6 +57,20 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
       );
 
       send({ id, type: "thread-state", ...state });
+
+      return sent;
+    }
+
+    if (command.type === "agent-chat") {
+      const chat = yield* attempt(() => threads.agentChat(command.botId, command.before));
+      send({ id, type: "agent-chat-state", ...chat });
+
+      return sent;
+    }
+
+    if (command.type === "send-agent-message") {
+      const sentTo = yield* attempt(() => threads.sendToAgent(command, author));
+      send({ id, type: "agent-message-sent", botId: command.botId, ...sentTo });
 
       return sent;
     }

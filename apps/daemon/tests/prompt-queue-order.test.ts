@@ -27,7 +27,8 @@ describe("queued prompt order", () => {
   beforeEach(() => {
     queue = new PromptQueue();
 
-    for (const prompt of ["first", "second", "third"]) queue.add(command(prompt));
+    for (const prompt of ["first", "second", "third"])
+      queue.add({ threadId: missionId, missionId }, command(prompt));
   });
 
   test("moving the last message to the top makes it the next one sent", () => {

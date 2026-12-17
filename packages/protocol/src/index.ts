@@ -152,6 +152,7 @@ export const BotCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("update-bot"), botId: BotId, ...BotPatch }),
   Schema.Struct({ type: Schema.Literal("archive-bot"), botId: BotId, archived: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("delete-bot"), botId: BotId }),
   Schema.Struct({ type: Schema.Literal("reorder-bots"), botIds: Schema.Array(BotId) }),
   Schema.Struct({ type: Schema.Literal("list-bots") }),
   Schema.Struct({ type: Schema.Literal("set-default-bot"), botId: Schema.NullOr(BotId) }),
@@ -423,6 +424,21 @@ export const SendMessageCommand = Schema.Struct({
 
 export type SendMessageCommand = typeof SendMessageCommand.Type;
 
+export const SendAgentMessageCommand = Schema.Struct({
+  type: Schema.Literal("send-agent-message"),
+  botId: BotId,
+  prompt: ThreadPrompt,
+  context: PromptContext,
+  delivery: Schema.optional(PromptDelivery),
+});
+
+export type SendAgentMessageCommand = typeof SendAgentMessageCommand.Type;
+
+const RunTarget = {
+  missionId: Schema.NullOr(UUID),
+  threadId: Schema.optional(ThreadId),
+};
+
 export const MessageDelivery = Schema.Literals(["started", "queued", "steered"]);
 
 export type MessageDelivery = typeof MessageDelivery.Type;
@@ -430,35 +446,41 @@ export type MessageDelivery = typeof MessageDelivery.Type;
 export const ThreadCommand = Schema.Union([
   StartMissionCommand,
   SendMessageCommand,
+  SendAgentMessageCommand,
   Schema.Struct({
     type: Schema.Literal("thread"),
     ...ThreadTarget,
     after: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
+  Schema.Struct({
+    type: Schema.Literal("agent-chat"),
+    botId: BotId,
+    before: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
   Schema.Struct({ type: Schema.Literal("create-thread"), missionId: UUID }),
-  Schema.Struct({ type: Schema.Literal("cancel-run"), ...ThreadTarget }),
+  Schema.Struct({ type: Schema.Literal("cancel-run"), ...RunTarget }),
   Schema.Struct({ type: Schema.Literal("rewind-thread"), ...ThreadTarget, messageId: UUID }),
   Schema.Struct({
     type: Schema.Literal("remove-queued-prompt"),
-    ...ThreadTarget,
+    ...RunTarget,
     promptId: UUID,
   }),
   Schema.Struct({
     type: Schema.Literal("move-queued-prompt"),
-    ...ThreadTarget,
+    ...RunTarget,
     promptId: UUID,
     toIndex: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   }),
   Schema.Struct({
     type: Schema.Literal("steer-queued-prompt"),
-    ...ThreadTarget,
+    ...RunTarget,
     promptId: UUID,
   }),
-  Schema.Struct({ type: Schema.Literal("resume-queued-prompts"), ...ThreadTarget }),
-  Schema.Struct({ type: Schema.Literal("clear-queued-prompts"), ...ThreadTarget }),
+  Schema.Struct({ type: Schema.Literal("resume-queued-prompts"), ...RunTarget }),
+  Schema.Struct({ type: Schema.Literal("clear-queued-prompts"), ...RunTarget }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
-    ...ThreadTarget,
+    ...RunTarget,
     approvalId: Schema.String,
     decision: Schema.Literals(["allow", "deny"]),
     answers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -670,7 +692,7 @@ export const PiExtensionCommand = Schema.Union([
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 
-export const protocolVersion = 6;
+export const protocolVersion = 7;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -1022,7 +1044,7 @@ export const Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("attachment-content"),
-    missionId: UUID,
+    ...RunTarget,
     attachmentId: UUID,
   }),
   Schema.Struct({
@@ -1096,6 +1118,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "create-thread": "operate",
   "send-message": "operate",
   "cancel-run": "operate",
+  "send-agent-message": "operate",
+  "agent-chat": "read",
   "rewind-thread": "operate",
   "remove-queued-prompt": "operate",
   "move-queued-prompt": "operate",
@@ -1148,6 +1172,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "create-bot": "admin",
   "update-bot": "admin",
   "archive-bot": "admin",
+  "delete-bot": "admin",
   "reorder-bots": "admin",
   "set-default-bot": "admin",
   "create-mcp-server": "admin",
@@ -1276,6 +1301,23 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("thread-ack"),
     delivery: Schema.optional(MessageDelivery),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("agent-message-sent"),
+    botId: BotId,
+    threadId: ThreadId,
+    delivery: MessageDelivery,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("agent-chat-state"),
+    botId: BotId,
+    threadId: Schema.NullOr(ThreadId),
+    events: Schema.Array(ThreadEvent),
+    cursor: Schema.Int,
+    watermark: Schema.Int,
+    more: Schema.Boolean,
   }),
   Schema.Struct({
     id: Schema.String,
