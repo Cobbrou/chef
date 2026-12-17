@@ -190,6 +190,10 @@ export type ThreadEventInput = WithoutSequence<ThreadEvent>;
 
 export type ThreadRewound = Extract<ThreadEvent, { type: "thread-rewound" }>;
 
+export type AttachmentOwner =
+  | { readonly kind: "mission"; readonly missionId: string }
+  | { readonly kind: "chat"; readonly threadId: string };
+
 export type ThreadRunContext = Omit<MessageContext, "attachments"> & {
   attachmentIds: ReadonlyArray<string>;
 };
@@ -404,8 +408,15 @@ export interface Database {
     // SAFETY: who wrote the prompt when it isn't the user: an agent's conversation brief or conversation result.
     author?: Author,
   ): Promise<ReadonlyArray<ThreadEvent>>;
+  beginChatRun(
+    threadId: string,
+    runId: string,
+    prompt: string,
+    context: ThreadRunContext,
+    author?: Author,
+  ): Promise<ReadonlyArray<ThreadEvent>>;
   appendUserMessage(
-    missionId: string,
+    missionId: string | null,
     runId: string,
     prompt: string,
     context: ThreadRunContext,
@@ -413,9 +424,22 @@ export interface Database {
   ): Promise<ReadonlyArray<ThreadEvent>>;
   createThread(missionId: string): Promise<string>;
   threadMission(threadId: string): Promise<string | null>;
+  thread(threadId: string): Promise<{ missionId: string | null; botId: string | null } | null>;
+  agentChat(botId: string): Promise<string | null>;
+  openAgentChat(botId: string): Promise<string | null>;
+  agentChatPage(
+    threadId: string,
+    before?: number,
+  ): Promise<{
+    events: ReadonlyArray<ThreadEvent>;
+    cursor: number;
+    watermark: number;
+    more: boolean;
+  }>;
   missionThreads(missionId: string): Promise<ReadonlyArray<string>>;
-  stageAttachment(attachment: MessageAttachment, missionId?: string): Promise<void>;
+  stageAttachment(attachment: MessageAttachment, owner?: AttachmentOwner): Promise<void>;
   missionAttachment(missionId: string, attachmentId: string): Promise<MessageAttachment | null>;
+  chatAttachment(threadId: string, attachmentId: string): Promise<MessageAttachment | null>;
   stagedAttachment(attachmentId: string): Promise<MessageAttachment | null>;
   discardUnsentAttachments(
     stagedBefore: Date,
@@ -423,7 +447,7 @@ export interface Database {
   ): Promise<ReadonlyArray<string>>;
   appendThreadEvent(event: ThreadEventInput): Promise<ThreadEvent>;
   beginChildRun(
-    missionId: string,
+    missionId: string | null,
     parentRunId: string,
     runId: string,
     mission: string,
@@ -546,6 +570,9 @@ export interface Database {
   createBot(bot: Omit<Bot, "position">): Promise<Bot>;
   updateBot(botId: string, patch: BotPatch): Promise<Bot | null>;
   setBotArchived(botId: string, archived: boolean): Promise<boolean>;
+  deleteBot(
+    botId: string,
+  ): Promise<{ chatThreadId: string | null; attachmentIds: ReadonlyArray<string> } | null>;
   reorderBots(botIds: ReadonlyArray<string>): Promise<boolean>;
   setDefaultBotId(botId: string | null): Promise<boolean>;
   seedBots(bots: ReadonlyArray<Omit<Bot, "position">>): Promise<boolean>;
@@ -686,7 +713,9 @@ const userColumns = "id, email, name, role, created_at AS createdAt";
 const decodeUsers = Schema.decodeUnknownSync(Schema.Array(User));
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 21;
+export const schemaVersion = 22;
+
+export const agentChatPageRuns = 20;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -1796,6 +1825,46 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 21`;
             }
 
+            if ((named?.user_version ?? 0) < 22) {
+              for (const table of [
+                "threads",
+                "thread_runs",
+                "thread_events",
+                "thread_agent_sessions",
+              ] as const) {
+                const [existing] = yield* sql<{
+                  sql: string;
+                }>`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ${table}`;
+
+                const relaxed = existing?.sql.replace(
+                  /("?)mission_id\1 TEXT NOT NULL/,
+                  "$1mission_id$1 TEXT",
+                );
+
+                if (!existing || relaxed === undefined || relaxed === existing.sql) continue;
+
+                const indexes = yield* sql<{
+                  sql: string;
+                }>`SELECT sql FROM sqlite_master
+                  WHERE type = 'index' AND tbl_name = ${table} AND sql IS NOT NULL`;
+
+                yield* sql.unsafe(
+                  relaxed.replace(
+                    new RegExp(`^CREATE TABLE (IF NOT EXISTS )?("?)${table}\\2`),
+                    `CREATE TABLE ${table}_migrate`,
+                  ),
+                );
+
+                yield* sql.unsafe(`INSERT INTO ${table}_migrate SELECT * FROM "${table}"`);
+                yield* sql.unsafe(`DROP TABLE "${table}"`);
+                yield* sql.unsafe(`ALTER TABLE ${table}_migrate RENAME TO ${table}`);
+
+                for (const index of indexes) yield* sql.unsafe(index.sql);
+              }
+
+              yield* sql`PRAGMA user_version = 22`;
+            }
+
             const existing = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('mission_tasks', 'agent_conversations')`).map(
               (table) => table.name,
@@ -1848,11 +1917,24 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadNameColumns.includes("name"))
               yield* sql`ALTER TABLE threads ADD COLUMN name TEXT`;
 
+            if (!threadNameColumns.includes("bot_id"))
+              yield* sql`ALTER TABLE threads ADD COLUMN bot_id TEXT`;
+
+            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS threads_agent_chat
+              ON threads (bot_id) WHERE mission_id IS NULL`;
+
+            const attachmentColumns = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(attachments)`).map((column) => column.name);
+
+            if (!attachmentColumns.includes("thread_id"))
+              yield* sql`ALTER TABLE attachments ADD COLUMN thread_id TEXT REFERENCES threads(id)`;
+
             // SAFETY: idempotent and outside user_version, like devices, and created after the rename to Missions and Threads, which would otherwise rename its columns. A bot's engine session in a thread; it has no foreign keys, so it goes with its Mission by mission_id and with a rewind by thread_id.
             yield* sql`CREATE TABLE IF NOT EXISTS thread_agent_sessions (
               thread_id TEXT NOT NULL,
               bot_id TEXT NOT NULL,
-              mission_id TEXT NOT NULL,
+              mission_id TEXT,
               session_id TEXT NOT NULL,
               cwd TEXT NOT NULL,
               PRIMARY KEY (thread_id, bot_id)
@@ -1970,6 +2052,21 @@ export async function openDatabase(filename: string): Promise<Database> {
       return row?.missionId ?? null;
     });
 
+  const threadRow = (threadId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{
+        missionId: string | null;
+        botId: string | null;
+      }>`SELECT mission_id AS missionId, bot_id AS botId FROM threads WHERE id = ${threadId}`;
+
+      if (row) return row;
+
+      const missionId = yield* threadOwner(threadId);
+
+      return missionId === null ? null : { missionId, botId: null };
+    });
+
   const conversationColumns = `id, mission_id AS missionId, thread_id AS threadId,
     creator_thread_id AS creatorThreadId, creator_json AS creator, assignee_json AS assignee,
     above_json AS above, title, brief, access, status, result, created_at AS createdAt,
@@ -2018,7 +2115,7 @@ export async function openDatabase(filename: string): Promise<Database> {
         parentRunId: string | null;
         threadId: string;
       }>`SELECT status, parent_run_id AS parentRunId, thread_id AS threadId
-      FROM thread_runs WHERE id = ${input.runId} AND mission_id = ${input.missionId}`;
+      FROM thread_runs WHERE id = ${input.runId} AND mission_id IS ${input.missionId}`;
 
       if (!run || !["preparing", "running", "awaiting-approval"].includes(run.status))
         return yield* Effect.fail(new Error("Invalid thread event transition"));
@@ -2053,7 +2150,7 @@ export async function openDatabase(filename: string): Promise<Database> {
     });
 
   const insertUserMessage = (
-    missionId: string,
+    missionId: string | null,
     runId: string,
     prompt: string,
     requested: ThreadRunContext,
@@ -2062,6 +2159,10 @@ export async function openDatabase(filename: string): Promise<Database> {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const attachments: MessageAttachment[] = [];
+      const [run] = yield* sql<{ threadId: string }>`SELECT thread_id AS threadId
+        FROM thread_runs WHERE id = ${runId}`;
+
+      const chatThreadId = missionId === null ? (run?.threadId ?? null) : null;
 
       for (const attachmentId of requested.attachmentIds) {
         const [row] = yield* sql<{
@@ -2070,10 +2171,12 @@ export async function openDatabase(filename: string): Promise<Database> {
           mediaType: string;
           size: number;
         }>`SELECT id, name, media_type AS mediaType, size FROM attachments
-        WHERE id = ${attachmentId} AND mission_id IS NULL`;
+        WHERE id = ${attachmentId} AND mission_id IS NULL AND thread_id IS NULL`;
 
         if (!row) return yield* Effect.fail(new AttachmentUnavailableError());
-        yield* sql`UPDATE attachments SET mission_id = ${missionId} WHERE id = ${attachmentId}`;
+        yield* sql`UPDATE attachments SET mission_id = ${missionId}, thread_id = ${chatThreadId}
+          WHERE id = ${attachmentId}`;
+
         attachments.push(Schema.decodeUnknownSync(MessageAttachment)(row));
       }
 
@@ -2279,9 +2382,8 @@ export async function openDatabase(filename: string): Promise<Database> {
               owner_bot_id AS ownerBotId
             FROM missions ORDER BY name, id`;
 
-          const threads =
-            yield* sql`SELECT id, mission_id AS missionId, name, created_at AS createdAt,
-              last_activity_at AS lastActivityAt, last_read_at AS lastReadAt
+          const threads = yield* sql`SELECT id, mission_id AS missionId, bot_id AS botId, name,
+              created_at AS createdAt, last_activity_at AS lastActivityAt, last_read_at AS lastReadAt
             FROM threads ORDER BY mission_id, created_at, id`;
 
           const workspaces = yield* sql<{
@@ -3260,6 +3362,50 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
+    beginChatRun: (threadId, runId, prompt, requested, author) =>
+      runtime
+        .runPromiseExit(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const [thread] = yield* sql<{ id: string }>`SELECT threads.id FROM threads
+                  JOIN bots ON bots.id = threads.bot_id
+                  WHERE threads.id = ${threadId} AND threads.mission_id IS NULL
+                    AND bots.archived_at IS NULL`;
+
+                if (!thread)
+                  return yield* Effect.fail(new Error("This agent chat is no longer open"));
+
+                yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status)
+                  VALUES (${runId}, NULL, ${threadId}, 'preparing')`;
+
+                const started = new Date().toISOString();
+
+                yield* sql`UPDATE threads SET last_activity_at = ${started}, last_read_at = ${started}
+                  WHERE id = ${threadId}`;
+
+                return [
+                  ...(yield* insertUserMessage(null, runId, prompt, requested, author)),
+                  yield* insertThreadEvent({
+                    type: "run-status",
+                    status: "preparing",
+                    message: null,
+                    missionId: null,
+                    runId,
+                  }),
+                ];
+              }),
+            );
+          }),
+        )
+        .then(
+          Exit.match({
+            onSuccess: (events) => events,
+            onFailure: (cause) => Promise.reject(Cause.squash(cause)),
+          }),
+        ),
     appendUserMessage: (missionId, runId, prompt, requested, author) =>
       runtime
         .runPromiseExit(
@@ -3277,14 +3423,16 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
-    stageAttachment: (attachment, missionId) =>
+    stageAttachment: (attachment, owner) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const staged = Schema.decodeUnknownSync(MessageAttachment)(attachment);
+          const missionId = owner?.kind === "mission" ? owner.missionId : null;
+          const threadId = owner?.kind === "chat" ? owner.threadId : null;
 
-          yield* sql`INSERT INTO attachments (id, mission_id, name, media_type, size, created_at)
-          VALUES (${staged.id}, ${missionId ?? null}, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
+          yield* sql`INSERT INTO attachments (id, mission_id, thread_id, name, media_type, size, created_at)
+          VALUES (${staged.id}, ${missionId}, ${threadId}, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
         }),
       ),
     stagedAttachment: (attachmentId) =>
@@ -3297,7 +3445,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             mediaType: string;
             size: number;
           }>`SELECT id, name, media_type AS mediaType, size FROM attachments
-          WHERE id = ${attachmentId} AND mission_id IS NULL`;
+          WHERE id = ${attachmentId} AND mission_id IS NULL AND thread_id IS NULL`;
 
           return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
         }),
@@ -3317,6 +3465,21 @@ export async function openDatabase(filename: string): Promise<Database> {
           return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
         }),
       ),
+    chatAttachment: (threadId, attachmentId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{
+            id: string;
+            name: string;
+            mediaType: string;
+            size: number;
+          }>`SELECT id, name, media_type AS mediaType, size FROM attachments
+          WHERE id = ${attachmentId} AND thread_id = ${threadId} AND mission_id IS NULL`;
+
+          return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
+        }),
+      ),
     discardUnsentAttachments: (stagedBefore, storedIds) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -3325,7 +3488,8 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* sql`DELETE FROM attachments
-              WHERE mission_id IS NULL AND created_at < ${stagedBefore.toISOString()}`;
+              WHERE mission_id IS NULL AND thread_id IS NULL
+                AND created_at < ${stagedBefore.toISOString()}`;
 
               const known = new Set(
                 (yield* sql<{ id: string }>`SELECT id FROM attachments`).map((row) => row.id),
@@ -3355,7 +3519,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 status: string;
                 threadId: string;
               }>`SELECT status, thread_id AS threadId FROM thread_runs
-              WHERE id = ${parentRunId} AND mission_id = ${missionId} AND parent_run_id IS NULL`;
+              WHERE id = ${parentRunId} AND mission_id IS ${missionId} AND parent_run_id IS NULL`;
 
               if (!parent || !["running", "awaiting-approval"].includes(parent.status))
                 return yield* Effect.fail(new Error("The delegating run is no longer active"));
@@ -3408,6 +3572,88 @@ export async function openDatabase(filename: string): Promise<Database> {
         }),
       ),
     threadMission: (threadId) => runtime.runPromise(threadOwner(threadId)),
+    thread: (threadId) => runtime.runPromise(threadRow(threadId)),
+    agentChat: (botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{ id: string }>`SELECT id FROM threads
+            WHERE bot_id = ${botId} AND mission_id IS NULL`;
+
+          return row?.id ?? null;
+        }),
+      ),
+    openAgentChat: (botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const now = new Date().toISOString();
+
+              yield* sql`INSERT INTO threads
+                (id, mission_id, bot_id, created_at, last_activity_at, last_read_at)
+                SELECT ${randomUUID()}, NULL, id, ${now}, ${now}, ${now} FROM bots
+                WHERE id = ${botId} AND archived_at IS NULL
+                ON CONFLICT DO NOTHING`;
+
+              const [row] = yield* sql<{ id: string }>`SELECT id FROM threads
+                WHERE bot_id = ${botId} AND mission_id IS NULL`;
+
+              return row?.id ?? null;
+            }),
+          );
+        }),
+      ),
+    agentChatPage: (threadId, before) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const thread = yield* threadRow(threadId);
+
+              if (!thread || thread.missionId !== null)
+                return yield* Effect.fail(new Error("This agent chat no longer exists"));
+
+              const [last] = yield* sql<{
+                sequence: number;
+              }>`SELECT COALESCE(MAX(sequence), 0) AS sequence FROM thread_events
+              WHERE thread_id = ${threadId}`;
+
+              const watermark = last?.sequence ?? 0;
+              const end = before ?? watermark + 1;
+
+              if (!Number.isSafeInteger(end) || end < 1 || end > watermark + 1)
+                return yield* Effect.fail(new Error("Invalid agent chat page cursor"));
+
+              const starts = yield* sql<{ start: number }>`SELECT MIN(e.sequence) AS start
+                FROM thread_events e JOIN thread_runs r ON r.id = e.run_id
+                WHERE e.thread_id = ${threadId} AND r.parent_run_id IS NULL AND e.sequence < ${end}
+                GROUP BY e.run_id ORDER BY start DESC LIMIT ${agentChatPageRuns}`;
+
+              const cursor = starts.at(-1)?.start ?? end;
+              const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
+                WHERE thread_id = ${threadId} AND sequence >= ${cursor} AND sequence < ${end}
+                ORDER BY sequence`;
+
+              const [earlier] = yield* sql`SELECT 1 FROM thread_events
+                WHERE thread_id = ${threadId} AND sequence < ${cursor} LIMIT 1`;
+
+              return {
+                events: rows.map((row) =>
+                  Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(row.event),
+                ),
+                cursor,
+                watermark,
+                more: earlier !== undefined,
+              };
+            }),
+          );
+        }),
+      ),
     missionThreads: (missionId) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -3430,7 +3676,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              if ((yield* threadOwner(threadId)) === null)
+              if ((yield* threadRow(threadId)) === null)
                 return yield* Effect.fail(new Error("Thread no longer exists"));
 
               const [last] = yield* sql<{
@@ -3460,7 +3706,7 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          if ((yield* threadOwner(threadId)) === null)
+          if ((yield* threadRow(threadId)) === null)
             return yield* Effect.fail(new Error("Thread no longer exists"));
 
           const [thread] = yield* sql<{
@@ -3483,7 +3729,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           yield* ensurePrimaryThread(threadId);
           yield* sql`UPDATE threads SET resume_token = json_object(
-              'engine', (SELECT harness_id FROM missions WHERE missions.id = threads.mission_id),
+              'engine', COALESCE(
+                (SELECT harness_id FROM missions WHERE missions.id = threads.mission_id),
+                (SELECT harness_id FROM bots WHERE bots.id = threads.bot_id)),
               'value', ${sessionId}, 'cwd', ${cwd}
             ) WHERE id = ${threadId}`;
         }),
@@ -3672,7 +3920,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               const runs = yield* sql<{
                 id: string;
-                missionId: string;
+                missionId: string | null;
               }>`SELECT id, mission_id AS missionId FROM thread_runs
           WHERE status IN ('preparing', 'running', 'awaiting-approval')`;
 
@@ -4654,6 +4902,38 @@ export async function openDatabase(filename: string): Promise<Database> {
               }),
             )
             .pipe(claimingBotName);
+        }),
+      ),
+    deleteBot: (botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [bot] = yield* sql`SELECT id FROM bots WHERE id = ${botId}`;
+
+              if (!bot) return null;
+              const [chat] = yield* sql<{ id: string }>`SELECT id FROM threads
+                WHERE bot_id = ${botId} AND mission_id IS NULL`;
+
+              const chatThreadId = chat?.id ?? null;
+              const attachmentIds = (yield* sql<{ id: string }>`SELECT id FROM attachments
+                WHERE thread_id = ${chatThreadId} AND mission_id IS NULL`).map((row) => row.id);
+
+              yield* sql`DELETE FROM thread_agent_sessions
+                WHERE bot_id = ${botId} OR thread_id = ${chatThreadId}`;
+
+              yield* sql`DELETE FROM thread_events WHERE thread_id = ${chatThreadId}`;
+              yield* sql`DELETE FROM thread_runs WHERE thread_id = ${chatThreadId}`;
+              yield* sql`DELETE FROM attachments WHERE thread_id = ${chatThreadId} AND mission_id IS NULL`;
+              yield* sql`DELETE FROM threads WHERE id = ${chatThreadId}`;
+              yield* sql`UPDATE brigade_settings SET default_bot_id = NULL WHERE default_bot_id = ${botId}`;
+              yield* sql`DELETE FROM bots WHERE id = ${botId}`;
+
+              return { chatThreadId, attachmentIds };
+            }),
+          );
         }),
       ),
     setBotArchived: (botId, archived) =>

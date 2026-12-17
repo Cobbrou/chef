@@ -189,7 +189,7 @@ export class PromptAssembler {
   }
 
   async attachedContext(
-    mission: Mission,
+    scope: Pick<Mission, "id" | "workspaces">,
     project: Project | null,
     prompt: string,
     request: MessageContext,
@@ -197,7 +197,7 @@ export class PromptAssembler {
   ): Promise<{ section: string; images: AgentImage[] }> {
     const workspaceOf = (repositoryId: string) => {
       const repository = project?.repositories.find((item) => item.id === repositoryId);
-      const root = mission.workspaces.find(
+      const root = scope.workspaces.find(
         (workspace) => workspace.repositoryId === repositoryId,
       )?.workspacePath;
 
@@ -249,7 +249,7 @@ export class PromptAssembler {
 
         if (!mentioned) throw new ThreadError("A mentioned Mission no longer exists.", "context");
 
-        const directory = join(this.dataDirectory, "mission-mentions", mission.id);
+        const directory = join(this.dataDirectory, "mission-mentions", scope.id);
         const path = join(directory, `${mentioned.id}.md`);
         await mkdir(directory, { recursive: true, mode: 0o700 });
         await writeFile(path, await this.transcript(mentioned), { mode: 0o600 });

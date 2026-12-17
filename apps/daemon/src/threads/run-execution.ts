@@ -36,14 +36,14 @@ import { autoEffortBand, resolveAutoEffort } from "./effort-resolver";
 import { ThreadError } from "./errors";
 import { makeEventProjector, type EventBody, type EventProjector } from "./event-projector";
 import { generativeUi } from "./generative-ui";
-import { type LiveRun, type RunHost, runFailure } from "./live-run";
+import { type MissionRun, type RunHost, runFailure } from "./live-run";
 import { type ChatLog, chatContext } from "./prompt-assembler";
 import { prepareWorkspaces, workspacePaths } from "./run-workspaces";
 import type { BranchName } from "./title-branch";
 
 async function planEffort(
   host: Pick<RunHost, "emit">,
-  run: LiveRun,
+  run: MissionRun,
   agent: ResolvedAgentAccount,
   owner: Bot | null,
   model: string | null,
@@ -114,7 +114,7 @@ async function planEffort(
 
 export async function executeRun(
   host: RunHost,
-  run: LiveRun,
+  run: MissionRun,
   project: Project | null,
   agent: ResolvedAgentAccount,
   prompt: string,

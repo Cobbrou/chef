@@ -154,7 +154,7 @@ export const serve = (
       accounts,
       {
         publish: (event, threadId) =>
-          broadcast({ type: "thread-event", threadId, event }, event.missionId),
+          broadcast({ type: "thread-event", threadId, event }, event.missionId ?? undefined),
         snapshotChanged: () => snapshots.changed(),
         reportError: (cause) => reportError("thread_failed", cause),
       },

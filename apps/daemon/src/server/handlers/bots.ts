@@ -8,6 +8,7 @@ const types = [
   "create-bot",
   "update-bot",
   "archive-bot",
+  "delete-bot",
   "reorder-bots",
   "set-default-bot",
 ] as const;
@@ -15,7 +16,7 @@ const types = [
 export const isBotCommand = commandsOf(types);
 
 export const botCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { bots, broadcast, readSnapshot },
+  { bots, threads, broadcast, readSnapshot },
   { id, send },
   command,
 ) =>
@@ -40,6 +41,8 @@ export const botCommand: Handler<CommandOf<(typeof types)[number]>> = (
       yield* attempt(() => bots.update(botId, patch));
     } else if (command.type === "archive-bot") {
       yield* attempt(() => bots.setArchived(command.botId, command.archived));
+    } else if (command.type === "delete-bot") {
+      yield* attempt(() => threads.deleteAgent(command.botId));
     } else if (command.type === "reorder-bots") {
       yield* attempt(() => bots.reorder(command.botIds));
     } else {

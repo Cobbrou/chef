@@ -301,6 +301,7 @@ const generation = (pi: PiHarness): GenerateInput => ({
 type Requested = Extract<EventBody, { readonly type: "approval-requested" }>;
 
 interface BrokerRun extends ApprovalRun<BrokerRun> {
+  mission: Mission;
   children: Map<string, BrokerRun>;
 }
 
@@ -319,6 +320,7 @@ function withBroker(
   const run: BrokerRun = {
     id: randomUUID(),
     mission: piMission(approvalMode),
+    approvalMode,
     controller: new AbortController(),
     approvals: new Map(),
     children: new Map(),

@@ -40,12 +40,13 @@ import type { Generate } from "../generation/generation";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
+import { type AgentChat, type ChatSurroundings, executeChatRun } from "./agent-chat-run";
 import { AgentService, botReference, piReference, sameAgent } from "./agent-service";
 import { ApprovalBroker } from "./approvals/approval-broker";
 import type { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing, EventBody, Reply } from "./event-projector";
-import type { LiveRun, RunHost, ThreadCallbacks } from "./live-run";
+import type { LiveRun, MissionRun, RunHost, ThreadCallbacks } from "./live-run";
 import type { PromptAssembler } from "./prompt-assembler";
 import { validatePrompt } from "./prompt-validation";
 import { executeRun } from "./run-execution";
@@ -194,7 +195,9 @@ export class RunService {
     return [...this.runs.values()].flatMap((run) => {
       const status = this.activityOf(run);
 
-      return status ? [{ missionId: run.mission.id, threadId: run.threadId, status }] : [];
+      return status && run.mission
+        ? [{ missionId: run.mission.id, threadId: run.threadId, status }]
+        : [];
     });
   }
 
@@ -208,6 +211,14 @@ export class RunService {
       approval.resolve({ decision: "deny", message: "The run was stopped.", interrupt: true });
 
     await run.finished;
+  }
+
+  async stop(threadId: string): Promise<void> {
+    if (this.runs.has(threadId)) await this.cancel(threadId);
+  }
+
+  discardSessions(threadId: string): Promise<void> {
+    return this.sessions.discard(threadId);
   }
 
   async rewind(threadId: string, messageId: string): Promise<void> {
@@ -260,7 +271,7 @@ export class RunService {
   }
 
   validate(
-    mission: Mission,
+    mission: Mission | null,
     project: Project | null,
     prompt: string,
     requested: PromptContext,
@@ -285,7 +296,7 @@ export class RunService {
     const attachments = await this.attachments.stagedMetadata(requested.attachmentIds);
 
     const attached = await this.prompts.attachedContext(
-      run.mission,
+      run.mission ?? { id: run.threadId, workspaces: [] },
       project,
       prompt,
       { mentions: requested.mentions, attachments },
@@ -325,7 +336,7 @@ export class RunService {
 
     await this.serialize(run, async () => {
       const events = await this.database
-        .appendUserMessage(run.mission.id, run.id, prompt, requested, author)
+        .appendUserMessage(run.mission?.id ?? null, run.id, prompt, requested, author)
         .catch((cause: unknown) => {
           throw cause instanceof AttachmentUnavailableError
             ? new ThreadError(cause.message, cause.field)
@@ -356,9 +367,10 @@ export class RunService {
 
     const owner = await this.answeringOwner(mission, requested);
     const reservation = Promise.withResolvers<void>();
-    const run: LiveRun = {
+    const run: MissionRun = {
       id: randomUUID(),
-      mission: owner?.approvalMode === "ask" ? { ...mission, approvalMode: "ask" } : mission,
+      mission,
+      approvalMode: owner?.approvalMode === "ask" ? "ask" : mission.approvalMode,
       controller: new AbortController(),
       approvals: new Map(),
       finished: reservation.promise,
@@ -395,15 +407,72 @@ export class RunService {
 
     const { located } = events;
 
+    this.launch(run, events.recorded, requested, reservation, (context) =>
+      executeRun(this.execution, run, project, agent, prompt, context, located, branches, owner),
+    );
+  }
+
+  async reserveChat(
+    chat: AgentChat,
+    surroundings: ChatSurroundings,
+    prompt: string,
+    requested: PromptContext,
+    author?: Author,
+  ): Promise<void> {
+    const { threadId, bot } = chat;
+
+    if (this.stopping) throw new ThreadError("The local service is shutting down.");
+    if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
+
+    const reservation = Promise.withResolvers<void>();
+    const run: LiveRun = {
+      id: randomUUID(),
+      mission: null,
+      approvalMode: bot.approvalMode,
+      controller: new AbortController(),
+      approvals: new Map(),
+      finished: reservation.promise,
+      events: Promise.resolve(),
+      children: new Map(),
+      ended: false,
+      status: "preparing",
+      threadId,
+      agentName: bot.name,
+      agent: botReference(bot),
+    };
+
+    const located = await this.validate(null, null, prompt, requested);
+    const recorded = await this.database
+      .beginChatRun(threadId, run.id, prompt, requested, author)
+      .catch((cause: unknown) => {
+        throw cause instanceof AttachmentUnavailableError
+          ? new ThreadError(cause.message, cause.field)
+          : cause;
+      });
+
+    this.launch(run, recorded, requested, reservation, (context) =>
+      executeChatRun(this.execution, run, chat, surroundings, prompt, context, located),
+    );
+  }
+
+  private launch(
+    run: LiveRun,
+    recorded: ReadonlyArray<ThreadEvent>,
+    requested: PromptContext,
+    reservation: PromiseWithResolvers<void>,
+    execute: (context: MessageContext) => Promise<void>,
+  ): void {
+    const { threadId } = run;
+
     this.runs.set(threadId, run);
-    const start = events.recorded.find((event) => event.type === "message-start");
+    const start = recorded.find((event) => event.type === "message-start");
     const context: MessageContext = messageContext(
       requested,
       (start?.type === "message-start" && start.context?.attachments) || [],
     );
 
-    for (const event of events.recorded) this.callbacks.publish(event, threadId);
-    void executeRun(this.execution, run, project, agent, prompt, context, located, branches, owner)
+    for (const event of recorded) this.callbacks.publish(event, threadId);
+    void execute(context)
       .then(reservation.resolve, reservation.reject)
       .finally(() =>
         this.track(run, () => {
@@ -439,13 +508,14 @@ export class RunService {
     return {
       start: async (request) => {
         if (this.stopping) return refuse("The local service is shutting down.");
-        const started = await this.startMission((run.parent ?? run).mission, request).catch(
-          (cause: unknown) => {
-            if (cause instanceof ThreadError) return cause;
+        const from = (run.parent ?? run).mission;
 
-            throw cause;
-          },
-        );
+        if (!from) return refuse("Missions start from a Mission's conversation.");
+        const started = await this.startMission(from, request).catch((cause: unknown) => {
+          if (cause instanceof ThreadError) return cause;
+
+          throw cause;
+        });
 
         if (started instanceof ThreadError) return refuse(started.message);
         await this.emit(run, [{ type: "mission-started", startedMissionId: started.id }]);
@@ -497,6 +567,9 @@ export class RunService {
   // SAFETY: the creator's run records the conversation and goes on; the conversation runs later, in a thread of its own, when the scheduler claims it.
   private async createConversation(run: LiveRun, request: AgentConversationRequest) {
     if (this.stopping) return refuse("The local service is shutting down.");
+    const mission = run.mission;
+
+    if (!mission) return refuse("Conversations start from a Mission's conversation.");
     if (run.ended || run.controller.signal.aborted) return refuse("This run has stopped.");
 
     if (request.access === "edit" && (run.readOnly || run.parent?.readOnly))
@@ -514,7 +587,7 @@ export class RunService {
       );
 
     const bots = (await this.database.bots()).filter((bot) =>
-      botAvailableIn(bot, run.mission.projectId),
+      botAvailableIn(bot, mission.projectId),
     );
 
     const candidates = [piReference, ...bots.map(botReference)];
@@ -534,7 +607,7 @@ export class RunService {
       const created = await this.database.createConversation(
         {
           id: randomUUID(),
-          missionId: run.mission.id,
+          missionId: mission.id,
           creatorThreadId: run.threadId,
           creator,
           assignee,
@@ -560,7 +633,12 @@ export class RunService {
   }
 
   private async endResponse(run: LiveRun, messageId: string, text: string) {
-    const images = await this.attachments.keepEmbeddedImages(run.mission.id, text);
+    const images = await this.attachments.keepEmbeddedImages(
+      run.mission
+        ? { kind: "mission", missionId: run.mission.id }
+        : { kind: "chat", threadId: run.threadId },
+      text,
+    );
 
     return images.length
       ? { type: "message-end" as const, messageId, images }
@@ -588,7 +666,9 @@ export class RunService {
     const before = this.activityOf(root);
     update();
 
-    if (run.ended && this.leases.get(run.mission.id) === run) this.leases.delete(run.mission.id);
+    if (run.ended && run.mission && this.leases.get(run.mission.id) === run)
+      this.leases.delete(run.mission.id);
+
     const after = this.activityOf(root);
 
     if (after === before) return;
@@ -604,6 +684,7 @@ export class RunService {
     if (run.readOnly || run.parent?.readOnly)
       return "This run is read-only: Chef refuses its commands and file edits. Read files with the read tools, and report what should change instead.";
 
+    if (!run.mission) return null;
     const missionId = run.mission.id;
     const holder = this.leases.get(missionId);
     // SAFETY: a conversation's assignee answers in a child run of the conversation's run, under the lease the conversation reserved.
@@ -659,7 +740,7 @@ export class RunService {
         committed.push(
           await this.database.appendThreadEvent({
             ...event,
-            missionId: run.mission.id,
+            missionId: run.mission?.id ?? null,
             runId: run.id,
           }),
         );

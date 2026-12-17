@@ -6,7 +6,7 @@ import type { ResolvedAgentAccount } from "../agents/accounts";
 import { freeMissionBranch, projectBaseBranch, type BranchChoice } from "../missions/branches";
 import { inspectMissionCheckout, withWorktree } from "../missions/worktrees";
 import { ThreadError } from "./errors";
-import type { LiveRun, RunHost } from "./live-run";
+import type { MissionRun, RunHost } from "./live-run";
 import { missionBranch, titleAndBranch, type BranchName } from "./title-branch";
 
 export interface WorkspacePlan {
@@ -22,7 +22,7 @@ export function prepareWorkspaces(
     RunHost,
     "database" | "dataDirectory" | "generate" | "callbacks" | "emit" | "exclusively"
   >,
-  run: LiveRun,
+  run: MissionRun,
   project: Project | null,
   agent: ResolvedAgentAccount,
   plan: WorkspacePlan,
@@ -122,7 +122,7 @@ export function prepareWorkspaces(
   });
 }
 
-export async function workspacePaths(run: LiveRun): Promise<string[]> {
+export async function workspacePaths(run: MissionRun): Promise<string[]> {
   const paths: string[] = [];
 
   for (const workspace of run.mission.workspaces) {

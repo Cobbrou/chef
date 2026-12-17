@@ -552,7 +552,8 @@ export const ThreadName = Schema.NonEmptyString.check(
 
 export const Thread = Schema.Struct({
   id: ThreadId,
-  missionId: MissionId,
+  missionId: Schema.NullOr(MissionId),
+  botId: Schema.NullOr(BotId),
   name: Schema.NullOr(ThreadName),
   createdAt: Schema.String,
   lastActivityAt: Schema.String,
@@ -792,7 +793,7 @@ export function sameAuthor(left: Author, right: Author): boolean {
 
 // SAFETY: every thread item may name its author, so a message or an action (an approval, a rewind, a cancel) by anyone is stored and replayed without a new event shape. Absent means the item's implicit author: a message falls back to its role (see messageAuthor), any other item to whoever drives its run.
 const ThreadIdentity = {
-  missionId: MissionId,
+  missionId: Schema.NullOr(MissionId),
   runId: UUID,
   sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   createdAt: Schema.String,
@@ -1152,7 +1153,7 @@ export const QueuedPrompt = Schema.Struct({
 export type QueuedPrompt = typeof QueuedPrompt.Type;
 
 export const PromptQueue = Schema.Struct({
-  missionId: MissionId,
+  missionId: Schema.NullOr(MissionId),
   threadId: ThreadId,
   paused: Schema.Boolean,
   prompts: Schema.Array(QueuedPrompt),
