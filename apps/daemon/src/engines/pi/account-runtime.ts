@@ -30,7 +30,7 @@ import { type StallWatch, watchStalls } from "./stream-watchdog";
 
 // SAFETY: pi-anthropic-auth ships only TypeScript source (pi.extensions -> "src/index.ts", no compiled main), so importing its factory would drag third-party TS into Chef's typecheck and bundle; Chef instead hands the SDK the package's on-disk entry and the SDK's own loader transpiles it, so its import("@earendil-works/pi-ai/compat") reaches the same node_modules copy the SDK uses. As an additionalExtensionPath it bypasses noExtensions, so its OAuth shaping also reaches restricted sessions; it is Chef-vendored, not user code.
 const anthropicAuthExtensionPath = createRequire(import.meta.url).resolve(
-  "@gotgenes/pi-anthropic-auth/src/index.ts",
+  "@gotgenes/pi-anthropic-auth",
 );
 
 const sessionVariables: ReadonlySet<string> = new Set([
@@ -85,11 +85,9 @@ export interface PiSessionRequest {
   readonly notify?: (level: "info" | "warning" | "error", text: string) => void;
 }
 
-// SAFETY: Chef's defaults; nothing is read from Pi's settings files, and attribution headers that count as install telemetry stay off.
 const chefSettings: Parameters<typeof SettingsManager.inMemory>[0] = {
   compaction: { enabled: true },
   retry: { enabled: true },
-  enableInstallTelemetry: false,
   enableAnalytics: false,
 };
 

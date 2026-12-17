@@ -6,7 +6,7 @@
   "apps/daemon/src/agents/request.ts": 4,
   "apps/daemon/src/agents/run.ts": 2,
   "apps/daemon/src/engines/engine.ts": 5,
-  "apps/daemon/src/engines/pi/account-runtime.ts": 21,
+  "apps/daemon/src/engines/pi/account-runtime.ts": 20,
   "apps/daemon/src/engines/pi/accounts.ts": 1,
   "apps/daemon/src/engines/pi/chef-tools.ts": 8,
   "apps/daemon/src/engines/pi/credential-store.ts": 2,
