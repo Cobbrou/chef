@@ -22,7 +22,7 @@ async function stalledClient() {
   const directory = await mkdtemp(path.join(tmpdir(), "chef-connections-"));
   const address = path.join(directory, "daemon.sock");
   const server = createServer();
-  const connections = openConnections(server);
+  const connections = openConnections(server, { ownedBy: () => false });
   // SAFETY: the server emits "connection" with the accepted client as its only argument.
   const accepted = once(connections.sockets, "connection") as Promise<[WebSocket]>;
 
@@ -107,6 +107,8 @@ test("a remote client is dropped once its unread pushes pass the limit, not for 
     transport: "tcp",
     scopes: ["admin"],
     deviceId: "device",
+    user: null,
+    guest: false,
     ip: "192.0.2.1",
     pairingId: null,
     client: { kind: "mobile", version: "1.0.0" },

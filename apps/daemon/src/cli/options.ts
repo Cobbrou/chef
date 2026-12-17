@@ -7,6 +7,7 @@ import { parseListenAddress } from "../remote/auth-config";
 export const commands = [
   "serve",
   "status",
+  "setup-code",
   "doctor",
   "install-service",
   "uninstall-service",
@@ -19,6 +20,7 @@ type Flag = "data-dir" | "projects-dir" | "listen" | "env-file" | "json";
 const accepted: { readonly [Name in Command]: ReadonlyArray<Flag> } = {
   serve: ["data-dir", "projects-dir", "listen", "env-file"],
   status: ["data-dir", "json"],
+  "setup-code": ["data-dir"],
   doctor: ["data-dir", "projects-dir", "listen", "env-file"],
   "install-service": ["data-dir", "projects-dir", "listen"],
   "uninstall-service": [],
@@ -29,6 +31,7 @@ export const usage = `Usage: chef-daemon [command] [options]
 Commands:
   serve               Run the daemon in the foreground, logging to stdout (default)
   status [--json]     Print the running daemon's hello reply over its local socket
+  setup-code          Print the one-time code that creates the first account (the admin)
   doctor              Check git, gh, agent tooling and the network; print resolved paths
   install-service     Run the daemon at login or boot (systemd user unit or launchd agent)
   uninstall-service   Stop and remove that service

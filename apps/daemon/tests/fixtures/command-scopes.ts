@@ -137,7 +137,7 @@ await Effect.runPromise(
                 repositoryId: project.repositoryId,
                 action: { kind: "commit", message: "Not allowed", amend: false, push: false },
               }),
-              yield* remote.request({ type: "create-project", name: "Nope", sources: [] }),
+              yield* remote.request({ type: "delete-project", projectId: project.projectId }),
               yield* remote.request({
                 type: "set-agent-account-title-model",
                 agentAccountId: piAccount.id,

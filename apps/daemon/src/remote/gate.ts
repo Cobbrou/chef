@@ -19,6 +19,7 @@ export type Refusal = Extract<
   | "pairing-locked"
   | "revoked"
   | "token-refused"
+  | "token-expired"
 >;
 
 export type Authentication = RemoteIdentity | { readonly kind: "refused"; readonly code: Refusal };
@@ -45,7 +46,11 @@ export function originAllowed(config: RemoteAuthConfig, request: IncomingMessage
   );
 }
 
-class FailureLimiter {
+export function remoteAddress(request: IncomingMessage): string {
+  return request.socket.remoteAddress?.replace(/^::ffff:/, "") ?? "";
+}
+
+export class FailureLimiter {
   private readonly failures = new Map<string, { count: number; since: number }>();
 
   blocked(address: string): boolean {
@@ -85,7 +90,7 @@ export type UpgradeOutcome =
 
 export class RemoteGate {
   private readonly tickets = new Map<string, { expiresAt: number; identity: RemoteIdentity }>();
-  private readonly limiter = new FailureLimiter();
+  readonly limiter = new FailureLimiter();
 
   constructor(
     readonly config: RemoteAuthConfig,
@@ -96,7 +101,7 @@ export class RemoteGate {
     if (!originAllowed(this.config, request))
       return { kind: "refused", status: 403, code: "forbidden" };
 
-    const address = request.socket.remoteAddress ?? "";
+    const address = remoteAddress(request);
 
     if (this.limiter.blocked(address))
       return { kind: "refused", status: 429, code: "rate-limited" };
@@ -106,10 +111,9 @@ export class RemoteGate {
     const identity: Authentication =
       bearer !== null
         ? await this.authenticate(bearer)
-        : ((ticket !== null ? this.redeem(ticket) : null) ?? {
-            kind: "refused",
-            code: "token-refused",
-          });
+        : ticket === null
+          ? { kind: "guest" }
+          : (this.redeem(ticket) ?? { kind: "refused", code: "token-refused" });
 
     if (identity.kind !== "refused" && (await this.authority.stillValid(identity)))
       return { kind: "accepted", identity };
@@ -160,7 +164,7 @@ export class RemoteGate {
       return;
     }
 
-    const address = request.socket.remoteAddress ?? "";
+    const address = remoteAddress(request);
 
     if (this.limiter.blocked(address)) {
       response

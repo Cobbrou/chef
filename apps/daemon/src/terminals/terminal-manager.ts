@@ -61,7 +61,7 @@ interface LiveTerminal {
 }
 
 interface TerminalCallbacks {
-  publish(event: TerminalEvent): void;
+  publish(event: TerminalEvent, missionId: string): void;
   snapshotChanged(): Promise<void>;
   reportError(cause: unknown): void;
 }
@@ -449,7 +449,7 @@ export class TerminalManager {
   private async persist(terminal: LiveTerminal, event: TerminalEvent): Promise<void> {
     await this.database.appendTerminalEvent(event);
     terminal.sequence = event.sequence;
-    this.callbacks.publish(event);
+    this.callbacks.publish(event, terminal.session.missionId);
   }
 
   private persistenceFailed(terminal: LiveTerminal, cause: unknown): void {

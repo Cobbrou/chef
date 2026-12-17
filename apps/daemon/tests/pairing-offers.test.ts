@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { StoredDevice } from "@chef/database";
 import type { PairingChange } from "@chef/protocol";
 
-import type { ConnectionAccess } from "../src/remote/access";
+import { type ConnectionAccess, localAccess } from "../src/remote/access";
 import { DeviceRegistry, type DeviceStore, RemoteAccessError } from "../src/remote/devices";
 
 function memoryStore(): DeviceStore {
@@ -30,17 +30,11 @@ function memoryStore(): DeviceStore {
       return true;
     },
     markDeviceSeen: async () => true,
+    userById: async () => null,
   };
 }
 
-const admin: ConnectionAccess = {
-  transport: "unix",
-  scopes: ["admin"],
-  deviceId: null,
-  pairingId: null,
-  ip: null,
-  client: null,
-};
+const admin: ConnectionAccess = localAccess();
 
 function registry() {
   const changes: PairingChange[] = [];
@@ -250,6 +244,11 @@ test("a revoked token is told apart from an unknown one", async () => {
   });
 
   expect(
-    await devices.stillValid({ kind: "device", deviceId: paired.device.id, scopes: ["read"] }),
+    await devices.stillValid({
+      kind: "device",
+      deviceId: paired.device.id,
+      scopes: ["read"],
+      user: null,
+    }),
   ).toBe(false);
 });
