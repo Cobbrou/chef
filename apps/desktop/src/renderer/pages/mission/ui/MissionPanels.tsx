@@ -34,16 +34,17 @@ import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
 import { AgentAvatar } from "../../../shared/ui/agent-avatar";
-import type { Delegation, ThreadProjection } from "../model/thread-projection";
-import { useMissionPrompt } from "../model/use-mission-prompt";
-import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";
 import {
   agentIdentity,
-  DelegatedRunSteps,
-  OpenConversationContext,
   conversationWorkStatus,
+  DelegatedRunSteps,
+  type Delegation,
+  OpenConversationContext,
+  type ThreadProjection,
   WorkStatus,
-} from "./AgentTraces";
+} from "../../../widgets/chat-transcript";
+import { useMissionPrompt } from "../model/use-mission-prompt";
+import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";
 import { MissionChanges } from "./MissionChanges";
 import { MissionPullRequestPage } from "./MissionPullRequestPage";
 import { MissionPullRequests } from "./MissionPullRequests";

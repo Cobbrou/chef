@@ -50,6 +50,7 @@ import {
   type RephrasePromptCommand,
   type StartMissionCommand,
   type SendMessageCommand,
+  type SendAgentMessageCommand,
   type MessageDelivery,
   type ForgePage,
   type McpServerCommand,
@@ -177,7 +178,7 @@ export const desktop = {
     return response.bot;
   },
   changeBot: async (
-    command: Extract<BotCommand, { type: "update-bot" | "archive-bot" }>,
+    command: Extract<BotCommand, { type: "update-bot" | "archive-bot" | "delete-bot" }>,
   ): Promise<Snapshot> => {
     const response = await send(command);
 
@@ -253,7 +254,25 @@ export const desktop = {
 
     return response.threadId;
   },
-  cancelRun: async (missionId: string, threadId: string): Promise<void> => {
+  agentChat: async (botId: string, before?: number) => {
+    const response = await send({ type: "agent-chat", botId, before });
+
+    if (response.type !== "agent-chat-state")
+      throw new Error("Unexpected response from the local service");
+
+    return response;
+  },
+  sendAgentMessage: async (
+    command: SendAgentMessageCommand,
+  ): Promise<{ threadId: string; delivery: MessageDelivery }> => {
+    const response = await send(command);
+
+    if (response.type !== "agent-message-sent")
+      throw new Error("Unexpected response from the local service");
+
+    return { threadId: response.threadId, delivery: response.delivery };
+  },
+  cancelRun: async (missionId: string | null, threadId: string): Promise<void> => {
     await acknowledge({ type: "cancel-run", missionId, threadId });
   },
   restartConversation: async (missionId: string, conversationId: string): Promise<void> => {
@@ -468,10 +487,11 @@ export const desktop = {
     return response.attachment;
   },
   attachmentContent: async (
-    missionId: string,
+    missionId: string | null,
     attachmentId: string,
+    threadId?: string,
   ): Promise<{ attachment: MessageAttachment; data: string }> => {
-    const response = await send({ type: "attachment-content", missionId, attachmentId });
+    const response = await send({ type: "attachment-content", missionId, threadId, attachmentId });
 
     if (response.type !== "attachment-content")
       throw new Error("Unexpected response from the local service");

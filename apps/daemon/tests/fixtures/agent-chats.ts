@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { ThreadEvent } from "@chef/domain";
+import { isThreadUnread, type ThreadEvent } from "@chef/domain";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
@@ -195,14 +195,41 @@ await runPromise(
         pi.script(hold.step);
         await threads.manager.sendToAgent(message(dev.id, "Think for a long time"));
         await hold.reached;
+
+        assert.deepEqual(
+          threads.manager.chatActivity(),
+          [{ botId: dev.id, threadId: first.threadId, status: "running" }],
+          "a working chat shows in the chat activity, by its agent",
+        );
+
+        assert.deepEqual(threads.manager.activity(), [], "a chat is not a Mission's activity");
         await threads.manager.cancel(first.threadId);
         assert.equal((await ended(threads, first.threadId, stopping)).status, "cancelled");
+        assert.deepEqual(threads.manager.chatActivity(), [], "a stopped chat is no longer working");
 
         pi.script(reply("Reviewer here."));
         const reviewed = await threads.manager.sendToAgent(message(reviewer.id, "Hello Reviewer"));
 
         assert.notEqual(reviewed.threadId, first.threadId, "each agent has a chat of its own");
         assert.equal((await ended(threads, reviewed.threadId, 0)).status, "completed");
+
+        const chatUnread = async () => {
+          const chat = (await database.snapshot()).threads.find(
+            (thread) => thread.id === reviewed.threadId,
+          );
+
+          assert.ok(chat);
+
+          return isThreadUnread(chat);
+        };
+
+        assert.ok(await chatUnread(), "a finished reply leaves the chat unread");
+        assert.equal(
+          await database.setThreadRead(await threads.manager.target(null, reviewed.threadId), true),
+          "changed",
+        );
+
+        assert.equal(await chatUnread(), false, "reading the chat marks it read");
 
         await new Bots(database).setArchived(reviewer.id, true);
         await assert.rejects(

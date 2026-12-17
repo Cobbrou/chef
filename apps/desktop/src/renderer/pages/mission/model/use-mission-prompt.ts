@@ -8,7 +8,7 @@ import {
 import { useRef, useState } from "react";
 
 import { desktop, useDesktopState } from "../../../shared/api";
-import type { ThreadState } from "./use-thread";
+import type { ThreadState } from "../../../widgets/chat-transcript";
 
 export type MissionPrompt = {
   unavailable: string | undefined;

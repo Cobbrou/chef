@@ -814,6 +814,14 @@ export const MissionActivity = Schema.Struct({
 
 export type MissionActivity = typeof MissionActivity.Type;
 
+export const AgentChatActivity = Schema.Struct({
+  botId: BotId,
+  threadId: ThreadId,
+  status: MissionActivity.fields.status,
+});
+
+export type AgentChatActivity = typeof AgentChatActivity.Type;
+
 const activityRank = { preparing: 0, running: 1, "awaiting-approval": 2 } as const;
 
 export function missionActivityStatuses(

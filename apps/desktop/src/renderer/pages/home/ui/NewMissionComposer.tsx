@@ -1,15 +1,8 @@
-import { botAvailableIn, mentionedRepositoryId, threadApprovalMode, type Bot } from "@chef/domain";
+import { botAvailableIn, mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
 import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
 import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/components/select";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -38,13 +31,7 @@ import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 
 const seededVisits = new Set<string>();
 
-export function NewMissionComposer({
-  initialProjectId,
-  agent,
-}: {
-  initialProjectId?: string | null;
-  agent?: Bot;
-}) {
+export function NewMissionComposer({ initialProjectId }: { initialProjectId?: string | null }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
   const tab = usePageTab();
@@ -52,16 +39,10 @@ export function NewMissionComposer({
   const seededPrompt = useLocation({ select: (location) => location.state.newMissionPrompt });
   const seededDraftId = useLocation({ select: (location) => location.state.newMissionDraftId });
   const id = useId();
-  const activeProjects =
+  const projects =
     view.status === "ready"
       ? view.snapshot.projects.filter((project) => project.archivedAt === null)
       : [];
-
-  const projects = agent
-    ? activeProjects.filter((project) => botAvailableIn(agent, project.id))
-    : activeProjects;
-
-  const offersNoProject = agent === undefined || botAvailableIn(agent, null);
 
   const agentAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
   const initialProject =
@@ -90,7 +71,7 @@ export function NewMissionComposer({
       ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project?.id ?? null))
       : [];
 
-  const ownerBotId = agent ? agent.id : availableOwner(chosenOwnerId, ownerBots);
+  const ownerBotId = availableOwner(chosenOwnerId, ownerBots);
 
   const mentionedRepositoryIds = [
     ...new Set(mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
@@ -301,25 +282,20 @@ export function NewMissionComposer({
         context,
         ownerBotId,
         draftId: draftId ?? undefined,
-        model: agent ? null : model,
-        effort: agent ? null : traits.effort,
-        effortAuto: !agent && traits.auto && catalog.hasClassifier,
+        model,
+        effort: traits.effort,
+        effortAuto: traits.auto && catalog.hasClassifier,
         approvalMode:
           view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : "auto",
         baseBranches: mode === "worktree" ? chosen(baseBranches) : [],
         existingBranches: mode === "branch" ? chosen(existingBranches) : [],
       });
 
-      if (agent) {
-        setPrompt(emptyComposerValue);
-        setAttachments([]);
-      }
-
       if (current.current)
         await navigate({
           to: "/missions/$missionId",
           params: { missionId: response.missionId },
-          state: tab && !agent ? { replacesTab: tab } : undefined,
+          state: tab ? { replacesTab: tab } : undefined,
         });
       else {
         setPrompt(emptyComposerValue);
@@ -346,16 +322,12 @@ export function NewMissionComposer({
   }
 
   return (
-    <section
-      aria-label={agent ? `New mission with ${agent.name}` : "New mission"}
-      className={`relative mx-auto w-full max-w-3xl px-6 pb-6 ${agent ? "pt-6" : "pt-52"}`}
-    >
+    <section aria-label="New mission" className="relative mx-auto w-full max-w-3xl px-6 pt-52 pb-6">
       <h1 className="mb-6 text-center text-3xl font-semibold tracking-tight text-balance text-shadow-sm text-shadow-background">
-        {agent ? `What should ${agent.name} cook today` : "What are we cooking today"}{" "}
-        {project ? "in " : ""}
+        What are we cooking today {project ? "in " : ""}
         <Select
           items={[
-            ...(offersNoProject ? [{ value: null, label: "No project" }] : []),
+            { value: null, label: "No project" },
             ...projects.map((item) => ({ value: item.id, label: item.name })),
           ]}
           value={project ? project.id : null}
@@ -373,7 +345,7 @@ export function NewMissionComposer({
             <SelectValue placeholder="outside a Project" />
           </InlineSelectTrigger>
           <SelectContent align="center" alignItemWithTrigger={false} sideOffset={8}>
-            {offersNoProject && <SelectItem value={null}>No project</SelectItem>}
+            <SelectItem value={null}>No project</SelectItem>
             {projects.map((item) => (
               <SelectItem key={item.id} value={item.id}>
                 {item.name}
@@ -383,88 +355,66 @@ export function NewMissionComposer({
         </Select>{" "}
         ?
       </h1>
-      {projects.length === 0 && !offersNoProject ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>
-              <h2>{`${agent?.name} isn’t available in your Projects`}</h2>
-            </EmptyTitle>
-            <EmptyDescription>
-              {`Make ${agent?.name} available in a Project to start a mission with it.`}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button render={<Link to="/settings/projects" />}>Manage Projects</Button>
-          </EmptyContent>
-        </Empty>
-      ) : (
-        <PromptComposer
-          ref={composer}
-          value={prompt}
-          onValueChange={changePrompt}
-          attachments={attachments}
-          onAttachmentsChange={setAttachments}
-          projectId={project?.id ?? null}
-          missionId={null}
-          agentAccountId={selectedAccount?.id ?? null}
-          repositories={project?.repositories ?? []}
-          onSubmit={() => void submit()}
-          formLabel={agent ? `New mission with ${agent.name}` : "New mission"}
-          label="Prompt"
-          placeholder={
-            agent
-              ? `What should ${agent.name} work on? @ for agents, repositories and files, / for skills`
-              : "What would you like to work on? @ for agents, repositories and files, / for skills"
-          }
-          disabled={busy || view.status !== "ready"}
-          blocked={selectedLoading}
-          error={error?.field === "prompt" ? error.message : undefined}
-          autoFocus
-          controls={
-            agent ? undefined : (
-              <>
-                <OwnerPicker
-                  ownerBotId={ownerBotId}
-                  bots={ownerBots}
-                  disabled={busy}
-                  onOwnerChange={setOwnerId}
-                />
-                <ModelSelector
-                  value={agentAccountId ? { agentAccountId, model } : null}
-                  traits={traits}
-                  onValueChange={(choice, _entry, nextTraits) => {
-                    setAgentAccountId(choice.agentAccountId);
-                    setModel(choice.model);
-                    setTraits(nextTraits);
-                    setError(undefined);
-                  }}
-                  placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
-                  disabled={busy || available.length === 0}
-                  triggerProps={{
-                    id: `${id}-account`,
-                    "aria-invalid": error?.field === "account",
-                    "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
-                  }}
-                />
-              </>
-            )
-          }
-          submit={
-            <>
-              {busy && (
-                <span role="status" className="text-xs">
-                  <ThinkingShimmer>Starting mission…</ThinkingShimmer>
-                </span>
-              )}
-              <PromptSubmit
-                label="Start mission"
-                busy={busy || selectedLoading}
-                disabled={busy || selectedLoading || view.status !== "ready"}
-              />
-            </>
-          }
-        />
-      )}
+      <PromptComposer
+        ref={composer}
+        value={prompt}
+        onValueChange={changePrompt}
+        attachments={attachments}
+        onAttachmentsChange={setAttachments}
+        projectId={project?.id ?? null}
+        missionId={null}
+        agentAccountId={selectedAccount?.id ?? null}
+        repositories={project?.repositories ?? []}
+        onSubmit={() => void submit()}
+        formLabel="New mission"
+        label="Prompt"
+        placeholder="What would you like to work on? @ for agents, repositories and files, / for skills"
+        disabled={busy || view.status !== "ready"}
+        blocked={selectedLoading}
+        error={error?.field === "prompt" ? error.message : undefined}
+        autoFocus
+        controls={
+          <>
+            <OwnerPicker
+              ownerBotId={ownerBotId}
+              bots={ownerBots}
+              disabled={busy}
+              onOwnerChange={setOwnerId}
+            />
+            <ModelSelector
+              value={agentAccountId ? { agentAccountId, model } : null}
+              traits={traits}
+              onValueChange={(choice, _entry, nextTraits) => {
+                setAgentAccountId(choice.agentAccountId);
+                setModel(choice.model);
+                setTraits(nextTraits);
+                setError(undefined);
+              }}
+              placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
+              disabled={busy || available.length === 0}
+              triggerProps={{
+                id: `${id}-account`,
+                "aria-invalid": error?.field === "account",
+                "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
+              }}
+            />
+          </>
+        }
+        submit={
+          <>
+            {busy && (
+              <span role="status" className="text-xs">
+                <ThinkingShimmer>Starting mission…</ThinkingShimmer>
+              </span>
+            )}
+            <PromptSubmit
+              label="Start mission"
+              busy={busy || selectedLoading}
+              disabled={busy || selectedLoading || view.status !== "ready"}
+            />
+          </>
+        }
+      />
       {project && project.repositories.length > 0 && (
         <div className="mx-6 rounded-b-2xl border border-t-0 border-border/80 bg-muted/40 px-2 py-1 dark:border-border dark:bg-input/10">
           <WorkspaceOptions

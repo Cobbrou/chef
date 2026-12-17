@@ -126,7 +126,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await desktop.screenshot(test.info().outputPath("agent-settings-page.png"));
     await window.getByRole("link", { name: "Open agent", exact: true }).click();
-    const about = window.getByRole("region", { name: "About Baker", exact: true });
+    const about = window.getByRole("complementary", { name: "About Baker", exact: true });
 
     await expect(about).toContainText("Asks before every command or file edit");
     await expect(about).toContainText("No skills");

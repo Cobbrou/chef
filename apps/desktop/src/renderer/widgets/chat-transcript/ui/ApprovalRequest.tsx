@@ -66,7 +66,7 @@ export function ApprovalRequest({
   threadId,
   approval,
 }: {
-  missionId: string;
+  missionId: string | null;
   threadId: string;
   approval: Approval;
 }) {

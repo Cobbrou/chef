@@ -6,7 +6,8 @@ import { SentAttachment } from "./MessageAttachments";
 import { AgentMention, SentMention } from "./SentMention";
 
 type MentionedTextProps = {
-  missionId?: string;
+  missionId?: string | null;
+  threadId?: string;
   attachments: ReadonlyArray<MessageAttachment>;
   text: string;
   mentions: ReadonlyArray<PromptMention>;
@@ -27,6 +28,7 @@ export function unmentionedAttachments({
 
 export function mentionedText({
   missionId,
+  threadId,
   attachments,
   text,
   mentions,
@@ -45,6 +47,7 @@ export function mentionedText({
         <SentAttachment
           key={start}
           missionId={missionId}
+          threadId={threadId}
           attachment={attachments.find((item) => item.id === target.attachmentId)}
           name={chip}
           inline
@@ -64,7 +67,7 @@ export function mentionedText({
   return parts;
 }
 
-export function UserMessageText(props: MentionedTextProps & { missionId: string }) {
+export function UserMessageText(props: MentionedTextProps & { missionId: string | null }) {
   return (
     <p className="text-sm leading-6 whitespace-pre-wrap break-words">{mentionedText(props)}</p>
   );

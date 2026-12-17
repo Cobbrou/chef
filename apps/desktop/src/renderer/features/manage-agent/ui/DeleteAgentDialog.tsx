@@ -29,7 +29,7 @@ export function DeleteAgentDialog({
   function remove() {
     onOpenChange(false);
 
-    desktop.changeBot({ type: "archive-bot", botId: agent.id, archived: true }).then(
+    desktop.changeBot({ type: "delete-bot", botId: agent.id }).then(
       () => {
         toast.success(`${agent.name} deleted`);
         onDeleted?.();
@@ -47,8 +47,8 @@ export function DeleteAgentDialog({
           </AlertDialogMedia>
           <AlertDialogTitle>Delete {agent.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            You can no longer mention it or ask it for help, and its name becomes free. Its replies
-            stay in your missions.
+            Its chat with you is deleted too. You can no longer mention it or ask it for help, and
+            its name becomes free. Its replies stay in your missions.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

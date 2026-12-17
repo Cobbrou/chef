@@ -106,7 +106,7 @@ export function MessageActions({
   text: string;
   createdAt: string;
   align: "start" | "end";
-  rewind: MessageRewind;
+  rewind?: MessageRewind;
   onReply?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -134,7 +134,7 @@ export function MessageActions({
     setRewinding(true);
 
     try {
-      if (await rewind.onRewind()) setConfirming(false);
+      if (await rewind?.onRewind()) setConfirming(false);
     } finally {
       setRewinding(false);
     }
@@ -159,14 +159,16 @@ export function MessageActions({
           <IconArrowShareLeft aria-hidden="true" />
         </Action>
       )}
-      <Action
-        label="Rewind to here"
-        tooltip={rewind.disabledReason ?? "Rewind the conversation to this message"}
-        disabled={rewind.disabledReason !== null}
-        onClick={() => setConfirming(true)}
-      >
-        <IconArrowUndoUp aria-hidden="true" />
-      </Action>
+      {rewind && (
+        <Action
+          label="Rewind to here"
+          tooltip={rewind.disabledReason ?? "Rewind the conversation to this message"}
+          disabled={rewind.disabledReason !== null}
+          onClick={() => setConfirming(true)}
+        >
+          <IconArrowUndoUp aria-hidden="true" />
+        </Action>
+      )}
       {time && (
         <Tooltip>
           <TooltipTrigger
@@ -190,7 +192,7 @@ export function MessageActions({
             </AlertDialogMedia>
             <AlertDialogTitle>Rewind the conversation?</AlertDialogTitle>
             <AlertDialogDescription>
-              {rewind.role === "user"
+              {rewind?.role === "user"
                 ? "Removes this prompt and everything after it. The prompt returns to the composer."
                 : "Removes everything after this response."}{" "}
               File changes stay. This can't be undone.

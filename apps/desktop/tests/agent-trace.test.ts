@@ -8,11 +8,11 @@ import {
   agentTrace,
   formatClock,
   formatDuration,
-} from "../src/renderer/pages/mission/model/agent-trace";
+} from "../src/renderer/widgets/chat-transcript/model/agent-trace";
 import {
   projectThread,
   type PrimaryActivity,
-} from "../src/renderer/pages/mission/model/thread-projection";
+} from "../src/renderer/widgets/chat-transcript/model/thread-projection";
 
 type EventBody<Event = ThreadEvent> = Event extends ThreadEvent
   ? Omit<Event, "missionId" | "runId" | "sequence" | "createdAt">

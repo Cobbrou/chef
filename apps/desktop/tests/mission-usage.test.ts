@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ThreadEvent, RunUsage } from "@chef/domain";
 
-import { projectMissionUsage } from "../src/renderer/pages/mission/model/mission-usage";
+import { projectMissionUsage } from "../src/renderer/widgets/chat-transcript/model/mission-usage";
 
 function report(costUsd: number, tokens: number): RunUsage {
   return {
