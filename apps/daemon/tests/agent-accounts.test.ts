@@ -19,14 +19,7 @@ import { runNodeDaemonFixture } from "./node-daemon";
 import { externalFlags } from "./node-externals";
 
 const StoredSnapshot = Snapshot.mapFields(
-  Struct.omit([
-    "projectsDirectory",
-    "activity",
-    "promptQueues",
-    "draftAssists",
-    "mcpServers",
-    "revision",
-  ]),
+  Struct.omit(["projectsDirectory", "activity", "draftAssists", "mcpServers", "revision"]),
 );
 
 const Replay = Schema.Struct({

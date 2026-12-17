@@ -296,7 +296,6 @@ await runPromise(
                 effortAuto: true,
                 approvalMode: "auto",
                 context: { mentions: [], attachmentIds: [] },
-                delivery: "steer",
               }),
               "steered",
             );

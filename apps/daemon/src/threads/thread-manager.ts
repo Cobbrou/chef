@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import type { Database } from "@chef/database";
 import {
-  addressedAgents,
   type Author,
   botAvailableIn,
   defaultAgentName,
@@ -14,8 +13,8 @@ import {
   agentConversationResultLimit,
   type ThreadStatus,
   type MessageAttachment,
+  messageContext,
   type Project,
-  type PromptQueue as PromptQueueView,
   type Mission,
   type MissionActivity,
 } from "@chef/domain";
@@ -40,9 +39,9 @@ import { authorOf, participantOf, sameAgent } from "./agent-service";
 import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing } from "./event-projector";
+import { decodeHeldRequest, encodeHeldRequest, type MessageCommand } from "./held-request";
 import type { ThreadCallbacks } from "./live-run";
 import { PromptAssembler } from "./prompt-assembler";
-import { type MessageCommand, PromptQueue } from "./prompt-queue";
 import { RunService, WorkspaceBusyError } from "./run-service";
 
 // SAFETY: at most this many conversations of one Mission run at once; edit conversations take one of them at a time.
@@ -105,9 +104,6 @@ function assertEngineOptions(
   if (unsupported) throw unsupported;
 }
 
-const acceptsMidTurnMessage = (context: SendMessageCommand["context"]) =>
-  addressedAgents(context).botIds.length === 0;
-
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
 
 const unrouted = ({ mentions, attachmentIds }: SendMessageCommand["context"]) => ({
@@ -118,9 +114,9 @@ const unrouted = ({ mentions, attachmentIds }: SendMessageCommand["context"]) =>
 export class ThreadManager {
   private readonly attachments: AttachmentService;
   private readonly runs: RunService;
-  private readonly queue = new PromptQueue();
   private readonly prompts: PromptAssembler;
   private readonly scheduling = new Map<string, Promise<void>>();
+  private readonly releasing = new Map<string, Promise<void>>();
   private readonly owners: Pick<MissionOwners, "record"> | undefined;
 
   constructor(
@@ -150,6 +146,7 @@ export class ThreadManager {
       settled: (threadId, status) => this.settled(threadId, status),
       conversationStarted: (conversation) => this.conversationStarted(conversation),
       startMission: (from, request) => this.startFrom(from, request),
+      deliverable: (threadId) => this.release(threadId),
     });
   }
 
@@ -331,26 +328,40 @@ export class ThreadManager {
   ): Promise<MessageDelivery> {
     const { threadId } = target;
 
-    if (!this.runs.busy(threadId)) {
-      await this.begin(command, true, author);
+    if (!this.runs.busy(threadId) && !(await this.holds(threadId))) {
+      const started = await this.begin(command, author).then(
+        () => true,
+        (cause: unknown) => {
+          if (this.runs.busy(threadId)) return false;
 
-      return "started";
+          throw cause;
+        },
+      );
+
+      if (started) return "started";
     }
 
-    if (await this.steer(command, command.delivery === "steer" ? "requested" : "never", author))
+    if (await this.steerMessage(command, author, undefined, !(await this.holds(threadId))))
       return "steered";
 
-    this.queue.add(
-      target,
-      command,
-      await this.attachments.stagedMetadata(command.context.attachmentIds),
-      author,
+    await this.database.holdMessage(
+      {
+        id: randomUUID(),
+        missionId: target.missionId,
+        threadId,
+        prompt: command.prompt,
+        context: messageContext(
+          command.context,
+          await this.attachments.stagedMetadata(command.context.attachmentIds),
+        ),
+      },
+      encodeHeldRequest({ command, author }),
     );
 
     await this.callbacks.snapshotChanged();
-    this.drainIfIdle(threadId);
+    this.release(threadId);
 
-    return "queued";
+    return "held";
   }
 
   async agentChat(botId: string, before?: number) {
@@ -369,10 +380,7 @@ export class ThreadManager {
     if (!(await this.database.setBotArchived(botId, true)))
       throw new ThreadError("This agent no longer exists.");
 
-    if (threadId) {
-      this.queue.clear(threadId);
-      await this.runs.stop(threadId);
-    }
+    if (threadId) await this.runs.stop(threadId);
 
     const deleted = await this.database.deleteBot(botId);
 
@@ -411,8 +419,8 @@ export class ThreadManager {
 
   private async beginChat(
     command: SendAgentMessageCommand,
-    resume: boolean,
     author?: Author,
+    releases?: string,
   ): Promise<void> {
     const { bot, account } = await this.chatAgent(command.botId);
     const threadId = await this.database.agentChat(bot.id);
@@ -431,9 +439,9 @@ export class ThreadManager {
         command.prompt,
         command.context,
         author,
+        releases,
       );
 
-      if (resume) this.queue.resume(threadId);
       await this.callbacks.snapshotChanged();
     });
   }
@@ -451,118 +459,109 @@ export class ThreadManager {
     };
   }
 
-  queues(): PromptQueueView[] {
-    return this.queue.view();
+  private async holds(threadId: string): Promise<boolean> {
+    return (await this.database.heldRequests(threadId)).length > 0;
   }
 
-  async removeQueued(threadId: string, promptId: string): Promise<void> {
-    if (!this.queue.take(threadId, promptId))
-      throw new ThreadError("This queued message was already sent or removed.");
+  private release(threadId: string): void {
+    const pass = (this.releasing.get(threadId) ?? Promise.resolve())
+      .then(() => this.deliverHeld(threadId))
+      .catch((cause: unknown) => this.callbacks.reportError(cause));
 
-    await this.callbacks.snapshotChanged();
+    this.releasing.set(threadId, pass);
+    void pass.then(() => {
+      if (this.releasing.get(threadId) === pass) this.releasing.delete(threadId);
+    });
   }
 
-  async moveQueued(threadId: string, promptId: string, toIndex: number): Promise<void> {
-    const moved = this.queue.move(threadId, promptId, toIndex);
+  private async deliverHeld(threadId: string): Promise<void> {
+    for (const held of await this.database.heldRequests(threadId)) {
+      if (this.runs.closing) return;
+      const request = decodeHeldRequest(held.request);
 
-    if (moved === "missing")
-      throw new ThreadError("This queued message was already sent or removed.");
+      if (!request) {
+        await this.drop(held.id, new ThreadError("A held message could no longer be read."));
 
-    if (moved === "moved") await this.callbacks.snapshotChanged();
-  }
-
-  async resumeQueued(threadId: string): Promise<void> {
-    if (!this.queue.resume(threadId)) return;
-
-    await this.callbacks.snapshotChanged();
-    this.drainIfIdle(threadId);
-  }
-
-  async clearQueued(threadId: string): Promise<void> {
-    if (this.queue.clear(threadId)) await this.callbacks.snapshotChanged();
-  }
-
-  async steerQueued(threadId: string, promptId: string): Promise<MessageDelivery> {
-    const taken = this.queue.take(threadId, promptId);
-
-    if (!taken) throw new ThreadError("This queued message was already sent or removed.");
-    const { message, index, paused } = taken;
-
-    const result = await (async () => {
-      if (!this.runs.busy(threadId)) {
-        await this.begin(message.command, false, message.author);
-
-        return "started" as const;
+        continue;
       }
 
-      if (!(await this.steer(message.command, "required", message.author)))
-        throw new ThreadError("The agent can't take this message right now, so it stays queued.");
+      const { command, author } = request;
 
-      return "steered" as const;
-    })()
-      .catch((cause: unknown) => {
-        this.queue.restore(message, index, paused);
+      if (!this.runs.busy(threadId)) {
+        const outcome = await this.begin(command, author, held.id).then(
+          () => "started" as const,
+          async (cause: unknown) => {
+            if (this.runs.closing) return "closing" as const;
+            if (this.runs.busy(threadId)) return "busy" as const;
+            await this.drop(held.id, cause);
 
-        throw cause;
-      })
-      .finally(() => this.callbacks.snapshotChanged());
+            return "dropped" as const;
+          },
+        );
 
-    return result;
+        if (outcome === "closing") return;
+        if (outcome !== "busy") continue;
+      }
+
+      const steered = await this.steerMessage(command, author, held.id).catch(
+        async (cause: unknown) => {
+          await this.drop(held.id, cause);
+
+          return true;
+        },
+      );
+
+      if (!steered) return;
+      await this.callbacks.snapshotChanged();
+    }
   }
 
-  private async steer(
+  private async steerMessage(
     command: MessageCommand,
-    intent: "never" | "requested" | "required",
-    author?: Author,
+    author: Author | undefined,
+    heldId: string | undefined,
+    deliver = true,
   ): Promise<boolean> {
     if (command.type === "send-agent-message") {
-      const { bot, account } = await this.chatAgent(command.botId);
+      const { bot } = await this.chatAgent(command.botId);
       const threadId = await this.database.agentChat(bot.id);
 
-      if (!threadId) return false;
-
-      if (
-        intent === "required" &&
-        !EngineRegistry.find(account.account.harnessId)?.capabilities.turns.steer
-      )
-        throw new ThreadError("This agent can't take messages mid-response.");
+      if (!threadId) throw new ThreadError(`${bot.name}'s chat no longer exists.`);
 
       const skills = await this.runs.validate(null, null, command.prompt, command.context);
 
-      return (
-        intent !== "never" &&
-        this.runs.steer(threadId, null, command.prompt, command.context, skills, author)
-      );
-    }
+      if (!deliver) return false;
 
-    const { mission, project, agent } = await this.resolve(command);
-
-    if (!acceptsMidTurnMessage(command.context)) {
-      if (intent === "required")
-        throw new ThreadError("A message for an agent waits until the current reply ends.");
-
-      return false;
-    }
-
-    if (
-      intent === "required" &&
-      !EngineRegistry.find(agent.account.harnessId)?.capabilities.turns.steer
-    )
-      throw new ThreadError("This agent can't take messages mid-response.");
-
-    const skills = await this.runs.validate(mission, project, command.prompt, command.context);
-
-    return (
-      intent !== "never" &&
-      this.runs.steer(
-        command.threadId ?? mission.id,
-        project,
+      return this.runs.steer(
+        threadId,
+        null,
         command.prompt,
         command.context,
         skills,
         author,
-      )
+        heldId,
+      );
+    }
+
+    const { mission, project } = await this.resolve(command);
+    const skills = await this.runs.validate(mission, project, command.prompt, command.context);
+
+    if (!deliver) return false;
+
+    return this.runs.steer(
+      command.threadId ?? mission.id,
+      project,
+      command.prompt,
+      command.context,
+      skills,
+      author,
+      heldId,
     );
+  }
+
+  private async drop(heldId: string, cause: unknown): Promise<void> {
+    if (await this.database.releaseHeldMessage(heldId)) await this.callbacks.snapshotChanged();
+    this.callbacks.reportError(cause);
   }
 
   private async resolve(command: SendMessageCommand): Promise<{
@@ -605,8 +604,8 @@ export class ThreadManager {
     };
   }
 
-  private begin(command: MessageCommand, resume: boolean, author?: Author): Promise<void> {
-    if (command.type === "send-agent-message") return this.beginChat(command, resume, author);
+  private begin(command: MessageCommand, author?: Author, releases?: string): Promise<void> {
+    if (command.type === "send-agent-message") return this.beginChat(command, author, releases);
     const threadId = command.threadId ?? command.missionId;
 
     return this.runs.claim(threadId, async () => {
@@ -621,27 +620,20 @@ export class ThreadManager {
         false,
         new Map(),
         threadId,
-        { author },
+        { author, releases },
       );
 
-      if (resume) this.queue.resume(threadId);
       await this.callbacks.snapshotChanged();
     });
   }
 
-  // SAFETY: how a conversation ended is saved even while the daemon shuts down; queued prompts start only after it is, so the conversation's result is read from the turn that just ended.
+  // SAFETY: how a conversation ended is saved even while the daemon shuts down; held messages start the next turn only after it is, so the conversation's result is read from the turn that just ended.
   private settled(threadId: string, status: ThreadStatus): void {
     const ending = this.ended(threadId, status).catch((cause: unknown) =>
       this.callbacks.reportError(cause),
     );
 
-    if (this.runs.closing) return;
-
-    if (status === "completed") void ending.then(() => this.drainSoon(threadId));
-    else if (this.queue.pause(threadId))
-      void this.callbacks
-        .snapshotChanged()
-        .catch((cause: unknown) => this.callbacks.reportError(cause));
+    if (!this.runs.closing) void ending.then(() => this.release(threadId));
   }
 
   // SAFETY: a run ended: save how its conversation ended, deliver the results waiting for this thread and for the conversation's creator, and start what the freed workspace lease allows.
@@ -760,6 +752,8 @@ export class ThreadManager {
       ),
     ))
       await this.deliver(threadId);
+
+    for (const threadId of await this.database.heldThreads()) this.release(threadId);
   }
 
   // SAFETY: one scheduler pass per Mission at a time; claims are atomic in the database, so a pass never starts a conversation twice.
@@ -923,32 +917,6 @@ export class ThreadManager {
       if (!(cause instanceof WorkspaceBusyError) && !this.runs.busy(threadId))
         this.callbacks.reportError(cause);
     }
-  }
-
-  private drainIfIdle(threadId: string): void {
-    if (!this.runs.busy(threadId)) this.drainSoon(threadId);
-  }
-
-  private drainSoon(threadId: string): void {
-    void this.drain(threadId).catch((cause: unknown) => this.callbacks.reportError(cause));
-  }
-
-  private async drain(threadId: string): Promise<void> {
-    if (this.runs.busy(threadId) || this.runs.closing) return;
-    const message = this.queue.next(threadId);
-
-    if (!message) return;
-
-    await this.begin(message.command, true, message.author).catch(async (cause: unknown) => {
-      this.queue.restore(message);
-
-      if (!this.runs.busy(threadId)) {
-        this.queue.pause(threadId);
-        this.callbacks.reportError(cause);
-      }
-
-      await this.callbacks.snapshotChanged();
-    });
   }
 
   async create(missionId: string): Promise<string> {

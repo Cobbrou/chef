@@ -13,11 +13,6 @@ const types = [
   "create-thread",
   "send-message",
   "send-agent-message",
-  "steer-queued-prompt",
-  "remove-queued-prompt",
-  "move-queued-prompt",
-  "resume-queued-prompts",
-  "clear-queued-prompts",
   "cancel-run",
   "rewind-thread",
   "respond-approval",
@@ -112,41 +107,6 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
     const delivery = yield* Match.value(command).pipe(
       Match.when({ type: "send-message" }, (message) =>
         attempt(() => threads.send(message, author)),
-      ),
-      Match.when({ type: "steer-queued-prompt" }, (queued) =>
-        attempt(async () =>
-          threads.steerQueued(
-            await threads.target(queued.missionId, queued.threadId),
-            queued.promptId,
-          ),
-        ),
-      ),
-      Match.when({ type: "resume-queued-prompts" }, (queue) =>
-        attempt(async () =>
-          threads.resumeQueued(await threads.target(queue.missionId, queue.threadId)),
-        ),
-      ),
-      Match.when({ type: "clear-queued-prompts" }, (queue) =>
-        attempt(async () =>
-          threads.clearQueued(await threads.target(queue.missionId, queue.threadId)),
-        ),
-      ),
-      Match.when({ type: "remove-queued-prompt" }, (queued) =>
-        attempt(async () =>
-          threads.removeQueued(
-            await threads.target(queued.missionId, queued.threadId),
-            queued.promptId,
-          ),
-        ),
-      ),
-      Match.when({ type: "move-queued-prompt" }, (queued) =>
-        attempt(async () =>
-          threads.moveQueued(
-            await threads.target(queued.missionId, queued.threadId),
-            queued.promptId,
-            queued.toIndex,
-          ),
-        ),
       ),
       Match.when({ type: "cancel-run" }, (run) =>
         attempt(async () => threads.cancel(await threads.target(run.missionId, run.threadId))),

@@ -8,8 +8,6 @@ import {
 import { useRef, useState } from "react";
 
 import { desktop, useDesktopState } from "../../../shared/api";
-import { engineSupports } from "../../../shared/lib/engine-capabilities";
-import { promptDelivery } from "./prompt-delivery";
 import type { ThreadState } from "./use-thread";
 
 export type MissionPrompt = {
@@ -20,16 +18,11 @@ export type MissionPrompt = {
 export function useMissionPrompt(
   mission: Mission,
   threadId: string,
-  thread: Pick<ThreadState, "loading" | "error" | "status">,
+  thread: Pick<ThreadState, "loading" | "error">,
 ): MissionPrompt {
   const { view, connectionLost } = useDesktopState();
   const [sending, setSending] = useState(false);
   const submitting = useRef(false);
-  const account =
-    view.status === "ready"
-      ? view.snapshot.agentAccounts.find((item) => item.id === mission.agentAccountId)
-      : undefined;
-
   const unavailable = connectionLost
     ? "Reconnect to message the agent."
     : thread.loading
@@ -39,12 +32,6 @@ export function useMissionPrompt(
         : sending
           ? "Sending to the agent…"
           : undefined;
-
-  const delivery = promptDelivery(
-    ["preparing", "running", "awaiting-approval"].includes(thread.status),
-    view.status === "ready" ? view.snapshot.threadSettings.busyDelivery : "queue",
-    engineSupports(account, "turns.steer"),
-  );
 
   return {
     unavailable,
@@ -67,7 +54,6 @@ export function useMissionPrompt(
             view.status === "ready"
               ? threadApprovalMode(view.snapshot.threadSettings)
               : mission.approvalMode,
-          delivery,
         });
       } finally {
         submitting.current = false;

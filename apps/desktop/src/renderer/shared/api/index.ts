@@ -237,33 +237,6 @@ export const desktop = {
     return response;
   },
   sendMessage: (command: SendMessageCommand): Promise<MessageDelivery> => acknowledge(command),
-  steerQueuedPrompt: (
-    missionId: string,
-    threadId: string,
-    promptId: string,
-  ): Promise<MessageDelivery> =>
-    acknowledge({ type: "steer-queued-prompt", missionId, threadId, promptId }),
-  resumeQueuedPrompts: async (missionId: string, threadId: string): Promise<void> => {
-    await acknowledge({ type: "resume-queued-prompts", missionId, threadId });
-  },
-  clearQueuedPrompts: async (missionId: string, threadId: string): Promise<void> => {
-    await acknowledge({ type: "clear-queued-prompts", missionId, threadId });
-  },
-  removeQueuedPrompt: async (
-    missionId: string,
-    threadId: string,
-    promptId: string,
-  ): Promise<void> => {
-    await acknowledge({ type: "remove-queued-prompt", missionId, threadId, promptId });
-  },
-  moveQueuedPrompt: async (
-    missionId: string,
-    threadId: string,
-    promptId: string,
-    toIndex: number,
-  ): Promise<void> => {
-    await acknowledge({ type: "move-queued-prompt", missionId, threadId, promptId, toIndex });
-  },
   thread: async (missionId: string, threadId: string, after = 0) => {
     const response = await send({ type: "thread", missionId, threadId, after });
 

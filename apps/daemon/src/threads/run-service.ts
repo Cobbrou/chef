@@ -74,6 +74,7 @@ export interface RunServiceDependencies {
   readonly settled?: (threadId: string, status: ThreadStatus) => void;
   readonly conversationStarted?: (conversation: AgentConversation) => void;
   readonly startMission: (from: Mission, request: AgentMissionRequest) => Promise<Mission>;
+  readonly deliverable?: (threadId: string) => void;
 }
 
 export class RunService {
@@ -96,6 +97,7 @@ export class RunService {
   private readonly settled?: (threadId: string, status: ThreadStatus) => void;
   private readonly conversationStarted?: (conversation: AgentConversation) => void;
   private readonly startMission: RunServiceDependencies["startMission"];
+  private readonly deliverable?: (threadId: string) => void;
   private readonly approvals: ApprovalBroker<LiveRun>;
   private readonly agents: AgentService;
   private readonly agentManager: AgentManager;
@@ -114,6 +116,7 @@ export class RunService {
     this.settled = dependencies.settled;
     this.conversationStarted = dependencies.conversationStarted;
     this.startMission = dependencies.startMission;
+    this.deliverable = dependencies.deliverable;
 
     this.approvals = new ApprovalBroker({
       database: this.database,
@@ -160,6 +163,7 @@ export class RunService {
       emit: (run, events) => this.emit(run, events),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
       exclusively: (missionId, work) => this.exclusively(missionId, work),
+      steerable: (run) => this.deliverable?.(run.threadId),
     };
   }
 
@@ -185,6 +189,7 @@ export class RunService {
         Effect.ensuring(
           Effect.sync(() => {
             this.reserving.delete(threadId);
+            this.deliverable?.(threadId);
           }),
         ),
       ),
@@ -286,6 +291,7 @@ export class RunService {
     requested: PromptContext,
     skills: readonly LocatedSkill[],
     author?: Author,
+    releases?: string,
   ): Promise<boolean> {
     const run = this.runs.get(threadId);
     const steering = run?.steering;
@@ -314,9 +320,9 @@ export class RunService {
           Effect.catch(() => Effect.succeed(false)),
           Effect.tap((accepted) =>
             accepted
-              ? attempt(() => this.recordSteer(run, previous, prompt, requested, author)).pipe(
-                  Effect.tap(() => Effect.sync(() => steering.autoEffort?.steered(prompt))),
-                )
+              ? attempt(() =>
+                  this.recordSteer(run, previous, prompt, requested, author, releases),
+                ).pipe(Effect.tap(() => Effect.sync(() => steering.autoEffort?.steered(prompt))))
               : Effect.void,
           ),
         ),
@@ -330,13 +336,14 @@ export class RunService {
     prompt: string,
     requested: PromptContext,
     author: Author | undefined,
+    releases: string | undefined,
   ): Promise<void> {
     if (previous.started)
       await this.emit(run, [await this.endResponse(run, previous.messageId, previous.text)]);
 
     await this.serialize(run, async () => {
       const events = await this.database
-        .appendUserMessage(run.mission?.id ?? null, run.id, prompt, requested, author)
+        .appendUserMessage(run.mission?.id ?? null, run.id, prompt, requested, author, releases)
         .catch((cause: unknown) => {
           throw cause instanceof AttachmentUnavailableError
             ? new ThreadError(cause.message, cause.field)
@@ -360,7 +367,13 @@ export class RunService {
       conversation,
       delivers,
       author,
-    }: { conversation?: AgentConversation; delivers?: ReadonlyArray<string>; author?: Author } = {},
+      releases,
+    }: {
+      conversation?: AgentConversation;
+      delivers?: ReadonlyArray<string>;
+      author?: Author;
+      releases?: string;
+    } = {},
   ): Promise<void> {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
     if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
@@ -394,7 +407,17 @@ export class RunService {
     const events = await this.validate(mission, project, prompt, requested)
       .then((located) =>
         this.database
-          .beginThreadRun(mission, run.id, prompt, create, requested, threadId, delivers, author)
+          .beginThreadRun(
+            mission,
+            run.id,
+            prompt,
+            create,
+            requested,
+            threadId,
+            delivers,
+            author,
+            releases,
+          )
           .then((recorded) => ({ located, recorded })),
       )
       .catch((cause: unknown) => {
@@ -418,6 +441,7 @@ export class RunService {
     prompt: string,
     requested: PromptContext,
     author?: Author,
+    releases?: string,
   ): Promise<void> {
     const { threadId, bot } = chat;
 
@@ -443,7 +467,7 @@ export class RunService {
 
     const located = await this.validate(null, null, prompt, requested);
     const recorded = await this.database
-      .beginChatRun(threadId, run.id, prompt, requested, author)
+      .beginChatRun(threadId, run.id, prompt, requested, author, releases)
       .catch((cause: unknown) => {
         throw cause instanceof AttachmentUnavailableError
           ? new ThreadError(cause.message, cause.field)

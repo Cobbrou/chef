@@ -369,16 +369,6 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
       await window.emulateMedia({ reducedMotion: "reduce" });
 
-      expect(
-        (
-          await request(window, {
-            type: "set-thread-settings",
-            settings: { busyDelivery: "steer" },
-          })
-        ).type,
-        "messages sent while the agent works steer its running turn",
-      ).toBe("snapshot");
-
       const repository = await seedCrawlerRepository(path.join(desktop.directory, "crawler"));
       const created = await request(window, {
         type: "create-project",

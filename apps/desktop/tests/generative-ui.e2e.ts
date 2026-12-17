@@ -102,7 +102,7 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
     await window.evaluate(() =>
       globalThis.window.chef.request({
         type: "set-thread-settings",
-        settings: { busyDelivery: "queue", approvalMode: "auto", generativeUi: "auto" },
+        settings: { approvalMode: "auto", generativeUi: "auto" },
       }),
     );
 

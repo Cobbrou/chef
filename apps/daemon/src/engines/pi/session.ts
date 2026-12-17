@@ -37,6 +37,7 @@ import {
   messageTool,
   messageToolName,
   messagingGuidance,
+  steeringGuidance,
   questionTool,
   referenceTool,
   resultInstruction,
@@ -314,7 +315,11 @@ export const openPiSession = (
           extension: chefExtension(bridge),
           customTools,
           appendSystemPrompt:
-            [input.instructions, input.schema ? resultInstruction : undefined]
+            [
+              messaging ? steeringGuidance : undefined,
+              input.instructions,
+              input.schema ? resultInstruction : undefined,
+            ]
               .filter((part) => part !== undefined)
               .join("\n\n") || undefined,
           mcp: input.mcp,

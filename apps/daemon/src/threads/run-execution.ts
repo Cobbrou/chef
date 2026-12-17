@@ -302,6 +302,7 @@ export async function executeRun(
           (session) => {
             if (!autoTurn) {
               run.steering = { session, projector: projection };
+              host.steerable(run);
 
               return projection.run(session);
             }
@@ -309,6 +310,7 @@ export async function executeRun(
             const turnMonitor = autoTurn.start(session);
 
             run.steering = { session, projector: projection, autoEffort: turnMonitor };
+            host.steerable(run);
 
             return watchTurn(turnMonitor, session, projection.run);
           },
