@@ -10,7 +10,6 @@ import { IconExclamationTriangle } from "@central-icons-react/round-outlined-rad
 import { IconFileEdit } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileEdit";
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
 import { IconGauge } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGauge";
 import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
 import { IconHammer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHammer";
@@ -54,7 +53,6 @@ import {
 } from "@chef/ui/components/collapsible";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
-import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
 import {
   createContext,
@@ -69,7 +67,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
+import { StartedMissionRow } from "../../../entities/mission";
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
@@ -693,28 +691,14 @@ export function HandOffs({
                 view.status === "ready" &&
                 view.snapshot.activity.some((entry) => entry.missionId === item.entry.missionId);
 
+              const owner =
+                started && started.ownerBotId !== null && view.status === "ready"
+                  ? view.snapshot.bots.find((bot) => bot.id === started.ownerBotId)
+                  : undefined;
+
               return (
-                <li key={handOffId(item)} className="flex min-w-0 items-center gap-2.5">
-                  <IconForkCode aria-hidden="true" className="size-4 shrink-0" />
-                  {started ? (
-                    <Link
-                      to="/missions/$missionId"
-                      params={{ missionId: started.id }}
-                      className="min-w-0 flex-1 truncate underline-offset-4 hover:underline"
-                    >
-                      {started.name}
-                    </Link>
-                  ) : (
-                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                      A mission that was deleted
-                    </span>
-                  )}
-                  {started && (
-                    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                      <MissionStatusIcon status={missionStatus(working)} />
-                      {missionStatus(working)}
-                    </span>
-                  )}
+                <li key={handOffId(item)}>
+                  <StartedMissionRow mission={started} owner={owner} working={working} />
                 </li>
               );
             }

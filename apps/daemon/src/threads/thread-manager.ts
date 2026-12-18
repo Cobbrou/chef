@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Database } from "@chef/database";
 import {
   type Author,
+  type Bot,
   botAvailableIn,
   defaultAgentName,
   defaultMissionName,
@@ -17,6 +18,9 @@ import {
   type Project,
   type Mission,
   type MissionActivity,
+  type MissionOrigin,
+  nameList,
+  threadApprovalMode,
 } from "@chef/domain";
 import type {
   MessageDelivery,
@@ -26,6 +30,7 @@ import type {
 } from "@chef/protocol";
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "../agents/accounts";
+import { sameName } from "../agents/agent-manager";
 import type { LiveSessions } from "../agents/live-sessions";
 import type { AgentImage, AgentMissionRequest } from "../agents/request";
 import { runEngineTurn } from "../agents/run";
@@ -42,7 +47,7 @@ import type { Coalescing } from "./event-projector";
 import { decodeHeldRequest, encodeHeldRequest, type MessageCommand } from "./held-request";
 import type { ThreadCallbacks } from "./live-run";
 import { PromptAssembler } from "./prompt-assembler";
-import { RunService, WorkspaceBusyError } from "./run-service";
+import { type MissionStarter, RunService, WorkspaceBusyError } from "./run-service";
 
 // SAFETY: at most this many conversations of one Mission run at once; edit conversations take one of them at a time.
 const maxRunningConversations = 3;
@@ -104,6 +109,23 @@ function assertEngineOptions(
   if (unsupported) throw unsupported;
 }
 
+function accountOf(
+  snapshot: Pick<Awaited<ReturnType<Database["snapshot"]>>, "agentAccounts">,
+  bot: Bot | undefined,
+): string {
+  const accountId =
+    bot?.agentAccountId ??
+    snapshot.agentAccounts.find((account) => account.harnessId === bot?.harnessId)?.id;
+
+  if (!bot || !accountId)
+    throw new ThreadError(
+      `${bot?.name ?? "This agent"}'s agent account is unavailable.`,
+      "account",
+    );
+
+  return accountId;
+}
+
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
 
 const unrouted = ({ mentions, attachmentIds }: SendMessageCommand["context"]) => ({
@@ -156,7 +178,13 @@ export class ThreadManager {
       parentMissionId = null,
       createdBy = null,
       author,
-    }: { parentMissionId?: string | null; createdBy?: string | null; author?: Author } = {},
+      startedFrom = null,
+    }: {
+      parentMissionId?: string | null;
+      createdBy?: string | null;
+      author?: Author;
+      startedFrom?: MissionOrigin | null;
+    } = {},
   ): Promise<Mission> {
     const snapshot = await this.database.snapshot();
     const project =
@@ -201,6 +229,7 @@ export class ThreadManager {
       parentMissionId,
       createdBy,
       ownerBotId,
+      startedFrom,
     };
 
     const requested = [
@@ -253,44 +282,96 @@ export class ThreadManager {
     return mission;
   }
 
-  // SAFETY: an agent starts a Mission through the same path as the user, in a worktree with its parent's agent account and settings; the snapshot broadcast is what start-mission sends after it.
+  // SAFETY: an agent starts a Mission through the same path as the user, in a worktree; from a Mission it takes its parent's agent account and settings, from an agent chat the owner agent's, then the account defaults. The snapshot broadcast is what start-mission sends after it.
   private async startFrom(
-    parent: Mission,
-    { prompt, projectId, subMission }: AgentMissionRequest,
+    from: MissionStarter,
+    { prompt, projectId, subMission, owner }: AgentMissionRequest,
   ): Promise<Mission> {
-    if (!parent.agentAccountId)
+    const snapshot = await this.database.snapshot();
+    const parent = from.type === "mission" ? from.mission : null;
+    const caller =
+      from.type === "agent-chat" ? snapshot.bots.find((bot) => bot.id === from.botId) : undefined;
+
+    if (from.type === "agent-chat" && !caller)
+      throw new ThreadError("This agent no longer exists.");
+
+    const parentAccountId = parent?.agentAccountId ?? null;
+
+    if (parent && parentAccountId === null)
       throw new ThreadError("This Mission's agent account is unavailable.", "account");
 
-    const target = projectId === undefined ? parent.projectId : projectId;
+    if (projectId === undefined && !parent)
+      throw new ThreadError(
+        "Choose the Project to run the Mission in: pass its projectId, or null to start it without a Project.",
+        "project",
+      );
 
-    if (
-      target !== null &&
-      !(await this.database.snapshot()).projects.some((item) => item.id === target)
-    )
+    const target = projectId === undefined ? (parent?.projectId ?? null) : projectId;
+
+    if (target !== null && !snapshot.projects.some((item) => item.id === target))
       throw new ThreadError(`There is no Project with id ${target}.`, "project");
+
+    const ownerBot =
+      owner === undefined
+        ? (snapshot.bots.find((bot) => bot.id === (parent ? parent.ownerBotId : caller?.id)) ??
+          null)
+        : owner === null
+          ? null
+          : this.namedOwner(snapshot.bots, owner);
+
+    const settings =
+      parent && parentAccountId !== null
+        ? {
+            agentAccountId: parentAccountId,
+            model: parent.model,
+            effort: parent.effort,
+            effortAuto: parent.effortAuto,
+            approvalMode: parent.approvalMode,
+          }
+        : {
+            agentAccountId: accountOf(snapshot, ownerBot ?? caller),
+            model: null,
+            effort: null,
+            effortAuto: false,
+            approvalMode:
+              ownerBot?.approvalMode === "ask"
+                ? ("ask" as const)
+                : threadApprovalMode(await this.database.threadSettings()),
+          };
 
     const mission = await this.start(
       {
         type: "start-mission",
         projectId: target,
-        agentAccountId: parent.agentAccountId,
-        model: parent.model,
-        effort: parent.effort,
-        effortAuto: parent.effortAuto,
-        approvalMode: parent.approvalMode,
+        ...settings,
         mode: "worktree",
         prompt,
         context: { mentions: [], attachmentIds: [] },
+        ownerBotId: ownerBot?.id ?? null,
       },
       {
-        parentMissionId: subMission ? parent.id : null,
-        createdBy: parent.createdBy ?? null,
+        parentMissionId: parent && subMission ? parent.id : null,
+        createdBy: parent?.createdBy ?? null,
+        startedFrom:
+          from.type === "mission"
+            ? { type: "mission", missionId: from.mission.id }
+            : { type: "agent-chat", botId: from.botId },
       },
     );
 
     await this.callbacks.snapshotChanged();
 
     return mission;
+  }
+
+  private namedOwner(bots: ReadonlyArray<Bot>, name: string): Bot {
+    const named = bots.find((bot) => sameName(bot.name, name));
+
+    if (named) return named;
+
+    throw new ThreadError(
+      `There is no agent named ${name}. Choose one of: ${bots.length ? nameList(bots.map((bot) => bot.name)) : "no agents yet"}, or null for no agent.`,
+    );
   }
 
   async send(sent: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
@@ -408,13 +489,7 @@ export class ThreadManager {
     if (bot.archivedAt !== null)
       throw new ThreadError(`${bot.name} is archived, so its chat is read-only.`);
 
-    const accountId =
-      bot.agentAccountId ??
-      snapshot.agentAccounts.find((account) => account.harnessId === bot.harnessId)?.id;
-
-    if (!accountId) throw new ThreadError(`${bot.name}'s agent account is unavailable.`, "account");
-
-    return { bot, account: await this.accounts.resolve(accountId) };
+    return { bot, account: await this.accounts.resolve(accountOf(snapshot, bot)) };
   }
 
   private async beginChat(

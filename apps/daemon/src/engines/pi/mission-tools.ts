@@ -12,6 +12,7 @@ const decodeCreate = Schema.decodeUnknownEffect(
     prompt: StartMissionCommand.fields.prompt,
     projectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
     subMission: Schema.optionalKey(Schema.Boolean),
+    owner: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 );
 
@@ -20,7 +21,7 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
   name: "create_mission",
   label: "Start mission",
   description:
-    "Start a new Chef Mission that works on its own, in a worktree, with this Mission's agent account, model, effort and approval mode. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. You get no result back from its run. Use it to split independent work, like one Mission per repository or per bug; it is a Mission of its own unless you set subMission to list it under this one. To delegate work that reports back to you, use start_conversation instead.",
+    "Start a new Chef Mission that works on its own, in a worktree, owned by an agent who answers in it. Started from a Mission, it takes this Mission's agent account, model, effort and approval mode, and its owner by default; started from your agent chat, it is yours by default and takes its owner agent's settings, then the account defaults. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. You get no result back from its run. Use it to split independent work, like one Mission per repository or per bug, or to hand work to another agent by making it the owner. From a Mission it is a Mission of its own unless you set subMission to list it under this one; to delegate work that reports back to you, use start_conversation instead.",
   promptSnippet: "Start a new Chef Mission for independent work.",
   parameters: {
     type: "object",
@@ -35,12 +36,17 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
       projectId: {
         anyOf: [{ type: "string" }, { type: "null" }],
         description:
-          "The Project to run it in. Leave it out to use this Mission's Project; null starts a Mission without a Project.",
+          "The Project to run it in, by id. From a Mission, leave it out to use this Mission's Project; from your agent chat, choose one. null starts a Mission without a Project.",
+      },
+      owner: {
+        anyOf: [{ type: "string" }, { type: "null" }],
+        description:
+          "The agent who owns the new Mission and answers in it, by name. Leave it out for the default: you in your agent chat, this Mission's owner in a Mission. null starts it with no agent.",
       },
       subMission: {
         type: "boolean",
         description:
-          "Optional. true lists the new Mission under this one in the sidebar; leave it out otherwise.",
+          "Optional, from a Mission only. true lists the new Mission under this one in the sidebar; leave it out otherwise.",
       },
     },
   },
