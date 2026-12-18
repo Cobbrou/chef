@@ -53,6 +53,7 @@ import { ApprovalRequest } from "./ApprovalRequest";
 import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
+import { MissionReports } from "./MissionReports";
 import { OwnerChangeRow } from "./OwnerChangeRow";
 import { TaskList } from "./TaskList";
 import { Message } from "./thread-transcript";
@@ -346,6 +347,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         person: (person) => person.name ?? "You",
         pi: () => agentLabel,
         bot: (bot) => bot.name,
+        chef: () => "Chef",
       }),
     );
 
@@ -427,6 +429,9 @@ export const ChatTranscript = memo(function ChatTranscript({
             message: (message) => {
               const live = active && !message.complete;
 
+              if (message.author.type === "chef" && message.context?.reports?.length)
+                return <MissionReports key={message.id} reports={message.context.reports} />;
+
               return message.role === "assistant" && !message.text && live ? null : (
                 <TranscriptMessage
                   key={message.id}
@@ -440,7 +445,9 @@ export const ChatTranscript = memo(function ChatTranscript({
                   }
                   continued={continuesBurst(thread.entries[index - 1], message)}
                   avatar={
-                    message.author.type === "person" ? null : agentAvatarFor(message.author, bots)
+                    message.author.type === "person" || message.author.type === "chef"
+                      ? null
+                      : agentAvatarFor(message.author, bots)
                   }
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}

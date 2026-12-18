@@ -14,6 +14,7 @@ function ownerChangeParts(change: OwnerChange): { lead: string; trail: string } 
       person: (person) => person.name ?? "You",
       pi: () => defaultAgentName,
       bot: (bot) => bot.name,
+      chef: () => "Chef",
     }),
   );
 

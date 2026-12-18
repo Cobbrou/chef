@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { AttachmentUnavailableError, ThreadRewindError, type Database } from "@chef/database";
+import {
+  AttachmentUnavailableError,
+  ThreadRewindError,
+  type Database,
+  type ThreadRunContext,
+} from "@chef/database";
 import type {
   Author,
   Bot,
@@ -12,6 +17,7 @@ import type {
   AgentChatActivity,
   MissionActivity,
   AgentConversation,
+  WaitingApproval,
 } from "@chef/domain";
 import {
   botAvailableIn,
@@ -20,7 +26,6 @@ import {
   agentConversationDepthLimit,
   nameList,
 } from "@chef/domain";
-import type { PromptContext } from "@chef/protocol";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
@@ -45,7 +50,7 @@ import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
 import { type AgentChat, type ChatSurroundings, executeChatRun } from "./agent-chat-run";
 import { AgentService, botReference, piReference, sameAgent } from "./agent-service";
-import { ApprovalBroker } from "./approvals/approval-broker";
+import { type ApprovalAsk, ApprovalBroker } from "./approvals/approval-broker";
 import type { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing, EventBody, Reply } from "./event-projector";
@@ -84,7 +89,11 @@ export interface RunServiceDependencies {
   readonly runTurn: typeof runEngineTurn;
   readonly sessions?: LiveSessions;
   readonly coalescing?: Coalescing;
-  readonly settled?: (threadId: string, status: ThreadStatus) => void;
+  readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
+  readonly waiting?: {
+    readonly after: number;
+    report(run: LiveRun, approvalId: string, ask: ApprovalAsk): void;
+  };
   readonly conversationStarted?: (conversation: AgentConversation) => void;
   readonly startMission: (from: MissionStarter, request: AgentMissionRequest) => Promise<Mission>;
   readonly changeOwner: (caller: OwnerCaller, request: OwnerRequest) => Promise<string>;
@@ -99,6 +108,7 @@ export class RunService {
   // SAFETY: the workspace lease: one run per Mission may change its workspace (commands and file edits) at a time, from its first such action until the run ends, approvals included. Held in memory: no run outlives the daemon.
   private readonly leases = new Map<string, LiveRun>();
   private stopping = false;
+  private readonly settling = new Set<Promise<void>>();
   private readonly database: Database;
   private readonly dataDirectory: string;
   private readonly callbacks: ThreadCallbacks;
@@ -108,7 +118,7 @@ export class RunService {
   private readonly runTurn: typeof runEngineTurn;
   private readonly sessions: LiveSessions;
   private readonly coalescing?: Coalescing;
-  private readonly settled?: (threadId: string, status: ThreadStatus) => void;
+  private readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
   private readonly conversationStarted?: (conversation: AgentConversation) => void;
   private readonly startMission: RunServiceDependencies["startMission"];
   private readonly changeOwner: RunServiceDependencies["changeOwner"];
@@ -139,6 +149,10 @@ export class RunService {
       run: (threadId) => this.runs.get(threadId),
       emit: (run, events) => this.emit(run, events),
       lease: (run) => this.lease(run),
+      waitingAfter: dependencies.waiting?.after,
+      waiting: (run, approvalId, ask) => {
+        if (run.mission) dependencies.waiting?.report(run, approvalId, ask);
+      },
     });
 
     this.agentManager = botManager(new Bots(this.database), () => this.callbacks.snapshotChanged());
@@ -155,7 +169,9 @@ export class RunService {
       permission: (run, policy) => this.approvals.permission(run, policy),
       emit: (run, events) => this.emit(run, events),
       serialize: (run, work) => this.serialize(run, work),
-      track: (run, update) => this.track(run, update),
+      track: async (run, update) => {
+        await this.track(run, update);
+      },
       publish: (event, threadId) => this.callbacks.publish(event, threadId),
       reportError: (cause) => this.callbacks.reportError(cause),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
@@ -231,6 +247,32 @@ export class RunService {
     });
   }
 
+  waitingApprovals(): WaitingApproval[] {
+    return [...this.runs.values()].flatMap((root) => {
+      const mission = root.mission;
+
+      if (!mission || root.ended) return [];
+
+      return [root, ...root.children.values()].flatMap((run) =>
+        run.ended
+          ? []
+          : [...run.approvals].flatMap(([approvalId, { ask, requestedAt }]) =>
+              ask && requestedAt
+                ? [
+                    {
+                      ...ask,
+                      missionId: mission.id,
+                      threadId: root.threadId,
+                      approvalId,
+                      requestedAt,
+                    },
+                  ]
+                : [],
+            ),
+      );
+    });
+  }
+
   async cancel(threadId: string): Promise<void> {
     const run = this.runs.get(threadId);
 
@@ -297,6 +339,7 @@ export class RunService {
       }),
     );
 
+    await Promise.allSettled(this.settling);
     await this.sessions.close();
   }
 
@@ -304,7 +347,7 @@ export class RunService {
     mission: Mission | null,
     project: Project | null,
     prompt: string,
-    requested: PromptContext,
+    requested: ThreadRunContext,
   ): Promise<LocatedSkill[]> {
     return validatePrompt(this.database, this.dataDirectory, mission, project, prompt, requested);
   }
@@ -313,7 +356,7 @@ export class RunService {
     threadId: string,
     project: Project | null,
     prompt: string,
-    requested: PromptContext,
+    requested: ThreadRunContext,
     skills: readonly LocatedSkill[],
     author?: Author,
     releases?: string,
@@ -359,7 +402,7 @@ export class RunService {
     run: LiveRun,
     previous: Reply,
     prompt: string,
-    requested: PromptContext,
+    requested: ThreadRunContext,
     author: Author | undefined,
     releases: string | undefined,
   ): Promise<void> {
@@ -384,7 +427,7 @@ export class RunService {
     project: Project | null,
     agent: ResolvedAgentAccount,
     prompt: string,
-    requested: PromptContext,
+    requested: ThreadRunContext,
     create: boolean,
     branches: ReadonlyMap<string, BranchChoice>,
     threadId = mission.id,
@@ -467,7 +510,7 @@ export class RunService {
     chat: AgentChat,
     surroundings: ChatSurroundings,
     prompt: string,
-    requested: PromptContext,
+    requested: ThreadRunContext,
     author?: Author,
     releases?: string,
   ): Promise<void> {
@@ -510,7 +553,7 @@ export class RunService {
   private launch(
     run: LiveRun,
     recorded: ReadonlyArray<ThreadEvent>,
-    requested: PromptContext,
+    requested: ThreadRunContext,
     reservation: PromiseWithResolvers<void>,
     execute: (context: MessageContext) => Promise<void>,
   ): void {
@@ -524,7 +567,7 @@ export class RunService {
     );
 
     for (const event of recorded) this.callbacks.publish(event, threadId);
-    void execute(context)
+    const settling = execute(context)
       .then(reservation.resolve, reservation.reject)
       .finally(() =>
         this.track(run, () => {
@@ -534,13 +577,16 @@ export class RunService {
           if (this.runs.get(threadId) === run) this.runs.delete(threadId);
         })
           .catch((cause: unknown) => this.callbacks.reportError(cause))
-          .finally(() => this.settled?.(threadId, run.status)),
+          .finally(() => this.settled?.(threadId, run.status, run.id)),
       );
+
+    this.settling.add(settling);
+    void settling.finally(() => this.settling.delete(settling));
 
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
-  private async answeringOwner(mission: Mission, requested: PromptContext): Promise<Bot | null> {
+  private async answeringOwner(mission: Mission, requested: ThreadRunContext): Promise<Bot | null> {
     const recipients = requested.recipients ?? [];
     const addressed =
       recipients.length === 0 ||
@@ -737,7 +783,7 @@ export class RunService {
       : root.status;
   }
 
-  private async track(run: LiveRun, update: () => void): Promise<void> {
+  private async track(run: LiveRun, update: () => void): Promise<boolean> {
     const root = run.parent ?? run;
     const before = this.activityOf(root);
     update();
@@ -747,13 +793,15 @@ export class RunService {
 
     const after = this.activityOf(root);
 
-    if (after === before) return;
+    if (after === before) return false;
 
     // SAFETY: a conversation's status is saved before the snapshot that shows it; how it ends is saved by the settled hook.
     if (root.conversation && (after === "running" || after === "awaiting-approval"))
       await this.database.setConversationStatus(root.conversation.id, after);
 
     await this.callbacks.snapshotChanged();
+
+    return true;
   }
 
   private lease(run: LiveRun): string | null {
@@ -824,11 +872,21 @@ export class RunService {
       for (const event of committed) this.callbacks.publish(event, run.threadId);
 
       const status = committed.findLast((event) => event.type === "run-status");
+      const changed =
+        status?.type === "run-status"
+          ? await this.track(run, () => {
+              run.status = status.status;
+            })
+          : false;
 
-      if (status?.type === "run-status")
-        await this.track(run, () => {
-          run.status = status.status;
-        });
+      if (
+        !changed &&
+        run.mission &&
+        committed.some(
+          (event) => event.type === "approval-requested" || event.type === "approval-resolved",
+        )
+      )
+        await this.callbacks.snapshotChanged();
     });
   }
 }

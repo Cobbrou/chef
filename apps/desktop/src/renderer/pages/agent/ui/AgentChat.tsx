@@ -20,6 +20,7 @@ import {
 } from "../../../shared/ui/prompt-composer";
 import { ChatTranscript, HeldMessages, type ThreadMessage } from "../../../widgets/chat-transcript";
 import { useAgentChat } from "../model/use-agent-chat";
+import { WaitingOnYou } from "./WaitingOnYou";
 
 const statusLabels = {
   idle: "",
@@ -415,6 +416,7 @@ export function AgentChat({ agent, hidden }: { agent: Bot; hidden: boolean }) {
               </AlertDescription>
             </Alert>
           )}
+          <WaitingOnYou agent={agent} />
           {threadId && (
             <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />
           )}

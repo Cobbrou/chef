@@ -38,6 +38,8 @@ import {
   Thread,
   ThreadName,
   MissionId,
+  MissionReport,
+  type MissionReportKind,
   AgentConversation,
   AgentConversationSummary,
   MissionWorkspace,
@@ -290,6 +292,14 @@ export class BotNameTakenError extends Error {
 
 export class ThreadRewindError extends Error {}
 
+export class ReportDeliveredError extends Error {
+  override readonly name = "ReportDeliveredError";
+
+  constructor() {
+    super("These mission reports were already delivered.");
+  }
+}
+
 export class AttachmentUnavailableError extends Error {
   readonly field = "attachment";
 
@@ -444,6 +454,13 @@ export interface Database {
   heldRequests(threadId: string): Promise<ReadonlyArray<{ id: string; request: string }>>;
   heldThreads(): Promise<ReadonlyArray<string>>;
   releaseHeldMessage(id: string): Promise<boolean>;
+  recordMissionReport(report: {
+    readonly missionId: string;
+    readonly source: string;
+    readonly kind: MissionReportKind;
+    readonly detail: string | null;
+  }): Promise<ReadonlyArray<MissionReport>>;
+  undeliveredReports(botId?: string): Promise<ReadonlyArray<MissionReport>>;
   createThread(missionId: string): Promise<string>;
   threadMission(threadId: string): Promise<string | null>;
   thread(threadId: string): Promise<{ missionId: string | null; botId: string | null } | null>;
@@ -740,6 +757,10 @@ const StoredHeldMessage = Schema.Struct({
 });
 
 const userColumns = "id, email, name, role, created_at AS createdAt";
+
+const reportColumns = `mission_reports.id, mission_reports.mission_id AS missionId,
+  missions.name AS missionName, mission_reports.bot_id AS botId, mission_reports.kind,
+  mission_reports.detail, mission_reports.created_at AS createdAt`;
 
 const decodeUsers = Schema.decodeUnknownSync(Schema.Array(User));
 
@@ -2012,6 +2033,21 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             yield* sql`CREATE INDEX IF NOT EXISTS held_messages_thread ON held_messages (thread_id)`;
 
+            yield* sql`CREATE TABLE IF NOT EXISTS mission_reports (
+              id TEXT PRIMARY KEY,
+              mission_id TEXT NOT NULL,
+              bot_id TEXT NOT NULL,
+              source TEXT NOT NULL,
+              kind TEXT NOT NULL CHECK (kind IN ('done', 'failed', 'waiting')),
+              detail TEXT,
+              created_at TEXT NOT NULL,
+              delivered_at TEXT,
+              UNIQUE (source, bot_id)
+            )`;
+
+            yield* sql`CREATE INDEX IF NOT EXISTS mission_reports_undelivered
+              ON mission_reports (bot_id) WHERE delivered_at IS NULL`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS users (
               id TEXT PRIMARY KEY,
               email TEXT NOT NULL,
@@ -2233,8 +2269,23 @@ export async function openDatabase(filename: string): Promise<Database> {
         yield* sql`UPDATE thread_runs SET status = ${event.status} WHERE id = ${event.runId}`;
 
         // SAFETY: activity marks a thread unread and drives the update sound and notification, so only a finished root run's output or a pending decision counts; starting, thinking, cancelling and child runs ending stay silent.
-        const produced =
+        const ended =
           run.parentRunId === null && (event.status === "completed" || event.status === "failed");
+
+        const [silent] =
+          ended && event.status === "completed" && event.missionId === null
+            ? yield* sql<{ silent: number }>`SELECT EXISTS (
+                SELECT 1 FROM thread_events WHERE run_id = ${event.runId}
+                  AND json_extract(event, '$.type') = 'message-start'
+                  AND json_extract(event, '$.role') = 'user'
+                  AND json_extract(event, '$.author.type') = 'chef')
+              AND NOT EXISTS (
+                SELECT 1 FROM thread_events WHERE run_id = ${event.runId}
+                  AND json_extract(event, '$.type') = 'message-start'
+                  AND json_extract(event, '$.role') = 'assistant') AS silent`
+            : [];
+
+        const produced = ended && !silent?.silent;
 
         if (produced)
           yield* sql`UPDATE missions SET last_activity_at = ${event.createdAt} WHERE id = ${event.missionId}`;
@@ -2264,6 +2315,17 @@ export async function openDatabase(filename: string): Promise<Database> {
 
       if (releases !== undefined) yield* sql`DELETE FROM held_messages WHERE id = ${releases}`;
 
+      const reportIds = (requested.reports ?? []).map((report) => report.reportId);
+
+      if (reportIds.length > 0) {
+        const delivered =
+          yield* sql`UPDATE mission_reports SET delivered_at = ${new Date().toISOString()}
+          WHERE id IN ${sql.in(reportIds)} AND delivered_at IS NULL RETURNING id`;
+
+        if (delivered.length !== reportIds.length)
+          return yield* Effect.fail(new ReportDeliveredError());
+      }
+
       for (const attachmentId of requested.attachmentIds) {
         const [row] = yield* sql<{
           id: string;
@@ -2285,7 +2347,10 @@ export async function openDatabase(filename: string): Promise<Database> {
       const events: ThreadEvent[] = [];
 
       for (const event of [
-        context.mentions.length || context.attachments.length || context.recipients
+        context.mentions.length ||
+        context.attachments.length ||
+        context.recipients ||
+        context.reports
           ? { type: "message-start" as const, messageId, role: "user" as const, context }
           : { type: "message-start" as const, messageId, role: "user" as const },
         { type: "message-delta" as const, messageId, text: prompt },
@@ -2300,6 +2365,54 @@ export async function openDatabase(filename: string): Promise<Database> {
         );
 
       return events;
+    });
+
+  const insertMissionReports = (report: {
+    readonly missionId: string;
+    readonly source: string;
+    readonly kind: MissionReportKind;
+    readonly detail: string | null;
+  }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [mission] = yield* sql<{
+        ownerBotId: string | null;
+        starterBotId: string | null;
+      }>`SELECT missions.owner_bot_id AS ownerBotId,
+          COALESCE(missions.started_from_bot_id, origin.owner_bot_id) AS starterBotId
+        FROM missions LEFT JOIN missions origin ON origin.id = missions.started_from_mission_id
+        WHERE missions.id = ${report.missionId}`;
+
+      if (!mission?.ownerBotId) return [];
+      const candidates = [
+        mission.ownerBotId,
+        ...(report.kind !== "waiting" && mission.starterBotId ? [mission.starterBotId] : []),
+      ];
+
+      const recipients = (yield* sql<{ id: string }>`SELECT id FROM bots
+        WHERE id IN ${sql.in(candidates)} AND archived_at IS NULL`).map((bot) => bot.id);
+
+      const createdAt = new Date().toISOString();
+      const ids: string[] = [];
+
+      for (const botId of recipients) {
+        const id = randomUUID();
+        const inserted = yield* sql`INSERT OR IGNORE INTO mission_reports
+            (id, mission_id, bot_id, source, kind, detail, created_at)
+          VALUES (${id}, ${report.missionId}, ${botId}, ${report.source}, ${report.kind},
+            ${report.detail}, ${createdAt})
+          RETURNING id`;
+
+        if (inserted.length > 0) ids.push(id);
+      }
+
+      if (ids.length === 0) return [];
+
+      return Schema.decodeUnknownSync(Schema.Array(MissionReport))(
+        yield* sql`SELECT ${sql.unsafe(reportColumns)} FROM mission_reports
+          JOIN missions ON missions.id = mission_reports.mission_id
+          WHERE mission_reports.id IN ${sql.in(ids)} ORDER BY mission_reports.rowid`,
+      );
     });
 
   const readAgentAccountSettings = (agentAccountIds: ReadonlyArray<string>) =>
@@ -3082,6 +3195,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM agent_conversations WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM held_messages WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM mission_reports WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM threads WHERE mission_id IN (${missions})`;
@@ -3223,6 +3337,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM agent_conversations WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM held_messages WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM mission_reports WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM threads WHERE mission_id IN ${missions}`;
@@ -3536,8 +3651,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 const started = new Date().toISOString();
 
-                yield* sql`UPDATE threads SET last_activity_at = ${started}, last_read_at = ${started}
-                  WHERE id = ${threadId}`;
+                if (author?.type !== "chef")
+                  yield* sql`UPDATE threads SET last_activity_at = ${started}, last_read_at = ${started}
+                    WHERE id = ${threadId}`;
 
                 return [
                   ...(yield* insertUserMessage(null, runId, prompt, requested, author, releases)),
@@ -3604,6 +3720,28 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return (yield* sql<{ threadId: string }>`SELECT DISTINCT thread_id AS threadId
             FROM held_messages`).map((row) => row.threadId);
+        }),
+      ),
+    recordMissionReport: (report) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(insertMissionReports(report));
+        }),
+      ),
+    undeliveredReports: (botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return Schema.decodeUnknownSync(Schema.Array(MissionReport))(
+            yield* sql`SELECT ${sql.unsafe(reportColumns)} FROM mission_reports
+              JOIN missions ON missions.id = mission_reports.mission_id
+              WHERE mission_reports.delivered_at IS NULL
+                AND (${botId ?? null} IS NULL OR mission_reports.bot_id = ${botId ?? null})
+              ORDER BY mission_reports.created_at, mission_reports.rowid`,
+          );
         }),
       ),
     releaseHeldMessage: (id) =>
@@ -4218,10 +4356,14 @@ export async function openDatabase(filename: string): Promise<Database> {
               const runs = yield* sql<{
                 id: string;
                 missionId: string | null;
-              }>`SELECT id, mission_id AS missionId FROM thread_runs
+                reported: number;
+              }>`SELECT id, mission_id AS missionId,
+            (mission_id IS NOT NULL AND parent_run_id IS NULL AND thread_id NOT IN (
+              SELECT thread_id FROM agent_conversations)) AS reported
+          FROM thread_runs
           WHERE status IN ('preparing', 'running', 'awaiting-approval')`;
 
-              for (const run of runs)
+              for (const run of runs) {
                 yield* insertThreadEvent({
                   missionId: run.missionId,
                   runId: run.id,
@@ -4230,6 +4372,16 @@ export async function openDatabase(filename: string): Promise<Database> {
                   message:
                     "The local service stopped during this run. Send a follow-up to resume the thread.",
                 });
+
+                if (run.reported && run.missionId !== null)
+                  yield* insertMissionReports({
+                    missionId: run.missionId,
+                    source: run.id,
+                    kind: "failed",
+                    detail:
+                      "Chef stopped while the mission was working, so its turn was interrupted. It resumes only when someone sends the mission a message.",
+                  });
+              }
             }),
           );
         }),
@@ -5222,6 +5374,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 WHERE bot_id = ${botId} OR thread_id = ${chatThreadId}`;
 
               yield* sql`DELETE FROM held_messages WHERE thread_id = ${chatThreadId}`;
+              yield* sql`DELETE FROM mission_reports WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM thread_events WHERE thread_id = ${chatThreadId}`;
               yield* sql`DELETE FROM thread_runs WHERE thread_id = ${chatThreadId}`;
               yield* sql`DELETE FROM attachments WHERE thread_id = ${chatThreadId} AND mission_id IS NULL`;

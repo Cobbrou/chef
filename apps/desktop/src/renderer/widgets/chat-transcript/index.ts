@@ -7,6 +7,7 @@ export {
   OpenConversationContext,
   WorkStatus,
 } from "./ui/AgentTraces";
+export { ApprovalRequest, type ApprovalAsk } from "./ui/ApprovalRequest";
 export { HeldMessages } from "./ui/HeldMessages";
 export { projectMissionUsage, type MissionUsageSummary } from "./model/mission-usage";
 export {

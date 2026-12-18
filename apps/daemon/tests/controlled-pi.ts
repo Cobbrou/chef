@@ -25,6 +25,7 @@ import { PiRuntime, type PiExtensionsHost } from "../src/engines/pi/runtime";
 import { inspectRepository } from "../src/projects/repositories";
 import { SecretStore } from "../src/shared/secrets";
 import type { Coalescing } from "../src/threads/event-projector";
+import type { ReportTiming } from "../src/threads/mission-reports";
 import { ThreadManager } from "../src/threads/thread-manager";
 
 const execute = promisify(execFile);
@@ -222,6 +223,7 @@ export class Threads {
       readonly answered?: ReadonlySet<string>;
       readonly coalescing?: Coalescing;
       readonly sessions?: LiveSessions;
+      readonly reportTiming?: ReportTiming;
     } = {},
   ) {
     this.manager = new ThreadManager(
@@ -249,7 +251,11 @@ export class Threads {
         snapshotChanged: async () => this.wake(),
         reportError: (cause) => this.failures.push(cause),
       },
-      { coalescing: options.coalescing, sessions: options.sessions },
+      {
+        coalescing: options.coalescing,
+        sessions: options.sessions,
+        reportTiming: options.reportTiming,
+      },
     );
   }
 
