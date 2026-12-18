@@ -13,9 +13,19 @@ import type { EventBody } from "../event-projector";
 import { actionGuard } from "./command-guards";
 import { rememberableApproval, type ApprovalScope, type RememberableApproval } from "./rules";
 
+export interface ApprovalAsk {
+  readonly toolName: string;
+  readonly input: string;
+  readonly questions?: readonly ApprovalQuestion[];
+  readonly alwaysAllow?: { readonly label: string };
+  readonly reason?: string;
+}
+
 export interface PendingApproval {
   questions?: readonly ApprovalQuestion[];
   remembered?: RememberableApproval;
+  ask?: ApprovalAsk;
+  requestedAt?: string;
   resolve(result: AgentApprovalDecision): void;
 }
 
@@ -42,6 +52,8 @@ export interface ApprovalHost<Run> {
   emit(run: Run, events: readonly EventBody[]): Promise<void>;
   // SAFETY: the workspace lease; returns why the run may not run a command or edit a file now, or null when it may.
   lease(run: Run): string | null;
+  waiting?(run: Run, approvalId: string, ask: ApprovalAsk): void;
+  readonly waitingAfter?: number;
 }
 
 export class ApprovalBroker<Run extends ApprovalRun<Run>> {
@@ -94,10 +106,19 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
 
       const approvalId = `${run.id}:${randomUUID()}`;
       const pending = Promise.withResolvers<AgentApprovalDecision>();
+      const ask: ApprovalAsk = {
+        toolName,
+        input,
+        questions,
+        alwaysAllow: remembered ? { label: remembered.label } : undefined,
+        reason: guard ?? undefined,
+      };
 
       const approval: PendingApproval = {
         questions,
         remembered: remembered ?? undefined,
+        ask,
+        requestedAt: new Date().toISOString(),
         resolve: pending.resolve,
       };
 
@@ -126,18 +147,23 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       signal.addEventListener("abort", withdraw, { once: true });
       run.controller.signal.addEventListener("abort", abort, { once: true });
 
+      const { waiting, waitingAfter } = this.host;
+      const waited =
+        waiting && waitingAfter !== undefined
+          ? setTimeout(() => {
+              if (run.approvals.get(approvalId) === approval && !run.ended)
+                waiting.call(this.host, run, approvalId, ask);
+            }, waitingAfter)
+          : undefined;
+
       return runPromise(
         attempt(async () => {
           await this.host.emit(run, [
             {
               type: "approval-requested",
               approvalId,
-              toolName,
+              ...ask,
               callId: callId && callId.length <= 256 ? callId : undefined,
-              input,
-              questions,
-              alwaysAllow: remembered ? { label: remembered.label } : undefined,
-              reason: guard ?? undefined,
             },
             {
               type: "run-status",
@@ -162,6 +188,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
+              clearTimeout(waited);
               signal.removeEventListener("abort", withdraw);
               run.controller.signal.removeEventListener("abort", abort);
               run.approvals.delete(approvalId);

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { Database } from "@chef/database";
+import type { Database, ThreadRunContext } from "@chef/database";
 import {
   type Author,
   type Bot,
@@ -19,6 +19,7 @@ import {
   type Mission,
   type AgentChatActivity,
   type MissionActivity,
+  type WaitingApproval,
   type MissionOrigin,
   nameList,
   threadApprovalMode,
@@ -42,12 +43,22 @@ import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
 import type { MissionOwners } from "../missions/owners";
 import { type AgentChat, agentChatDirectory } from "./agent-chat-run";
 import { authorOf, participantOf, sameAgent } from "./agent-service";
+import type { ApprovalAsk } from "./approvals/approval-broker";
 import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing } from "./event-projector";
 import { decodeHeldRequest, encodeHeldRequest, type MessageCommand } from "./held-request";
-import type { ThreadCallbacks } from "./live-run";
-import { PromptAssembler } from "./prompt-assembler";
+import type { LiveRun, ThreadCallbacks } from "./live-run";
+import {
+  chefAuthor,
+  MissionReports,
+  reportDetail,
+  reportedMissions,
+  reportsPrompt,
+  type ReportTiming,
+  waitingDetail,
+} from "./mission-reports";
+import { chatMessages, PromptAssembler } from "./prompt-assembler";
 import { type MissionStarter, RunService, WorkspaceBusyError } from "./run-service";
 
 // SAFETY: at most this many conversations of one Mission run at once; edit conversations take one of them at a time.
@@ -127,6 +138,15 @@ function accountOf(
   return accountId;
 }
 
+const interruptedDetail =
+  "Chef stopped while the mission was working, so its turn was interrupted. It resumes only when someone sends the mission a message.";
+
+const reportKinds: Partial<Record<ThreadStatus, "done" | "failed">> = {
+  completed: "done",
+  failed: "failed",
+  interrupted: "failed",
+};
+
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
 
 const unrouted = ({ mentions, attachmentIds }: SendMessageCommand["context"]) => ({
@@ -141,6 +161,8 @@ export class ThreadManager {
   private readonly scheduling = new Map<string, Promise<void>>();
   private readonly releasing = new Map<string, Promise<void>>();
   private readonly owners: Pick<MissionOwners, "record"> | undefined;
+  private readonly reports: MissionReports;
+  private readonly reporting = new Set<Promise<void>>();
 
   constructor(
     private readonly database: Database,
@@ -151,9 +173,16 @@ export class ThreadManager {
       readonly coalescing?: Coalescing;
       readonly sessions?: LiveSessions;
       readonly owners?: Pick<MissionOwners, "record">;
+      readonly reportTiming?: ReportTiming;
     } = {},
   ) {
     this.owners = options.owners;
+    this.reports = new MissionReports(
+      database,
+      (botId) => void this.reportsDue(botId),
+      options.reportTiming,
+    );
+
     this.attachments = new AttachmentService(database, dataDirectory);
     this.prompts = new PromptAssembler(database, dataDirectory);
     this.runs = new RunService({
@@ -166,7 +195,11 @@ export class ThreadManager {
       runTurn: runEngineTurn,
       sessions: options.sessions,
       coalescing: options.coalescing,
-      settled: (threadId, status) => this.settled(threadId, status),
+      settled: (threadId, status, runId) => this.settled(threadId, status, runId),
+      waiting: {
+        after: this.reports.timing.waitingMs,
+        report: (run, approvalId, ask) => this.waitingReport(run, approvalId, ask),
+      },
       conversationStarted: (conversation) => this.conversationStarted(conversation),
       startMission: (from, request) => this.startFrom(from, request),
       deliverable: (threadId) => this.release(threadId),
@@ -494,11 +527,13 @@ export class ThreadManager {
   }
 
   private async beginChat(
-    command: SendAgentMessageCommand,
+    botId: string,
+    prompt: string,
+    context: ThreadRunContext,
     author?: Author,
     releases?: string,
   ): Promise<void> {
-    const { bot, account } = await this.chatAgent(command.botId);
+    const { bot, account } = await this.chatAgent(botId);
     const threadId = await this.database.agentChat(bot.id);
 
     if (!threadId) throw new ThreadError(`${bot.name}'s chat no longer exists.`);
@@ -512,8 +547,8 @@ export class ThreadManager {
           others: snapshot.bots.filter((other) => other.id !== bot.id),
           projects: snapshot.projects.filter((project) => project.archivedAt === null),
         },
-        command.prompt,
-        command.context,
+        prompt,
+        context,
         author,
         releases,
       );
@@ -542,6 +577,7 @@ export class ThreadManager {
   private release(threadId: string): void {
     const pass = (this.releasing.get(threadId) ?? Promise.resolve())
       .then(() => this.deliverHeld(threadId))
+      .then(() => this.deliverReports(threadId))
       .catch((cause: unknown) => this.callbacks.reportError(cause));
 
     this.releasing.set(threadId, pass);
@@ -681,7 +717,9 @@ export class ThreadManager {
   }
 
   private begin(command: MessageCommand, author?: Author, releases?: string): Promise<void> {
-    if (command.type === "send-agent-message") return this.beginChat(command, author, releases);
+    if (command.type === "send-agent-message")
+      return this.beginChat(command.botId, command.prompt, command.context, author, releases);
+
     const threadId = command.threadId ?? command.missionId;
 
     return this.runs.claim(threadId, async () => {
@@ -704,10 +742,12 @@ export class ThreadManager {
   }
 
   // SAFETY: how a conversation ended is saved even while the daemon shuts down; held messages start the next turn only after it is, so the conversation's result is read from the turn that just ended.
-  private settled(threadId: string, status: ThreadStatus): void {
+  private settled(threadId: string, status: ThreadStatus, runId: string): void {
     const ending = this.ended(threadId, status).catch((cause: unknown) =>
       this.callbacks.reportError(cause),
     );
+
+    this.whileOpen(this.reportRun(threadId, status, runId));
 
     if (!this.runs.closing) void ending.then(() => this.release(threadId));
   }
@@ -830,6 +870,104 @@ export class ThreadManager {
       await this.deliver(threadId);
 
     for (const threadId of await this.database.heldThreads()) this.release(threadId);
+    await this.reports.recover();
+  }
+
+  private whileOpen(work: Promise<void>): void {
+    const tracked = work.catch((cause: unknown) => this.callbacks.reportError(cause));
+
+    this.reporting.add(tracked);
+    void tracked.then(() => this.reporting.delete(tracked));
+  }
+
+  private async reportRun(threadId: string, status: ThreadStatus, runId: string): Promise<void> {
+    const kind = reportKinds[status];
+
+    if (!kind) return;
+    const missionId = await this.database.threadMission(threadId);
+
+    if (!missionId) return;
+    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
+
+    if (!mission?.ownerBotId || (await this.database.threadConversation(threadId))) return;
+    const events = status === "interrupted" ? [] : await this.prompts.replay(threadId);
+    const detail =
+      status === "interrupted"
+        ? interruptedDetail
+        : status === "completed"
+          ? chatMessages(events)
+              .messages.filter((message) => message.runId === runId && message.role === "assistant")
+              .at(-1)?.text
+          : events.findLast(
+              (event): event is Extract<typeof event, { type: "run-status" }> =>
+                event.runId === runId && event.type === "run-status" && event.status === "failed",
+            )?.message;
+
+    await this.reports.report({ missionId, source: runId, kind, detail: reportDetail(detail) });
+  }
+
+  private waitingReport(run: LiveRun, approvalId: string, ask: ApprovalAsk): void {
+    const mission = run.mission;
+
+    if (!mission || this.runs.closing) return;
+    this.whileOpen(
+      this.reports.report({
+        missionId: mission.id,
+        source: approvalId,
+        kind: "waiting",
+        detail: waitingDetail(ask, this.reports.timing.waitingMs),
+      }),
+    );
+  }
+
+  private async reportsDue(botId: string): Promise<void> {
+    try {
+      if (this.runs.closing) return;
+      const bot = await this.database.bot(botId);
+
+      if (!bot || bot.archivedAt !== null) return;
+      const existing = await this.database.agentChat(botId);
+      const threadId = existing ?? (await this.database.openAgentChat(botId));
+
+      if (!threadId) return;
+      if (!existing) await this.callbacks.snapshotChanged();
+      this.release(threadId);
+    } catch (cause) {
+      this.callbacks.reportError(cause);
+    }
+  }
+
+  private async deliverReports(threadId: string): Promise<void> {
+    if (this.runs.closing) return;
+    const thread = await this.database.thread(threadId);
+    const botId = thread?.missionId === null ? thread.botId : null;
+
+    if (botId === null || botId === undefined || (await this.holds(threadId))) return;
+    const reports = await this.reports.ready(botId);
+
+    if (reports.length === 0) return;
+    const prompt = reportsPrompt(reports);
+    const context: ThreadRunContext = {
+      mentions: [],
+      attachmentIds: [],
+      reports: reportedMissions(reports),
+    };
+
+    if (!this.runs.busy(threadId)) {
+      const started = await this.beginChat(botId, prompt, context, chefAuthor).then(
+        () => true,
+        (cause: unknown) => {
+          if (this.runs.busy(threadId)) return false;
+
+          throw cause;
+        },
+      );
+
+      if (started) return;
+    }
+
+    if (await this.runs.steer(threadId, null, prompt, context, [], chefAuthor))
+      await this.callbacks.snapshotChanged();
   }
 
   // SAFETY: one scheduler pass per Mission at a time; claims are atomic in the database, so a pass never starts a conversation twice.
@@ -1045,6 +1183,10 @@ export class ThreadManager {
     return this.runs.chatActivity();
   }
 
+  waitingApprovals(): WaitingApproval[] {
+    return this.runs.waitingApprovals();
+  }
+
   // SAFETY: thread ids are unique across Missions, so a run is found by its thread alone.
   // SAFETY: a conversation still waiting its turn has no run; stopping its thread stops the conversation.
   async cancel(threadId: string): Promise<void> {
@@ -1117,7 +1259,10 @@ export class ThreadManager {
     return this.attachments.sweepAttachments();
   }
 
-  close(): Promise<void> {
-    return this.runs.close();
+  async close(): Promise<void> {
+    this.reports.close();
+    await this.runs.close();
+
+    while (this.reporting.size > 0) await Promise.allSettled(this.reporting);
   }
 }

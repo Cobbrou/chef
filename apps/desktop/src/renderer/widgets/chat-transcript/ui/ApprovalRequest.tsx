@@ -22,7 +22,10 @@ import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } f
 
 import { desktop, userMessage } from "../../../shared/api";
 
-type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
+export type ApprovalAsk = Pick<
+  Extract<ThreadEvent, { type: "approval-requested" }>,
+  "approvalId" | "toolName" | "input" | "questions" | "alwaysAllow" | "reason"
+>;
 
 const DelegationInput = Schema.fromJsonString(
   Schema.Struct({ task: Schema.String, tools: Schema.optional(Schema.Array(Schema.String)) }),
@@ -68,7 +71,7 @@ export function ApprovalRequest({
 }: {
   missionId: string | null;
   threadId: string;
-  approval: Approval;
+  approval: ApprovalAsk;
 }) {
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [pending, setPending] = useState<"deny" | "once" | "always">();

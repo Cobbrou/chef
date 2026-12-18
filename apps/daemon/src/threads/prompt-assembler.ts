@@ -48,6 +48,8 @@ export interface ChatMessage {
 function authorName(author: Author): string {
   if (author.type === "person") return author.name ?? "User";
 
+  if (author.type === "chef") return "Chef";
+
   return author.type === "pi" ? defaultAgentName : author.name;
 }
 
@@ -147,7 +149,7 @@ export class PromptAssembler {
     private readonly dataDirectory: string,
   ) {}
 
-  private async replay(threadId: string): Promise<ThreadEvent[]> {
+  async replay(threadId: string): Promise<ThreadEvent[]> {
     const events: ThreadEvent[] = [];
 
     for (let cursor = 0; ;) {
@@ -175,7 +177,9 @@ export class PromptAssembler {
             ? (message.author.name ?? "User")
             : message.author.type === "pi"
               ? "Assistant"
-              : message.author.name;
+              : message.author.type === "chef"
+                ? "Chef"
+                : message.author.name;
 
         return `## ${heading}\n\n${message.text.trim()}`;
       })

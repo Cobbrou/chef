@@ -21,7 +21,7 @@ export function displayedProjectsDirectory(projectsDir: string): string {
 export interface SnapshotSources {
   readonly store: Pick<Database, "snapshot">;
   readonly terminals: Pick<TerminalManager, "projectSession">;
-  readonly threads: Pick<ThreadManager, "activity" | "chatActivity">;
+  readonly threads: Pick<ThreadManager, "activity" | "chatActivity" | "waitingApprovals">;
   readonly draftAssistant: Pick<DraftAssistant, "assists">;
   readonly mcpServers: Pick<McpServers, "list">;
   readonly projectsDirectory: string;
@@ -51,6 +51,7 @@ export function snapshotReader({
       ),
       activity: threads.activity(),
       chatActivity: threads.chatActivity(),
+      waitingApprovals: threads.waitingApprovals(),
       draftAssists: draftAssistant
         .assists()
         .filter((assist) => snapshot.drafts.some((draft) => draft.id === assist.draftId)),

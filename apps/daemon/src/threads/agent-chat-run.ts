@@ -38,6 +38,7 @@ function chatInstructions(bot: Bot, others: ReadonlyArray<Bot>): string {
     others.length
       ? `The other agents in Chef: ${others.map((agent) => `${agent.name} (${agent.title})`).join("; ")}.`
       : "There are no other agents in Chef.",
+    "The missions you own report here: when a turn ends with the work done, when one fails and when one has waited on the user for a while. So do the missions you started for another agent, when they end. Chef sends these reports, not the user, and the user doesn't see them as messages from you: decide what the user needs to hear and tell them only that, act on a failure if you can, or end your turn without replying when nothing matters.",
     "You work in a folder of your own, outside every repository. You may read the Projects' repositories, but don't change them from this chat: work that changes a repository belongs in a mission. Start one with create_mission, owned by you or by the agent best suited to the work.",
     bot.instructions.trim() ? `Your instructions:\n${bot.instructions.trim()}` : "",
   ]
@@ -157,7 +158,7 @@ export async function executeChatRun(
             .filter(Boolean)
             .join("\n\n"),
           interfaces: interfaces?.interfaces,
-          prompt: `${chatContextLine(cwd, surroundings.projects)}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path; Chef displays it inline.${chatSection(chat, true)}${attached.section}\n\nUser prompt:\n${prompt}`,
+          prompt: `${chatContextLine(cwd, surroundings.projects)}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path; Chef displays it inline.${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user" : "User prompt"}:\n${prompt}`,
           userPrompt: prompt,
           images: attached.images,
         },
