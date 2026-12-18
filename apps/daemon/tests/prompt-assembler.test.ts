@@ -46,6 +46,7 @@ function mission(name: string, workspaces: Mission["workspaces"] = []): Mission 
     archivedAt: null,
     parentMissionId: null,
     ownerBotId: null,
+    startedFrom: null,
   };
 }
 

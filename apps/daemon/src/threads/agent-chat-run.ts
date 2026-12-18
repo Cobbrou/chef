@@ -38,7 +38,7 @@ function chatInstructions(bot: Bot, others: ReadonlyArray<Bot>): string {
     others.length
       ? `The other agents in Chef: ${others.map((agent) => `${agent.name} (${agent.title})`).join("; ")}.`
       : "There are no other agents in Chef.",
-    "You work in a folder of your own, outside every repository. You may read the Projects' repositories, but don't change them from this chat: work that changes a repository belongs in a mission.",
+    "You work in a folder of your own, outside every repository. You may read the Projects' repositories, but don't change them from this chat: work that changes a repository belongs in a mission. Start one with create_mission, owned by you or by the agent best suited to the work.",
     bot.instructions.trim() ? `Your instructions:\n${bot.instructions.trim()}` : "",
   ]
     .filter(Boolean)
@@ -51,18 +51,20 @@ export interface ChatSurroundings {
 }
 
 function chatContextLine(cwd: string, projects: ReadonlyArray<Project>): string {
-  const repositories = projects.flatMap((project) =>
-    project.repositories.map(
-      (repository) =>
-        `- ${repository.name} (Project ${project.name}): ${repository.repositoryPath}`,
-    ),
+  const listed = projects.map((project) =>
+    [
+      `- Project ${project.name} (id ${project.id})`,
+      ...project.repositories.map(
+        (repository) => `  - ${repository.name}: ${repository.repositoryPath}`,
+      ),
+    ].join("\n"),
   );
 
   return [
     `Agent chat context supplied by Chef: your working directory is your chat folder (${cwd}), not a Repository.`,
-    repositories.length
-      ? `The Projects' repositories, to read only:\n${repositories.join("\n")}`
-      : "Chef has no Project repositories yet.",
+    listed.length
+      ? `The Projects and their repositories, to read only:\n${listed.join("\n")}`
+      : "Chef has no Projects yet.",
     "Ask for normal tool approvals when required.",
   ].join("\n");
 }
@@ -148,6 +150,7 @@ export async function executeChatRun(
           mcp,
           skills: bot.skills,
           agentManager: agentManagerFor(bot.skills, host.agentManager),
+          missions: host.missions(run),
           messaging: true,
           keep: { sessions: host.sessions, threadId: run.threadId, missionId: null },
           instructions: [chatInstructions(bot, surroundings.others), interfaces?.instructions]

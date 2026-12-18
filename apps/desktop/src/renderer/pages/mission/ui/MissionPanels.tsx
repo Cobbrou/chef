@@ -4,6 +4,7 @@ import { IconBubbles } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
 import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
+import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
 import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
 import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
 import { IconDifferenceModified } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDifferenceModified";
@@ -33,7 +34,7 @@ import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
-import { AgentAvatar } from "../../../shared/ui/agent-avatar";
+import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import type { Delegation, ThreadProjection } from "../model/thread-projection";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";
@@ -174,7 +175,9 @@ export function missionActivity(
         conversation.missionId === mission.id && conversation.creatorThreadId === threadId,
     ),
     delegations: entries.flatMap((entry) => (entry.kind === "delegation" ? [entry] : [])),
-    startedMissions: missions.filter((item) => item.parentMissionId === mission.id),
+    startedMissions: missions.filter(
+      (item) => item.startedFrom?.type === "mission" && item.startedFrom.missionId === mission.id,
+    ),
   };
 }
 
@@ -365,7 +368,14 @@ export function ActivityPanel({
                         params={{ missionId: started.id }}
                         className="flex min-w-0 items-center gap-3 px-3 py-2.5 outline-none hover:bg-accent focus-visible:bg-accent"
                       >
-                        <IconForkCode aria-hidden="true" className="size-4 shrink-0" />
+                        {started.ownerBotId === null ? (
+                          <IconCircleDashed aria-hidden="true" className="size-4 shrink-0" />
+                        ) : (
+                          <AgentAvatar
+                            avatar={botAvatarById(bots, started.ownerBotId)}
+                            className="size-4 shrink-0"
+                          />
+                        )}
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium">{started.name}</span>
                           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">

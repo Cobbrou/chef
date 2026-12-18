@@ -727,7 +727,7 @@ const userColumns = "id, email, name, role, created_at AS createdAt";
 const decodeUsers = Schema.decodeUnknownSync(Schema.Array(User));
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 22;
+export const schemaVersion = 23;
 
 export const agentChatPageRuns = 20;
 
@@ -1879,6 +1879,24 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 22`;
             }
 
+            if ((named?.user_version ?? 0) < 23) {
+              const originColumns = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(missions)`).map((column) => column.name);
+
+              if (!originColumns.includes("started_from_mission_id"))
+                yield* sql`ALTER TABLE missions ADD COLUMN started_from_mission_id TEXT`;
+
+              if (!originColumns.includes("started_from_bot_id"))
+                yield* sql`ALTER TABLE missions ADD COLUMN started_from_bot_id TEXT`;
+
+              if (originColumns.includes("parent_mission_id"))
+                yield* sql`UPDATE missions SET started_from_mission_id = parent_mission_id
+                  WHERE started_from_mission_id IS NULL AND started_from_bot_id IS NULL`;
+
+              yield* sql`PRAGMA user_version = 23`;
+            }
+
             const existing = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('mission_tasks', 'agent_conversations')`).map(
               (table) => table.name,
@@ -2401,6 +2419,8 @@ export async function openDatabase(filename: string): Promise<Database> {
             parentMissionId: string | null;
             createdBy: string | null;
             ownerBotId: string | null;
+            startedFromMissionId: string | null;
+            startedFromBotId: string | null;
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, effort_auto AS effortAuto,
@@ -2408,7 +2428,8 @@ export async function openDatabase(filename: string): Promise<Database> {
               last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt,
               parent_mission_id AS parentMissionId, created_by AS createdBy,
-              owner_bot_id AS ownerBotId
+              owner_bot_id AS ownerBotId, started_from_mission_id AS startedFromMissionId,
+              started_from_bot_id AS startedFromBotId
             FROM missions ORDER BY name, id`;
 
           const threads = yield* sql`SELECT id, mission_id AS missionId, bot_id AS botId, name,
@@ -2482,13 +2503,29 @@ export async function openDatabase(filename: string): Promise<Database> {
             machine,
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(agentAccounts),
             missions: Schema.decodeUnknownSync(Schema.Array(Mission))(
-              missions.map(({ effortAuto, approvalMode, approvalYolo, ...mission }) => ({
-                ...mission,
-                effortAuto: effortAuto === 1,
-                // SAFETY: the flag only widens a mission stored as auto; a build without YOLO that set it back to ask stays ask.
-                approvalMode: approvalYolo === 1 && approvalMode === "auto" ? "yolo" : approvalMode,
-                workspaces: byMission.get(mission.id) ?? [],
-              })),
+              missions.map(
+                ({
+                  effortAuto,
+                  approvalMode,
+                  approvalYolo,
+                  startedFromMissionId,
+                  startedFromBotId,
+                  ...mission
+                }) => ({
+                  ...mission,
+                  startedFrom:
+                    startedFromMissionId !== null
+                      ? { type: "mission", missionId: startedFromMissionId }
+                      : startedFromBotId !== null
+                        ? { type: "agent-chat", botId: startedFromBotId }
+                        : null,
+                  effortAuto: effortAuto === 1,
+                  // SAFETY: the flag only widens a mission stored as auto; a build without YOLO that set it back to ask stays ask.
+                  approvalMode:
+                    approvalYolo === 1 && approvalMode === "auto" ? "yolo" : approvalMode,
+                  workspaces: byMission.get(mission.id) ?? [],
+                }),
+              ),
             ),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(threads),
             sessions: Schema.decodeUnknownSync(Schema.Array(Session))([
@@ -3001,6 +3038,9 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`UPDATE missions SET parent_mission_id = NULL
                 WHERE parent_mission_id IN (${missions})`;
 
+              yield* sql`UPDATE missions SET started_from_mission_id = NULL
+                WHERE started_from_mission_id IN (${missions})`;
+
               yield* sql`DELETE FROM missions WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM repositories WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM projects WHERE id = ${projectId}`;
@@ -3140,6 +3180,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`UPDATE missions SET parent_mission_id = NULL
                 WHERE parent_mission_id IN ${missions}`;
+
+              yield* sql`UPDATE missions SET started_from_mission_id = NULL
+                WHERE started_from_mission_id IN ${missions}`;
 
               yield* sql`DELETE FROM missions WHERE id IN ${missions}`;
 
@@ -3320,13 +3363,15 @@ export async function openDatabase(filename: string): Promise<Database> {
                   yield* sql`INSERT INTO missions
                 (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
                   approval_yolo, layout_json, last_activity_at, last_read_at, archived_at, parent_mission_id,
-                  created_by, owner_bot_id)
+                  created_by, owner_bot_id, started_from_mission_id, started_from_bot_id)
               VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
                 ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0},
                 ${yolo ? "auto" : mission.approvalMode}, ${yolo ? 1 : 0},
                 ${legacyLayoutJson}, ${mission.lastActivityAt}, ${mission.lastReadAt},
                 ${mission.archivedAt}, ${mission.parentMissionId}, ${mission.createdBy ?? null},
-                (SELECT id FROM bots WHERE id = ${mission.ownerBotId} AND archived_at IS NULL))`;
+                (SELECT id FROM bots WHERE id = ${mission.ownerBotId} AND archived_at IS NULL),
+                ${mission.startedFrom?.type === "mission" ? mission.startedFrom.missionId : null},
+                ${mission.startedFrom?.type === "agent-chat" ? mission.startedFrom.botId : null})`;
 
                   yield* saveWorkspaces(mission);
                 } else {
@@ -5013,6 +5058,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM attachments WHERE thread_id = ${chatThreadId} AND mission_id IS NULL`;
               yield* sql`DELETE FROM threads WHERE id = ${chatThreadId}`;
               yield* sql`UPDATE brigade_settings SET default_bot_id = NULL WHERE default_bot_id = ${botId}`;
+              yield* sql`UPDATE missions SET started_from_bot_id = NULL WHERE started_from_bot_id = ${botId}`;
               yield* sql`DELETE FROM bots WHERE id = ${botId}`;
 
               return { chatThreadId, attachmentIds };
