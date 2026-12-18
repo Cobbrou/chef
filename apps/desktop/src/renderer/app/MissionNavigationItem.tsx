@@ -20,14 +20,24 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Kbd } from "@chef/ui/components/kbd";
@@ -49,7 +59,7 @@ import { missionStatus, MissionStatusIcon } from "../entities/mission";
 import { ArchiveMissionDialog, useArchiveMission } from "../features/archive-mission";
 import { DeleteMissionDialog } from "../features/delete-mission";
 import { RenameMissionDialog } from "../features/rename-mission";
-import { missionOwner } from "../features/select-owner";
+import { HandOffSubmenu, type HandOffMenuParts, missionOwner } from "../features/select-owner";
 import { desktop, useDesktopState } from "../shared/api";
 import { forgeCopy } from "../shared/lib/forge-copy";
 import {
@@ -108,6 +118,22 @@ function PullRequestIcon({ pullRequest }: { pullRequest: FoundPullRequest | unde
 
   return <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${color}`} />;
 }
+
+const contextMenuParts: HandOffMenuParts = {
+  Sub: ContextMenuSub,
+  SubTrigger: ContextMenuSubTrigger,
+  SubContent: ContextMenuSubContent,
+  RadioGroup: ContextMenuRadioGroup,
+  RadioItem: ContextMenuRadioItem,
+};
+
+const dropdownMenuParts: HandOffMenuParts = {
+  Sub: DropdownMenuSub,
+  SubTrigger: DropdownMenuSubTrigger,
+  SubContent: DropdownMenuSubContent,
+  RadioGroup: DropdownMenuRadioGroup,
+  RadioItem: DropdownMenuRadioItem,
+};
 
 type MissionMenuAction = {
   label: string;
@@ -210,7 +236,7 @@ export function MissionNavigationItem({
     .filter(Boolean)
     .join(" · ");
 
-  const actions: ReadonlyArray<MissionMenuAction> = [
+  const editing: ReadonlyArray<MissionMenuAction> = [
     { label: "Rename", Icon: IconPencil, onSelect: () => setDialog("rename") },
     {
       label: unread ? "Mark as read" : "Mark as unread",
@@ -226,6 +252,9 @@ export function MissionNavigationItem({
             ),
           ),
     },
+  ];
+
+  const removing: ReadonlyArray<MissionMenuAction> = [
     {
       label: "Archive",
       Icon: IconArchive,
@@ -297,7 +326,13 @@ export function MissionNavigationItem({
         </Tooltip>
         <ContextMenuContent>
           <MissionMenuItems
-            actions={actions}
+            actions={editing}
+            Item={ContextMenuItem}
+            Separator={ContextMenuSeparator}
+          />
+          <HandOffSubmenu mission={mission} parts={contextMenuParts} />
+          <MissionMenuItems
+            actions={removing}
             Item={ContextMenuItem}
             Separator={ContextMenuSeparator}
           />
@@ -340,7 +375,13 @@ export function MissionNavigationItem({
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-44">
             <MissionMenuItems
-              actions={actions}
+              actions={editing}
+              Item={DropdownMenuItem}
+              Separator={DropdownMenuSeparator}
+            />
+            <HandOffSubmenu mission={mission} parts={dropdownMenuParts} />
+            <MissionMenuItems
+              actions={removing}
               Item={DropdownMenuItem}
               Separator={DropdownMenuSeparator}
             />

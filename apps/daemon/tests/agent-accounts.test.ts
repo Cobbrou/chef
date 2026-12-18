@@ -23,6 +23,7 @@ const StoredSnapshot = Snapshot.mapFields(
     "projectsDirectory",
     "activity",
     "chatActivity",
+    "waitingApprovals",
     "draftAssists",
     "mcpServers",
     "revision",

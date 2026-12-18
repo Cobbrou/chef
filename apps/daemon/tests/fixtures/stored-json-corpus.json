@@ -444,5 +444,15 @@
     "schema": "AgentAccountSettings",
     "stored": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"defaultModel\":null,\"defaultEffort\":null,\"titleModel\":null,\"models\":[{\"id\":\"my-proxy/model\",\"name\":\" \",\"custom\":true,\"favorite\":false,\"enabled\":true}]}",
     "invalid": true
+  },
+  {
+    "name": "owner-changed: an agent hands a mission to another with a note, in the mission's conversation",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-0000000000a1\",\"sequence\":12,\"createdAt\":\"2026-12-18T09:00:00.000Z\",\"author\":{\"type\":\"bot\",\"botId\":\"00000000-0000-4000-8000-0000000000b1\",\"name\":\"Lead\"},\"type\":\"owner-changed\",\"changedMissionId\":\"00000000-0000-4000-8000-000000000001\",\"from\":{\"botId\":\"00000000-0000-4000-8000-0000000000b1\",\"name\":\"Lead\"},\"to\":{\"botId\":\"00000000-0000-4000-8000-0000000000b2\",\"name\":\"Dev\"},\"note\":\"The hinge is oiled; test the door.\"}"
+  },
+  {
+    "name": "owner-changed: the user takes a mission back to no agent, in the previous owner's chat",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":null,\"runId\":\"00000000-0000-4000-8000-0000000000a2\",\"sequence\":3,\"createdAt\":\"2026-12-18T09:05:00.000Z\",\"author\":{\"type\":\"person\",\"personId\":null,\"name\":null},\"type\":\"owner-changed\",\"changedMissionId\":\"00000000-0000-4000-8000-000000000001\",\"from\":{\"botId\":\"00000000-0000-4000-8000-0000000000b2\",\"name\":\"Dev\"},\"to\":null}"
   }
 ]

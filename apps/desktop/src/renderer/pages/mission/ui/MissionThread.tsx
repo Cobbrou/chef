@@ -14,7 +14,6 @@ import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import { ModelSelector, useAccountModels, type ModelTraits } from "../../../features/select-model";
-import { MissionOwner } from "../../../features/select-owner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import {
@@ -430,26 +429,23 @@ export function MissionThread({
               blocked={thread.loading}
               error={error}
               controls={
-                <>
-                  <MissionOwner owner={answerer} />
-                  <ModelSelector
-                    value={
-                      mission.agentAccountId
-                        ? {
-                            agentAccountId: mission.agentAccountId,
-                            model: selection.model,
-                          }
-                        : null
-                    }
-                    traits={selection.traits}
-                    onValueChange={(choice, _entry, traits) =>
-                      setSelection({ model: choice.model, traits })
-                    }
-                    lockedAccountId={mission.agentAccountId}
-                    placeholder="Account unavailable"
-                    disabled={sending || !mission.agentAccountId}
-                  />
-                </>
+                <ModelSelector
+                  value={
+                    mission.agentAccountId
+                      ? {
+                          agentAccountId: mission.agentAccountId,
+                          model: selection.model,
+                        }
+                      : null
+                  }
+                  traits={selection.traits}
+                  onValueChange={(choice, _entry, traits) =>
+                    setSelection({ model: choice.model, traits })
+                  }
+                  lockedAccountId={mission.agentAccountId}
+                  placeholder="Account unavailable"
+                  disabled={sending || !mission.agentAccountId}
+                />
               }
               submit={
                 active || stopping ? (

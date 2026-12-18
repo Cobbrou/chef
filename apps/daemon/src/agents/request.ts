@@ -79,8 +79,21 @@ export interface AgentMissionRequest {
 }
 
 // SAFETY: starts a Mission on behalf of the run that holds it, in a Mission or an agent chat; a sub-mission takes that run's Mission as its parent. projectId undefined keeps the starting Mission's Project and null starts it without one; owner undefined keeps the default owner and null starts it with no agent.
+export interface AgentHandOffRequest {
+  readonly mission?: string;
+  readonly agent: string;
+  readonly note: string;
+}
+
+export interface AgentTakeOverRequest {
+  readonly mission?: string;
+  readonly note: string;
+}
+
 export interface AgentMissions {
   start(request: AgentMissionRequest): Promise<AgentToolReply>;
+  handOff(request: AgentHandOffRequest): Promise<AgentToolReply>;
+  takeOver(request: AgentTakeOverRequest): Promise<AgentToolReply>;
 }
 
 export interface AgentMessageRequest {

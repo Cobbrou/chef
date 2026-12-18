@@ -176,9 +176,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await mentions.getByRole("option", { name: /^Dev/ }).click();
 
-    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveAccessibleName(
-      "Agent: No agent",
-    );
+    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveCount(0);
 
     await window.keyboard.type("check the pantry fixture:agents");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
@@ -207,7 +205,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       (await avatarOf(agentRow("Dev")).getAttribute("data-avatar"))!,
     );
 
-    await expect(window.getByRole("img", { name: "Agent: No agent", exact: true })).toBeVisible();
+    await expect(window.getByRole("img", { name: /^Agent: / })).toHaveCount(0);
     await expect(window.getByRole("button", { name: /^Agent: / })).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("agents-thread.png"));

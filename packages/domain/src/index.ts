@@ -779,6 +779,7 @@ export const Author = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("pi") }),
   Schema.Struct({ type: Schema.Literal("bot"), botId: BotId, name: BotName }),
+  Schema.Struct({ type: Schema.Literal("chef") }),
 ]);
 
 export type Author = typeof Author.Type;
@@ -789,6 +790,7 @@ export function sameAuthor(left: Author, right: Author): boolean {
       person: ({ personId }) => right.type === "person" && right.personId === personId,
       pi: () => right.type === "pi",
       bot: ({ botId }) => right.type === "bot" && right.botId === botId,
+      chef: () => right.type === "chef",
     }),
   );
 }
@@ -864,6 +866,20 @@ export const ApprovalQuestion = Schema.Struct({
 });
 
 export type ApprovalQuestion = typeof ApprovalQuestion.Type;
+
+export const WaitingApproval = Schema.Struct({
+  missionId: MissionId,
+  threadId: ThreadId,
+  approvalId: Schema.String,
+  toolName: Schema.String,
+  input: Schema.String,
+  questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+  alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
+  reason: Schema.optional(Schema.NonEmptyString),
+  requestedAt: Schema.String,
+});
+
+export type WaitingApproval = typeof WaitingApproval.Type;
 
 export const ApprovalRule = Schema.Union([
   Schema.Struct({
@@ -1137,21 +1153,58 @@ export type Recipient = typeof Recipient.Type;
 
 export const recipientLimit = 16;
 
+export const MissionReportKind = Schema.Literals(["done", "failed", "waiting"]);
+
+export type MissionReportKind = typeof MissionReportKind.Type;
+
+export const missionWaitingReportMs = 2 * 60 * 1000;
+
+export const missionReportDetailLimit = 4000;
+
+export const missionReportLimit = 50;
+
+export const ReportedMission = Schema.Struct({
+  reportId: UUID,
+  missionId: MissionId,
+  name: Schema.String,
+  kind: MissionReportKind,
+});
+
+export type ReportedMission = typeof ReportedMission.Type;
+
+export const MissionReport = Schema.Struct({
+  id: UUID,
+  missionId: MissionId,
+  missionName: Schema.String,
+  botId: BotId,
+  kind: MissionReportKind,
+  detail: Schema.NullOr(Schema.String.check(Schema.isMaxLength(missionReportDetailLimit))),
+  createdAt: Schema.String,
+});
+
+export type MissionReport = typeof MissionReport.Type;
+
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
   recipients: Schema.optional(Schema.Array(Recipient).check(Schema.isMaxLength(recipientLimit))),
+  reports: Schema.optional(
+    Schema.Array(ReportedMission).check(Schema.isMaxLength(missionReportLimit)),
+  ),
 });
 
 export type MessageContext = typeof MessageContext.Type;
 
 export function messageContext(
-  requested: Pick<MessageContext, "mentions" | "recipients">,
+  requested: Pick<MessageContext, "mentions" | "recipients" | "reports">,
   attachments: MessageContext["attachments"],
 ): MessageContext {
   const context = { mentions: requested.mentions, attachments };
+  const addressed = requested.recipients?.length
+    ? { ...context, recipients: requested.recipients }
+    : context;
 
-  return requested.recipients?.length ? { ...context, recipients: requested.recipients } : context;
+  return requested.reports?.length ? { ...addressed, reports: requested.reports } : addressed;
 }
 
 export const HeldMessage = Schema.Struct({
@@ -1387,6 +1440,25 @@ export const AgentReference = Schema.Struct({ botId: Schema.NullOr(BotId), name:
 
 export type AgentReference = typeof AgentReference.Type;
 
+export const OwnerReference = Schema.Struct({ botId: BotId, name: BotName });
+
+export type OwnerReference = typeof OwnerReference.Type;
+
+export const handOffNoteLimit = 4000;
+
+export const HandOffNote = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(handOffNoteLimit),
+);
+
+export const PendingHandOff = Schema.Struct({
+  author: Author,
+  from: Schema.NullOr(OwnerReference),
+  note: HandOffNote,
+});
+
+export type PendingHandOff = typeof PendingHandOff.Type;
+
 // SAFETY: a child run is a delegated mission when its kind is absent, a mentioned agent's public reply, or a consult between agents; consults are no longer started, but older threads still record them.
 export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult"]);
 
@@ -1617,6 +1689,14 @@ export const ThreadEvent = Schema.Union([
     target: AgentMessageTarget,
     ask: Schema.Boolean,
     stopped: Schema.optional(AgentMessageStop),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("owner-changed"),
+    changedMissionId: MissionId,
+    from: Schema.NullOr(OwnerReference),
+    to: Schema.NullOr(OwnerReference),
+    note: Schema.optional(HandOffNote),
   }),
   Schema.Struct({
     ...ThreadIdentity,

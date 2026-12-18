@@ -1,4 +1,4 @@
-import { AgentConversation, ProjectId } from "@chef/domain";
+import { AgentConversation, HandOffNote, handOffNoteLimit, ProjectId } from "@chef/domain";
 import { SendMessageCommand, StartMissionCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
@@ -21,7 +21,7 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
   name: "create_mission",
   label: "Start mission",
   description:
-    "Start a new Chef Mission that works on its own, in a worktree, owned by an agent who answers in it. Started from a Mission, it takes this Mission's agent account, model, effort and approval mode, and its owner by default; started from your agent chat, it is yours by default and takes its owner agent's settings, then the account defaults. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. You get no result back from its run. Use it to split independent work, like one Mission per repository or per bug, or to hand work to another agent by making it the owner. From a Mission it is a Mission of its own unless you set subMission to list it under this one; to delegate work that reports back to you, use start_conversation instead.",
+    "Start a new Chef Mission that works on its own, in a worktree, owned by an agent who answers in it. Started from a Mission, it takes this Mission's agent account, model, effort and approval mode, and its owner by default; started from your agent chat, it is yours by default and takes its owner agent's settings, then the account defaults. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. It reports to its owner agent's chat when a turn ends with the work done, when it fails and when it waits on the user, and to your chat too when it ends if you started it for another agent; a Mission with no agent reports to no one. Use it to split independent work, like one Mission per repository or per bug, or to hand work to another agent by making it the owner. From a Mission it is a Mission of its own unless you set subMission to list it under this one; to delegate work that reports back to you, use start_conversation instead.",
   promptSnippet: "Start a new Chef Mission for independent work.",
   parameters: {
     type: "object",
@@ -57,6 +57,75 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
       ),
     ),
 });
+
+const decodeHandOff = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    mission: Schema.optionalKey(Schema.String),
+    agent: Schema.String,
+    note: HandOffNote,
+  }),
+);
+
+const decodeTakeOver = Schema.decodeUnknownEffect(
+  Schema.Struct({ mission: Schema.optionalKey(Schema.String), note: HandOffNote }),
+);
+
+const missionParameter = {
+  type: "string",
+  description:
+    "The Mission, by id or exact name. Leave it out in a Mission to mean this Mission; from your agent chat, name it.",
+} as const;
+
+const noteParameter = (description: string) =>
+  ({ type: "string", maxLength: handOffNoteLimit, description }) as const;
+
+export const ownerTools = (missions: AgentMissions): PiTool[] => [
+  {
+    name: "hand_off_mission",
+    label: "Hand off mission",
+    description:
+      "Hand a Mission you own to another agent, who becomes its owner, answers in its conversation and continues the work in the same workspaces. Only the Mission's current owner can hand it off. The new owner gets a turn with your note once the Mission's current run ends, so your current turn finishes first: after handing off, stop working on the Mission and end your turn with a short summary.",
+    promptSnippet: "Hand a Mission you own to another agent.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["agent", "note"],
+      properties: {
+        mission: missionParameter,
+        agent: { type: "string", description: "The agent who takes the Mission over, by name." },
+        note: noteParameter(
+          "Where the work stands and what is left to do, for the new owner. It is shown in the Mission's conversation.",
+        ),
+      },
+    },
+    execute: (_toolCallId, params) =>
+      runPromise(
+        Effect.flatMap(decodeHandOff(params), (request) => answer(missions.handOff(request))),
+      ),
+  },
+  {
+    name: "take_over_mission",
+    label: "Take over mission",
+    description:
+      "Make yourself the owner of a Mission, who answers in its conversation and continues the work in its workspaces. Only take over a Mission when the user asks you to, in your chat or in the Mission; never on your own initiative, even for a Mission with no agent. You get a turn in the Mission with your note once its current run ends: do the work there, not here.",
+    promptSnippet: "Take over a Mission when the user asks you to.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["note"],
+      properties: {
+        mission: missionParameter,
+        note: noteParameter(
+          "What the user asked of you and what you will do first. It is shown in the Mission's conversation and starts your turn in it.",
+        ),
+      },
+    },
+    execute: (_toolCallId, params) =>
+      runPromise(
+        Effect.flatMap(decodeTakeOver(params), (request) => answer(missions.takeOver(request))),
+      ),
+  },
+];
 
 const decodeConversation = Schema.decodeUnknownEffect(
   Schema.Struct({

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { Database } from "@chef/database";
+import type { Database, ThreadRunContext } from "@chef/database";
 import {
   type Author,
   type Bot,
@@ -19,8 +19,10 @@ import {
   type Mission,
   type AgentChatActivity,
   type MissionActivity,
+  type WaitingApproval,
   type MissionOrigin,
   nameList,
+  type PendingHandOff,
   threadApprovalMode,
 } from "@chef/domain";
 import type {
@@ -42,14 +44,30 @@ import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
 import type { MissionOwners } from "../missions/owners";
 import { type AgentChat, agentChatDirectory } from "./agent-chat-run";
 import { AgentMessenger } from "./agent-messages";
-import { authorOf, participantOf, sameAgent } from "./agent-service";
+import { authorOf, botReference, participantOf, sameAgent } from "./agent-service";
+import type { ApprovalAsk } from "./approvals/approval-broker";
 import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing } from "./event-projector";
 import { decodeHeldRequest, encodeHeldRequest, type MessageCommand } from "./held-request";
-import type { ThreadCallbacks } from "./live-run";
-import { PromptAssembler } from "./prompt-assembler";
-import { type MissionStarter, RunService, WorkspaceBusyError } from "./run-service";
+import type { LiveRun, ThreadCallbacks } from "./live-run";
+import {
+  chefAuthor,
+  MissionReports,
+  reportDetail,
+  reportedMissions,
+  reportsPrompt,
+  type ReportTiming,
+  waitingDetail,
+} from "./mission-reports";
+import { chatMessages, PromptAssembler } from "./prompt-assembler";
+import {
+  type MissionStarter,
+  type OwnerCaller,
+  type OwnerRequest,
+  RunService,
+  WorkspaceBusyError,
+} from "./run-service";
 
 // SAFETY: at most this many conversations of one Mission run at once; edit conversations take one of them at a time.
 const maxRunningConversations = 3;
@@ -128,6 +146,37 @@ function accountOf(
   return accountId;
 }
 
+const interruptedDetail =
+  "Chef stopped while the mission was working, so its turn was interrupted. It resumes only when someone sends the mission a message.";
+
+const reportKinds: Partial<Record<ThreadStatus, "done" | "failed">> = {
+  completed: "done",
+  failed: "failed",
+  interrupted: "failed",
+};
+
+const you: Author = { type: "person", personId: null, name: null };
+
+function handOffPrompt(owner: Bot, { author, from, note }: PendingHandOff): string {
+  const took = author.type === "bot" && author.botId === owner.id;
+  const handedBy = author.type === "bot" ? author.name : author.type === "pi" ? "Pi" : "The user";
+
+  return [
+    `${took ? `You took over this mission${from ? ` from ${from.name}` : ""}, as the user asked.` : `${handedBy} handed this mission to you.`} You own it now: you answer in its conversation and carry on its work in the same workspaces.`,
+    `${took ? "Your note" : `${handedBy}'s note`} on where the work stands:\n\n${note}`,
+    "Read the conversation so far and check the workspaces before you go on, since part of the work may already be done.",
+  ].join("\n\n");
+}
+
+function availableTo(bot: Bot, mission: Mission): Bot {
+  if (!botAvailableIn(bot, mission.projectId))
+    throw new ThreadError(
+      `${bot.name} isn't available ${mission.projectId === null ? "outside Projects" : "in this mission's Project"}.`,
+    );
+
+  return bot;
+}
+
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
 
 const unrouted = ({ mentions, attachmentIds }: SendMessageCommand["context"]) => ({
@@ -143,6 +192,8 @@ export class ThreadManager {
   private readonly scheduling = new Map<string, Promise<void>>();
   private readonly releasing = new Map<string, Promise<void>>();
   private readonly owners: Pick<MissionOwners, "record"> | undefined;
+  private readonly reports: MissionReports;
+  private readonly reporting = new Set<Promise<void>>();
 
   constructor(
     private readonly database: Database,
@@ -153,9 +204,16 @@ export class ThreadManager {
       readonly coalescing?: Coalescing;
       readonly sessions?: LiveSessions;
       readonly owners?: Pick<MissionOwners, "record">;
+      readonly reportTiming?: ReportTiming;
     } = {},
   ) {
     this.owners = options.owners;
+    this.reports = new MissionReports(
+      database,
+      (botId) => void this.reportsDue(botId),
+      options.reportTiming,
+    );
+
     this.attachments = new AttachmentService(database, dataDirectory);
     this.prompts = new PromptAssembler(database, dataDirectory);
     this.messenger = new AgentMessenger({
@@ -177,9 +235,14 @@ export class ThreadManager {
       runTurn: runEngineTurn,
       sessions: options.sessions,
       coalescing: options.coalescing,
-      settled: (threadId, status) => this.settled(threadId, status),
+      settled: (threadId, status, runId) => this.settled(threadId, status, runId),
+      waiting: {
+        after: this.reports.timing.waitingMs,
+        report: (run, approvalId, ask) => this.waitingReport(run, approvalId, ask),
+      },
       conversationStarted: (conversation) => this.conversationStarted(conversation),
       startMission: (from, request) => this.startFrom(from, request),
+      changeOwner: (caller, request) => this.agentChangesOwner(caller, request),
       deliverable: (threadId) => this.release(threadId),
       agentMessages: this.messenger,
     });
@@ -389,6 +452,169 @@ export class ThreadManager {
     );
   }
 
+  async handOff(
+    { missionId, ownerBotId }: { missionId: string; ownerBotId: string | null },
+    author: Author = you,
+  ): Promise<void> {
+    if (this.runs.closing) throw new ThreadError("The local service is shutting down.");
+    const snapshot = await this.database.snapshot();
+    const mission = snapshot.missions.find((item) => item.id === missionId);
+
+    if (!mission) throw new ThreadError("This Mission no longer exists.");
+    if (mission.ownerBotId === ownerBotId) return;
+
+    const owner = ownerBotId === null ? null : snapshot.bots.find((bot) => bot.id === ownerBotId);
+
+    if (owner === undefined)
+      throw new ThreadError("This agent no longer exists. Choose another and try again.");
+
+    await this.changeOwner(mission, owner && availableTo(owner, mission), author, null);
+  }
+
+  private async agentChangesOwner(caller: OwnerCaller, request: OwnerRequest): Promise<string> {
+    const snapshot = await this.database.snapshot();
+    const mission = this.namedMission(snapshot.missions, request.mission ?? caller.missionId);
+    const self = snapshot.bots.find((bot) => bot.id === caller.botId);
+    const owner = snapshot.bots.find((bot) => bot.id === mission.ownerBotId);
+    const here = caller.missionId === mission.id;
+
+    if (request.type === "take-over") {
+      if (!self)
+        throw new ThreadError(
+          "Only an agent can take over a mission, and you answer here as plain Pi.",
+        );
+
+      if (owner?.id === self.id) throw new ThreadError("You already own this mission.");
+
+      await this.changeOwner(
+        mission,
+        availableTo(self, mission),
+        authorOf(botReference(self)),
+        request.note,
+      );
+
+      return `You own "${mission.name}" now${owner ? `, instead of ${owner.name}` : ""}. Your turn in it starts with your note ${this.runs.busy(mission.id) ? "once its current run ends" : "now"}; do the work there, not here.`;
+    }
+
+    const allowed = self ? owner?.id === self.id : !owner && here;
+
+    if (!allowed)
+      throw new ThreadError(
+        owner
+          ? `Only ${owner.name}, who owns this mission, can hand it off.`
+          : "This mission has no agent, so only Pi answering in it can hand it off. If the user asked you to take it over, use take_over_mission.",
+      );
+
+    const target = this.namedOwner(snapshot.bots, request.agent);
+
+    if (target.id === self?.id) throw new ThreadError("You already own this mission.");
+
+    await this.changeOwner(
+      mission,
+      availableTo(target, mission),
+      self ? authorOf(botReference(self)) : { type: "pi" },
+      request.note,
+    );
+
+    const busy = this.runs.busy(mission.id);
+
+    return `${target.name} owns "${mission.name}" now and ${busy ? "takes over with your note once the mission's current run ends" : "has started on it with your note"}.${here ? " Stop working on this mission: end your turn with a short summary." : ""}`;
+  }
+
+  private namedMission(missions: ReadonlyArray<Mission>, reference: string | null): Mission {
+    if (reference === null) throw new ThreadError("Name the mission, by its id or exact name.");
+
+    const byId = missions.find((mission) => mission.id === reference);
+
+    if (byId) return byId;
+
+    const named = missions.filter(
+      (mission) => mission.archivedAt === null && sameName(mission.name, reference),
+    );
+
+    if (named.length === 1) return named[0]!;
+
+    throw new ThreadError(
+      named.length === 0
+        ? `There is no mission with the id or name ${reference}.`
+        : `Several missions are named ${reference}. Name one by its id: ${nameList(named.map((mission) => mission.id))}.`,
+    );
+  }
+
+  private async changeOwner(
+    mission: Mission,
+    owner: Bot | null,
+    author: Author,
+    note: string | null,
+  ): Promise<void> {
+    if (!mission.harnessId)
+      throw new ThreadError(
+        "This historical Mission contains terminal Sessions, not an agent conversation, so no agent can own it.",
+      );
+
+    const recorded = await this.database.changeMissionOwner({
+      missionId: mission.id,
+      from: mission.ownerBotId,
+      to: owner?.id ?? null,
+      author,
+      note,
+      handOff: owner !== null && note !== null,
+    });
+
+    if (!recorded)
+      throw new ThreadError(
+        "This mission's owner changed in the meantime. Check who owns it now and try again.",
+      );
+
+    for (const { threadId, event } of recorded) this.callbacks.publish(event, threadId);
+    await this.callbacks.snapshotChanged();
+    await this.handOver(mission.id);
+  }
+
+  private async handOver(missionId: string): Promise<void> {
+    if (this.runs.closing || this.runs.busy(missionId)) return;
+
+    try {
+      const pending = await this.database.pendingHandOff(missionId);
+
+      if (!pending) return;
+
+      await this.runs.claim(missionId, async () => {
+        const snapshot = await this.database.snapshot();
+        const scope = scopeOf(snapshot, missionId);
+
+        if (!scope) throw new ThreadError("This Mission no longer exists.");
+        const { mission, project } = scope;
+        const owner = snapshot.bots.find((bot) => bot.id === mission.ownerBotId);
+
+        if (!owner) throw new ThreadError("The agent this mission was handed to no longer exists.");
+        if (!mission.agentAccountId)
+          throw new ThreadError("This Mission's agent account is unavailable.", "account");
+
+        await this.runs.reserve(
+          mission,
+          project,
+          await this.accounts.resolve(mission.agentAccountId),
+          handOffPrompt(owner, pending),
+          { mentions: [], attachmentIds: [] },
+          false,
+          new Map(),
+          missionId,
+          { author: pending.author, handsOff: true },
+        );
+
+        await this.callbacks.snapshotChanged();
+      });
+    } catch (cause) {
+      if (this.runs.busy(missionId) || this.runs.closing) return;
+      this.callbacks.reportError(cause);
+      await this.database
+        .dropHandOff(missionId)
+        .then((dropped) => (dropped ? this.callbacks.snapshotChanged() : undefined))
+        .catch((failure) => this.callbacks.reportError(failure));
+    }
+  }
+
   async send(sent: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
     const command = await this.routed(sent);
     const owner = (await this.database.snapshot()).missions.find(
@@ -429,6 +655,8 @@ export class ThreadManager {
     author?: Author,
   ): Promise<MessageDelivery> {
     const { threadId } = target;
+
+    if (threadId === target.missionId) await this.handOver(threadId);
 
     if (!this.runs.busy(threadId) && !(await this.holds(threadId))) {
       const started = await this.begin(command, author).then(
@@ -514,11 +742,13 @@ export class ThreadManager {
   }
 
   private async beginChat(
-    command: SendAgentMessageCommand,
+    botId: string,
+    prompt: string,
+    context: ThreadRunContext,
     author?: Author,
     releases?: string,
   ): Promise<void> {
-    const { bot, account } = await this.chatAgent(command.botId);
+    const { bot, account } = await this.chatAgent(botId);
     const threadId = await this.database.agentChat(bot.id);
 
     if (!threadId) throw new ThreadError(`${bot.name}'s chat no longer exists.`);
@@ -533,8 +763,8 @@ export class ThreadManager {
           projects: snapshot.projects.filter((project) => project.archivedAt === null),
           missions: snapshot.missions,
         },
-        command.prompt,
-        command.context,
+        prompt,
+        context,
         author,
         releases,
       );
@@ -563,6 +793,7 @@ export class ThreadManager {
   private release(threadId: string): void {
     const pass = (this.releasing.get(threadId) ?? Promise.resolve())
       .then(() => this.deliverHeld(threadId))
+      .then(() => this.deliverReports(threadId))
       .catch((cause: unknown) => this.callbacks.reportError(cause));
 
     this.releasing.set(threadId, pass);
@@ -702,7 +933,9 @@ export class ThreadManager {
   }
 
   private begin(command: MessageCommand, author?: Author, releases?: string): Promise<void> {
-    if (command.type === "send-agent-message") return this.beginChat(command, author, releases);
+    if (command.type === "send-agent-message")
+      return this.beginChat(command.botId, command.prompt, command.context, author, releases);
+
     const threadId = command.threadId ?? command.missionId;
 
     return this.runs.claim(threadId, async () => {
@@ -725,12 +958,15 @@ export class ThreadManager {
   }
 
   // SAFETY: how a conversation ended is saved even while the daemon shuts down; held messages start the next turn only after it is, so the conversation's result is read from the turn that just ended.
-  private settled(threadId: string, status: ThreadStatus): void {
+  private settled(threadId: string, status: ThreadStatus, runId: string): void {
     const ending = this.ended(threadId, status).catch((cause: unknown) =>
       this.callbacks.reportError(cause),
     );
 
-    if (!this.runs.closing) void ending.then(() => this.release(threadId));
+    this.whileOpen(this.reportRun(threadId, status, runId));
+
+    if (!this.runs.closing)
+      void ending.then(() => this.handOver(threadId)).then(() => this.release(threadId));
   }
 
   // SAFETY: a run ended: save how its conversation ended, deliver the results waiting for this thread and for the conversation's creator, and start what the freed workspace lease allows.
@@ -852,9 +1088,108 @@ export class ThreadManager {
     ))
       await this.deliver(threadId);
 
+    for (const missionId of await this.database.pendingHandOffs()) await this.handOver(missionId);
     for (const threadId of await this.database.heldThreads()) this.release(threadId);
 
     await this.messenger.answerAsks();
+    await this.reports.recover();
+  }
+
+  private whileOpen(work: Promise<void>): void {
+    const tracked = work.catch((cause: unknown) => this.callbacks.reportError(cause));
+
+    this.reporting.add(tracked);
+    void tracked.then(() => this.reporting.delete(tracked));
+  }
+
+  private async reportRun(threadId: string, status: ThreadStatus, runId: string): Promise<void> {
+    const kind = reportKinds[status];
+
+    if (!kind) return;
+    const missionId = await this.database.threadMission(threadId);
+
+    if (!missionId) return;
+    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
+
+    if (!mission?.ownerBotId || (await this.database.threadConversation(threadId))) return;
+    const events = status === "interrupted" ? [] : await this.prompts.replay(threadId);
+    const detail =
+      status === "interrupted"
+        ? interruptedDetail
+        : status === "completed"
+          ? chatMessages(events)
+              .messages.filter((message) => message.runId === runId && message.role === "assistant")
+              .at(-1)?.text
+          : events.findLast(
+              (event): event is Extract<typeof event, { type: "run-status" }> =>
+                event.runId === runId && event.type === "run-status" && event.status === "failed",
+            )?.message;
+
+    await this.reports.report({ missionId, source: runId, kind, detail: reportDetail(detail) });
+  }
+
+  private waitingReport(run: LiveRun, approvalId: string, ask: ApprovalAsk): void {
+    const mission = run.mission;
+
+    if (!mission || this.runs.closing) return;
+    this.whileOpen(
+      this.reports.report({
+        missionId: mission.id,
+        source: approvalId,
+        kind: "waiting",
+        detail: waitingDetail(ask, this.reports.timing.waitingMs),
+      }),
+    );
+  }
+
+  private async reportsDue(botId: string): Promise<void> {
+    try {
+      if (this.runs.closing) return;
+      const bot = await this.database.bot(botId);
+
+      if (!bot || bot.archivedAt !== null) return;
+      const existing = await this.database.agentChat(botId);
+      const threadId = existing ?? (await this.database.openAgentChat(botId));
+
+      if (!threadId) return;
+      if (!existing) await this.callbacks.snapshotChanged();
+      this.release(threadId);
+    } catch (cause) {
+      this.callbacks.reportError(cause);
+    }
+  }
+
+  private async deliverReports(threadId: string): Promise<void> {
+    if (this.runs.closing) return;
+    const thread = await this.database.thread(threadId);
+    const botId = thread?.missionId === null ? thread.botId : null;
+
+    if (botId === null || botId === undefined || (await this.holds(threadId))) return;
+    const reports = await this.reports.ready(botId);
+
+    if (reports.length === 0) return;
+    const prompt = reportsPrompt(reports);
+    const context: ThreadRunContext = {
+      mentions: [],
+      attachmentIds: [],
+      reports: reportedMissions(reports),
+    };
+
+    if (!this.runs.busy(threadId)) {
+      const started = await this.beginChat(botId, prompt, context, chefAuthor).then(
+        () => true,
+        (cause: unknown) => {
+          if (this.runs.busy(threadId)) return false;
+
+          throw cause;
+        },
+      );
+
+      if (started) return;
+    }
+
+    if (await this.runs.steer(threadId, null, prompt, context, [], chefAuthor))
+      await this.callbacks.snapshotChanged();
   }
 
   // SAFETY: one scheduler pass per Mission at a time; claims are atomic in the database, so a pass never starts a conversation twice.
@@ -1070,6 +1405,10 @@ export class ThreadManager {
     return this.runs.chatActivity();
   }
 
+  waitingApprovals(): WaitingApproval[] {
+    return this.runs.waitingApprovals();
+  }
+
   // SAFETY: thread ids are unique across Missions, so a run is found by its thread alone.
   // SAFETY: a conversation still waiting its turn has no run; stopping its thread stops the conversation.
   async cancel(threadId: string): Promise<void> {
@@ -1142,7 +1481,10 @@ export class ThreadManager {
     return this.attachments.sweepAttachments();
   }
 
-  close(): Promise<void> {
-    return this.runs.close();
+  async close(): Promise<void> {
+    this.reports.close();
+    await this.runs.close();
+
+    while (this.reporting.size > 0) await Promise.allSettled(this.reporting);
   }
 }

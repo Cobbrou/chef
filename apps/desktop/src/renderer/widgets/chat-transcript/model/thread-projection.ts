@@ -10,6 +10,7 @@ import {
   type ThreadStatus,
   type MessageContext,
   type MessageImage,
+  type OwnerReference,
   type ToolActivity,
   withoutRewoundRuns,
 } from "@chef/domain";
@@ -105,6 +106,17 @@ export type ThreadNotice = {
   text: string;
 };
 
+export type OwnerChange = {
+  kind: "owner-changed";
+  id: string;
+  runId: string;
+  missionId: string;
+  author: Author;
+  from: OwnerReference | null;
+  to: OwnerReference | null;
+  note: string | null;
+};
+
 export type StartedMission = {
   kind: "started-mission";
   id: string;
@@ -149,6 +161,7 @@ export type ThreadProjection = {
     | PrimaryActivity
     | ThreadInterface
     | ThreadNotice
+    | OwnerChange
     | StartedMission
     | StartedConversation
     | SentAgentMessage
@@ -351,6 +364,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const drafts = new Map<string, ThreadInterface>();
   const steers = new Map<string, number>();
   const replies = new Map<string, { agent: AgentReference; parentRunId: string }>();
+  const answerers = new Map<string, AgentReference>();
   // SAFETY: agents consulting each other privately (ask_agent) was removed; those runs in older threads stay hidden.
   const consults = new Set<string>();
   let agents = false;
@@ -583,6 +597,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         const author = messageAuthor(event);
 
         if (author.type === "bot") agents = true;
+        if (event.role === "assistant" && author.type === "bot" && !reply)
+          answerers.set(event.runId, { botId: author.botId, name: author.name });
 
         const message: ThreadMessage = {
           kind: "message",
@@ -696,6 +712,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           break;
         }
 
+        if (!steers.has(event.runId)) steers.set(event.runId, 0);
         status = event.status;
         statusMessage = event.message;
         settleRun(event.runId, event.status, event.createdAt);
@@ -765,6 +782,18 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         if (draft) draft.status = "withdrawn";
         break;
       }
+      case "owner-changed":
+        entries.push({
+          kind: "owner-changed",
+          id: `${event.runId}:owner:${event.sequence}`,
+          runId: event.runId,
+          missionId: event.changedMissionId,
+          author: messageAuthor({ role: "user", author: event.author }),
+          from: event.from,
+          to: event.to,
+          note: event.note ?? null,
+        });
+        break;
       case "mission-started":
         entries.push({
           kind: "started-mission",
@@ -825,6 +854,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     if (tool && (tool.status === "pending" || tool.status === "running"))
       tool.awaitingApproval = true;
   }
+
+  for (const [runId, agent] of answerers)
+    for (const activity of activities.get(runId) ?? []) activity.agent ??= agent;
 
   return {
     entries: foldWorkIntoOneActivityPerRun(entries).filter(

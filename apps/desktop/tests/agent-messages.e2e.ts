@@ -2,7 +2,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
 import { withPiDesktop } from "./pi-fixture";
-import { messageText, type PiModelRequest } from "./pi-model-server";
+import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -25,24 +25,25 @@ test("an agent messages another agent's chat and asks for an answer: both chats 
   await withPiDesktop(async (desktop, pi) => {
     const question = "fixture:review-hinge Is the pantry hinge safe?";
 
+    const leadTurns: PiTurn[] = [
+      {
+        toolCall: {
+          name: "message_agent",
+          arguments: { agent: "Reviewer", message: question, ask: true },
+        },
+      },
+      {
+        toolCall: {
+          name: "message_agent",
+          arguments: { agent: "Reviewer", message: question },
+        },
+      },
+      { text: "I asked Reviewer about the hinge." },
+    ];
+
     pi.server.script(
       (sent) => speaks("Lead")(sent) && lastPrompt(sent).includes("fixture:ask-reviewer"),
-      (_sent, step) =>
-        [
-          {
-            toolCall: {
-              name: "message_agent",
-              arguments: { agent: "Reviewer", message: question, ask: true },
-            },
-          },
-          {
-            toolCall: {
-              name: "message_agent",
-              arguments: { agent: "Reviewer", message: question },
-            },
-          },
-          { text: "I asked Reviewer about the hinge." },
-        ][step],
+      (_sent, step) => leadTurns[step],
     );
 
     pi.server.script(
