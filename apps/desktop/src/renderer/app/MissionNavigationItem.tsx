@@ -8,6 +8,7 @@ import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-st
 import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
+  botAvatar,
   isMissionUnread,
   type PullRequest,
   type Mission,
@@ -48,6 +49,7 @@ import { missionStatus, MissionStatusIcon } from "../entities/mission";
 import { ArchiveMissionDialog, useArchiveMission } from "../features/archive-mission";
 import { DeleteMissionDialog } from "../features/delete-mission";
 import { RenameMissionDialog } from "../features/rename-mission";
+import { missionOwner } from "../features/select-owner";
 import { desktop, useDesktopState } from "../shared/api";
 import { forgeCopy } from "../shared/lib/forge-copy";
 import {
@@ -58,6 +60,7 @@ import {
   workspacesKey,
   type ClickShortcut,
 } from "../shared/model";
+import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
 import { MissionTodos } from "./MissionTodos";
 
 type ActivityStatus = MissionActivity["status"];
@@ -158,7 +161,7 @@ function MissionMenuItems({
   ));
 }
 
-// SAFETY: a row shows only the Mission's status, its title and its first change request; its tooltip and accessible description spell them out, with the reason it needs attention.
+// SAFETY: a row shows only the Mission's owner, status, title and first change request; its tooltip and accessible description spell them out, with the reason it needs attention.
 export function MissionNavigationItem({
   mission,
   activity,
@@ -188,6 +191,8 @@ export function MissionNavigationItem({
   );
 
   const unread = isMissionUnread(mission, view.status === "ready" ? view.snapshot.threads : []);
+  const owner = view.status === "ready" ? missionOwner(mission, view.snapshot.bots) : undefined;
+  const ownedBy = owner && `Owned by ${owner.name}`;
   const status = missionStatus(activity !== undefined);
   const attention =
     activity === "awaiting-approval"
@@ -201,7 +206,7 @@ export function MissionNavigationItem({
     ? `${forgeCopy(pullRequest.provider).Request} ${pullRequestStates[pullRequest.state].label.toLowerCase()}`
     : "No pull request";
 
-  const description = [projectLabel, mission.name, status, pullRequestLabel, attention]
+  const description = [projectLabel, mission.name, ownedBy, status, pullRequestLabel, attention]
     .filter(Boolean)
     .join(" · ");
 
@@ -252,6 +257,7 @@ export function MissionNavigationItem({
                         to="/missions/$missionId"
                         params={{ missionId: mission.id }}
                         aria-current={current ? "page" : undefined}
+                        aria-label={owner ? `${mission.name}, owned by ${owner.name}` : undefined}
                         onClick={() => setOpenMobile(false)}
                       />
                     }
@@ -260,6 +266,7 @@ export function MissionNavigationItem({
               />
             }
           >
+            {owner && <AgentAvatarBadge avatar={botAvatar(owner)} className="size-4" />}
             <MissionStatusIcon status={status} />
             {attention && (
               <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
@@ -283,7 +290,7 @@ export function MissionNavigationItem({
           <TooltipContent side="right" align="start" sideOffset={12}>
             <MissionTodos
               mission={mission}
-              summary={[projectLabel, status, attention].filter(Boolean).join(" · ")}
+              summary={[projectLabel, ownedBy, status, attention].filter(Boolean).join(" · ")}
               pullRequests={workspacePullRequests}
             />
           </TooltipContent>
