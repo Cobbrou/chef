@@ -60,7 +60,12 @@ import {
   piUsage,
   PiTurnOutcome,
 } from "./messages";
-import { missionTool, conversationTool } from "./mission-tools";
+import {
+  agentMessageTool,
+  missionMessageTool,
+  missionTool,
+  conversationTool,
+} from "./mission-tools";
 import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
 
@@ -292,6 +297,9 @@ export const openPiSession = (
       ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
       ...(input.missions && extensions ? [missionTool(input.missions)] : []),
       ...(input.conversations && extensions ? [conversationTool(input.conversations)] : []),
+      ...(input.messages && extensions
+        ? [agentMessageTool(input.messages), missionMessageTool(input.messages)]
+        : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {

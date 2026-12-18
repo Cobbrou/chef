@@ -20,6 +20,7 @@ import type {
   AgentInterfaces,
   AgentManager,
   AgentMissions,
+  AgentMessages,
   AgentConversations,
   AgentRequest,
 } from "../agents/request";
@@ -149,6 +150,7 @@ export interface OpenSessionInput {
   readonly agentManager?: AgentManager;
   readonly missions?: AgentMissions;
   readonly conversations?: AgentConversations;
+  readonly messages?: AgentMessages;
   readonly systemPrompt?: string;
   readonly instructions?: string;
   readonly tools?: readonly string[];

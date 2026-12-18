@@ -8,6 +8,7 @@ import {
   type Bot,
   botAvailableIn,
   mentionedRepositoryId,
+  nameList,
   threadGenerativeUi,
   type MessageContext,
   type Project,
@@ -122,6 +123,7 @@ export async function executeRun(
   skills: readonly LocatedSkill[],
   branches: ReadonlyMap<string, BranchChoice>,
   owner: Bot | null,
+  { heading, userAuthored }: { readonly heading: string; readonly userAuthored: boolean },
 ): Promise<void> {
   const repositoryIds = [
     ...new Set(request.mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
@@ -201,13 +203,27 @@ export async function executeRun(
         ? `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.mission.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`
         : `Mission context supplied by Chef: this Mission isn't attached to any Project, so it has no Repositories. Your current working directory is a Chef thread directory (${workingDirectory}), not a Repository. Ask for normal tool approvals when required.`;
 
-      const bots = await host.database.bots();
+      const { bots, missions } = await host.database.snapshot();
       const roster = bots.filter((bot) => botAvailableIn(bot, project?.id ?? null));
       const addressed = addressedAgents(request);
       const mentioned =
         owner === null
           ? addressed.botIds.flatMap((botId) => roster.find((bot) => bot.id === botId) ?? [])
           : [];
+
+      const collaborators = userAuthored
+        ? [
+            ...new Set(
+              request.mentions.flatMap(({ target }) =>
+                target.type === "bot" ? [target.botId] : [],
+              ),
+            ),
+          ].flatMap((botId) =>
+            botId === owner?.id || mentioned.some((bot) => bot.id === botId)
+              ? []
+              : (roster.find((bot) => bot.id === botId) ?? []),
+          )
+        : [];
 
       const self = owner === null ? piReference : botReference(owner);
       const rootAnswers = owner !== null || addressed.pi || mentioned.length === 0;
@@ -221,12 +237,16 @@ export async function executeRun(
         attached,
         prompt,
         roster,
+        missions,
         addressed: [...(rootAnswers ? [self] : []), ...mentioned.map(botReference)],
         chat: () => (chatLog ??= host.prompts.chatLog(run.threadId)),
       };
 
       await host.emit(run, [{ type: "run-status", status: "running", message: null }]);
-      const replies = mentioned.map((bot) => host.agents.reply(run, bot, stage));
+      const replies = [
+        ...mentioned.map((bot) => host.agents.reply(run, bot, stage)),
+        ...collaborators.map((bot) => host.agents.collaborate(run, bot, owner, stage)),
+      ];
 
       if (rootAnswers) {
         const model = run.mission.model ?? owner?.model ?? agent.defaultModel;
@@ -262,7 +282,7 @@ export async function executeRun(
         // SAFETY: read when the run starts, so a changed setting applies from the next prompt on.
         const interfaces = generativeUi(threadGenerativeUi(await host.database.threadSettings()));
         const instructions = [
-          owner === null ? undefined : botInstructions(owner, roster, "owner"),
+          owner === null ? undefined : botInstructions(owner, roster, missions, "owner"),
           interfaces?.instructions,
         ]
           .filter(Boolean)
@@ -289,13 +309,14 @@ export async function executeRun(
             agentManager: agentManagerFor(skills, host.agentManager),
             missions: host.missions(run),
             conversations: host.conversations(run),
+            messages: host.messages(run),
             messaging: true,
             keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
             // SAFETY: only the thread's root reply can show interfaces; an agent answering in a child run replies through its own session.
             instructions: instructions || undefined,
             interfaces: interfaces?.interfaces,
             effortControl: autoTurn?.control,
-            prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,
+            prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${collaborators.length ? `\n\nThe user mentioned ${nameList(collaborators.map((bot) => bot.name))}, who ${collaborators.length === 1 ? "reads" : "read"} this conversation and answer as collaborators: Chef posts their answers here, and they reach you as messages.` : ""}${attached.section}\n\n${heading}\n${prompt}`,
             userPrompt: prompt,
             images: attached.images,
           },

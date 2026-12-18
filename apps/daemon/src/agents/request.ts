@@ -83,6 +83,15 @@ export interface AgentMissions {
   start(request: AgentMissionRequest): Promise<AgentToolReply>;
 }
 
+export interface AgentMessageRequest {
+  readonly message: string;
+}
+
+export interface AgentMessages {
+  toAgent(request: AgentMessageRequest & { agent: string; ask: boolean }): Promise<AgentToolReply>;
+  toMission(request: AgentMessageRequest & { mission: string }): Promise<AgentToolReply>;
+}
+
 export interface AgentConversationRequest {
   readonly title: string;
   readonly brief: string;
@@ -146,6 +155,7 @@ export interface AgentRequest {
   agentManager?: AgentManager;
   missions?: AgentMissions;
   conversations?: AgentConversations;
+  messages?: AgentMessages;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;
 }

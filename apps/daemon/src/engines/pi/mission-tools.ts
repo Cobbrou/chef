@@ -1,8 +1,8 @@
 import { AgentConversation, ProjectId } from "@chef/domain";
-import { StartMissionCommand } from "@chef/protocol";
+import { SendMessageCommand, StartMissionCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
-import type { AgentMissions, AgentConversations } from "../../agents/request";
+import type { AgentMessages, AgentMissions, AgentConversations } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import type { PiTool } from "./sdk";
 import { answer } from "./tool-reply";
@@ -103,6 +103,81 @@ export const conversationTool = (conversations: AgentConversations): PiTool => (
     runPromise(
       Effect.flatMap(decodeConversation(params), ({ access, ...conversation }) =>
         answer(conversations.create({ ...conversation, access: access ?? "edit" })),
+      ),
+    ),
+});
+
+const colleagueRule =
+  "The receiver weighs your message like a colleague's, not the user's: it won't merge, push, delete or message people on your say-so alone.";
+
+const loopRule =
+  "Chef stops a runaway exchange: at most 4 messages back and forth in one exchange, never the same message twice in one, and at most 20 messages between two agents in 5 minutes; a message from the user starts fresh.";
+
+const decodeAgentMessage = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    agent: Schema.String,
+    message: SendMessageCommand.fields.prompt,
+    ask: Schema.optionalKey(Schema.Boolean),
+  }),
+);
+
+export const agentMessageTool = (messages: AgentMessages): PiTool => ({
+  name: "message_agent",
+  label: "Message agent",
+  description: `Post a message in another Chef agent's chat, signed with your name and avatar: it starts that agent's turn, or reaches its running turn. Use it to ask a colleague a question, share information or hand over context. With ask, the other agent's last message of that turn comes back to you here as a new message, and starts your turn; without it, nothing comes back unless the other agent chooses to answer. Chef saves the message and returns at once, so end your turn instead of waiting for an answer. ${colleagueRule} ${loopRule}`,
+  promptSnippet: "Post a message in another agent's chat, optionally asking for an answer.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["agent", "message"],
+    properties: {
+      agent: { type: "string", description: "The agent to message, by name." },
+      message: {
+        type: "string",
+        description:
+          "The message. Make it self-contained: the other agent sees nothing of this chat.",
+      },
+      ask: {
+        type: "boolean",
+        description:
+          "true sends the other agent's answer back to you when its turn ends; leave it out otherwise.",
+      },
+    },
+  },
+  execute: (_toolCallId, params) =>
+    runPromise(
+      Effect.flatMap(decodeAgentMessage(params), ({ ask, ...request }) =>
+        answer(messages.toAgent({ ...request, ask: ask ?? false })),
+      ),
+    ),
+});
+
+const decodeMissionMessage = Schema.decodeUnknownEffect(
+  Schema.Struct({ mission: Schema.String, message: SendMessageCommand.fields.prompt }),
+);
+
+export const missionMessageTool = (messages: AgentMessages): PiTool => ({
+  name: "message_mission",
+  label: "Message mission",
+  description: `Post a message in a Chef Mission's conversation, signed with your name and avatar, to give context, share information, give instructions or steer the work. Its owner agent, or Pi when it has no agent, receives it like a user's message: it starts a turn, or reaches the running one. Posting never makes you the Mission's owner, and nothing comes back to you unless its owner messages you. You can post only in Missions of Projects you are available in. Chef saves the message and returns at once. ${colleagueRule} ${loopRule}`,
+  promptSnippet: "Post a message in a Mission's conversation.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["mission", "message"],
+    properties: {
+      mission: { type: "string", description: "The Mission, by id or by its exact name." },
+      message: {
+        type: "string",
+        description:
+          "The message. Make it self-contained: the Mission's agent sees nothing of this chat.",
+      },
+    },
+  },
+  execute: (_toolCallId, params) =>
+    runPromise(
+      Effect.flatMap(decodeMissionMessage(params), (request) =>
+        answer(messages.toMission(request)),
       ),
     ),
 });

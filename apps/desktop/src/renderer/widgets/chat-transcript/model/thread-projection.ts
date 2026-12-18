@@ -1,4 +1,6 @@
 import {
+  type AgentMessageStop,
+  type AgentMessageTarget,
   type AgentReference,
   type AgentTask,
   type Author,
@@ -121,6 +123,16 @@ export type StartedConversation = {
   assignee: AgentReference;
 };
 
+export type SentAgentMessage = {
+  kind: "agent-message";
+  id: string;
+  runId: string;
+  sender: AgentReference;
+  target: AgentMessageTarget;
+  ask: boolean;
+  stopped: AgentMessageStop | null;
+};
+
 export type ThreadTasks = {
   kind: "tasks";
   id: string;
@@ -139,6 +151,7 @@ export type ThreadProjection = {
     | ThreadNotice
     | StartedMission
     | StartedConversation
+    | SentAgentMessage
     | ThreadTasks
   >;
   approvals: Approval[];
@@ -758,6 +771,17 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           id: `${event.runId}:mission:${event.sequence}`,
           runId: event.runId,
           missionId: event.startedMissionId,
+        });
+        break;
+      case "agent-message":
+        entries.push({
+          kind: "agent-message",
+          id: `${event.runId}:agent-message:${event.sequence}`,
+          runId: event.runId,
+          sender: event.sender,
+          target: event.target,
+          ask: event.ask,
+          stopped: event.stopped ?? null,
         });
         break;
       case "conversation-started":

@@ -131,6 +131,7 @@ export function runEngineTurn<A, E>(
           agentManager: request.agentManager,
           missions: request.missions,
           conversations: request.conversations,
+          messages: request.messages,
         };
 
         const session = yield* (

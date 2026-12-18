@@ -6,6 +6,7 @@ import type { EngineDriver, EngineError, EngineSession, OpenSessionInput } from 
 import type {
   AgentEffortControl,
   AgentMissions,
+  AgentMessages,
   AgentConversations,
   AgentToolReply,
 } from "./request";
@@ -30,6 +31,7 @@ interface RunBindings {
   effortControl?: AgentEffortControl;
   missions?: AgentMissions;
   conversations?: AgentConversations;
+  messages?: AgentMessages;
 }
 
 interface Entry {
@@ -54,7 +56,7 @@ const tokenOf = (session: EngineSession) =>
 
 const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text, isError: true });
 
-// SAFETY: the effort, create_mission and start_conversation tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
+// SAFETY: the effort, create_mission, start_conversation and messaging tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
 
 const forwardedMissions = (bindings: RunBindings): AgentMissions => ({
   start: (request) =>
@@ -65,6 +67,14 @@ const forwardedConversations = (bindings: RunBindings): AgentConversations => ({
   create: (conversation) =>
     bindings.conversations?.create(conversation) ??
     ended("The run that could create conversations has ended."),
+});
+
+const forwardedMessages = (bindings: RunBindings): AgentMessages => ({
+  toAgent: (request) =>
+    bindings.messages?.toAgent(request) ?? ended("The run that could message agents has ended."),
+  toMission: (request) =>
+    bindings.messages?.toMission(request) ??
+    ended("The run that could message Missions has ended."),
 });
 
 const keyOf = (owner: SessionOwner) =>
@@ -93,6 +103,7 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         agentManager: input.agentManager !== undefined,
         missions: input.missions !== undefined,
         conversations: input.conversations !== undefined,
+        messages: input.messages !== undefined,
         systemPrompt: input.systemPrompt ?? null,
         instructions: input.instructions ?? null,
         interfaces: input.interfaces
@@ -181,6 +192,7 @@ export class LiveSessions {
           effortControl: input.effortControl && forwardedEffortControl(entry.bindings),
           missions: input.missions && forwardedMissions(entry.bindings),
           conversations: input.conversations && forwardedConversations(entry.bindings),
+          messages: input.messages && forwardedMessages(entry.bindings),
         })
         .pipe(Scope.provide(entry.scope));
 
@@ -222,6 +234,7 @@ export class LiveSessions {
     entry.bindings.effortControl = input.effortControl;
     entry.bindings.missions = input.missions;
     entry.bindings.conversations = input.conversations;
+    entry.bindings.messages = input.messages;
   }
 
   private usable(entry: Entry): Effect.Effect<EngineSession | undefined> {
@@ -240,6 +253,7 @@ export class LiveSessions {
       entry.bindings.effortControl = undefined;
       entry.bindings.missions = undefined;
       entry.bindings.conversations = undefined;
+      entry.bindings.messages = undefined;
 
       const keep =
         !this.closed &&

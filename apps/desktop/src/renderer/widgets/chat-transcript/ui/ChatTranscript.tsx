@@ -41,6 +41,7 @@ import type {
   ThreadProjection,
   ThreadInterface,
 } from "../model/thread-projection";
+import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
 import {
   type AgentIdentity,
   agentIdentity,
@@ -185,6 +186,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   showAuthor,
   continued,
   avatar,
+  bots,
   live,
   streaming,
   repositories,
@@ -193,6 +195,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   onReply,
   onRewind,
 }: {
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
   message: ThreadMessage;
   missionId: string | null;
   threadId: string;
@@ -216,6 +219,16 @@ const TranscriptMessage = memo(function TranscriptMessage({
         showAuthor
           ? {
               name: label,
+              heading:
+                message.role === "user" && message.author.type === "bot" ? (
+                  <>
+                    Message from{" "}
+                    <AgentLink
+                      agent={{ botId: message.author.botId, name: message.author.name }}
+                      bots={bots}
+                    />
+                  </>
+                ) : undefined,
               continued,
               avatar: avatar ? (
                 <AgentAvatarBadge avatar={avatar} className="size-5.5" />
@@ -415,6 +428,11 @@ export const ChatTranscript = memo(function ChatTranscript({
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
             "started-mission": () => null,
             "started-conversation": () => null,
+            "agent-message": (entry) => (
+              <div key={entry.id} className="ps-8">
+                <AgentMessageRow entry={entry} bots={bots} />
+              </div>
+            ),
             tasks: (tasks) => <TaskList key={tasks.id} entry={tasks} />,
             message: (message) => {
               const live = active && !message.complete;
@@ -434,6 +452,7 @@ export const ChatTranscript = memo(function ChatTranscript({
                   avatar={
                     message.author.type === "person" ? null : agentAvatarFor(message.author, bots)
                   }
+                  bots={bots}
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={repositories}
