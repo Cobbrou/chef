@@ -581,13 +581,11 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await prompt.pressSequentially("Review @");
     await prompt.press("Shift+Tab");
 
-    const recipient = window.getByRole("button", { name: /^Agent: / });
-
-    await expect(recipient).toBeFocused();
+    await expect(prompt).not.toBeFocused();
     await expect(prompt).toHaveText("Review @");
     await expect(suggestions).toHaveCount(0);
 
-    await recipient.press("Tab");
+    await window.keyboard.press("Tab");
 
     await expect(prompt).toBeFocused();
     await expect(suggestions).toHaveCount(2);

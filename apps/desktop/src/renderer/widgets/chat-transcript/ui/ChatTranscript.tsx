@@ -54,6 +54,7 @@ import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { MissionReports } from "./MissionReports";
+import { OwnerChangeRow } from "./OwnerChangeRow";
 import { TaskList } from "./TaskList";
 import { Message } from "./thread-transcript";
 import { UserMessageText } from "./UserMessageText";
@@ -350,7 +351,9 @@ export const ChatTranscript = memo(function ChatTranscript({
       }),
     );
 
-  const switches = interlocutorSwitches(thread.entries, agentLabel, bots, rootAgent);
+  const ownerChanged = thread.entries.findLastIndex((entry) => entry.kind === "owner-changed");
+  const answererAt = (index: number) => (index > ownerChanged ? rootAgent : null);
+  const switches = interlocutorSwitches(thread.entries, agentLabel, bots, answererAt);
 
   const responseIssue = Match.value(thread.status).pipe(
     Match.when("failed", () => "Response failed"),
@@ -397,9 +400,7 @@ export const ChatTranscript = memo(function ChatTranscript({
               activity.steps.length > 0 ? (
                 <PrimaryRunTrace
                   key={activity.id}
-                  activity={
-                    activity.agent || !rootAgent ? activity : { ...activity, agent: rootAgent }
-                  }
+                  activity={activityAnsweredBy(activity, answererAt(index))}
                   agentLabel={agentLabel}
                   bots={bots}
                   previous={thread.entries[index - 1]?.id ?? null}
@@ -415,6 +416,13 @@ export const ChatTranscript = memo(function ChatTranscript({
               />
             ),
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
+            "owner-changed": (change) => (
+              <OwnerChangeRow
+                key={change.id}
+                change={change}
+                inMission={change.missionId === missionId}
+              />
+            ),
             "started-mission": () => null,
             "started-conversation": () => null,
             tasks: (tasks) => <TaskList key={tasks.id} entry={tasks} />,
@@ -585,6 +593,13 @@ function continuesBurst(
   return sameAuthor(previous.author, message.author);
 }
 
+function activityAnsweredBy<A extends { agent: AgentReference | null }>(
+  activity: A,
+  rootAgent: AgentReference | null,
+): A {
+  return activity.agent || !rootAgent ? activity : { ...activity, agent: rootAgent };
+}
+
 function interlocutorOf(
   entry: ThreadProjection["entries"][number],
   piLabel: string,
@@ -607,13 +622,19 @@ function interlocutorSwitches(
   entries: ThreadProjection["entries"],
   piLabel: string,
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
-  rootAgent: AgentReference | null,
+  answererAt: (index: number) => AgentReference | null,
 ): Map<string, AgentIdentity> {
   const switches = new Map<string, AgentIdentity>();
   let current: string | null = null;
 
-  for (const entry of entries) {
-    const interlocutor = interlocutorOf(entry, piLabel, bots, rootAgent);
+  for (const [index, entry] of entries.entries()) {
+    if (entry.kind === "owner-changed") {
+      current = null;
+
+      continue;
+    }
+
+    const interlocutor = interlocutorOf(entry, piLabel, bots, answererAt(index));
 
     if (interlocutor === null) continue;
     if (current !== null && interlocutor.name !== current && interlocutor.name !== piLabel)
