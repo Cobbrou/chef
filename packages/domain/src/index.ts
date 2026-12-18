@@ -1387,6 +1387,25 @@ export const AgentReference = Schema.Struct({ botId: Schema.NullOr(BotId), name:
 
 export type AgentReference = typeof AgentReference.Type;
 
+export const OwnerReference = Schema.Struct({ botId: BotId, name: BotName });
+
+export type OwnerReference = typeof OwnerReference.Type;
+
+export const handOffNoteLimit = 4000;
+
+export const HandOffNote = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(handOffNoteLimit),
+);
+
+export const PendingHandOff = Schema.Struct({
+  author: Author,
+  from: Schema.NullOr(OwnerReference),
+  note: HandOffNote,
+});
+
+export type PendingHandOff = typeof PendingHandOff.Type;
+
 // SAFETY: a child run is a delegated mission when its kind is absent, a mentioned agent's public reply, or a consult between agents; consults are no longer started, but older threads still record them.
 export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult"]);
 
@@ -1575,6 +1594,14 @@ export const ThreadEvent = Schema.Union([
     ...ThreadIdentity,
     type: Schema.Literal("mission-started"),
     startedMissionId: MissionId,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("owner-changed"),
+    changedMissionId: MissionId,
+    from: Schema.NullOr(OwnerReference),
+    to: Schema.NullOr(OwnerReference),
+    note: Schema.optional(HandOffNote),
   }),
   Schema.Struct({
     ...ThreadIdentity,

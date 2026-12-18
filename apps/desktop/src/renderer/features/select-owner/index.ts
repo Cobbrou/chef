@@ -1,4 +1,3 @@
-export { availableOwner, missionOwner } from "./model/owner";
-export { MissionOwner } from "./ui/MissionOwner";
+export { missionOwner } from "./model/owner";
+export { HandOffSubmenu, type HandOffMenuParts } from "./ui/HandOffSubmenu";
 export { OwnerIcon } from "./ui/OwnerIcon";
-export { OwnerPicker } from "./ui/OwnerPicker";
