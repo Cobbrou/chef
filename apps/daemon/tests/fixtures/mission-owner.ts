@@ -248,18 +248,13 @@ await runPromise(
 
             pi.script(reply("Pi again."));
 
-            const mentioned = await send(loose, "@Dev look at the shelf", {
-              mentions: [{ start: 0, end: 4, target: { type: "bot", botId: dev.id } }],
+            const mentioned = await send(loose, "Look at the shelf", {
               recipients: [{ type: "bot", botId: reviewer.id }],
             });
 
             await finished(mentioned);
-            assert.deepEqual(authorsOf(mentioned), [null], "a mention doesn't route the message");
+            assert.deepEqual(authorsOf(mentioned), [null], "recipients don't route the message");
             assert.deepEqual(children(mentioned), []);
-            assert.match(
-              requests.at(-1)?.prompt ?? "",
-              /mentioning it doesn't send it this message/,
-            );
 
             pi.script((context) => {
               assert.equal(speakerOf(context), "Dev");

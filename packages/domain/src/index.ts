@@ -1516,6 +1516,40 @@ export const AgentConversationSummary = AgentConversation.mapFields(
 
 export type AgentConversationSummary = typeof AgentConversationSummary.Type;
 
+export const AgentMessageTarget = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("agent"), botId: BotId, name: BotName }),
+  Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
+]);
+
+export type AgentMessageTarget = typeof AgentMessageTarget.Type;
+
+export const AgentMessageStop = Schema.Literals(["exchange", "repeat", "rate"]);
+
+export type AgentMessageStop = typeof AgentMessageStop.Type;
+
+export const agentMessageLimits = {
+  exchange: 4,
+  rate: 20,
+  rateWindowMs: 5 * 60_000,
+} as const;
+
+export function agentMessageStopReason(stop: AgentMessageStop): string {
+  return Match.value(stop).pipe(
+    Match.when(
+      "exchange",
+      () =>
+        `they already sent ${agentMessageLimits.exchange} messages back and forth in this exchange`,
+    ),
+    Match.when("repeat", () => "the same message was already sent in this exchange"),
+    Match.when(
+      "rate",
+      () =>
+        `they already sent ${agentMessageLimits.rate} messages to each other in the last ${agentMessageLimits.rateWindowMs / 60_000} minutes`,
+    ),
+    Match.exhaustive,
+  );
+}
+
 export function messageAuthor(event: {
   readonly role: "user" | "assistant";
   readonly author?: Author;
@@ -1647,6 +1681,14 @@ export const ThreadEvent = Schema.Union([
     ...ThreadIdentity,
     type: Schema.Literal("mission-started"),
     startedMissionId: MissionId,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("agent-message"),
+    sender: AgentReference,
+    target: AgentMessageTarget,
+    ask: Schema.Boolean,
+    stopped: Schema.optional(AgentMessageStop),
   }),
   Schema.Struct({
     ...ThreadIdentity,

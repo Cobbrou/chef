@@ -13,7 +13,12 @@ export function Message({
   from: "user" | "assistant" | "system";
   label: string;
   embedded?: boolean;
-  author?: { readonly name: string; readonly avatar: ReactNode; readonly continued?: boolean };
+  author?: {
+    readonly name: string;
+    readonly heading?: ReactNode;
+    readonly avatar: ReactNode;
+    readonly continued?: boolean;
+  };
   context?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
@@ -46,7 +51,7 @@ export function Message({
           <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
             {author.continued ? null : (
               <p data-slot="message-author" className="text-xs font-medium text-muted-foreground">
-                {author.name}
+                {author.heading ?? author.name}
               </p>
             )}
             {bubble}

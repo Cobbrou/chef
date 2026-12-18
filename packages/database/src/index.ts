@@ -42,6 +42,8 @@ import {
   type MissionReportKind,
   AgentConversation,
   AgentConversationSummary,
+  type AgentMessageStop,
+  agentMessageLimits,
   MissionWorkspace,
   User,
   UserInvite,
@@ -214,6 +216,43 @@ export type ThreadRunContext = Omit<MessageContext, "attachments"> & {
 };
 
 export type DraftContent = Pick<Draft, "title" | "body">;
+
+export type AgentMessageKind = "message" | "answer" | "collaboration";
+
+export type StoredAgentMessage = {
+  readonly id: string;
+  readonly kind: AgentMessageKind;
+  readonly senderBotId: string;
+  readonly senderName: string;
+  readonly peer: string;
+  readonly originThreadId: string;
+  readonly targetThreadId: string;
+  readonly exchangeId: string;
+  readonly text: string;
+  readonly ask: boolean;
+  readonly status: "sent" | "asked" | "answered";
+  readonly answers: string | null;
+  readonly runId: string | null;
+  readonly messageId: string | null;
+};
+
+export type AgentMessageInput = Pick<
+  StoredAgentMessage,
+  | "id"
+  | "kind"
+  | "senderBotId"
+  | "senderName"
+  | "peer"
+  | "originThreadId"
+  | "targetThreadId"
+  | "text"
+  | "ask"
+  | "answers"
+> & {
+  readonly held: { readonly message: HeldMessage; readonly request: string };
+};
+
+export type AgentMessageOutcome = "sent" | "answered-already" | AgentMessageStop;
 
 export type ReadMark = "missing" | "unchanged" | "changed";
 
@@ -454,6 +493,10 @@ export interface Database {
   heldRequests(threadId: string): Promise<ReadonlyArray<{ id: string; request: string }>>;
   heldThreads(): Promise<ReadonlyArray<string>>;
   releaseHeldMessage(id: string): Promise<boolean>;
+  sendAgentMessage(input: AgentMessageInput): Promise<AgentMessageOutcome>;
+  agentMessage(id: string): Promise<StoredAgentMessage | null>;
+  pendingAsks(threadId?: string): Promise<ReadonlyArray<StoredAgentMessage>>;
+  resetAgentMessages(botId: string): Promise<void>;
   recordMissionReport(report: {
     readonly missionId: string;
     readonly source: string;
@@ -758,6 +801,17 @@ const StoredHeldMessage = Schema.Struct({
 
 const userColumns = "id, email, name, role, created_at AS createdAt";
 
+const agentMessageColumns = `id, kind, sender_bot_id AS senderBotId, sender_name AS senderName, peer,
+  origin_thread_id AS originThreadId, target_thread_id AS targetThreadId, exchange_id AS exchangeId,
+  text, ask, status, answers, run_id AS runId, message_id AS messageId`;
+
+type AgentMessageRow = Omit<StoredAgentMessage, "ask"> & { ask: number };
+
+const storedAgentMessage = ({ ask, ...row }: AgentMessageRow): StoredAgentMessage => ({
+  ...row,
+  ask: ask === 1,
+});
+
 const reportColumns = `mission_reports.id, mission_reports.mission_id AS missionId,
   missions.name AS missionName, mission_reports.bot_id AS botId, mission_reports.kind,
   mission_reports.detail, mission_reports.created_at AS createdAt`;
@@ -765,7 +819,7 @@ const reportColumns = `mission_reports.id, mission_reports.mission_id AS mission
 const decodeUsers = Schema.decodeUnknownSync(Schema.Array(User));
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 24;
+export const schemaVersion = 25;
 
 export const agentChatPageRuns = 20;
 
@@ -1946,6 +2000,45 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 24`;
             }
 
+            if ((named?.user_version ?? 0) < 25) {
+              yield* sql`CREATE TABLE IF NOT EXISTS agent_messages (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL CHECK (kind IN ('message', 'answer', 'collaboration')),
+                sender_bot_id TEXT NOT NULL,
+                sender_name TEXT NOT NULL,
+                peer TEXT NOT NULL,
+                origin_thread_id TEXT NOT NULL,
+                target_thread_id TEXT NOT NULL,
+                exchange_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                ask INTEGER NOT NULL CHECK (ask IN (0, 1)),
+                status TEXT NOT NULL CHECK (status IN ('sent', 'asked', 'answered')),
+                answers TEXT,
+                run_id TEXT,
+                message_id TEXT,
+                created_at TEXT NOT NULL
+              )`;
+
+              yield* sql`CREATE INDEX IF NOT EXISTS agent_messages_exchange
+                ON agent_messages (exchange_id)`;
+
+              yield* sql`CREATE INDEX IF NOT EXISTS agent_messages_pair
+                ON agent_messages (sender_bot_id, peer, created_at)`;
+
+              yield* sql`CREATE INDEX IF NOT EXISTS agent_messages_message
+                ON agent_messages (message_id)`;
+
+              yield* sql`CREATE INDEX IF NOT EXISTS agent_messages_asked
+                ON agent_messages (target_thread_id) WHERE status = 'asked'`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS agent_message_resets (
+                bot_id TEXT PRIMARY KEY,
+                reset_at TEXT NOT NULL
+              )`;
+
+              yield* sql`PRAGMA user_version = 25`;
+            }
+
             const existing = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('mission_tasks', 'agent_conversations')`).map(
               (table) => table.name,
@@ -2315,6 +2408,12 @@ export async function openDatabase(filename: string): Promise<Database> {
 
       if (releases !== undefined) yield* sql`DELETE FROM held_messages WHERE id = ${releases}`;
 
+      const messageId = randomUUID();
+
+      if (releases !== undefined)
+        yield* sql`UPDATE agent_messages SET run_id = ${runId}, message_id = ${messageId}
+          WHERE id = ${releases}`;
+
       const reportIds = (requested.reports ?? []).map((report) => report.reportId);
 
       if (reportIds.length > 0) {
@@ -2343,7 +2442,6 @@ export async function openDatabase(filename: string): Promise<Database> {
       }
 
       const context: MessageContext = messageContext(requested, attachments);
-      const messageId = randomUUID();
       const events: ThreadEvent[] = [];
 
       for (const event of [
@@ -3195,6 +3293,10 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM agent_conversations WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM held_messages WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM agent_messages
+                WHERE origin_thread_id IN (SELECT id FROM threads WHERE mission_id IN (${missions}))
+                  OR target_thread_id IN (SELECT id FROM threads WHERE mission_id IN (${missions}))`;
+
               yield* sql`DELETE FROM mission_reports WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN (${missions})`;
@@ -3337,6 +3439,10 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM agent_conversations WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM held_messages WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM agent_messages
+                WHERE origin_thread_id IN (SELECT id FROM threads WHERE mission_id IN ${missions})
+                  OR target_thread_id IN (SELECT id FROM threads WHERE mission_id IN ${missions})`;
+
               yield* sql`DELETE FROM mission_reports WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN ${missions}`;
@@ -3751,6 +3857,128 @@ export async function openDatabase(filename: string): Promise<Database> {
           const released = yield* sql`DELETE FROM held_messages WHERE id = ${id} RETURNING id`;
 
           return released.length > 0;
+        }),
+      ),
+    sendAgentMessage: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const held = Schema.decodeUnknownSync(HeldMessage)(input.held.message);
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const now = new Date();
+              const createdAt = now.toISOString();
+              let exchangeId: string;
+
+              if (input.answers !== null) {
+                const [asked] = yield* sql<{ exchangeId: string }>`UPDATE agent_messages
+                  SET status = 'answered'
+                  WHERE id = ${input.answers} AND status = 'asked'
+                  RETURNING exchange_id AS exchangeId`;
+
+                if (!asked) return "answered-already" as const;
+                exchangeId = asked.exchangeId;
+              } else {
+                const [latest] = yield* sql<{ exchangeId: string | null }>`SELECT COALESCE((
+                        SELECT exchange_id FROM agent_messages
+                        WHERE message_id = json_extract(thread_events.event, '$.messageId')
+                      ), json_extract(thread_events.event, '$.messageId')) AS exchangeId
+                      FROM thread_events
+                      WHERE thread_id = ${input.originThreadId}
+                        AND json_extract(event, '$.type') = 'message-start'
+                        AND json_extract(event, '$.role') = 'user'
+                      ORDER BY sequence DESC LIMIT 1`;
+
+                exchangeId = latest?.exchangeId ?? randomUUID();
+              }
+
+              if (input.kind === "message") {
+                const [reset] = yield* sql<{
+                  resetAt: string | null;
+                }>`SELECT MAX(reset_at) AS resetAt
+                  FROM agent_message_resets
+                  WHERE bot_id IN (${input.senderBotId}, ${input.peer})`;
+
+                const since = reset?.resetAt ?? "";
+                const [exchange] = yield* sql<{ count: number; repeated: number }>`SELECT
+                    COUNT(*) AS count,
+                    COALESCE(SUM(sender_bot_id = ${input.senderBotId} AND text = ${input.text}), 0)
+                      AS repeated
+                  FROM agent_messages
+                  WHERE exchange_id = ${exchangeId} AND created_at > ${since}`;
+
+                const windowStart = new Date(
+                  now.getTime() - agentMessageLimits.rateWindowMs,
+                ).toISOString();
+
+                const [pair] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+                  FROM agent_messages
+                  WHERE ((sender_bot_id = ${input.senderBotId} AND peer = ${input.peer})
+                      OR (sender_bot_id = ${input.peer} AND peer = ${input.senderBotId}))
+                    AND created_at > ${since > windowStart ? since : windowStart}`;
+
+                const stop: AgentMessageStop | null =
+                  (exchange?.repeated ?? 0) > 0
+                    ? "repeat"
+                    : (exchange?.count ?? 0) >= agentMessageLimits.exchange
+                      ? "exchange"
+                      : (pair?.count ?? 0) >= agentMessageLimits.rate
+                        ? "rate"
+                        : null;
+
+                if (stop) return stop;
+              }
+
+              yield* sql`INSERT INTO agent_messages (id, kind, sender_bot_id, sender_name, peer,
+                  origin_thread_id, target_thread_id, exchange_id, text, ask, status, answers,
+                  created_at)
+                VALUES (${input.id}, ${input.kind}, ${input.senderBotId}, ${input.senderName},
+                  ${input.peer}, ${input.originThreadId}, ${input.targetThreadId}, ${exchangeId},
+                  ${input.text}, ${input.ask ? 1 : 0}, ${input.ask ? "asked" : "sent"},
+                  ${input.answers}, ${createdAt})`;
+
+              yield* sql`INSERT INTO held_messages (id, mission_id, thread_id, prompt, context_json,
+                  request_json, created_at)
+                VALUES (${held.id}, ${held.missionId}, ${held.threadId}, ${held.prompt},
+                  ${JSON.stringify(held.context)}, ${input.held.request}, ${createdAt})`;
+
+              return "sent" as const;
+            }),
+          );
+        }),
+      ),
+    agentMessage: (id) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<AgentMessageRow>`SELECT ${sql.unsafe(agentMessageColumns)}
+            FROM agent_messages WHERE id = ${id}`;
+
+          return row ? storedAgentMessage(row) : null;
+        }),
+      ),
+    pendingAsks: (threadId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<AgentMessageRow>`SELECT ${sql.unsafe(agentMessageColumns)}
+            FROM agent_messages
+            WHERE status = 'asked' AND run_id IS NOT NULL
+              AND (${threadId ?? null} IS NULL OR target_thread_id = ${threadId ?? null})
+            ORDER BY created_at`;
+
+          return rows.map(storedAgentMessage);
+        }),
+      ),
+    resetAgentMessages: (botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`INSERT INTO agent_message_resets (bot_id, reset_at)
+            VALUES (${botId}, ${new Date().toISOString()})
+            ON CONFLICT (bot_id) DO UPDATE SET reset_at = excluded.reset_at`;
         }),
       ),
     stageAttachment: (attachment, owner) =>
@@ -5374,6 +5602,12 @@ export async function openDatabase(filename: string): Promise<Database> {
                 WHERE bot_id = ${botId} OR thread_id = ${chatThreadId}`;
 
               yield* sql`DELETE FROM held_messages WHERE thread_id = ${chatThreadId}`;
+              yield* sql`DELETE FROM agent_messages
+                WHERE sender_bot_id = ${botId} OR peer = ${botId}
+                  OR origin_thread_id = ${chatThreadId} OR target_thread_id = ${chatThreadId}`;
+
+              yield* sql`DELETE FROM agent_message_resets WHERE bot_id = ${botId}`;
+
               yield* sql`DELETE FROM mission_reports WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM thread_events WHERE thread_id = ${chatThreadId}`;
               yield* sql`DELETE FROM thread_runs WHERE thread_id = ${chatThreadId}`;

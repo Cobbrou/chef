@@ -38,6 +38,7 @@ export interface PromptDatabase {
 
 export interface ChatMessage {
   readonly runId: string;
+  readonly messageId: string;
   // SAFETY: a prompt (role user) may be written by an agent, such as a task's brief; the role tells it from a reply.
   readonly role: "user" | "assistant";
   readonly author: Author;
@@ -88,6 +89,7 @@ export function chatMessages(events: ReadonlyArray<ThreadEvent>): ChatLog {
     if (event.type === "message-start")
       messages.set(event.messageId, {
         runId: event.runId,
+        messageId: event.messageId,
         role: event.role,
         author: messageAuthor(event),
         context: event.context,
@@ -292,7 +294,7 @@ export class PromptAssembler {
 
         meanings.set(
           key,
-          `- ${text} means the Chef agent ${bot ? `${bot.name} (${bot.title})` : "that was deleted"}; mentioning it doesn't send it this message`,
+          `- ${text} means the Chef agent ${bot ? `${bot.name} (${bot.title})` : "that was deleted"}; in a Mission it doesn't own, it answers as a collaborator, and elsewhere mentioning it doesn't send it this message`,
         );
       } else if (target.type === "pi") {
         meanings.set(

@@ -9,7 +9,7 @@ const systemOf = (request: PiModelRequest) =>
     .map(messageText)
     .join("\n");
 
-test("agents are listed, added, edited and deleted in the sidebar; mentioning one in a mission with no agent keeps the mention but plain Pi answers", async () => {
+test("agents are listed, added, edited and deleted in the sidebar; mentioning one in a mission with no agent keeps the mention, plain Pi answers, and the agent answers read-only as a collaborator whose message Pi then receives", async () => {
   test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -18,6 +18,22 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
         !/You are (Lead|Dev|Reviewer|Eggbot), /.test(systemOf(request)) &&
         lastUserText(request).includes("fixture:agents"),
       () => ({ text: "The pantry is tidy." }),
+    );
+
+    pi.server.script(
+      (request) =>
+        request.kind === "conversation" &&
+        systemOf(request).includes("You are Dev, ") &&
+        lastUserText(request).includes("fixture:agents"),
+      () => ({ text: "The shelves look fine." }),
+    );
+
+    pi.server.script(
+      (request) =>
+        request.kind === "conversation" &&
+        !/You are (Lead|Dev|Reviewer|Eggbot), /.test(systemOf(request)) &&
+        lastUserText(request).includes("Message from Dev:"),
+      () => ({ text: "Thanks, Dev." }),
     );
 
     const { window } = await pi.launch();
@@ -167,12 +183,17 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     const reply = window.getByRole("article", { name: "Pi message", exact: true });
 
-    await expect(reply).toContainText("The pantry is tidy.", {
+    await expect(reply.first()).toContainText("The pantry is tidy.", {
       timeout: 30_000,
     });
 
-    await expect(reply.locator('[data-slot="message-author"]')).toHaveCount(0);
-    await expect(window.getByRole("article", { name: "Dev message", exact: true })).toHaveCount(0);
+    await expect(reply.first().locator('[data-slot="message-author"]')).toHaveCount(0);
+
+    const collaborator = window.getByRole("article", { name: "Dev message", exact: true });
+
+    await expect(collaborator).toContainText("Message from Dev", { timeout: 30_000 });
+    await expect(collaborator).toContainText("The shelves look fine.");
+    await expect(reply.last()).toContainText("Thanks, Dev.", { timeout: 30_000 });
 
     const asked = window.getByRole("article", { name: "You message", exact: true }).first();
     const devMention = asked.locator('[data-slot="message-mention"][data-kind="agent"]');
@@ -189,11 +210,18 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await desktop.screenshot(test.info().outputPath("agents-thread.png"));
 
+    const agentRequests = pi.server
+      .conversationRequests()
+      .filter((request) => /You are (Lead|Dev|Reviewer|Eggbot), /.test(systemOf(request)));
+
+    expect(agentRequests.length, "the mentioned agent gets a turn").toBeGreaterThan(0);
     expect(
-      pi.server
-        .conversationRequests()
-        .every((request) => !/You are (Lead|Dev|Reviewer|Eggbot), /.test(systemOf(request))),
-      "a mention doesn't make another agent answer",
+      agentRequests.every((request) =>
+        systemOf(request).includes(
+          "You are Dev, Software developer, a collaborator in this Chef mission",
+        ),
+      ),
+      "only the mentioned agent answers, as a collaborator",
     ).toBe(true);
   });
 });

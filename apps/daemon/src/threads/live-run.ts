@@ -9,7 +9,12 @@ import type {
 } from "@chef/domain";
 
 import type { LiveSessions } from "../agents/live-sessions";
-import type { AgentManager, AgentMissions, AgentConversations } from "../agents/request";
+import type {
+  AgentManager,
+  AgentMessages,
+  AgentMissions,
+  AgentConversations,
+} from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { EngineSession } from "../engines/engine";
 import type { Generate } from "../generation/generation";
@@ -58,6 +63,7 @@ export interface RunHost {
   readonly agentManager: AgentManager;
   missions(run: LiveRun): AgentMissions;
   conversations(run: LiveRun): AgentConversations;
+  messages(run: LiveRun): AgentMessages | undefined;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;

@@ -43,6 +43,7 @@ import { makeGenerate } from "../generation/generation";
 import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
 import type { MissionOwners } from "../missions/owners";
 import { type AgentChat, agentChatDirectory } from "./agent-chat-run";
+import { AgentMessenger } from "./agent-messages";
 import { authorOf, botReference, participantOf, sameAgent } from "./agent-service";
 import type { ApprovalAsk } from "./approvals/approval-broker";
 import { AttachmentService } from "./attachment-service";
@@ -187,6 +188,7 @@ export class ThreadManager {
   private readonly attachments: AttachmentService;
   private readonly runs: RunService;
   private readonly prompts: PromptAssembler;
+  private readonly messenger: AgentMessenger;
   private readonly scheduling = new Map<string, Promise<void>>();
   private readonly releasing = new Map<string, Promise<void>>();
   private readonly owners: Pick<MissionOwners, "record"> | undefined;
@@ -214,6 +216,15 @@ export class ThreadManager {
 
     this.attachments = new AttachmentService(database, dataDirectory);
     this.prompts = new PromptAssembler(database, dataDirectory);
+    this.messenger = new AgentMessenger({
+      database,
+      prompts: this.prompts,
+      callbacks,
+      release: (threadId) => this.release(threadId),
+      busy: (threadId) => this.runs.busy(threadId),
+      closing: () => this.runs.closing,
+    });
+
     this.runs = new RunService({
       database,
       dataDirectory,
@@ -233,6 +244,7 @@ export class ThreadManager {
       startMission: (from, request) => this.startFrom(from, request),
       changeOwner: (caller, request) => this.agentChangesOwner(caller, request),
       deliverable: (threadId) => this.release(threadId),
+      agentMessages: this.messenger,
     });
   }
 
@@ -330,6 +342,8 @@ export class ThreadManager {
       );
 
     this.owners?.record(mission.id, createdBy);
+
+    if (startedFrom === null) await this.messenger.userSpoke(author, ownerBotId);
 
     await this.runs.reserve(
       mission,
@@ -603,6 +617,11 @@ export class ThreadManager {
 
   async send(sent: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
     const command = await this.routed(sent);
+    const owner = (await this.database.snapshot()).missions.find(
+      (mission) => mission.id === command.missionId,
+    )?.ownerBotId;
+
+    await this.messenger.userSpoke(author, owner ?? null);
 
     return this.dispatch(
       { threadId: command.threadId ?? command.missionId, missionId: command.missionId },
@@ -622,6 +641,7 @@ export class ThreadManager {
 
     if (!threadId) throw new ThreadError(`${bot.name} is archived, so its chat is read-only.`);
     if (!existing) await this.callbacks.snapshotChanged();
+    await this.messenger.userSpoke(author, bot.id);
 
     return {
       threadId,
@@ -741,6 +761,7 @@ export class ThreadManager {
         {
           others: snapshot.bots.filter((other) => other.id !== bot.id),
           projects: snapshot.projects.filter((project) => project.archivedAt === null),
+          missions: snapshot.missions,
         },
         prompt,
         context,
@@ -990,6 +1011,8 @@ export class ThreadManager {
     for (const creatorThreadId of new Set([threadId, ...creators]))
       await this.deliver(creatorThreadId);
 
+    await this.messenger.answerAsks(threadId);
+
     if (missionId) this.schedule(missionId);
   }
 
@@ -1067,6 +1090,8 @@ export class ThreadManager {
 
     for (const missionId of await this.database.pendingHandOffs()) await this.handOver(missionId);
     for (const threadId of await this.database.heldThreads()) this.release(threadId);
+
+    await this.messenger.answerAsks();
     await this.reports.recover();
   }
 

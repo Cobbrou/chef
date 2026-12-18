@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import { type Bot, type MessageContext, type Project, threadGenerativeUi } from "@chef/domain";
+import {
+  type Bot,
+  type MessageContext,
+  type Mission,
+  type Project,
+  threadGenerativeUi,
+} from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
@@ -11,9 +17,11 @@ import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
 import {
   agentManagerFor,
+  agentRoster,
   authorOf,
   botReference,
   chatSection,
+  messagingLine,
   participantOf,
 } from "./agent-service";
 import { makeEventProjector, type EventProjector } from "./event-projector";
@@ -31,13 +39,16 @@ export function agentChatDirectory(dataDirectory: string, botId: string): string
   return join(dataDirectory, "agent-chats", botId);
 }
 
-function chatInstructions(bot: Bot, others: ReadonlyArray<Bot>): string {
+function chatInstructions(
+  bot: Bot,
+  others: ReadonlyArray<Bot>,
+  missions: ReadonlyArray<Mission>,
+): string {
   return [
     `You are ${bot.name}, ${bot.title}. ${bot.description}`.trim(),
     "This is your own chat in Chef: one ongoing conversation between you and the user, outside any mission. Your messages answer the user directly, and the chat never ends, so earlier messages may be summarized.",
-    others.length
-      ? `The other agents in Chef: ${others.map((agent) => `${agent.name} (${agent.title})`).join("; ")}.`
-      : "There are no other agents in Chef.",
+    agentRoster(bot, others, missions),
+    messagingLine,
     "The missions you own report here: when a turn ends with the work done, when one fails and when one has waited on the user for a while. So do the missions you started for another agent, when they end. Chef sends these reports, not the user, and the user doesn't see them as messages from you: decide what the user needs to hear and tell them only that, act on a failure if you can, or end your turn without replying when nothing matters.",
     "You work in a folder of your own, outside every repository. You may read the Projects' repositories, but don't change them from this chat: work that changes a repository belongs in a mission. Start one with create_mission, owned by you or by the agent best suited to the work.",
     bot.instructions.trim() ? `Your instructions:\n${bot.instructions.trim()}` : "",
@@ -49,6 +60,7 @@ function chatInstructions(bot: Bot, others: ReadonlyArray<Bot>): string {
 export interface ChatSurroundings {
   readonly others: ReadonlyArray<Bot>;
   readonly projects: ReadonlyArray<Project>;
+  readonly missions: ReadonlyArray<Mission>;
 }
 
 function chatContextLine(cwd: string, projects: ReadonlyArray<Project>): string {
@@ -78,6 +90,7 @@ export async function executeChatRun(
   prompt: string,
   request: MessageContext,
   skills: readonly LocatedSkill[],
+  heading: string,
 ): Promise<void> {
   const { bot, account } = chat;
   let projector: EventProjector | undefined;
@@ -152,13 +165,17 @@ export async function executeChatRun(
           skills: bot.skills,
           agentManager: agentManagerFor(bot.skills, host.agentManager),
           missions: host.missions(run),
+          messages: host.messages(run),
           messaging: true,
           keep: { sessions: host.sessions, threadId: run.threadId, missionId: null },
-          instructions: [chatInstructions(bot, surroundings.others), interfaces?.instructions]
+          instructions: [
+            chatInstructions(bot, surroundings.others, surroundings.missions),
+            interfaces?.instructions,
+          ]
             .filter(Boolean)
             .join("\n\n"),
           interfaces: interfaces?.interfaces,
-          prompt: `${chatContextLine(cwd, surroundings.projects)}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path; Chef displays it inline.${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user" : "User prompt"}:\n${prompt}`,
+          prompt: `${chatContextLine(cwd, surroundings.projects)}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path; Chef displays it inline.${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`,
           userPrompt: prompt,
           images: attached.images,
         },
