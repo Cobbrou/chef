@@ -3,6 +3,7 @@ import { Effect, Match } from "effect";
 
 import { busyMissionIds } from "../../missions/deletion";
 import { RepositoryError } from "../../projects/repositories";
+import { authorOf } from "../../remote/access";
 import { attempt } from "../../shared/errors";
 import { changed, commandsOf, sent, type CommandOf, type Handler } from "../exchange";
 import { reportError } from "../report-error";
@@ -16,6 +17,7 @@ const types = [
   "select-mission",
   "rename-mission",
   "set-mission-archived",
+  "hand-off-mission",
   "set-mission-read",
   "set-thread-read",
   "rename-thread",
@@ -125,6 +127,8 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
       yield* deleteIdleArchivedMissions(snapshot, (mission) => requested.has(mission.id));
     } else if (command.type === "restore-archived-missions") {
       yield* attempt(() => store.restoreArchivedMissions(command.missionIds));
+    } else if (command.type === "hand-off-mission") {
+      yield* attempt(() => threads.handOff(command, authorOf(connection)));
     } else {
       const updated = yield* Match.value(command).pipe(
         Match.when({ type: "rename-mission" }, ({ missionId, name }) =>

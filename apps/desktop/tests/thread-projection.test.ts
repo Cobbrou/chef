@@ -831,6 +831,84 @@ describe("agents in the chat", () => {
   });
 });
 
+describe("owner changes", () => {
+  const lead = { botId: "lead", name: "Lead" };
+  const dev = { botId: "dev", name: "Dev" };
+
+  test("a hand-off is a row in the conversation, each turn's activity names the agent who answered it, and the new owner's turn opens without a message of its own", () => {
+    const { events, append } = history();
+
+    append("lead-turn", { type: "message-start", messageId: "prompt", role: "user" });
+    append("lead-turn", { type: "message-delta", messageId: "prompt", text: "Oil the hinge" });
+    append("lead-turn", { type: "run-status", status: "running", message: null });
+    append("lead-turn", {
+      type: "tool-activity",
+      callId: "oil",
+      toolName: "bash",
+      status: "completed",
+      operation: { command: "oil hinge" },
+    });
+
+    append("hand-off", {
+      type: "owner-changed",
+      author: { type: "bot", ...lead },
+      changedMissionId: "mission",
+      from: lead,
+      to: dev,
+      note: "Test the door.",
+    });
+
+    append("lead-turn", {
+      type: "message-start",
+      messageId: "lead-answer",
+      role: "assistant",
+      author: { type: "bot", ...lead },
+    });
+
+    append("lead-turn", { type: "message-delta", messageId: "lead-answer", text: "Handed off." });
+    append("lead-turn", { type: "run-status", status: "completed", message: null });
+    append("dev-turn", { type: "run-status", status: "running", message: null });
+    append("dev-turn", {
+      type: "tool-activity",
+      callId: "test",
+      toolName: "bash",
+      status: "completed",
+      operation: { command: "test door" },
+    });
+
+    append("dev-turn", { type: "message-start", messageId: "steer", role: "user" });
+    append("dev-turn", { type: "message-delta", messageId: "steer", text: "And the lock?" });
+    append("dev-turn", {
+      type: "message-start",
+      messageId: "dev-answer",
+      role: "assistant",
+      author: { type: "bot", ...dev },
+    });
+
+    append("dev-turn", { type: "message-delta", messageId: "dev-answer", text: "Both work." });
+
+    expect(
+      projectThread(events).entries.map((entry) =>
+        entry.kind === "message"
+          ? [entry.text, entry.steered]
+          : entry.kind === "activity"
+            ? ["activity", entry.agent?.name ?? null]
+            : entry.kind === "owner-changed"
+              ? [entry.kind, entry.author.type, entry.from?.name, entry.to?.name, entry.note]
+              : [entry.kind],
+      ),
+    ).toEqual([
+      ["Oil the hinge", false],
+      ["activity", "Lead"],
+      ["owner-changed", "bot", "Lead", "Dev", "Test the door."],
+      ["Handed off.", false],
+      ["activity", "Dev"],
+      ["And the lock?", true],
+      ["Both work.", false],
+    ]);
+  });
+});
+
 describe("streamed thread history", () => {
   test("merging each stream's consecutive deltas projects the same thread as replaying every chunk", () => {
     const events: ThreadEvent[] = [];

@@ -270,6 +270,11 @@ export const SnapshotCommand = Schema.Union([
     archived: Schema.Boolean,
   }),
   Schema.Struct({
+    type: Schema.Literal("hand-off-mission"),
+    missionId: MissionId,
+    ownerBotId: Schema.NullOr(BotId),
+  }),
+  Schema.Struct({
     type: Schema.Literal("prune-archived-missions"),
     olderThanHours: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
   }),
@@ -1109,6 +1114,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "refresh-mission": "operate",
   "rename-mission": "operate",
   "set-mission-archived": "operate",
+  "hand-off-mission": "operate",
   "restore-archived-missions": "operate",
   "set-mission-read": "operate",
   "rename-thread": "operate",

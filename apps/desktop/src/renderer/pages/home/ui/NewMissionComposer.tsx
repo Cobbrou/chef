@@ -1,4 +1,4 @@
-import { botAvailableIn, mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
+import { mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -15,7 +15,6 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
-import { availableOwner, OwnerPicker } from "../../../features/select-owner";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore, usePageTab } from "../../../shared/model";
 import {
@@ -64,14 +63,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
   const [traits, setTraits] = useState<ModelTraits>(defaultTraits);
-  const [chosenOwnerId, setOwnerId] = useState<string | null>(null);
   const mentions = promptContext(prompt, attachments).mentions;
-  const ownerBots =
-    view.status === "ready"
-      ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project?.id ?? null))
-      : [];
-
-  const ownerBotId = availableOwner(chosenOwnerId, ownerBots);
 
   const mentionedRepositoryIds = [
     ...new Set(mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
@@ -187,14 +179,6 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     if (value === projectId) return;
     setPrompt(projectIndependentValue);
     setProjectId(value);
-    setOwnerId((current) =>
-      availableOwner(
-        current,
-        view.status === "ready"
-          ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, value))
-          : [],
-      ),
-    );
 
     setDraftId(null);
     setBaseBranches({});
@@ -280,7 +264,6 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         mode: mode === "checkout" ? "checkout" : "worktree",
         prompt: prompt.text,
         context,
-        ownerBotId,
         draftId: draftId ?? undefined,
         model,
         effort: traits.effort,
@@ -300,7 +283,6 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
       else {
         setPrompt(emptyComposerValue);
         setAttachments([]);
-        setOwnerId(null);
         setDraftId(null);
         toast.success("Mission started", {
           action: {
@@ -374,31 +356,23 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         error={error?.field === "prompt" ? error.message : undefined}
         autoFocus
         controls={
-          <>
-            <OwnerPicker
-              ownerBotId={ownerBotId}
-              bots={ownerBots}
-              disabled={busy}
-              onOwnerChange={setOwnerId}
-            />
-            <ModelSelector
-              value={agentAccountId ? { agentAccountId, model } : null}
-              traits={traits}
-              onValueChange={(choice, _entry, nextTraits) => {
-                setAgentAccountId(choice.agentAccountId);
-                setModel(choice.model);
-                setTraits(nextTraits);
-                setError(undefined);
-              }}
-              placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
-              disabled={busy || available.length === 0}
-              triggerProps={{
-                id: `${id}-account`,
-                "aria-invalid": error?.field === "account",
-                "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
-              }}
-            />
-          </>
+          <ModelSelector
+            value={agentAccountId ? { agentAccountId, model } : null}
+            traits={traits}
+            onValueChange={(choice, _entry, nextTraits) => {
+              setAgentAccountId(choice.agentAccountId);
+              setModel(choice.model);
+              setTraits(nextTraits);
+              setError(undefined);
+            }}
+            placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
+            disabled={busy || available.length === 0}
+            triggerProps={{
+              id: `${id}-account`,
+              "aria-invalid": error?.field === "account",
+              "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
+            }}
+          />
         }
         submit={
           <>

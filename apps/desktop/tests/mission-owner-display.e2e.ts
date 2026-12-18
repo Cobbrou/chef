@@ -37,19 +37,11 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     await choosePi(window);
 
-    const composer = window.getByRole("form", { name: "New mission", exact: true });
-    const picker = composer.getByRole("button", { name: /^Agent: / });
-
-    await picker.click();
-    await window.getByRole("menuitemradio", { name: /^Dev/ }).click();
-
-    await expect(picker).toHaveAccessibleName("Agent: Dev");
-
     await window.getByRole("combobox", { name: "Prompt", exact: true }).click();
     await window.keyboard.type("sort the shelves fixture:owner-row");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Dev message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
       "Shelves sorted.",
       { timeout: 30_000 },
     );
@@ -57,6 +49,8 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
     const missionId = new URL(window.url()).hash.split("/").at(-1)?.split("?")[0];
 
     if (!missionId) throw new Error("Expected the mission route");
+
+    await request(window, { type: "hand-off-mission", missionId, ownerBotId: dev.id });
 
     const longName =
       "Sort every shelf in the pantry by expiry date and label the jars that have no lid";

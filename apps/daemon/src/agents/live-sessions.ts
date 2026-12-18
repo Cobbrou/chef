@@ -59,6 +59,11 @@ const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text,
 const forwardedMissions = (bindings: RunBindings): AgentMissions => ({
   start: (request) =>
     bindings.missions?.start(request) ?? ended("The run that could start Missions has ended."),
+  handOff: (request) =>
+    bindings.missions?.handOff(request) ?? ended("The run that could hand off Missions has ended."),
+  takeOver: (request) =>
+    bindings.missions?.takeOver(request) ??
+    ended("The run that could take over Missions has ended."),
 });
 
 const forwardedConversations = (bindings: RunBindings): AgentConversations => ({

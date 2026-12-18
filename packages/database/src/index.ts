@@ -15,6 +15,7 @@ import {
   ForgeHost,
   HeldMessage,
   Machine,
+  PendingHandOff,
   MessageAttachment,
   AgentAvatarId,
   type Author,
@@ -190,6 +191,17 @@ const renameToMissionsAndThreads = Effect.gen(function* () {
 export type ThreadEventInput = WithoutSequence<ThreadEvent>;
 
 export type ThreadRewound = Extract<ThreadEvent, { type: "thread-rewound" }>;
+
+export type MissionOwnerChange = {
+  readonly missionId: string;
+  readonly from: string | null;
+  readonly to: string | null;
+  readonly author: Author;
+  readonly note: string | null;
+  readonly handOff: boolean;
+};
+
+export type RecordedEvent = { readonly threadId: string; readonly event: ThreadEvent };
 
 export type AttachmentOwner =
   | { readonly kind: "mission"; readonly missionId: string }
@@ -410,6 +422,7 @@ export interface Database {
     // SAFETY: who wrote the prompt when it isn't the user: an agent's conversation brief or conversation result.
     author?: Author,
     releases?: string,
+    handsOff?: boolean,
   ): Promise<ReadonlyArray<ThreadEvent>>;
   beginChatRun(
     threadId: string,
@@ -436,6 +449,10 @@ export interface Database {
   thread(threadId: string): Promise<{ missionId: string | null; botId: string | null } | null>;
   agentChat(botId: string): Promise<string | null>;
   openAgentChat(botId: string): Promise<string | null>;
+  changeMissionOwner(change: MissionOwnerChange): Promise<ReadonlyArray<RecordedEvent> | null>;
+  pendingHandOff(missionId: string): Promise<PendingHandOff | null>;
+  pendingHandOffs(): Promise<ReadonlyArray<string>>;
+  dropHandOff(missionId: string): Promise<boolean>;
   agentChatPage(
     threadId: string,
     before?: number,
@@ -727,7 +744,7 @@ const userColumns = "id, email, name, role, created_at AS createdAt";
 const decodeUsers = Schema.decodeUnknownSync(Schema.Array(User));
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 23;
+export const schemaVersion = 24;
 
 export const agentChatPageRuns = 20;
 
@@ -1897,6 +1914,17 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 23`;
             }
 
+            if ((named?.user_version ?? 0) < 24) {
+              const handOffColumns = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(missions)`).map((column) => column.name);
+
+              if (!handOffColumns.includes("handoff_json"))
+                yield* sql`ALTER TABLE missions ADD COLUMN handoff_json TEXT`;
+
+              yield* sql`PRAGMA user_version = 24`;
+            }
+
             const existing = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('mission_tasks', 'agent_conversations')`).map(
               (table) => table.name,
@@ -2061,6 +2089,23 @@ export async function openDatabase(filename: string): Promise<Database> {
         VALUES (${mission.id}, ${mission.projectId}, ${workspace.repositoryId}, ${workspace.branch}, ${workspace.workspacePath})`;
     });
 
+  const openChat = (botId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const now = new Date().toISOString();
+
+      yield* sql`INSERT INTO threads
+        (id, mission_id, bot_id, created_at, last_activity_at, last_read_at)
+        SELECT ${randomUUID()}, NULL, id, ${now}, ${now}, ${now} FROM bots
+        WHERE id = ${botId} AND archived_at IS NULL
+        ON CONFLICT DO NOTHING`;
+
+      const [row] = yield* sql<{ id: string }>`SELECT id FROM threads
+        WHERE bot_id = ${botId} AND mission_id IS NULL`;
+
+      return row?.id ?? null;
+    });
+
   const ensurePrimaryThread = (missionId: string) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -2151,6 +2196,24 @@ export async function openDatabase(filename: string): Promise<Database> {
       return rows.map(decodeConversation);
     });
 
+  const writeThreadEvent = (input: ThreadEventInput, threadId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [last] = yield* sql<{ sequence: number }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
+      FROM thread_events WHERE thread_id = ${threadId}`;
+
+      const event = Schema.decodeUnknownSync(ThreadEvent)({
+        ...input,
+        sequence: (last?.sequence ?? 0) + 1,
+        createdAt: new Date().toISOString(),
+      });
+
+      yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
+      VALUES (${event.missionId}, ${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+
+      return event;
+    });
+
   const insertThreadEvent = (input: ThreadEventInput) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -2164,17 +2227,7 @@ export async function openDatabase(filename: string): Promise<Database> {
       if (!run || !["preparing", "running", "awaiting-approval"].includes(run.status))
         return yield* Effect.fail(new Error("Invalid thread event transition"));
 
-      const [last] = yield* sql<{ sequence: number }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-      FROM thread_events WHERE thread_id = ${run.threadId}`;
-
-      const event = Schema.decodeUnknownSync(ThreadEvent)({
-        ...input,
-        sequence: (last?.sequence ?? 0) + 1,
-        createdAt: new Date().toISOString(),
-      });
-
-      yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
-      VALUES (${event.missionId}, ${run.threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+      const event = yield* writeThreadEvent(input, run.threadId);
 
       if (event.type === "run-status") {
         yield* sql`UPDATE thread_runs SET status = ${event.status} WHERE id = ${event.runId}`;
@@ -3341,6 +3394,7 @@ export async function openDatabase(filename: string): Promise<Database> {
       delivers = [],
       author,
       releases,
+      handsOff = false,
     ) =>
       runtime
         .runPromiseExit(
@@ -3424,15 +3478,25 @@ export async function openDatabase(filename: string): Promise<Database> {
                   yield* sql`UPDATE agent_conversations SET delivered = 1
                     WHERE id IN ${sql.in(delivers)} AND creator_thread_id = ${threadId}`;
 
+                if (handsOff) {
+                  const taken = yield* sql`UPDATE missions SET handoff_json = NULL
+                    WHERE id = ${mission.id} AND handoff_json IS NOT NULL RETURNING id`;
+
+                  if (taken.length === 0)
+                    return yield* Effect.fail(new Error("This hand-off already started"));
+                }
+
                 return [
-                  ...(yield* insertUserMessage(
-                    mission.id,
-                    runId,
-                    prompt,
-                    requested,
-                    author,
-                    releases,
-                  )),
+                  ...(handsOff
+                    ? []
+                    : yield* insertUserMessage(
+                        mission.id,
+                        runId,
+                        prompt,
+                        requested,
+                        author,
+                        releases,
+                      )),
                   yield* insertThreadEvent({
                     type: "run-status",
                     status: "preparing",
@@ -3716,22 +3780,127 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
+          return yield* sql.withTransaction(openChat(botId));
+        }),
+      ),
+    changeMissionOwner: (change) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const now = new Date().toISOString();
+              const [mission] = yield* sql<{
+                ownerBotId: string | null;
+                harnessId: string | null;
+              }>`SELECT owner_bot_id AS ownerBotId, harness_id AS harnessId
+                FROM missions WHERE id = ${change.missionId}`;
 
-              yield* sql`INSERT INTO threads
-                (id, mission_id, bot_id, created_at, last_activity_at, last_read_at)
-                SELECT ${randomUUID()}, NULL, id, ${now}, ${now}, ${now} FROM bots
-                WHERE id = ${botId} AND archived_at IS NULL
-                ON CONFLICT DO NOTHING`;
+              if (!mission || mission.harnessId === null || mission.ownerBotId !== change.from)
+                return null;
 
-              const [row] = yield* sql<{ id: string }>`SELECT id FROM threads
-                WHERE bot_id = ${botId} AND mission_id IS NULL`;
+              const ids = [change.from, change.to].filter((id) => id !== null);
+              const bots =
+                ids.length === 0
+                  ? []
+                  : yield* sql<{ id: string; name: string }>`SELECT id, name FROM bots
+                    WHERE id IN ${sql.in(ids)} AND archived_at IS NULL`;
 
-              return row?.id ?? null;
+              const reference = (botId: string | null) => {
+                const bot = bots.find((item) => item.id === botId);
+
+                return bot ? { botId: bot.id, name: bot.name } : null;
+              };
+
+              const from = reference(change.from);
+              const to = reference(change.to);
+
+              if ((change.from !== null && !from) || (change.to !== null && !to)) return null;
+
+              const handOff =
+                change.handOff && change.note !== null
+                  ? Schema.encodeSync(Schema.fromJsonString(PendingHandOff))({
+                      author: change.author,
+                      from,
+                      note: change.note,
+                    })
+                  : null;
+
+              yield* sql`UPDATE missions SET owner_bot_id = ${change.to}, handoff_json = ${handOff}
+                WHERE id = ${change.missionId}`;
+
+              yield* ensurePrimaryThread(change.missionId);
+
+              const chats = [];
+
+              for (const botId of new Set(ids)) {
+                const chat = yield* openChat(botId);
+
+                if (chat) chats.push(chat);
+              }
+
+              const recorded: RecordedEvent[] = [];
+
+              for (const threadId of [change.missionId, ...chats]) {
+                const runId = randomUUID();
+                const missionId = threadId === change.missionId ? change.missionId : null;
+
+                yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status)
+                  VALUES (${runId}, ${missionId}, ${threadId}, 'completed')`;
+
+                const event = yield* writeThreadEvent(
+                  {
+                    type: "owner-changed",
+                    missionId,
+                    runId,
+                    author: change.author,
+                    changedMissionId: change.missionId,
+                    from,
+                    to,
+                    note: change.note ?? undefined,
+                  },
+                  threadId,
+                );
+
+                recorded.push({ threadId, event });
+              }
+
+              return recorded;
             }),
           );
+        }),
+      ),
+    pendingHandOff: (missionId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{ handOff: string | null }>`SELECT handoff_json AS handOff
+            FROM missions WHERE id = ${missionId}`;
+
+          return row?.handOff
+            ? Option.getOrNull(
+                Schema.decodeUnknownOption(Schema.fromJsonString(PendingHandOff))(row.handOff),
+              )
+            : null;
+        }),
+      ),
+    pendingHandOffs: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return (yield* sql<{ id: string }>`SELECT id FROM missions
+            WHERE handoff_json IS NOT NULL`).map((row) => row.id);
+        }),
+      ),
+    dropHandOff: (missionId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const dropped = yield* sql`UPDATE missions SET handoff_json = NULL
+            WHERE id = ${missionId} AND handoff_json IS NOT NULL RETURNING id`;
+
+          return dropped.length > 0;
         }),
       ),
     agentChatPage: (threadId, before) =>
@@ -5087,7 +5256,8 @@ export async function openDatabase(filename: string): Promise<Database> {
                   WHERE id = ${botId} RETURNING id`;
 
               yield* sql`UPDATE brigade_settings SET default_bot_id = NULL WHERE default_bot_id = ${botId}`;
-              yield* sql`UPDATE missions SET owner_bot_id = NULL WHERE owner_bot_id = ${botId}`;
+              yield* sql`UPDATE missions SET owner_bot_id = NULL, handoff_json = NULL
+                WHERE owner_bot_id = ${botId}`;
 
               return rows.length !== 0;
             }),

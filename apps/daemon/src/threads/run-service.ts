@@ -29,8 +29,10 @@ import { sameName } from "../agents/agent-manager";
 import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
 import {
+  type AgentHandOffRequest,
   type AgentManager,
   type AgentMissionRequest,
+  type AgentTakeOverRequest,
   type AgentMissions,
   type AgentConversationRequest,
   type AgentConversations,
@@ -66,6 +68,12 @@ export type MissionStarter =
   | { readonly type: "mission"; readonly mission: Mission }
   | { readonly type: "agent-chat"; readonly botId: string };
 
+export type OwnerCaller = { readonly botId: string | null; readonly missionId: string | null };
+
+export type OwnerRequest =
+  | ({ readonly type: "hand-off" } & AgentHandOffRequest)
+  | ({ readonly type: "take-over" } & AgentTakeOverRequest);
+
 export interface RunServiceDependencies {
   readonly database: Database;
   readonly dataDirectory: string;
@@ -79,6 +87,7 @@ export interface RunServiceDependencies {
   readonly settled?: (threadId: string, status: ThreadStatus) => void;
   readonly conversationStarted?: (conversation: AgentConversation) => void;
   readonly startMission: (from: MissionStarter, request: AgentMissionRequest) => Promise<Mission>;
+  readonly changeOwner: (caller: OwnerCaller, request: OwnerRequest) => Promise<string>;
   readonly deliverable?: (threadId: string) => void;
 }
 
@@ -102,6 +111,7 @@ export class RunService {
   private readonly settled?: (threadId: string, status: ThreadStatus) => void;
   private readonly conversationStarted?: (conversation: AgentConversation) => void;
   private readonly startMission: RunServiceDependencies["startMission"];
+  private readonly changeOwner: RunServiceDependencies["changeOwner"];
   private readonly deliverable?: (threadId: string) => void;
   private readonly approvals: ApprovalBroker<LiveRun>;
   private readonly agents: AgentService;
@@ -121,6 +131,7 @@ export class RunService {
     this.settled = dependencies.settled;
     this.conversationStarted = dependencies.conversationStarted;
     this.startMission = dependencies.startMission;
+    this.changeOwner = dependencies.changeOwner;
     this.deliverable = dependencies.deliverable;
 
     this.approvals = new ApprovalBroker({
@@ -382,11 +393,13 @@ export class RunService {
       delivers,
       author,
       releases,
+      handsOff,
     }: {
       conversation?: AgentConversation;
       delivers?: ReadonlyArray<string>;
       author?: Author;
       releases?: string;
+      handsOff?: boolean;
     } = {},
   ): Promise<void> {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
@@ -431,6 +444,7 @@ export class RunService {
             delivers,
             author,
             releases,
+            handsOff,
           )
           .then((recorded) => ({ located, recorded })),
       )
@@ -566,7 +580,25 @@ export class RunService {
 
         return { text: JSON.stringify({ id: started.id, name: started.name }), isError: false };
       },
+      handOff: (request) => this.ownerChange(run, { type: "hand-off", ...request }),
+      takeOver: (request) => this.ownerChange(run, { type: "take-over", ...request }),
     };
+  }
+
+  private async ownerChange(run: LiveRun, request: OwnerRequest) {
+    if (this.stopping) return refuse("The local service is shutting down.");
+    const changed = await this.changeOwner(
+      { botId: run.agent?.botId ?? null, missionId: (run.parent ?? run).mission?.id ?? null },
+      request,
+    ).catch((cause: unknown) => {
+      if (cause instanceof ThreadError) return cause;
+
+      throw cause;
+    });
+
+    return changed instanceof ThreadError
+      ? refuse(changed.message)
+      : { text: changed, isError: false };
   }
 
   // SAFETY: posts a message in a thread with no agent turn, as a run that completes at once; `delivers` marks the conversation results it carries delivered in the same transaction.
