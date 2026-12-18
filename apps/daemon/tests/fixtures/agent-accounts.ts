@@ -434,6 +434,7 @@ async function activationProof() {
         archivedAt: null,
         parentMissionId: null,
         ownerBotId: null,
+        startedFrom: null,
       };
 
       const runId = randomUUID();

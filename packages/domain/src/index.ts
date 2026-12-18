@@ -511,6 +511,13 @@ export type MissionWorkspace = typeof MissionWorkspace.Type;
 
 export const ThreadId = UUID;
 
+export const MissionOrigin = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
+  Schema.Struct({ type: Schema.Literal("agent-chat"), botId: BotId }),
+]);
+
+export type MissionOrigin = typeof MissionOrigin.Type;
+
 export const Mission = Schema.Struct({
   id: MissionId,
   // SAFETY: null marks a Mission started outside any Project; it has no Repositories, so it never gets workspaces.
@@ -532,6 +539,7 @@ export const Mission = Schema.Struct({
   parentMissionId: Schema.NullOr(MissionId),
   createdBy: Schema.optional(Schema.NullOr(UserId)),
   ownerBotId: Schema.NullOr(BotId),
+  startedFrom: Schema.NullOr(MissionOrigin),
 });
 
 export type Mission = typeof Mission.Type;

@@ -62,6 +62,10 @@ export class WorkspaceBusyError extends ThreadError {
   }
 }
 
+export type MissionStarter =
+  | { readonly type: "mission"; readonly mission: Mission }
+  | { readonly type: "agent-chat"; readonly botId: string };
+
 export interface RunServiceDependencies {
   readonly database: Database;
   readonly dataDirectory: string;
@@ -74,7 +78,7 @@ export interface RunServiceDependencies {
   readonly coalescing?: Coalescing;
   readonly settled?: (threadId: string, status: ThreadStatus) => void;
   readonly conversationStarted?: (conversation: AgentConversation) => void;
-  readonly startMission: (from: Mission, request: AgentMissionRequest) => Promise<Mission>;
+  readonly startMission: (from: MissionStarter, request: AgentMissionRequest) => Promise<Mission>;
   readonly deliverable?: (threadId: string) => void;
 }
 
@@ -542,9 +546,15 @@ export class RunService {
     return {
       start: async (request) => {
         if (this.stopping) return refuse("The local service is shutting down.");
-        const from = (run.parent ?? run).mission;
+        const root = run.parent ?? run;
+        const botId = root.agent?.botId ?? null;
+        const from: MissionStarter | null = root.mission
+          ? { type: "mission", mission: root.mission }
+          : botId !== null
+            ? { type: "agent-chat", botId }
+            : null;
 
-        if (!from) return refuse("Missions start from a Mission's conversation.");
+        if (!from) return refuse("Missions start from a Mission or an agent chat.");
         const started = await this.startMission(from, request).catch((cause: unknown) => {
           if (cause instanceof ThreadError) return cause;
 

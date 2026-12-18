@@ -121,6 +121,7 @@ await runPromise(
               archivedAt: null,
               parentMissionId: null,
               ownerBotId: null,
+              startedFrom: null,
             });
 
             const reserve = (target: Mission, prompt: string, create = true, threadId?: string) =>

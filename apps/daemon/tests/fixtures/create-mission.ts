@@ -159,6 +159,14 @@ await runPromise(
             );
 
             assert.equal(parent.parentMissionId, null, "a Mission the user starts has no parent");
+            assert.equal(parent.startedFrom, null, "a Mission the user starts records no starter");
+            assert.deepEqual(child.startedFrom, { type: "mission", missionId: parent.id });
+            assert.equal(
+              child.ownerBotId,
+              null,
+              "a Mission with no agent starts one with no agent",
+            );
+
             assert.deepEqual(threads.userPrompts(child.id), [childPrompt]);
             assert.equal(child.workspaces.length, 1, "the child runs in a worktree of its own");
             assert.notEqual(child.workspaces[0]?.workspacePath, repository.repositoryPath);
@@ -237,6 +245,13 @@ await runPromise(
               null,
               "without subMission it is a Mission of its own",
             );
+
+            for (const started of [loose, cellar])
+              assert.deepEqual(
+                started.startedFrom,
+                { type: "mission", missionId: splitter.id },
+                "either way it records the Mission that started it",
+              );
 
             for (const spawnedChild of [loose, cellar])
               assert.equal(spawnedChild.effortAuto, true, "the new Mission inherits Auto effort");
@@ -325,6 +340,12 @@ await runPromise(
               "deleting the parent makes the child a top-level Mission",
             );
 
+            assert.equal(
+              (await find(child!.id))?.startedFrom,
+              null,
+              "deleting the parent clears what started the child",
+            );
+
             // SAFETY: deleting a Project deletes its Missions but keeps their children in another Project or without one, as top-level Missions.
             const kept = await Promise.all(looseChildren.map(find));
             const projectId = (await find(child!.id))!.projectId!;
@@ -336,7 +357,7 @@ await runPromise(
               assert.ok(before);
               assert.deepEqual(
                 await find(before.id),
-                { ...before, parentMissionId: null },
+                { ...before, parentMissionId: null, startedFrom: null },
                 "a child outside the deleted Project stays intact as a top-level Mission",
               );
             }

@@ -48,6 +48,7 @@ try {
       archivedAt: null,
       parentMissionId: null,
       ownerBotId: null,
+      startedFrom: null,
     } satisfies Mission;
 
     const runId = randomUUID();

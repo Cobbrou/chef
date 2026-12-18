@@ -69,6 +69,7 @@ const mission = (): Mission => ({
   archivedAt: null,
   parentMissionId: null,
   ownerBotId: null,
+  startedFrom: null,
 });
 
 const project = (remoteUrl: string, provider: Repository["provider"]): Project => ({
