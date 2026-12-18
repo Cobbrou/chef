@@ -37,7 +37,7 @@ import { useState, type ReactNode } from "react";
 import { missionOwner, OwnerIcon } from "../../../features/select-owner";
 import { desktop, useDesktopState } from "../../../shared/api";
 import { RenameDialog } from "../../../shared/ui/rename-dialog";
-import { WorkStatus } from "./AgentTraces";
+import { WorkStatus } from "../../../widgets/chat-transcript";
 
 export type Conversation = Pick<Thread, "id" | "lastActivityAt" | "lastReadAt"> & {
   name: string;

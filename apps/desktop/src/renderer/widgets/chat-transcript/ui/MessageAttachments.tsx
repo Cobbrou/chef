@@ -32,7 +32,7 @@ function cachedPreview(attachmentId: string) {
   return src;
 }
 
-function loadPreview(missionId: string, attachmentId: string) {
+function loadPreview(missionId: string | null, threadId: string | undefined, attachmentId: string) {
   const cached = cachedPreview(attachmentId);
 
   if (cached !== undefined) return Promise.resolve(cached);
@@ -41,7 +41,7 @@ function loadPreview(missionId: string, attachmentId: string) {
 
   if (!load) {
     load = desktop
-      .attachmentContent(missionId, attachmentId)
+      .attachmentContent(missionId, attachmentId, threadId)
       .then(({ attachment, data }) => {
         const src = `data:${attachment.mediaType};base64,${data}`;
 
@@ -61,9 +61,11 @@ function loadPreview(missionId: string, attachmentId: string) {
 
 export function MessageAttachments({
   missionId,
+  threadId,
   attachments,
 }: {
-  missionId: string;
+  missionId: string | null;
+  threadId?: string;
   attachments: ReadonlyArray<MessageAttachment>;
 }) {
   if (attachments.length === 0) return null;
@@ -71,8 +73,13 @@ export function MessageAttachments({
   return (
     <ul aria-label="Attachments" className="flex max-w-full flex-wrap justify-end gap-1.5">
       {attachments.map((attachment) => (
-        <li key={`${missionId}:${attachment.id}`} className="flex max-w-full">
-          <SentAttachment missionId={missionId} attachment={attachment} name={attachment.name} />
+        <li key={attachment.id} className="flex max-w-full">
+          <SentAttachment
+            missionId={missionId}
+            threadId={threadId}
+            attachment={attachment}
+            name={attachment.name}
+          />
         </li>
       ))}
     </ul>
@@ -81,9 +88,13 @@ export function MessageAttachments({
 
 type Preview = { status: "loading" } | { status: "ready"; src: string } | { status: "error" };
 
-type ThumbnailProps = { missionId: string; attachment: MessageAttachment };
+type ThumbnailProps = {
+  missionId: string | null;
+  threadId: string | undefined;
+  attachment: MessageAttachment;
+};
 
-function usePreview(missionId: string, attachment: MessageAttachment) {
+function usePreview({ missionId, threadId, attachment }: ThumbnailProps) {
   const [preview, setPreview] = useState<Preview>(() => {
     const src = cachedPreview(attachment.id);
 
@@ -97,7 +108,7 @@ function usePreview(missionId: string, attachment: MessageAttachment) {
 
     let current = true;
 
-    void loadPreview(missionId, attachment.id).then(
+    void loadPreview(missionId, threadId, attachment.id).then(
       (src) => {
         if (current) setPreview({ status: "ready", src });
       },
@@ -109,7 +120,7 @@ function usePreview(missionId: string, attachment: MessageAttachment) {
     return () => {
       current = false;
     };
-  }, [missionId, attachment.id, pending]);
+  }, [missionId, threadId, attachment.id, pending]);
 
   return [preview, setPreview] as const;
 }
@@ -118,17 +129,26 @@ const isImage = (attachment: MessageAttachment) => attachment.mediaType.startsWi
 
 export function SentAttachment({
   missionId,
+  threadId,
   attachment,
   name,
   inline = false,
 }: {
-  missionId?: string;
+  missionId?: string | null;
+  threadId?: string;
   attachment: MessageAttachment | undefined;
   name: string;
   inline?: boolean;
 }) {
-  if (missionId && attachment && isImage(attachment))
-    return <SentImage missionId={missionId} attachment={attachment} inline={inline} />;
+  if (missionId !== undefined && attachment && isImage(attachment))
+    return (
+      <SentImage
+        missionId={missionId}
+        threadId={threadId}
+        attachment={attachment}
+        inline={inline}
+      />
+    );
 
   return (
     <MessageAttachmentChip
@@ -139,8 +159,9 @@ export function SentAttachment({
   );
 }
 
-function SentImage({ missionId, attachment, inline }: ThumbnailProps & { inline: boolean }) {
-  const [preview, setPreview] = usePreview(missionId, attachment);
+function SentImage({ inline, ...thumbnail }: ThumbnailProps & { inline: boolean }) {
+  const { attachment } = thumbnail;
+  const [preview, setPreview] = usePreview(thumbnail);
   const size = formatByteSize(attachment.size);
   const meta = inline ? undefined : size;
 
@@ -191,7 +212,8 @@ function imagePath(source: string) {
 }
 
 export function useResponseImages(
-  missionId: string,
+  missionId: string | null,
+  threadId: string | undefined,
   images: ReadonlyArray<MessageImage>,
 ): MarkdownImageRenderer | undefined {
   const render = useCallback<MarkdownImageRenderer>(
@@ -201,14 +223,15 @@ export function useResponseImages(
 
       return image ? (
         <ResponseImage
-          key={`${missionId}:${image.attachment.id}`}
+          key={image.attachment.id}
           missionId={missionId}
+          threadId={threadId}
           attachment={image.attachment}
           alt={alt}
         />
       ) : null;
     },
-    [missionId, images],
+    [missionId, threadId, images],
   );
 
   return images.length > 0 ? render : undefined;
@@ -236,8 +259,9 @@ function ImageDialogContent({
   );
 }
 
-function ResponseImage({ missionId, attachment, alt }: ThumbnailProps & { alt: string }) {
-  const [preview, setPreview] = usePreview(missionId, attachment);
+function ResponseImage({ alt, ...thumbnail }: ThumbnailProps & { alt: string }) {
+  const { attachment } = thumbnail;
+  const [preview, setPreview] = usePreview(thumbnail);
   const label = alt || attachment.name;
 
   if (preview.status === "loading")

@@ -12,6 +12,7 @@ import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radiu
 import { IconSortArrowUpDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSortArrowUpDown";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
+  isThreadUnread,
   missionActivityStatuses,
   type Bot,
   type Project,
@@ -65,10 +66,12 @@ import {
   type ReactElement,
   type ReactNode,
   useEffect,
+  useId,
   useState,
 } from "react";
 
 import chefLogo from "../../../assets/chef.svg";
+import { MissionStatusIcon } from "../entities/mission";
 import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { DeleteAgentDialog } from "../features/manage-agent";
@@ -307,9 +310,41 @@ function ProjectEntry({
   );
 }
 
-function AgentEntry({ agent, onDelete }: { agent: Bot; onDelete(): void }) {
+type AgentChatState = "working" | "waiting" | "unread";
+
+const agentChatStateLabels: Record<AgentChatState, string> = {
+  working: "Working",
+  waiting: "Waiting for you",
+  unread: "Unread replies",
+};
+
+function agentChatState(view: DesktopView, agentId: string): AgentChatState | undefined {
+  if (view.status !== "ready") return undefined;
+  const activity = view.snapshot.chatActivity.find((entry) => entry.botId === agentId);
+
+  if (activity?.status === "awaiting-approval") return "waiting";
+  if (activity) return "working";
+  const chat = view.snapshot.threads.find(
+    (thread) => thread.botId === agentId && thread.missionId === null,
+  );
+
+  return chat && isThreadUnread(chat) ? "unread" : undefined;
+}
+
+function AgentEntry({
+  agent,
+  state,
+  onDelete,
+}: {
+  agent: Bot;
+  state: AgentChatState | undefined;
+  onDelete(): void;
+}) {
   const { setOpenMobile } = useSidebar();
+  const descriptionId = useId();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const current = pathname === `/agents/${agent.id}`;
+  const shown = state === "unread" && current ? undefined : state;
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const edit = (
@@ -334,8 +369,10 @@ function AgentEntry({ agent, onDelete }: { agent: Bot; onDelete(): void }) {
         <ContextMenu onOpenChange={setContextMenuOpen}>
           <SidebarMenuButton
             size="sm"
-            tooltip={`${agent.name} · ${agent.title}`}
-            isActive={pathname === `/agents/${agent.id}`}
+            tooltip={[agent.name, agent.title, shown && agentChatStateLabels[shown]]
+              .filter(Boolean)
+              .join(" · ")}
+            isActive={current}
             render={
               <ContextMenuTrigger
                 render={
@@ -343,6 +380,7 @@ function AgentEntry({ agent, onDelete }: { agent: Bot; onDelete(): void }) {
                     to="/agents/$agentId"
                     params={{ agentId: agent.id }}
                     aria-label={`${agent.name}, ${agent.title}`}
+                    aria-describedby={shown ? descriptionId : undefined}
                     onClick={() => setOpenMobile(false)}
                   />
                 }
@@ -350,7 +388,23 @@ function AgentEntry({ agent, onDelete }: { agent: Bot; onDelete(): void }) {
             }
           >
             <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5" />
-            <span className="min-w-0 truncate">{agent.name}</span>
+            <span
+              className={`min-w-0 flex-1 truncate ${shown && shown !== "working" ? "font-semibold" : ""}`}
+            >
+              {agent.name}
+            </span>
+            {shown && (
+              <span
+                aria-hidden="true"
+                className="flex size-4 shrink-0 items-center justify-center group-focus-within/agent-row:invisible group-hover/agent-row:invisible group-data-menu-open/agent-row:invisible"
+              >
+                {shown === "working" ? (
+                  <MissionStatusIcon status="In progress" />
+                ) : (
+                  <span className="size-1.5 rounded-full bg-sidebar-primary" />
+                )}
+              </span>
+            )}
           </SidebarMenuButton>
           <ContextMenuContent>
             {actions.map(({ label, Icon, link, run }) => (
@@ -361,6 +415,11 @@ function AgentEntry({ agent, onDelete }: { agent: Bot; onDelete(): void }) {
             ))}
           </ContextMenuContent>
         </ContextMenu>
+        {shown && (
+          <span id={descriptionId} hidden>
+            {agentChatStateLabels[shown]}
+          </span>
+        )}
         <div className="absolute top-0.5 right-1 hidden items-center group-focus-within/agent-row:flex group-hover/agent-row:flex group-data-menu-open/agent-row:flex group-data-[collapsible=icon]:hidden!">
           <DropdownMenu onOpenChange={setDropdownOpen}>
             <Tooltip>
@@ -443,7 +502,12 @@ function AgentsGroup({ view }: { view: DesktopView }) {
         ) : (
           <SidebarMenu>
             {agents.map((agent) => (
-              <AgentEntry key={agent.id} agent={agent} onDelete={() => setDeleting(agent)} />
+              <AgentEntry
+                key={agent.id}
+                agent={agent}
+                state={agentChatState(view, agent.id)}
+                onDelete={() => setDeleting(agent)}
+              />
             ))}
           </SidebarMenu>
         )}

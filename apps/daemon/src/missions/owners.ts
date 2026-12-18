@@ -35,6 +35,7 @@ export function visibleSnapshot(snapshot: Snapshot, userId: string): Snapshot {
     threads: visible(snapshot.threads),
     sessions: visible(snapshot.sessions),
     activity: visible(snapshot.activity),
+    chatActivity: [],
     agentConversations: visible(snapshot.agentConversations),
     heldMessages: visible(snapshot.heldMessages),
     drafts,

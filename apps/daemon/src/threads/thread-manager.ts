@@ -17,6 +17,7 @@ import {
   messageContext,
   type Project,
   type Mission,
+  type AgentChatActivity,
   type MissionActivity,
   type MissionOrigin,
   nameList,
@@ -1038,6 +1039,10 @@ export class ThreadManager {
 
   activity(): MissionActivity[] {
     return this.runs.activity();
+  }
+
+  chatActivity(): AgentChatActivity[] {
+    return this.runs.chatActivity();
   }
 
   // SAFETY: thread ids are unique across Missions, so a run is found by its thread alone.

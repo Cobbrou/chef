@@ -19,7 +19,7 @@ import { Skeleton } from "@chef/ui/components/skeleton";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import type { CSSProperties } from "react";
 
-import type { MissionUsageSummary } from "../model/mission-usage";
+import type { MissionUsageSummary } from "../../../widgets/chat-transcript";
 
 const locale = "en-US";
 

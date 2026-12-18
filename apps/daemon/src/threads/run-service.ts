@@ -9,6 +9,7 @@ import type {
   MessageContext,
   Project,
   Mission,
+  AgentChatActivity,
   MissionActivity,
   AgentConversation,
 } from "@chef/domain";
@@ -207,6 +208,15 @@ export class RunService {
       return status && run.mission
         ? [{ missionId: run.mission.id, threadId: run.threadId, status }]
         : [];
+    });
+  }
+
+  chatActivity(): AgentChatActivity[] {
+    return [...this.runs.values()].flatMap((run) => {
+      const status = this.activityOf(run);
+      const botId = run.agent?.botId;
+
+      return status && !run.mission && botId ? [{ botId, threadId: run.threadId, status }] : [];
     });
   }
 

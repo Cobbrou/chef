@@ -1,0 +1,692 @@
+import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
+import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
+import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
+import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
+import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
+import {
+  type AgentAvatarId,
+  type AgentReference,
+  type Bot,
+  defaultAgentName,
+  piAvatar,
+  sameAuthor,
+  type MessageImage,
+  type Project,
+} from "@chef/domain";
+import { MessageScroller } from "@chef/ui/agentui/message-scroller";
+import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
+import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
+import { Button } from "@chef/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@chef/ui/components/collapsible";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
+import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { Separator } from "@chef/ui/components/separator";
+import { Spinner } from "@chef/ui/components/spinner";
+import { Match } from "effect";
+import { Fragment, memo, useState, type ReactNode, type RefObject } from "react";
+
+import type { EngineAccount } from "../../../shared/lib/engine-capabilities";
+import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
+import { ResponseMarkdown } from "../../../shared/ui/markdown";
+import { rewindBlocker } from "../model/rewind";
+import type {
+  ThreadMessage,
+  ThreadNotice,
+  ThreadProjection,
+  ThreadInterface,
+} from "../model/thread-projection";
+import {
+  type AgentIdentity,
+  agentIdentity,
+  AgentName,
+  HandOffs,
+  type HandOffItem,
+  PrimaryRunTrace,
+} from "./AgentTraces";
+import { ApprovalRequest } from "./ApprovalRequest";
+import { GenerativeUiBlock } from "./GenerativeUiBlock";
+import { MessageActions } from "./MessageActions";
+import { MessageAttachments, useResponseImages } from "./MessageAttachments";
+import { TaskList } from "./TaskList";
+import { Message } from "./thread-transcript";
+import { UserMessageText } from "./UserMessageText";
+
+export type ChatThread = ThreadProjection & {
+  loading: boolean;
+  error: string | undefined;
+  retry: () => void;
+};
+
+const plainAgentLabel = defaultAgentName;
+
+function AssistantMarkdown({
+  missionId,
+  threadId,
+  images,
+  text,
+  streaming,
+}: {
+  missionId: string | null;
+  threadId: string;
+  images: ReadonlyArray<MessageImage>;
+  text: string;
+  streaming: boolean;
+}) {
+  const renderImage = useResponseImages(missionId, threadId, images);
+
+  return <ResponseMarkdown text={text} streaming={streaming} renderImage={renderImage} />;
+}
+
+const TranscriptInterface = memo(function TranscriptInterface({
+  entry,
+  continued,
+  onPrompt,
+}: {
+  entry: ThreadInterface;
+  continued: boolean;
+  onPrompt(prompt: string): void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (entry.status === "withdrawn")
+    return (
+      <p className="offscreen-entry text-sm text-muted-foreground">
+        {entry.title ? `“${entry.title}” couldn't be shown.` : "This interface couldn't be shown."}
+      </p>
+    );
+
+  return (
+    <div
+      className={`offscreen-entry flex w-full min-w-0 items-start gap-2.5 ${continued ? "-mt-3" : ""}`}
+    >
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        {continued ? null : (
+          <p className="text-xs font-normal text-muted-foreground">{entry.title || "Interface"}</p>
+        )}
+        <div className="relative w-full min-w-0 rounded-2xl border border-border bg-card p-3 shadow-xs">
+          <div className={expanded ? "" : "max-h-112 overflow-y-auto"}>
+            <GenerativeUiBlock
+              title={entry.title}
+              program={entry.program}
+              streaming={entry.status === "streaming"}
+              onPrompt={onPrompt}
+            />
+          </div>
+        </div>
+        {entry.status === "shown" && (
+          <Button variant="ghost" size="sm" onClick={() => setExpanded((open) => !open)}>
+            {expanded ? "Collapse" : "Expand"}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+});
+
+function noticeParts(text: string): { source: string | null; body: string } {
+  const match = /^([\w.@/-]+(?: [\w.@/-]+){0,2}): (.+)$/s.exec(text);
+
+  const [, source, body] = match ?? [];
+
+  return source && body ? { source, body } : { source: null, body: text };
+}
+
+const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: ThreadNotice }) {
+  const [open, setOpen] = useState(false);
+
+  if (notice.level === "error")
+    return (
+      <Alert variant="destructive">
+        <IconExclamationTriangle aria-hidden="true" />
+        <AlertDescription>
+          <p className="whitespace-pre-wrap break-words">{notice.text}</p>
+        </AlertDescription>
+      </Alert>
+    );
+
+  const { source, body } = noticeParts(notice.text);
+  const kind = notice.level === "warning" ? "a warning" : "a note";
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} role="status">
+      <Marker render={<CollapsibleTrigger />}>
+        <MarkerIcon>
+          {notice.level === "warning" ? <IconExclamationTriangle /> : <IconCircleInfo />}
+        </MarkerIcon>
+        <MarkerContent>
+          {source ?? "An extension"} reported {kind}
+        </MarkerContent>
+        <MarkerIcon>{open ? <IconChevronDownSmall /> : <IconChevronRightSmall />}</MarkerIcon>
+      </Marker>
+      <CollapsibleContent>
+        <Marker>
+          <MarkerIcon />
+          <MarkerContent className="whitespace-pre-wrap">{body}</MarkerContent>
+        </Marker>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+});
+
+const sender = (message: ThreadMessage) =>
+  message.role === "user" && message.author.type !== "person" ? "assistant" : message.role;
+
+const TranscriptMessage = memo(function TranscriptMessage({
+  message,
+  missionId,
+  threadId,
+  label,
+  showAuthor,
+  continued,
+  avatar,
+  live,
+  streaming,
+  repositories,
+  rewindBlocked,
+  steeredInto,
+  onReply,
+  onRewind,
+}: {
+  message: ThreadMessage;
+  missionId: string | null;
+  threadId: string;
+  label: string;
+  showAuthor: boolean;
+  continued: boolean;
+  avatar: AgentAvatarId | null;
+  live: boolean;
+  streaming: boolean;
+  repositories: Project["repositories"];
+  rewindBlocked: string | null;
+  steeredInto: string;
+  onReply(message: ThreadMessage): void;
+  onRewind: ((message: ThreadMessage) => Promise<boolean>) | undefined;
+}) {
+  return (
+    <Message
+      from={sender(message)}
+      label={label}
+      author={
+        showAuthor
+          ? {
+              name: label,
+              continued,
+              avatar: avatar ? (
+                <AgentAvatarBadge avatar={avatar} className="size-5.5" />
+              ) : (
+                <span className="grid size-5.5 place-items-center rounded-full bg-muted text-muted-foreground">
+                  <span className="text-xs font-semibold">{label.slice(0, 1).toUpperCase()}</span>
+                </span>
+              ),
+            }
+          : undefined
+      }
+      context={
+        <>
+          {message.context && (
+            <MessageAttachments
+              missionId={missionId}
+              threadId={threadId}
+              attachments={message.context.attachments}
+            />
+          )}
+        </>
+      }
+      actions={
+        message.role === "assistant" && live ? null : (
+          <>
+            {message.steered && (
+              <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                <IconArrowCornerDownRight aria-hidden="true" className="size-3.5" />
+                {`Steered into ${steeredInto}'s reply`}
+              </p>
+            )}
+            <MessageActions
+              text={message.text}
+              createdAt={message.createdAt}
+              align={sender(message) === "user" ? "end" : "start"}
+              onReply={message.text.trim() ? () => onReply(message) : undefined}
+              rewind={
+                onRewind
+                  ? {
+                      role: message.role,
+                      disabledReason: rewindBlocked,
+                      onRewind: () => onRewind(message),
+                    }
+                  : undefined
+              }
+            />
+          </>
+        )
+      }
+    >
+      {message.role === "assistant" ? (
+        <StreamingResponse
+          status={message.responseError ? "error" : live ? "streaming" : "complete"}
+          announce={false}
+          showActions={false}
+        >
+          <AssistantMarkdown
+            missionId={missionId}
+            threadId={threadId}
+            images={message.images}
+            text={message.text}
+            streaming={streaming}
+          />
+          {!message.text && (
+            <p className="text-muted-foreground">
+              {live ? (
+                <ThinkingShimmer>Waiting for the agent…</ThinkingShimmer>
+              ) : (
+                "No response text was returned."
+              )}
+            </p>
+          )}
+        </StreamingResponse>
+      ) : (
+        <UserMessageText
+          missionId={missionId}
+          threadId={threadId}
+          attachments={message.context?.attachments ?? []}
+          text={message.text}
+          mentions={message.context?.mentions ?? []}
+          repositories={repositories}
+        />
+      )}
+    </Message>
+  );
+});
+
+export const ChatTranscript = memo(function ChatTranscript({
+  missionId,
+  threadId,
+  repositories,
+  thread,
+  active,
+  connectionLost,
+  account,
+  bots,
+  onReply,
+  onRewind,
+  onPrompt,
+  onFollowChange,
+  viewportRef,
+  rootAgent,
+  start,
+  empty,
+}: {
+  bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
+  rootAgent: AgentReference | null;
+  missionId: string | null;
+  threadId: string;
+  repositories: Project["repositories"];
+  thread: ChatThread;
+  active: boolean;
+  connectionLost: boolean;
+  account: EngineAccount | undefined;
+  onReply(message: ThreadMessage): void;
+  onRewind?: (message: ThreadMessage) => Promise<boolean>;
+  onPrompt(prompt: string): void;
+  onFollowChange(following: boolean): void;
+  viewportRef: RefObject<HTMLElement | null>;
+  start?: ReactNode;
+  empty?: ReactNode;
+}) {
+  const agentLabel = plainAgentLabel;
+  const authorLabel = (message: ThreadMessage) =>
+    Match.value(message.author).pipe(
+      Match.discriminatorsExhaustive("type")({
+        person: (person) => person.name ?? "You",
+        pi: () => agentLabel,
+        bot: (bot) => bot.name,
+      }),
+    );
+
+  const switches = interlocutorSwitches(thread.entries, agentLabel, bots, rootAgent);
+
+  const responseIssue = Match.value(thread.status).pipe(
+    Match.when("failed", () => "Response failed"),
+    Match.when("interrupted", () => "Response interrupted"),
+    Match.orElse(() => undefined),
+  );
+
+  return (
+    <MessageScroller
+      className="h-full"
+      navigation="rail"
+      contentClassName="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-1 pb-10 [&>[data-slot=message]:has([data-slot=message-actions])+[data-slot=run-trace]]:-mt-7"
+      smooth={false}
+      onFollowChange={onFollowChange}
+      viewportRef={viewportRef}
+      viewportProps={{
+        role: "region",
+        "aria-label": "Conversation transcript",
+        tabIndex: 0,
+      }}
+      contentProps={{
+        role: "log",
+        "aria-label": "Messages",
+        "aria-live": "polite",
+        "aria-relevant": "additions text",
+        "aria-busy": thread.loading || thread.status === "preparing" || thread.status === "running",
+      }}
+    >
+      {start}
+      {handOffBlocks(thread.entries).map((block) => {
+        if (block.handOffs)
+          return (
+            <div key={block.handOffs.id} className="ps-8">
+              <HandOffs items={block.handOffs.items} agentLabel={agentLabel} bots={bots} />
+            </div>
+          );
+
+        const { entry, index } = block;
+
+        const switched = switches.get(entry.id);
+        const rendered = Match.value(entry).pipe(
+          Match.discriminatorsExhaustive("kind")({
+            activity: (activity) =>
+              activity.steps.length > 0 ? (
+                <PrimaryRunTrace
+                  key={activity.id}
+                  activity={
+                    activity.agent || !rootAgent ? activity : { ...activity, agent: rootAgent }
+                  }
+                  agentLabel={agentLabel}
+                  bots={bots}
+                  previous={thread.entries[index - 1]?.id ?? null}
+                />
+              ) : null,
+            delegation: () => null,
+            interface: (entry) => (
+              <TranscriptInterface
+                key={entry.id}
+                entry={entry}
+                continued={followsPi(thread.entries[index - 1], entry)}
+                onPrompt={onPrompt}
+              />
+            ),
+            notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
+            "started-mission": () => null,
+            "started-conversation": () => null,
+            tasks: (tasks) => <TaskList key={tasks.id} entry={tasks} />,
+            message: (message) => {
+              const live = active && !message.complete;
+
+              return message.role === "assistant" && !message.text && live ? null : (
+                <TranscriptMessage
+                  key={message.id}
+                  message={message}
+                  missionId={missionId}
+                  threadId={threadId}
+                  label={authorLabel(message)}
+                  showAuthor={
+                    message.author.type === "bot" ||
+                    (message.author.type === "person" && message.author.name !== null)
+                  }
+                  continued={continuesBurst(thread.entries[index - 1], message)}
+                  avatar={
+                    message.author.type === "person" ? null : agentAvatarFor(message.author, bots)
+                  }
+                  live={live}
+                  streaming={live && !message.responseError && !thread.loading && !thread.error}
+                  repositories={repositories}
+                  steeredInto={steeredInto(thread.entries, index, rootAgent?.name ?? "the agent")}
+                  rewindBlocked={rewindBlocker(
+                    account,
+                    {
+                      entries: thread.entries,
+                      active,
+                      connected: !connectionLost,
+                    },
+                    message,
+                  )}
+                  onReply={onReply}
+                  onRewind={onRewind}
+                />
+              );
+            },
+          }),
+        );
+
+        return switched && rendered ? (
+          <Fragment key={entry.id}>
+            <InterlocutorDivider agent={switched} />
+            {rendered}
+          </Fragment>
+        ) : (
+          rendered
+        );
+      })}
+      {thread.loading && (
+        <div className="flex items-center justify-center">
+          <ThinkingShimmer>Restoring conversation…</ThinkingShimmer>
+        </div>
+      )}
+      {!thread.loading &&
+        !thread.error &&
+        !active &&
+        thread.entries.length === 0 &&
+        (empty ?? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>
+                <h2>No messages yet</h2>
+              </EmptyTitle>
+              <EmptyDescription>Send a message to continue this conversation.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ))}
+      {thread.statusMessage &&
+        thread.status !== "awaiting-approval" &&
+        !responseIssue &&
+        !thread.error &&
+        (thread.status === "preparing" ? (
+          <p className="flex min-h-7 items-center gap-1.5 ps-8 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
+            <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+            <ThinkingShimmer>{thread.statusMessage}</ThinkingShimmer>
+          </p>
+        ) : (
+          <p className="text-sm break-words">{thread.statusMessage}</p>
+        ))}
+      {!connectionLost && !thread.loading && (responseIssue || thread.error) && (
+        <Alert variant="destructive">
+          <IconExclamationTriangle aria-hidden="true" />
+          <AlertTitle>
+            <h2>{thread.error ? "Conversation history unavailable" : responseIssue}</h2>
+          </AlertTitle>
+          <AlertDescription>
+            <p>
+              {thread.error
+                ? "Retry loading the transcript before sending another message."
+                : thread.status === "interrupted"
+                  ? "The response was interrupted. Send a message to continue."
+                  : "Review the error details, then send a message when ready."}
+            </p>
+            {(thread.statusMessage || thread.error) && (
+              <details>
+                <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
+                  Error details
+                </summary>
+                <ScrollArea
+                  className="mt-2 flex max-h-40 flex-col break-words"
+                  viewportProps={{
+                    role: "region",
+                    "aria-label": "Technical error details",
+                  }}
+                >
+                  {thread.statusMessage && (
+                    <pre className="font-mono whitespace-pre-wrap break-words">
+                      {thread.statusMessage}
+                    </pre>
+                  )}
+                  {thread.error && thread.error !== thread.statusMessage && (
+                    <pre className="font-mono whitespace-pre-wrap break-words">{thread.error}</pre>
+                  )}
+                </ScrollArea>
+              </details>
+            )}
+            {thread.error && (
+              <Button type="button" variant="outline" size="sm" onClick={thread.retry}>
+                Retry thread
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {thread.approvals.map((approval) => (
+        <ApprovalRequest
+          key={approval.approvalId}
+          missionId={missionId}
+          threadId={threadId}
+          approval={approval}
+        />
+      ))}
+    </MessageScroller>
+  );
+});
+
+function followsPi(
+  previous: ThreadProjection["entries"][number] | undefined,
+  entry: ThreadInterface,
+): boolean {
+  if (previous?.kind === "interface")
+    return previous.status !== "withdrawn" && previous.runId === entry.runId;
+
+  return (
+    previous?.kind === "message" &&
+    previous.role === "assistant" &&
+    previous.author.type === "pi" &&
+    previous.runId === entry.runId
+  );
+}
+
+function continuesBurst(
+  previous: ThreadProjection["entries"][number] | undefined,
+  message: ThreadMessage,
+): boolean {
+  if (message.role !== "assistant" || previous?.kind !== "message") return false;
+  if (previous.role !== "assistant" || !previous.text || previous.turn !== message.turn)
+    return false;
+
+  return sameAuthor(previous.author, message.author);
+}
+
+function interlocutorOf(
+  entry: ThreadProjection["entries"][number],
+  piLabel: string,
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+  rootAgent: AgentReference | null,
+): AgentIdentity | null {
+  if (entry.kind === "activity")
+    return entry.steps.length === 0
+      ? null
+      : agentIdentity(entry.agent ?? rootAgent ?? { botId: null, name: piLabel }, piLabel, bots);
+
+  if (entry.kind !== "message" || entry.role !== "assistant" || !entry.text) return null;
+
+  return entry.author.type === "bot"
+    ? agentIdentity({ botId: entry.author.botId, name: entry.author.name }, piLabel, bots)
+    : { name: piLabel, avatar: piAvatar };
+}
+
+function interlocutorSwitches(
+  entries: ThreadProjection["entries"],
+  piLabel: string,
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+  rootAgent: AgentReference | null,
+): Map<string, AgentIdentity> {
+  const switches = new Map<string, AgentIdentity>();
+  let current: string | null = null;
+
+  for (const entry of entries) {
+    const interlocutor = interlocutorOf(entry, piLabel, bots, rootAgent);
+
+    if (interlocutor === null) continue;
+    if (current !== null && interlocutor.name !== current && interlocutor.name !== piLabel)
+      switches.set(entry.id, interlocutor);
+
+    current = interlocutor.name;
+  }
+
+  return switches;
+}
+
+function InterlocutorDivider({ agent }: { agent: AgentIdentity }) {
+  const { name } = agent;
+
+  return (
+    <div
+      role="separator"
+      aria-label={`Now talking with ${name}`}
+      className="flex items-center gap-3"
+    >
+      <Separator className="flex-1" aria-hidden="true" />
+      <span className="shrink-0 text-xs text-muted-foreground">
+        Now talking with{" "}
+        <span className="font-medium text-foreground">
+          <AgentName agent={agent} />
+        </span>
+      </span>
+      <Separator className="flex-1" aria-hidden="true" />
+    </div>
+  );
+}
+
+type TranscriptBlock =
+  | { entry: ThreadProjection["entries"][number]; index: number; handOffs?: undefined }
+  | { entry?: undefined; index: number; handOffs: { id: string; items: HandOffItem[] } };
+
+function handOffBlocks(entries: ThreadProjection["entries"]): TranscriptBlock[] {
+  const blocks: TranscriptBlock[] = [];
+
+  entries.forEach((entry, index) => {
+    const item: HandOffItem | null = Match.value(entry).pipe(
+      Match.when({ kind: "delegation" }, (delegation): HandOffItem => ({
+        kind: "delegation",
+        delegation,
+      })),
+      Match.when({ kind: "started-mission" }, (started): HandOffItem => ({
+        kind: "mission",
+        entry: started,
+      })),
+      Match.when({ kind: "started-conversation" }, (started): HandOffItem => ({
+        kind: "conversation",
+        entry: started,
+      })),
+      Match.orElse(() => null),
+    );
+
+    if (!item) return void blocks.push({ entry, index });
+    const last = blocks.at(-1);
+
+    if (last?.handOffs) last.handOffs.items.push(item);
+    else blocks.push({ index, handOffs: { id: `hand-offs-${entry.id}`, items: [item] } });
+  });
+
+  return blocks;
+}
+
+function steeredInto(
+  entries: ThreadProjection["entries"],
+  index: number,
+  chefLabel: string,
+): string {
+  const message = entries[index];
+
+  if (message?.kind !== "message" || !message.steered) return chefLabel;
+  const reply = entries
+    .slice(0, index)
+    .findLast(
+      (entry): entry is ThreadMessage =>
+        entry.kind === "message" && entry.role === "assistant" && entry.turn === message.turn,
+    );
+
+  return reply?.author.type === "bot" ? reply.author.name : chefLabel;
+}

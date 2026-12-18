@@ -25,13 +25,17 @@ import { toast } from "sonner";
 import { useAccountModels } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import {
+  ActivityLinkContext,
+  OpenConversationContext,
+  useThread,
+  type ThreadState,
+} from "../../../widgets/chat-transcript";
+import {
   useMissionThreadUsage,
   useMissionUsageTotal,
   type MissionThreadUsage,
 } from "../model/mission-thread-usage";
-import { useThread, type ThreadState } from "../model/use-thread";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";
-import { ActivityLinkContext, OpenConversationContext } from "./AgentTraces";
 import { missionConversations, MissionHeader } from "./MissionHeader";
 import {
   ActivityPanel,
