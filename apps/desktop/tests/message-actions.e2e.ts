@@ -76,9 +76,11 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await more(responses.last());
 
     await expect(rewindItem).toHaveAttribute("aria-disabled", "true");
-    await expect(rewindItem).toContainText("Nothing follows this response to rewind");
 
     await window.keyboard.press("Escape");
+
+    await expect(rewindItem).toHaveCount(0);
+
     await more(prompts.last());
     await rewindItem.click();
 

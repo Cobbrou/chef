@@ -100,26 +100,19 @@ function Action({
 
 function MenuAction({
   label,
-  description,
-  disabledReason,
+  disabled,
   onClick,
   children,
 }: {
   label: string;
-  description?: string;
-  disabledReason: string | null;
+  disabled: boolean;
   onClick(): void;
   children: ReactNode;
 }) {
-  const detail = disabledReason ?? description;
-
   return (
-    <DropdownMenuItem disabled={disabledReason !== null} onClick={onClick} className="items-start">
-      <span className="mt-0.5">{children}</span>
-      <span className="flex flex-col">
-        <span>{label}</span>
-        {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
-      </span>
+    <DropdownMenuItem disabled={disabled} onClick={onClick}>
+      {children}
+      {label}
     </DropdownMenuItem>
   );
 }
@@ -234,11 +227,11 @@ export function MessageActions({
             </TooltipTrigger>
             <TooltipContent>{forking ? "Creating the fork…" : "More actions"}</TooltipContent>
           </Tooltip>
-          <DropdownMenuContent align={align} className="w-64">
+          <DropdownMenuContent align={align} className="w-52">
             {rewind && (
               <MenuAction
                 label="Rewind to here"
-                disabledReason={rewind.disabledReason}
+                disabled={rewind.disabledReason !== null}
                 onClick={() => setConfirming(true)}
               >
                 <IconArrowUndoUp aria-hidden="true" />
@@ -246,9 +239,8 @@ export function MessageActions({
             )}
             {fork && (
               <MenuAction
-                label="Fork"
-                description="Start a new mission from this message"
-                disabledReason={fork.disabledReason}
+                label="Fork to new mission"
+                disabled={fork.disabledReason !== null}
                 onClick={() => void startFork()}
               >
                 <IconForkCode aria-hidden="true" />

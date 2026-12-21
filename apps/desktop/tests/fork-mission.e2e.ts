@@ -37,7 +37,7 @@ test("forking a mission from a response opens a new mission with the conversatio
     const more = (message: typeof responses) =>
       message.getByRole("button", { name: "More actions", exact: true }).click();
 
-    const forkItem = window.getByRole("menuitem", { name: /^Fork/ });
+    const forkItem = window.getByRole("menuitem", { name: "Fork to new mission", exact: true });
 
     await more(prompts.first());
 
