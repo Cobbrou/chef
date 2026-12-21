@@ -6,7 +6,7 @@ import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
 import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/components/select";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -26,6 +26,7 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
+import { pickHeadline } from "../lib/headline";
 import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 
 const seededVisits = new Set<string>();
@@ -58,6 +59,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const [baseBranches, setBaseBranches] = useState<Readonly<Record<string, string>>>({});
   const [existingBranches, setExistingBranches] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
+  const [headline, setHeadline] = useState("");
   const [error, setError] = useState<{ message: string; field: string }>();
   const project = projects.find((item) => item.id === projectId);
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
@@ -116,6 +118,10 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const fields = useRef<Record<string, HTMLElement | null>>({});
   const composer = useRef<PromptComposerHandle>(null);
   const restoreField = useRef<string | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    setHeadline(pickHeadline(new Date(), Math.random()));
+  }, []);
 
   useEffect(() => {
     current.current = true;
@@ -306,7 +312,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   return (
     <section aria-label="New mission" className="relative mx-auto w-full max-w-3xl px-6 pt-52 pb-6">
       <h1 className="mb-6 text-center text-3xl font-semibold tracking-tight text-balance text-shadow-sm text-shadow-background">
-        What are we cooking today {project ? "in " : ""}
+        {headline} {project ? "in " : ""}
         <Select
           items={[
             { value: null, label: "No project" },
