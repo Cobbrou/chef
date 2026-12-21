@@ -120,6 +120,65 @@ export const headQuery = `query($owner: String!, $name: String!, $ref: String!) 
 }
 ${pullRequestFragment}`;
 
+export const DeletedHeadFields = {
+  createdAt: Schema.String,
+  headRepository: Schema.NullOr(Schema.Struct({ nameWithOwner: Schema.String })),
+};
+
+type DeletedHead = Schema.Struct.Type<typeof DeletedHeadFields>;
+
+const branchPullRequests = (spread: string) =>
+  `pullRequests(headRefName: $branch, first: 5, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { createdAt headRepository { nameWithOwner } ${spread} } }`;
+
+export const deletedHeadQuery = (
+  spread: string,
+  fragments: string,
+) => `query($owner: String!, $name: String!, $branch: String!) {
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    ${branchPullRequests(spread)}
+    parent { ${branchPullRequests(spread)} }
+  }
+}
+${fragments}`;
+
+export function deletedHeadPullRequest<A extends DeletedHead, I>(
+  hostname: string,
+  head: { readonly owner: string; readonly name: string; readonly ref: string },
+  query: string,
+  node: Schema.Codec<A, I>,
+): Effect.Effect<A | undefined, unknown> {
+  const Nodes = Schema.Struct({ nodes: Schema.Array(node) });
+  const Reply = Schema.fromJsonString(
+    Schema.Struct({
+      data: Schema.Struct({
+        repository: Schema.Struct({
+          nameWithOwner: Schema.String,
+          pullRequests: Nodes,
+          parent: Schema.NullOr(Schema.Struct({ pullRequests: Nodes })),
+        }),
+      }),
+    }),
+  );
+
+  return graphql(hostname, [
+    `query=${query}`,
+    `owner=${head.owner}`,
+    `name=${head.name}`,
+    `branch=${head.ref.replace(/^refs\/heads\//, "")}`,
+  ]).pipe(
+    Effect.flatMap((stdout) => Schema.decodeUnknownEffect(Reply)(stdout)),
+    Effect.map(({ data: { repository } }) =>
+      [...repository.pullRequests.nodes, ...(repository.parent?.pullRequests.nodes ?? [])]
+        .filter((found) => found.headRepository?.nameWithOwner === repository.nameWithOwner)
+        .reduce<A | undefined>(
+          (latest, found) => (!latest || found.createdAt > latest.createdAt ? found : latest),
+          undefined,
+        ),
+    ),
+  );
+}
+
 const checksQuery = `query($id: ID!, $after: String!) {
   node(id: $id) {
     ... on PullRequest {
