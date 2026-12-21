@@ -289,6 +289,7 @@ const toolIcons: Record<TraceToolKind, ReactNode> = {
   skill: <IconSparklesTwo />,
   agent: <IconPeople />,
   delegate: <IconAgents />,
+  subagent: <IconAgents />,
   tool: <IconHammer />,
 };
 
@@ -567,10 +568,15 @@ const handOffId = (item: HandOffItem) =>
 
 function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
   const count = (kind: HandOffItem["kind"]) => items.filter((item) => item.kind === kind).length;
-  const delegations = count("delegation");
+  const subagents = items.filter(
+    (item) => item.kind === "delegation" && item.delegation.subagent,
+  ).length;
+
+  const delegations = count("delegation") - subagents;
   const missions = count("mission");
 
   return [
+    subagents > 0 && plural(subagents, "sub-agent", "sub-agents"),
     delegations > 0 && plural(delegations, "delegated mission", "delegated missions"),
     missions > 0 && plural(missions, "started mission", "started missions"),
   ]
@@ -649,6 +655,7 @@ export function HandOffs({ items }: { items: ReadonlyArray<HandOffItem> }) {
                 >
                   <IconAgents aria-hidden="true" className="size-4 shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{delegation.mission}</span>
+                  {delegation.subagent && <DelegationProgress delegation={delegation} />}
                   <WorkStatus status={delegation.status} />
                 </button>
               </li>
@@ -657,6 +664,52 @@ export function HandOffs({ items }: { items: ReadonlyArray<HandOffItem> }) {
         </ul>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+const tokenCount = new Intl.NumberFormat(undefined, { notation: "compact" });
+
+export function delegationStep(delegation: Delegation): string {
+  const latest = delegation.latestTool;
+
+  if (delegation.thinking) return "Thinking";
+  if (latest && latest.status !== "completed" && latest.status !== "failed")
+    return `Using ${latest.toolName}`;
+
+  if (delegation.text) return "Answering";
+
+  return latest ? "Working" : "Starting";
+}
+
+function delegationTook(delegation: Delegation): string | null {
+  const took =
+    delegation.endedAt === null
+      ? null
+      : formatDuration(
+          Math.max(0, (Date.parse(delegation.endedAt) - Date.parse(delegation.startedAt)) / 1000),
+        );
+
+  return (
+    [took, delegation.tokens === null ? null : `${tokenCount.format(delegation.tokens)} tokens`]
+      .filter(Boolean)
+      .join(" · ") || null
+  );
+}
+
+function DelegationProgress({ delegation }: { delegation: Delegation }) {
+  if (!isActive(delegation.status)) {
+    const took = delegationTook(delegation);
+
+    return took ? (
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{took}</span>
+    ) : null;
+  }
+
+  return (
+    <span className="flex max-w-48 min-w-0 shrink items-center gap-1.5 text-xs text-muted-foreground">
+      <span className="min-w-0 truncate">{delegationStep(delegation)}</span>
+      <LiveClock startedAt={Date.parse(delegation.startedAt)} />
+    </span>
   );
 }
 
@@ -688,11 +741,16 @@ function RunFailure({ delegation, label }: { delegation: Delegation; label: stri
 export function DelegatedRunSteps({ delegation }: { delegation: Delegation }) {
   const active = isActive(delegation.status);
   const latest = delegation.latestTool;
+  const took = delegationTook(delegation);
 
   return (
     <div className="space-y-3">
       <AgentTraceSteps>
-        <AgentTraceStep icon={<IconAgents />} title="Mission">
+        <AgentTraceStep
+          icon={<IconAgents />}
+          title={delegation.subagent ? "Task" : "Mission"}
+          meta={active ? undefined : (took ?? undefined)}
+        >
           <AgentTraceThought>{delegation.mission}</AgentTraceThought>
           <p className="text-xs text-muted-foreground">{`Tools: ${delegation.tools.join(", ")}`}</p>
         </AgentTraceStep>
@@ -719,6 +777,9 @@ export function DelegatedRunSteps({ delegation }: { delegation: Delegation }) {
             meta={plural(delegation.toolCalls, "tool call", "tool calls")}
           />
         )}
+        {active && delegation.thinking && (
+          <AgentTraceStep icon={<IconThinkingBubble />} status="active" title="Thinking" />
+        )}
         {delegation.text && (
           <AgentTraceStep
             icon={<IconNoteText />}
@@ -729,7 +790,10 @@ export function DelegatedRunSteps({ delegation }: { delegation: Delegation }) {
           </AgentTraceStep>
         )}
       </AgentTraceSteps>
-      <RunFailure delegation={delegation} label="Delegated mission error details" />
+      <RunFailure
+        delegation={delegation}
+        label={delegation.subagent ? "Sub-agent error details" : "Delegated mission error details"}
+      />
     </div>
   );
 }

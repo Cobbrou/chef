@@ -313,6 +313,17 @@ export async function executeRun(
           agentSkills: ownerFolder ? agentSkillsFolder(ownerFolder) : undefined,
           missions: host.missions(run),
           messages: host.messages(run),
+          subagents: host.agents.subagents(run, {
+            account: agent,
+            model,
+            effort,
+            cwd: workingDirectory,
+            protectedDirectories,
+            approvalScope,
+            context,
+            mcp,
+            skills: ownerSkills,
+          }),
           messaging: true,
           keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
           // SAFETY: only the thread's root reply can show interfaces; an agent answering in a child run replies through its own session.

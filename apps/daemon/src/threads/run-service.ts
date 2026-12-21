@@ -93,6 +93,8 @@ export interface RunServiceDependencies {
   readonly agentMessages?: AgentMessageDelivery;
 }
 
+const leaseOwner = (run: LiveRun): LiveRun => (run.delegator ? leaseOwner(run.delegator) : run);
+
 export class RunService {
   private readonly runs = new Map<string, LiveRun>();
   private readonly reserving = new Set<string>();
@@ -735,10 +737,11 @@ export class RunService {
     if (!run.mission) return null;
     const missionId = run.mission.id;
     const holder = this.leases.get(missionId);
+    const owner = leaseOwner(run);
 
-    if (holder === run) return null;
-    if (holder === undefined && !run.ended) {
-      this.leases.set(missionId, run);
+    if (holder === owner) return null;
+    if (holder === undefined && !run.ended && !owner.ended) {
+      this.leases.set(missionId, owner);
 
       return null;
     }

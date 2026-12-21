@@ -464,6 +464,80 @@ describe("thread Run outcome projection", () => {
     ]);
   });
 
+  test("a sub-agent shows its latest step live and keeps as its answer only what it wrote after its last tool call", () => {
+    const { events, append } = history();
+    const subagent = () => {
+      const entry = projectThread(events).entries.find((item) => item.kind === "delegation");
+
+      if (entry?.kind !== "delegation") throw new Error("The sub-agent is not in the thread.");
+
+      return entry;
+    };
+
+    append("parent", { type: "run-status", status: "running", message: null });
+    append("child", {
+      type: "run-started",
+      parentRunId: "parent",
+      mission: "Find what squeaks.",
+      tools: ["Read", "Grep", "Glob"],
+      kind: "subagent",
+      requesterRunId: "parent",
+      requesterCallId: "spawn",
+    });
+
+    append("child", { type: "thinking-delta", text: "Where could it be?" });
+
+    expect(subagent()).toMatchObject({ subagent: true, thinking: true, toolCalls: 0 });
+
+    append("child", { type: "message-start", messageId: "answer", role: "assistant" });
+    append("child", { type: "message-delta", messageId: "answer", text: "Looking around." });
+    append("child", {
+      type: "tool-activity",
+      callId: "read",
+      toolName: "read",
+      status: "running",
+      operation: { path: "/pantry/hinge.txt" },
+    });
+
+    expect(subagent()).toMatchObject({
+      thinking: false,
+      text: "",
+      latestTool: { toolName: "read", status: "running" },
+    });
+
+    append("child", { type: "message-delta", messageId: "answer", text: "The hinge squeaks." });
+    append("child", {
+      type: "run-usage",
+      phase: "delegation",
+      sessionId: "session",
+      report: {
+        complete: true,
+        costUsd: null,
+        durationMs: null,
+        apiDurationMs: null,
+        models: [
+          {
+            model: "faux/m1",
+            costUsd: null,
+            inputTokens: 1200,
+            outputTokens: 300,
+            cacheReadTokens: 5000,
+            cacheWriteTokens: null,
+          },
+        ],
+      },
+    });
+
+    append("child", { type: "run-status", status: "completed", message: null });
+
+    expect(subagent()).toMatchObject({
+      status: "completed",
+      text: "The hinge squeaks.",
+      tokens: 1500,
+      endedAt: "2026-10-06",
+    });
+  });
+
   test("a running child reports its start, tool count and latest tool without adding tools to the parent activity", () => {
     const { events, append } = history();
     append("parent", { type: "run-status", status: "running", message: null });

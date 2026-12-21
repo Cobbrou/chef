@@ -13,6 +13,7 @@ import {
   interfaceTitleLimit,
   openuiReferenceToolName,
   showUiToolName,
+  subagentToolName,
   updateTasksToolName,
 } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
@@ -64,7 +65,7 @@ const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
 const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
 const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
 
-// SAFETY: showing an interface only adds to the thread, so, like the reference, it never waits on an approval.
+// SAFETY: showing an interface only adds to the thread, so, like the reference, it never waits on an approval. Starting sub-agents doesn't either: each sub-agent's own commands and edits ask under the chat's approval mode.
 const answeredTools: ReadonlySet<string> = new Set([
   questionToolName,
   resultToolName,
@@ -72,6 +73,7 @@ const answeredTools: ReadonlySet<string> = new Set([
   messageToolName,
   openuiReferenceToolName,
   showUiToolName,
+  subagentToolName,
   updateTasksToolName,
 ]);
 

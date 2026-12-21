@@ -1,3 +1,4 @@
+import { subagentToolName } from "@chef/domain";
 import { Match } from "effect";
 
 import type { ActivityStep, EffortChange, PrimaryActivity } from "./thread-projection";
@@ -16,6 +17,7 @@ export type TraceToolKind =
   | "skill"
   | "agent"
   | "delegate"
+  | "subagent"
   | "tool";
 
 export type TraceStep =
@@ -99,6 +101,7 @@ const toolKinds: Record<string, TraceToolKind> = {
   ask_agent: "agent",
   delegate: "delegate",
   task: "delegate",
+  [subagentToolName]: "subagent",
 };
 
 export const traceToolKind = (toolName: string): TraceToolKind =>
@@ -123,6 +126,7 @@ const titles: Record<TraceToolKind, (target: string | null, toolName: string) =>
     skill: () => ["Loading a skill", "Loaded a skill"],
     agent: () => ["Asking another agent", "Asked another agent"],
     delegate: () => ["Delegating a mission", "Delegated a mission"],
+    subagent: () => ["Running sub-agents", "Ran sub-agents"],
     tool: (_target, toolName) => [`Using ${toolName}`, `Used ${toolName}`],
   };
 

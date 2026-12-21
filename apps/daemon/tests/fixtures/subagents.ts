@@ -1,0 +1,307 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { openDatabase } from "@chef/database";
+import { subagentToolName, type ThreadEvent } from "@chef/domain";
+import {
+  contentText,
+  fauxToolCall,
+  type Context,
+  type FauxResponseStep,
+} from "@earendil-works/pi-ai";
+import { Effect } from "effect";
+
+import { attempt, runPromise } from "../../src/shared/errors";
+import {
+  act,
+  bash,
+  createPantry,
+  held,
+  isolate,
+  piAccounts,
+  read,
+  reply,
+  said,
+  scriptedPi,
+  terminal,
+  Threads,
+} from "../controlled-pi";
+
+type Step = Extract<FauxResponseStep, Function>;
+
+type RunStarted = Extract<ThreadEvent, { type: "run-started" }>;
+
+type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
+
+const results = (context: Context) =>
+  context.messages.flatMap((message) =>
+    message.role === "toolResult"
+      ? [{ callId: message.toolCallId, text: contentText(message.content) }]
+      : [],
+  );
+
+const asks = (context: Context) =>
+  context.messages.flatMap((message) => (message.role === "user" ? [said(message)] : []));
+
+const system = (context: Context) =>
+  context.messages.flatMap((message) => (message.role === "system" ? [message] : []));
+
+const isSubagent = (context: Context) =>
+  system(context).some((message) =>
+    JSON.stringify([message.content, message.sections]).includes("You are a sub-agent"),
+  );
+
+const toolNames = (context: Context) =>
+  system(context).flatMap((message) => (message.toolsAdded ?? []).map((tool) => tool.name));
+
+const spawn = (id: string, tasks: ReadonlyArray<{ task: string; readOnly?: boolean }>) =>
+  fauxToolCall(subagentToolName, { tasks }, { id });
+
+await runPromise(
+  Effect.acquireUseRelease(
+    attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-subagents-")))),
+    (directory) =>
+      attempt(async () => {
+        await isolate(directory);
+
+        const repository = await createPantry(directory);
+        await writeFile(path.join(repository.repositoryPath, "hinge.txt"), "The hinge squeaks.\n");
+        const dataDirectory = path.join(directory, "data");
+        await mkdir(dataDirectory, { mode: 0o700 });
+        const database = await openDatabase(path.join(directory, "chef.sqlite"));
+
+        await runPromise(
+          attempt(async () => {
+            const projectId = await database.createProject("Pantry", [repository]);
+            const pi = scriptedPi();
+            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const threads = new Threads(database, dataDirectory, accounts, {
+              answered: new Set(["left-bash"]),
+            });
+
+            const parents = new Map<string, Step>();
+            const subagents = new Map<string, Step>();
+            const contexts = new Map<string, Context>();
+
+            const route: Step = (context, options, state, model) => {
+              const first = asks(context)[0] ?? "";
+              const handlers = isSubagent(context) ? subagents : parents;
+              const key = [...handlers.keys()].find((name) => first.includes(name));
+              const handler = key === undefined ? undefined : handlers.get(key);
+
+              if (key === undefined || !handler)
+                throw new Error(`No scripted step answers: ${first.slice(-200)}`);
+
+              contexts.set(key, context);
+
+              return handler(context, options, state, model);
+            };
+
+            pi.script(...Array.from({ length: 40 }, () => route));
+
+            const children = () =>
+              threads.events.filter(
+                (event): event is RunStarted =>
+                  event.type === "run-started" && event.kind === "subagent",
+              );
+
+            const childIds = () => new Set(children().map((event) => event.runId));
+
+            const rootEnded = (missionId: string) =>
+              threads.next(
+                (event): event is RunStatus =>
+                  event.type === "run-status" &&
+                  event.missionId === missionId &&
+                  terminal.has(event.status) &&
+                  !childIds().has(event.runId),
+              );
+
+            const childStatus = (runId: string) =>
+              threads.events.findLast(
+                (event): event is RunStatus => event.type === "run-status" && event.runId === runId,
+              )?.status;
+
+            const parentResult = (name: string) =>
+              results(contexts.get(name) ?? { messages: [] }).find(
+                (result) => result.callId === "spawn",
+              )?.text ?? "";
+
+            parents.set("[single]", (context) =>
+              results(context).length === 0
+                ? act(
+                    spawn("spawn", [
+                      { task: "Find what squeaks in the pantry. [task:hinge]", readOnly: true },
+                    ]),
+                  )
+                : reply("The hinge squeaks."),
+            );
+
+            subagents.set("[task:hinge]", (context) =>
+              results(context).length === 0
+                ? act(read("hinge-read", "hinge.txt"))
+                : reply("hinge.txt says the hinge squeaks."),
+            );
+
+            const single = await threads.start(
+              projectId,
+              agentAccountId,
+              "ask",
+              "Secret chat words. Ask a sub-agent what squeaks. [single]",
+            );
+
+            const singleEnd = await rootEnded(single.id);
+
+            assert.equal(singleEnd.status, "completed", singleEnd.message ?? undefined);
+
+            const [hinge] = children();
+
+            assert.ok(hinge, "the tool started a sub-agent as a child run of the thread");
+            assert.equal(hinge.requesterCallId, "spawn");
+            assert.deepEqual(hinge.tools, ["Read", "Grep", "Glob"], "a read-only task only reads");
+            assert.match(hinge.mission, /\[task:hinge\]/);
+            assert.equal(childStatus(hinge.runId), "completed");
+
+            assert.match(
+              parentResult("[single]"),
+              /^Sub-agent 1 finished\nhinge\.txt says the hinge squeaks\.$/,
+              "the parent gets the text after the sub-agent's last tool call as the tool result",
+            );
+
+            const seen = contexts.get("[task:hinge]");
+
+            assert.ok(seen);
+            assert.equal(
+              asks(seen).some((text) => text.includes("Secret chat words")),
+              false,
+              "a sub-agent never sees the chat",
+            );
+
+            assert.equal(
+              toolNames(seen).includes(subagentToolName),
+              false,
+              "a sub-agent can't start sub-agents of its own",
+            );
+
+            assert.ok(
+              threads.events.some(
+                (event) =>
+                  event.type === "run-usage" &&
+                  event.runId === hinge.runId &&
+                  event.phase === "delegation" &&
+                  event.report !== null,
+              ),
+              "the sub-agent's usage is recorded in the thread as delegation usage",
+            );
+
+            let arrived = 0;
+            const together = Promise.withResolvers<void>();
+            const meet = async () => {
+              arrived += 1;
+
+              if (arrived === 2) together.resolve();
+
+              await together.promise;
+            };
+
+            parents.set("[parallel]", (context) =>
+              results(context).length === 0
+                ? act(
+                    spawn("spawn", [
+                      { task: "Check the left shelf. [task:left]" },
+                      { task: "Check the right shelf. [task:right]" },
+                    ]),
+                  )
+                : reply("Both shelves checked."),
+            );
+
+            subagents.set("[task:left]", async (context) => {
+              if (results(context).length > 0) return reply("Left shelf: jam.");
+              await meet();
+
+              return act(bash("left-bash", "echo left"));
+            });
+
+            subagents.set("[task:right]", async () => {
+              await meet();
+
+              return reply("Right shelf: honey.");
+            });
+
+            const parallel = await threads.start(
+              projectId,
+              agentAccountId,
+              "ask",
+              "Check both shelves at once. [parallel]",
+            );
+
+            const approval = await threads.approval("left-bash");
+
+            assert.ok(
+              childIds().has(approval.runId),
+              "the sub-agent's approval request shows in the parent's thread",
+            );
+
+            assert.equal(threads.threadOf.get(approval.runId), parallel.id);
+
+            await threads.manager.respond(parallel.id, approval.approvalId, "allow");
+
+            const parallelEnd = await rootEnded(parallel.id);
+
+            assert.equal(parallelEnd.status, "completed", parallelEnd.message ?? undefined);
+            assert.equal(
+              parentResult("[parallel]"),
+              "Sub-agent 1 finished\nLeft shelf: jam.\n\nSub-agent 2 finished\nRight shelf: honey.",
+              "parallel tasks each return their own answer, in order",
+            );
+
+            assert.equal(children().length, 3);
+            assert.ok(
+              toolNames(contexts.get("[parallel]") ?? { messages: [] }).includes(subagentToolName),
+              "the agent running the turn has the tool",
+            );
+
+            const hold = held();
+
+            parents.set("[stopped]", (context) =>
+              results(context).length === 0
+                ? act(spawn("spawn", [{ task: "Count every jar slowly. [task:slow]" }]))
+                : reply("Unreachable."),
+            );
+
+            subagents.set("[task:slow]", hold.step);
+
+            const stopped = await threads.start(
+              projectId,
+              agentAccountId,
+              "ask",
+              "Count the jars. [stopped]",
+            );
+
+            await hold.reached;
+
+            const slow = children().at(-1);
+
+            assert.ok(slow);
+            assert.equal(childStatus(slow.runId), "running");
+
+            await threads.manager.cancel(stopped.id);
+
+            const stoppedEnd = await rootEnded(stopped.id);
+
+            assert.equal(stoppedEnd.status, "cancelled");
+            await threads.until(() => terminal.has(childStatus(slow.runId) ?? ""));
+            assert.equal(childStatus(slow.runId), "cancelled", "Stop on the parent stops it");
+
+            assert.deepEqual(threads.failures, []);
+            await threads.manager.close();
+          }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
+        );
+
+        console.log("subagents: ok");
+      }),
+    (directory) =>
+      attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+  ),
+);

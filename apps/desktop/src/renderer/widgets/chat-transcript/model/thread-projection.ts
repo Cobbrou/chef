@@ -47,6 +47,7 @@ type DelegatedTool = Pick<ToolActivity, "callId" | "toolName" | "status" | "oper
 export type Delegation = {
   kind: "delegation";
   id: string;
+  subagent: boolean;
   mission: string;
   tools: ReadonlyArray<string>;
   status: ThreadStatus;
@@ -56,6 +57,8 @@ export type Delegation = {
   endedAt: string | null;
   toolCalls: number;
   latestTool: DelegatedTool | null;
+  thinking: boolean;
+  tokens: number | null;
   efforts: EffortChange[];
 };
 
@@ -473,6 +476,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
             delegatedCalls.add(`${event.runId}:${callId}`);
             delegation.toolCalls += 1;
             delegation.latestTool = { callId, toolName, status, operation };
+            delegation.thinking = false;
+
+            if (delegation.subagent) delegation.text = "";
           }
 
           break;
@@ -508,7 +514,12 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "thinking-delta": {
-        if (delegation) break;
+        if (delegation) {
+          delegation.thinking = true;
+
+          break;
+        }
+
         const activity = activityFor(event.runId, event.createdAt);
         const last = activity.steps.at(-1);
 
@@ -567,6 +578,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         const started: Delegation = {
           kind: "delegation",
           id: event.runId,
+          subagent: event.kind === "subagent",
           mission: event.mission,
           tools: event.tools,
           status: "running",
@@ -576,6 +588,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           endedAt: null,
           toolCalls: 0,
           latestTool: null,
+          thinking: false,
+          tokens: null,
           efforts: [],
         };
 
@@ -648,6 +662,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       case "message-delta": {
         if (delegation) {
           delegation.text += event.text;
+          delegation.thinking = false;
 
           break;
         }
@@ -852,6 +867,13 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
         break;
       }
+      case "run-usage":
+        if (delegation && event.report)
+          delegation.tokens = event.report.models.reduce(
+            (total, model) => total + (model.inputTokens ?? 0) + (model.outputTokens ?? 0),
+            0,
+          );
+        break;
       case "notice":
         entries.push({
           kind: "notice",

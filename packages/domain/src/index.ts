@@ -377,6 +377,14 @@ export const showUiToolName = "show_ui";
 
 export const updateTasksToolName = "update_tasks";
 
+export const subagentToolName = "run_subagents";
+
+export const subagentTaskLimit = 16_000;
+
+export const subagentAnswerLimit = 8_000;
+
+export const subagentParallelLimit = 4;
+
 // SAFETY: Chef's own presentation tools; a thread shows what they produce, never them as agent work.
 export const presentationToolNames: ReadonlySet<string> = new Set([
   openuiReferenceToolName,
@@ -1586,8 +1594,8 @@ export const PendingHandOff = Schema.Struct({
 
 export type PendingHandOff = typeof PendingHandOff.Type;
 
-// SAFETY: a child run is a delegated mission when its kind is absent, a mentioned agent's public reply, or a consult between agents; consults are no longer started, but older threads still record them.
-export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult"]);
+// SAFETY: a child run is a delegated mission when its kind is absent, a mentioned agent's public reply, a consult between agents, or a sub-agent working on one task for the run that started it; consults are no longer started, but older threads still record them.
+export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult", "subagent"]);
 
 export type ChildRunKind = typeof ChildRunKind.Type;
 
