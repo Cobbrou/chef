@@ -7,12 +7,21 @@ import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-strok
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
+import { IconStore1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStore1";
 import { botAvatar } from "@chef/domain";
 
 import { AgentPage } from "../pages/agent";
 import { AnalyticsPage } from "../pages/analytics";
 import { DraftsPage } from "../pages/drafts";
 import { HomePage, NotFoundPage } from "../pages/home";
+import {
+  MarketplaceAgentDetails,
+  MarketplaceAgents,
+  MarketplacePluginDetails,
+  MarketplacePlugins,
+  MarketplaceSkillDetails,
+  MarketplaceSkills,
+} from "../pages/marketplace";
 import { MissionPage } from "../pages/mission";
 import { PullRequestsPage } from "../pages/pull-requests";
 import {
@@ -23,7 +32,6 @@ import {
   AvailableModelsSettings,
   BehaviorSettings,
   DevicesSettings,
-  ExtensionsSettings,
   ForgeSettings,
   GeneralSettings,
   KeybindsSettings,
@@ -35,7 +43,6 @@ import {
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
-  SkillsSettings,
   SourceControlSettings,
 } from "../pages/settings";
 import { useDesktopState, type DesktopView } from "../shared/api";
@@ -47,6 +54,8 @@ export function pageKey(match: PageMatch) {
     return `home:${match.search.projectId === null ? "none" : (match.search.projectId ?? "")}`;
 
   if (match.routeId === "/missions/$missionId") return `mission:${match.params.missionId}`;
+
+  if (match.routeId.startsWith("/marketplace")) return "marketplace";
 
   return match.routeId.startsWith("/settings") ? "settings" : `page:${match.pathname}`;
 }
@@ -65,6 +74,18 @@ export function renderPage(match: PageMatch) {
       return <DraftsPage />;
     case "/analytics":
       return <AnalyticsPage />;
+    case "/marketplace/agents":
+      return <MarketplaceAgents search={match.search} />;
+    case "/marketplace/agents/$slug":
+      return <MarketplaceAgentDetails slug={match.paramsError ? "" : match.params.slug} />;
+    case "/marketplace/skills":
+      return <MarketplaceSkills search={match.search} />;
+    case "/marketplace/skills/$name":
+      return <MarketplaceSkillDetails name={match.paramsError ? "" : match.params.name} />;
+    case "/marketplace/plugins":
+      return <MarketplacePlugins search={match.search} />;
+    case "/marketplace/plugins/$slug":
+      return <MarketplacePluginDetails slug={match.paramsError ? "" : match.params.slug} />;
     case "/settings/general":
       return <GeneralSettings />;
     case "/settings/appearance":
@@ -91,12 +112,8 @@ export function renderPage(match: PageMatch) {
       return <ModelConnectionsSettings />;
     case "/settings/rephrase":
       return <RephraseSettings />;
-    case "/settings/skills":
-      return <SkillsSettings />;
     case "/settings/mcp":
       return <McpSettings />;
-    case "/settings/extensions":
-      return <ExtensionsSettings />;
     case "/settings/projects":
       return <ProjectsSettings />;
     case "/settings/projects/$projectId":
@@ -132,6 +149,7 @@ export function pageTitle(match: PageMatch, view: DesktopView) {
   if (match.routeId === "/drafts") return "Drafts";
   if (match.routeId === "/analytics") return "Analytics";
   if (match.routeId === "/settings/devices") return "Devices";
+  if (match.routeId.startsWith("/marketplace")) return "Marketplace";
 
   return match.routeId.startsWith("/settings") ? "Settings" : "Page not found";
 }
@@ -163,11 +181,13 @@ export function PageIcon({ match }: { match: PageMatch }) {
             ? IconNoteText
             : match.routeId === "/analytics"
               ? IconPieChart1
-              : match.routeId === "/settings/devices"
-                ? IconDevices
-                : match.routeId.startsWith("/settings")
-                  ? IconSettingsGear2
-                  : IconCompassRound;
+              : match.routeId.startsWith("/marketplace")
+                ? IconStore1
+                : match.routeId === "/settings/devices"
+                  ? IconDevices
+                  : match.routeId.startsWith("/settings")
+                    ? IconSettingsGear2
+                    : IconCompassRound;
 
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }

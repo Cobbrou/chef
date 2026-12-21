@@ -9,6 +9,7 @@ import { draftCommand, isDraftCommand } from "./handlers/drafts";
 import { forgeCommand, isForgeCommand } from "./handlers/forge";
 import { generationCommand, isGenerationCommand } from "./handlers/generation";
 import { insightCommand, isInsightCommand } from "./handlers/insights";
+import { isMarketplaceCommand, marketplaceCommand } from "./handlers/marketplace";
 import { isMcpServerCommand, mcpServerCommand } from "./handlers/mcp-servers";
 import { isMissionCommand, missionCommand } from "./handlers/missions";
 import { isProjectCommand, projectCommand } from "./handlers/projects";
@@ -35,6 +36,7 @@ export function route(
   if (isProjectCommand(command)) return projectCommand(services, exchange, command);
   if (isWorkspaceCommand(command)) return workspaceCommand(services, exchange, command);
   if (isSkillCommand(command)) return skillCommand(services, exchange, command);
+  if (isMarketplaceCommand(command)) return marketplaceCommand(services, exchange, command);
   if (isGenerationCommand(command)) return generationCommand(services, exchange, command);
   if (isMcpServerCommand(command)) return mcpServerCommand(services, exchange, command);
   if (isBotCommand(command)) return botCommand(services, exchange, command);

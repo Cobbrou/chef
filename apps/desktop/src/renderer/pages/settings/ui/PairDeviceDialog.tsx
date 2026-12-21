@@ -19,6 +19,7 @@ import { Progress } from "@chef/ui/components/progress";
 import { Spinner } from "@chef/ui/components/spinner";
 import { type ReactNode, useEffect, useId, useReducer, useState } from "react";
 
+import { CommandError } from "../../../shared/ui/command-error";
 import type { RemoteAccessAdapter } from "../api/remote-access";
 import {
   type Device,
@@ -34,7 +35,6 @@ import {
   reaches,
   scopeOptions,
 } from "../model/devices";
-import { CommandError } from "./CommandError";
 import { Mono, ScopeChips, StatusDot, Tag } from "./device-parts";
 import { PairingQr } from "./PairingQr";
 

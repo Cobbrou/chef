@@ -22,6 +22,7 @@ import {
   write,
   type RunStatus,
 } from "../controlled-pi";
+import { starterAgents } from "./starter-agents";
 
 type Learned = Extract<ThreadEvent, { type: "agent-learned" }>;
 
@@ -62,7 +63,7 @@ await runPromise(
         await mkdir(dataDirectory, { mode: 0o700 });
 
         let database = await openDatabase(filename);
-        await new Bots(database).seed();
+        await new Bots(database).seed(starterAgents());
 
         const dev = (await database.snapshot()).bots.find((bot) => bot.name === "Dev");
 

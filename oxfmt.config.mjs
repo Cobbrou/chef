@@ -8,6 +8,8 @@ export default defineConfig({
       "apps/desktop/src/renderer/shared/lib/sound/patches/**",
       "**/out/**",
       "**/storybook-static/**",
+      "marketplace/skills/**",
+      "marketplace/packs/**",
     ],
   }),
 });

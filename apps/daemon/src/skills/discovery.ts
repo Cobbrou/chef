@@ -4,6 +4,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { installBuiltinSkills, isBuiltinSkill } from "./builtin";
 import type { SkillLocation } from "./catalog";
 import { type LocatedSkill, locateSkillsIn } from "./locate";
+import { marketplaceEntries } from "./marketplace-folders";
 
 export type SkillOrigin = "builtin" | "project" | "installed" | "user";
 
@@ -130,9 +131,13 @@ export async function chefSkills(location: SkillLocation): Promise<{
 }> {
   await installBuiltinSkills(location.builtinDirectory);
 
+  const bundles = (await marketplaceEntries(location.marketplaceDirectory)).map((entry) =>
+    join(location.marketplaceDirectory, entry),
+  );
+
   const [builtin, installed] = await Promise.all([
     locate([location.builtinDirectory]),
-    locate([location.directory]),
+    locate([...bundles, location.directory]),
   ]);
 
   return {

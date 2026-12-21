@@ -13,6 +13,9 @@ import {
   SkillDocument,
   SkillName,
   SkillsSource,
+  MarketplaceCatalog,
+  MarketplaceKind,
+  MarketplaceSlug,
   PiExtensionCatalog,
   PiPackageSource,
   ThreadEvent,
@@ -675,6 +678,10 @@ export const SkillCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("delete-skill"), name: SkillName }),
   Schema.Struct({ type: Schema.Literal("install-skill"), source: SkillsSource }),
   Schema.Struct({
+    type: Schema.Literal("add-skill-folder"),
+    path: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
+  }),
+  Schema.Struct({
     type: Schema.Literal("update-skills"),
     names: Schema.Array(SkillName).check(Schema.isMaxLength(200)),
   }),
@@ -705,6 +712,34 @@ export const PiExtensionCommand = Schema.Union([
 ]);
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
+
+const MarketplaceTarget = { kind: MarketplaceKind, slug: MarketplaceSlug };
+
+export const MarketplaceCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("marketplace") }),
+  Schema.Struct({
+    type: Schema.Literal("read-marketplace-file"),
+    slug: MarketplaceSlug,
+    path: Schema.NonEmptyString.check(Schema.isMaxLength(1024)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("install-marketplace-entry"),
+    ...MarketplaceTarget,
+    name: Schema.optional(Bot.fields.name),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("update-marketplace-entry"),
+    ...MarketplaceTarget,
+    edits: Schema.Literals(["keep", "replace"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("remove-marketplace-entry"),
+    ...MarketplaceTarget,
+    alsoRemove: Schema.Array(MarketplaceSlug).check(Schema.isMaxLength(64)),
+  }),
+]);
+
+export type MarketplaceCommand = typeof MarketplaceCommand.Type;
 
 export const protocolVersion = 7;
 
@@ -925,6 +960,7 @@ export const Command = Schema.Union([
   RemoteAccessCommand,
   SkillCommand,
   PiExtensionCommand,
+  MarketplaceCommand,
   CreateProjectCommand,
   BotCommand,
   AgentLearningCommand,
@@ -1055,6 +1091,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "read-skill": "read",
   "pi-extension-catalog": "read",
   "check-pi-package-updates": "read",
+  marketplace: "read",
+  "read-marketplace-file": "read",
   tools: "read",
   "forge-status": "read",
   "forge-repositories": "read",
@@ -1157,6 +1195,10 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "install-pi-package": "admin",
   "remove-pi-package": "admin",
   "update-pi-packages": "admin",
+  "add-skill-folder": "admin",
+  "install-marketplace-entry": "admin",
+  "update-marketplace-entry": "admin",
+  "remove-marketplace-entry": "admin",
   "remote-access": "admin",
   "remote-listener": "admin",
   "enable-remote-listener": "admin",
@@ -1393,6 +1435,17 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("pi-extension-catalog"),
     catalog: PiExtensionCatalog,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("marketplace"),
+    catalog: MarketplaceCatalog,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("marketplace-file"),
+    path: Schema.String,
+    content: Schema.String,
   }),
   Schema.Struct({
     id: Schema.String,

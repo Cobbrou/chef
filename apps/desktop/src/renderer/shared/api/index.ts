@@ -15,6 +15,7 @@ import {
   type ForgeStatus,
   type LocalTool,
   type MessageAttachment,
+  type MarketplaceCatalog,
   type PiExtensionCatalog,
   type PullRequest,
   type Skill,
@@ -33,6 +34,7 @@ import {
   isPush,
   Snapshot,
   type Command,
+  type MarketplaceCommand,
   type PiExtensionCommand,
   type CommandScope,
   type DaemonEnvironment,
@@ -153,6 +155,13 @@ function changeReply(response: Reply): AgentChange {
     throw new Error("Unexpected response from the local service");
 
   return response.change;
+}
+
+function marketplaceReply(response: Reply): MarketplaceCatalog {
+  if (response.type !== "marketplace")
+    throw new Error("Unexpected response from the local service");
+
+  return response.catalog;
 }
 
 async function piPackageCommand(
@@ -569,6 +578,20 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response.catalog;
+  },
+  marketplace: async (): Promise<MarketplaceCatalog> =>
+    marketplaceReply(await send({ type: "marketplace" })),
+  changeMarketplace: async (
+    command: Exclude<MarketplaceCommand, { type: "marketplace" | "read-marketplace-file" }>,
+  ): Promise<MarketplaceCatalog> =>
+    marketplaceReply(await send(command).finally(() => skillListing.clear())),
+  readMarketplaceFile: async (slug: string, path: string): Promise<string> => {
+    const response = await send({ type: "read-marketplace-file", slug, path });
+
+    if (response.type !== "marketplace-file")
+      throw new Error("Unexpected response from the local service");
+
+    return response.content;
   },
   piExtensionCatalog: async (): Promise<PiExtensionCatalog> => {
     const response = await send({ type: "pi-extension-catalog" });

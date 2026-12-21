@@ -20,6 +20,8 @@ import { CommitMessageWriter } from "../generation/commit-message";
 import { CookAssistant } from "../generation/cook-assistant";
 import { DraftAssistant } from "../generation/draft-assistant";
 import { PromptRephraser } from "../generation/rephrase";
+import { Marketplace } from "../marketplace/marketplace";
+import { marketplaceDirectory, readMarketplace } from "../marketplace/source";
 import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
@@ -28,6 +30,7 @@ import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
 import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
+import { skillLocation } from "../skills/catalog";
 import { daemonHome } from "../skills/context";
 import { TerminalManager } from "../terminals/terminal-manager";
 import { ThreadManager } from "../threads/thread-manager";
@@ -121,7 +124,28 @@ export const serve = (
         .refresh()
         .catch((cause: unknown) => reportError("thread_sessions_refresh_failed", cause));
 
+    const bots = new Bots(store);
+    const catalogDirectory = marketplaceDirectory(dirname(fileURLToPath(import.meta.url)));
+
+    const marketplace = new Marketplace({
+      database: store,
+      bots,
+      location: skillLocation(dataDir),
+      source: catalogDirectory
+        ? yield* attempt(() => readMarketplace(catalogDirectory)).pipe(
+            Effect.catch((cause) =>
+              Effect.sync(() => {
+                reportError("marketplace_catalog_failed", cause);
+
+                return null;
+              }),
+            ),
+          )
+        : null,
+    });
+
     const mcpServers = new McpServers({
+      focusedAgents: () => marketplace.focusedAgents(),
       database: store,
       secrets,
       dataDirectory: dataDir,
@@ -143,9 +167,9 @@ export const serve = (
       }),
     );
 
-    const bots = new Bots(store);
-
-    yield* attempt(() => bots.seed());
+    yield* attempt(() => marketplace.start()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("marketplace_start_failed", cause))),
+    );
 
     const logins = new AgentAccountLogins(accounts, (login) =>
       broadcast({ type: "agent-account-login-changed", login }),
@@ -203,6 +227,7 @@ export const serve = (
       terminals,
       mcpServers,
       piExtensions,
+      marketplace,
       refreshSessions,
       rephraser,
       draftAssistant,

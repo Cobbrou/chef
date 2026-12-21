@@ -35,7 +35,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, RequestError, userMessage } from "../../../shared/api";
-import { CommandError } from "./CommandError";
+import { CommandError } from "../../../shared/ui/command-error";
 
 const exposures = [
   {

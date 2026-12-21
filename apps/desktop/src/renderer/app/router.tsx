@@ -1,4 +1,4 @@
-import { BotId, ForgeProvider, MissionId, ProjectId } from "@chef/domain";
+import { BotId, ForgeProvider, MarketplaceSlug, MissionId, ProjectId } from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 
+import { validateSectionSearch } from "../pages/marketplace";
 import { desktop } from "../shared/api";
 import { Layout } from "./Layout";
 
@@ -67,6 +68,51 @@ const pullRequestsRoute = createRoute({ getParentRoute: () => rootRoute, path: "
 
 const draftsRoute = createRoute({ getParentRoute: () => rootRoute, path: "drafts" });
 
+const marketplaceRoute = createRoute({ getParentRoute: () => rootRoute, path: "marketplace" });
+
+const marketplaceIndexRoute = createRoute({
+  getParentRoute: () => marketplaceRoute,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/marketplace/agents", replace: true });
+  },
+});
+
+const marketplaceSection = <const Path extends string>(path: Path) =>
+  createRoute({
+    getParentRoute: () => marketplaceRoute,
+    path,
+    validateSearch: validateSectionSearch,
+  });
+
+const marketplaceAgentsRoute = marketplaceSection("agents");
+const marketplaceSkillsRoute = marketplaceSection("skills");
+const marketplacePluginsRoute = marketplaceSection("plugins");
+
+const marketplaceAgentRoute = createRoute({
+  getParentRoute: () => marketplaceRoute,
+  path: "agents/$slug",
+  params: {
+    parse: (params) => ({ slug: Schema.decodeUnknownSync(MarketplaceSlug)(params.slug) }),
+  },
+});
+
+const marketplaceSkillRoute = createRoute({
+  getParentRoute: () => marketplaceRoute,
+  path: "skills/$name",
+  params: {
+    parse: (params) => ({ name: Schema.decodeUnknownSync(MarketplaceSlug)(params.name) }),
+  },
+});
+
+const marketplacePluginRoute = createRoute({
+  getParentRoute: () => marketplaceRoute,
+  path: "plugins/$slug",
+  params: {
+    parse: (params) => ({ slug: Schema.decodeUnknownSync(MarketplaceSlug)(params.slug) }),
+  },
+});
+
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
 
 const settingsIndexRoute = createRoute({
@@ -125,9 +171,25 @@ const modelsRoute = settingsPage("models");
 const availableModelsRoute = settingsPage("models/available");
 const modelConnectionsRoute = settingsPage("models/connections");
 const rephraseRoute = settingsPage("rephrase");
-const skillsRoute = settingsPage("skills");
+
+const legacySkillsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "skills",
+  beforeLoad: () => {
+    throw redirect({ to: "/marketplace/skills", search: { view: "installed" }, replace: true });
+  },
+});
+
 const mcpRoute = settingsPage("mcp");
-const extensionsRoute = settingsPage("extensions");
+
+const legacyExtensionsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "extensions",
+  beforeLoad: () => {
+    throw redirect({ to: "/marketplace/plugins", search: { view: "installed" }, replace: true });
+  },
+});
+
 const projectsRoute = settingsPage("projects");
 
 const projectRoute = createRoute({
@@ -173,6 +235,15 @@ const routeTree = rootRoute.addChildren([
   pullRequestsRoute,
   draftsRoute,
   analyticsRoute,
+  marketplaceRoute.addChildren([
+    marketplaceIndexRoute,
+    marketplaceAgentsRoute,
+    marketplaceAgentRoute,
+    marketplaceSkillsRoute,
+    marketplaceSkillRoute,
+    marketplacePluginsRoute,
+    marketplacePluginRoute,
+  ]),
   settingsRoute.addChildren([
     settingsIndexRoute,
     generalRoute,
@@ -188,9 +259,7 @@ const routeTree = rootRoute.addChildren([
     availableModelsRoute,
     modelConnectionsRoute,
     rephraseRoute,
-    skillsRoute,
     mcpRoute,
-    extensionsRoute,
     projectsRoute,
     projectRoute,
     sourceControlRoute,
@@ -199,6 +268,8 @@ const routeTree = rootRoute.addChildren([
     legacyAccountsRoute,
     legacyForgesRoute,
     legacyArchivedRoute,
+    legacySkillsRoute,
+    legacyExtensionsRoute,
   ]),
 ]);
 

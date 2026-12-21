@@ -10,7 +10,7 @@ const daemonDir = fileURLToPath(new URL("../", import.meta.url));
 const extensionsDir = path.resolve(daemonDir, "../../extensions");
 const daemonRequire = createRequire(path.join(daemonDir, "package.json"));
 
-export const runtimeEntries = ["dist", "package.json", "node_modules", "extensions"];
+export const runtimeEntries = ["dist", "package.json", "node_modules", "extensions", "marketplace"];
 
 export async function stageDaemonRuntime(resourcesDir, manifest = { type: "module" }) {
   const modulesDir = path.join(resourcesDir, "node_modules");
@@ -92,6 +92,10 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
     piPackages += await copyPackageClosure(daemonDir, name, modulesDir);
 
   console.log(`Bundled Pi with ${piPackages} packages.`);
+
+  await cp(path.resolve(daemonDir, "../../marketplace"), path.join(resourcesDir, "marketplace"), {
+    recursive: true,
+  });
 
   const builtinsDir = path.join(resourcesDir, "extensions");
   const bundledClaudeCode = /^@anthropic-ai\/claude-agent-sdk-/;

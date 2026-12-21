@@ -30,6 +30,7 @@ import {
   Threads,
   type RunStatus,
 } from "../controlled-pi";
+import { starterAgents } from "./starter-agents";
 
 type OwnerChanged = Extract<ThreadEvent, { type: "owner-changed" }>;
 
@@ -46,7 +47,7 @@ const systemOf = (context: Context) => {
 const speakerOf = (context: Context) => {
   const system = systemOf(context);
 
-  for (const name of ["Lead", "Dev", "Reviewer", "Eggbot"])
+  for (const name of ["Lead", "Dev", "Reviewer", "Dr. Eggbot"])
     if (system.includes(`You are ${name}, `)) return name;
 
   return "Pi";
@@ -216,7 +217,7 @@ await runPromise(
         let database = await openDatabase(databasePath);
         const bots = new Bots(database);
 
-        await bots.seed();
+        await bots.seed(starterAgents());
         const seeded = (await database.snapshot()).bots;
         const named = (name: string) => {
           const bot = seeded.find((item) => item.name === name);

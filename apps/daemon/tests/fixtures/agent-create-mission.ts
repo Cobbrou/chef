@@ -28,6 +28,7 @@ import {
   Threads,
   type RunStatus,
 } from "../controlled-pi";
+import { starterAgents } from "./starter-agents";
 
 type Spawn = { prompt: string; projectId?: string | null; owner?: string | null };
 
@@ -91,7 +92,7 @@ await runPromise(
 
         let database = await openDatabase(databasePath);
         const bots = new Bots(database);
-        await bots.seed();
+        await bots.seed(starterAgents());
         const projectId = await database.createProject("Pantry", [repository]);
         const cellarId = await database.createProject("Cellar", []);
         const seeded = (await database.snapshot()).bots;

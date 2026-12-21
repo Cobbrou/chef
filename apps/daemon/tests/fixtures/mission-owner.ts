@@ -24,6 +24,7 @@ import {
   terminal,
   Threads,
 } from "../controlled-pi";
+import { starterAgents } from "./starter-agents";
 
 type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
@@ -50,7 +51,7 @@ const systemOf = (context: Context) => {
 const speakerOf = (context: Context) => {
   const system = systemOf(context);
 
-  for (const name of ["Lead", "Dev", "Reviewer", "Eggbot"])
+  for (const name of ["Lead", "Dev", "Reviewer", "Dr. Eggbot"])
     if (system.includes(`You are ${name}, `)) return name;
 
   return "Pi";
@@ -188,8 +189,13 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            assert.equal(await new Bots(database).seed(), true, "starter agents are hired once");
-            assert.equal(await new Bots(database).seed(), false, "and never again");
+            assert.equal(
+              await new Bots(database).seed(starterAgents()),
+              true,
+              "starter agents are hired once",
+            );
+
+            assert.equal(await new Bots(database).seed(starterAgents()), false, "and never again");
             const { bots } = await database.snapshot();
             const dev = bots.find((bot) => bot.name === "Dev");
             const reviewer = bots.find((bot) => bot.name === "Reviewer");
@@ -226,7 +232,7 @@ await runPromise(
             assert.equal(requests.at(-1)?.speaker, "Pi");
             assert.doesNotMatch(
               requests.at(-1)?.system ?? "",
-              /You are (Lead|Dev|Reviewer|Eggbot), |owns this Chef mission/,
+              /You are (Lead|Dev|Reviewer|Dr\. Eggbot), |owns this Chef mission/,
               "plain Pi runs with no agent persona",
             );
 

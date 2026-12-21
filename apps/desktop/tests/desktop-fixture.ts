@@ -46,6 +46,20 @@ export async function openMoreLink(scope: Page | Locator, name: "Analytics" | "S
   await link.click();
 }
 
+export async function openInstalled(window: Page, section: "Agents" | "Skills" | "Plug-ins") {
+  await window
+    .getByRole("navigation", { name: "Main", exact: true })
+    .getByRole("link", { name: "Marketplace", exact: true })
+    .click();
+
+  await window
+    .getByRole("navigation", { name: "Marketplace", exact: true })
+    .getByRole("link", { name: section, exact: true })
+    .click();
+
+  await window.getByRole("tab", { name: /^Installed/ }).click();
+}
+
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error && Object.hasOwn(cause, "code");
 }

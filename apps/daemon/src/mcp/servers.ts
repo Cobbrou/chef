@@ -8,7 +8,6 @@ import type { AuthProvider } from "@earendil-works/pi-mcp";
 import { Duration, Effect, Schema } from "effect";
 import { log } from "evlog";
 
-import { narrowDefaultsBotName } from "../agents/bots";
 import {
   chefMcpTransport,
   loadPiMcp,
@@ -50,6 +49,7 @@ export interface McpServersOptions {
   readonly secrets: SecretStore;
   readonly dataDirectory: string;
   readonly changed: () => void;
+  readonly focusedAgents?: () => Promise<ReadonlySet<string>>;
   // SAFETY: an enabled server's settings or sign-in changed; agent sessions kept open with the old connections must reopen.
   readonly reconfigured?: () => void;
 }
@@ -97,11 +97,13 @@ export class McpServers implements PiMcpHost {
         "name-taken",
       );
 
+    const focused = await this.options.focusedAgents?.();
+
     for (const bot of await this.options.database.bots())
       if (
         existing.length > 0
           ? existing.every((name) => bot.mcpServers.includes(name))
-          : bot.name !== narrowDefaultsBotName
+          : !focused?.has(bot.id)
       )
         await this.options.database.updateBot(bot.id, {
           mcpServers: [...bot.mcpServers, settings.name],

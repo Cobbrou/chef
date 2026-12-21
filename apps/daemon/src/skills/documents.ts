@@ -1,7 +1,8 @@
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, isAbsolute, join, resolve } from "node:path";
 
-import { type SkillDocument, skillContentLimit } from "@chef/domain";
+import { type InstalledSkill, type SkillDocument, skillContentLimit } from "@chef/domain";
 
 import { hasErrorCode } from "../shared/errors";
 import {
@@ -11,6 +12,7 @@ import {
   installedSkills,
   findLocalSkill,
 } from "./catalog";
+import { readSkillFolder } from "./locate";
 
 const maxSkillFileBytes = 1024 * 1024;
 
@@ -104,6 +106,58 @@ export async function createSkill(
   });
 
   await writeFile(join(directory, "SKILL.md"), skillFile(input), { flag: "wx" });
+}
+
+const uncopied = new Set([".git", "node_modules", ".DS_Store"]);
+
+export async function addSkillFolder(location: SkillLocation, input: string): Promise<void> {
+  const typed = input.trim();
+  const path = typed === "~" || typed.startsWith("~/") ? join(homedir(), typed.slice(1)) : typed;
+
+  if (!isAbsolute(path))
+    throw new SkillError("Enter the full path to the folder, starting with / or ~/.", "source");
+
+  const folder = resolve(path);
+  const skill = await readSkillFolder(folder);
+
+  if (!skill) throw new SkillError(`${folder} has no SKILL.md with a valid name.`, "source");
+
+  const target = join(location.directory, skill.name);
+
+  if ((await installedSkills(location)).some((item) => item.name === skill.name))
+    throw new SkillError(`A skill named “${skill.name}” is already installed.`, "source");
+
+  await mkdir(location.directory, { recursive: true });
+  await cp(folder, target, {
+    recursive: true,
+    errorOnExist: true,
+    force: false,
+    filter: (file) => file === folder || !uncopied.has(basename(file)),
+  });
+}
+
+export async function copySkill(
+  location: SkillLocation,
+  skill: InstalledSkill,
+  wanted: string,
+): Promise<void> {
+  const taken = new Set((await installedSkills(location)).map((item) => item.name));
+  let name = wanted;
+
+  for (let count = 2; taken.has(name); count += 1) name = `${wanted}-${count}`;
+
+  const target = join(location.directory, name);
+
+  await mkdir(location.directory, { recursive: true });
+  await cp(skill.directory, target, { recursive: true });
+
+  const text = await readFile(join(target, "SKILL.md"), "utf8");
+  const { fields, body } = splitSkillFile(text);
+
+  await writeFile(
+    join(target, "SKILL.md"),
+    skillFile({ name, description: skill.description, content: body }, fields),
+  );
 }
 
 export async function updateSkill(

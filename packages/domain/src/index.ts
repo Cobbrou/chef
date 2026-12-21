@@ -1094,6 +1094,7 @@ export const SkillSource = Schema.Union([
   Schema.Struct({ type: Schema.Literal("chef") }),
   Schema.Struct({ type: Schema.Literal("local") }),
   Schema.Struct({ type: Schema.Literal("skills.sh"), origin: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("marketplace"), entry: Schema.String }),
   Schema.Struct({ type: Schema.Literal("user") }),
   Schema.Struct({
     type: Schema.Literal("project"),
@@ -1912,3 +1913,176 @@ export const ForgeRepository = Schema.Struct({
 });
 
 export type ForgeRepository = typeof ForgeRepository.Type;
+
+export const MarketplaceSlug = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
+  Schema.isMaxLength(64),
+);
+
+export type MarketplaceSlug = typeof MarketplaceSlug.Type;
+
+export const MarketplaceCategory = Schema.Struct({
+  slug: MarketplaceSlug,
+  label: Schema.NonEmptyString,
+});
+
+export type MarketplaceCategory = typeof MarketplaceCategory.Type;
+
+const MarketplaceEntry = Schema.Struct({
+  slug: MarketplaceSlug,
+  summary: Schema.NonEmptyString,
+  description: Schema.String,
+  category: MarketplaceSlug,
+  version: Schema.NonEmptyString,
+  author: Schema.NonEmptyString,
+  license: Schema.NonEmptyString,
+  default: Schema.optional(Schema.Boolean),
+});
+
+export const MarketplaceUpstream = Schema.Struct({
+  repository: Schema.String.check(Schema.isPattern(/^https:\/\/\S+$/)),
+  commit: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
+  path: Schema.String,
+});
+
+export type MarketplaceUpstream = typeof MarketplaceUpstream.Type;
+
+const MarketplaceSkillEntry = Schema.Struct({
+  ...MarketplaceEntry.fields,
+  upstream: Schema.optional(MarketplaceUpstream),
+});
+
+const MarketplacePackEntry = Schema.Struct({
+  ...MarketplaceSkillEntry.fields,
+  sections: Schema.Array(
+    Schema.Struct({ label: Schema.NonEmptyString, prefix: Schema.optional(Schema.String) }),
+  ),
+});
+
+const MarketplaceAgentEntry = Schema.Struct({
+  ...MarketplaceEntry.fields,
+  name: BotName,
+  title: Bot.fields.title,
+  avatar: AgentAvatarId,
+  requires: Schema.Array(MarketplaceSlug),
+  focused: Schema.Boolean,
+  builtinSkills: Schema.Array(SkillName),
+});
+
+export const MarketplacePlugin = Schema.Struct({
+  slug: MarketplaceSlug,
+  summary: Schema.NonEmptyString,
+  description: Schema.String,
+  license: Schema.NonEmptyString,
+  author: Schema.NonEmptyString,
+  origin: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("builtin"), extension: Schema.NonEmptyString }),
+    Schema.Struct({ type: Schema.Literal("package"), source: PiPackageSource }),
+  ]),
+});
+
+export type MarketplacePlugin = typeof MarketplacePlugin.Type;
+
+export const MarketplaceManifest = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  catalogVersion: Schema.NonEmptyString,
+  categories: Schema.Array(MarketplaceCategory),
+  agents: Schema.Array(
+    Schema.Struct({
+      ...MarketplaceAgentEntry.fields,
+      succeeds: Schema.optional(
+        Schema.Struct({ name: BotName, digests: Schema.Array(Schema.String) }),
+      ),
+    }),
+  ),
+  skills: Schema.Array(MarketplaceSkillEntry),
+  packs: Schema.Array(MarketplacePackEntry),
+  plugins: Schema.Array(MarketplacePlugin),
+  apps: Schema.Array(Schema.Unknown),
+});
+
+export type MarketplaceManifest = typeof MarketplaceManifest.Type;
+
+export const MarketplaceAgent = Schema.Struct({
+  ...MarketplaceAgentEntry.fields,
+  instructions: Bot.fields.instructions,
+});
+
+export type MarketplaceAgent = typeof MarketplaceAgent.Type;
+
+export const MarketplaceSkill = Schema.Struct({
+  ...MarketplaceSkillEntry.fields,
+  files: Schema.Array(Schema.String),
+});
+
+export type MarketplaceSkill = typeof MarketplaceSkill.Type;
+
+export const MarketplacePack = Schema.Struct({
+  ...MarketplacePackEntry.fields,
+  skills: Schema.Array(Skill),
+});
+
+export type MarketplacePack = typeof MarketplacePack.Type;
+
+export const MarketplaceKind = Schema.Literals(["agent", "skill", "pack"]);
+
+export type MarketplaceKind = typeof MarketplaceKind.Type;
+
+export const MarketplaceAgentField = Schema.Literals(["title", "description", "instructions"]);
+
+export type MarketplaceAgentField = typeof MarketplaceAgentField.Type;
+
+export const MarketplaceInstall = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    slug: MarketplaceSlug,
+    version: Schema.String,
+    botId: BotId,
+    edited: Schema.Array(MarketplaceAgentField),
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["skill", "pack"]),
+    slug: MarketplaceSlug,
+    version: Schema.String,
+    skills: Schema.Array(SkillName),
+    edited: Schema.Array(SkillName),
+  }),
+]);
+
+export type MarketplaceInstall = typeof MarketplaceInstall.Type;
+
+export const MarketplaceCatalog = Schema.Struct({
+  version: Schema.String,
+  categories: Schema.Array(MarketplaceCategory),
+  agents: Schema.Array(MarketplaceAgent),
+  skills: Schema.Array(MarketplaceSkill),
+  packs: Schema.Array(MarketplacePack),
+  plugins: Schema.Array(MarketplacePlugin),
+  installs: Schema.Array(MarketplaceInstall),
+});
+
+export type MarketplaceCatalog = typeof MarketplaceCatalog.Type;
+
+export const StoredMarketplaceInstall = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    slug: MarketplaceSlug,
+    version: Schema.String,
+    botId: BotId,
+    baseline: Schema.NullOr(
+      Schema.Struct({
+        title: Schema.String,
+        description: Schema.String,
+        instructions: Schema.String,
+      }),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["skill", "pack"]),
+    slug: MarketplaceSlug,
+    version: Schema.String,
+    digests: Schema.Record(Schema.String, Schema.String),
+  }),
+]);
+
+export type StoredMarketplaceInstall = typeof StoredMarketplaceInstall.Type;

@@ -15,7 +15,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     pi.server.script(
       (request) =>
         request.kind === "conversation" &&
-        !/You are (Lead|Dev|Reviewer|Eggbot), /.test(systemOf(request)) &&
+        !/You are (Lead|Dev|Reviewer|Dr\. Eggbot), /.test(systemOf(request)) &&
         lastUserText(request).includes("fixture:agents"),
       () => ({ text: "The pantry is tidy." }),
     );
@@ -31,7 +31,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     pi.server.script(
       (request) =>
         request.kind === "conversation" &&
-        !/You are (Lead|Dev|Reviewer|Eggbot), /.test(systemOf(request)) &&
+        !/You are (Lead|Dev|Reviewer|Dr\. Eggbot), /.test(systemOf(request)) &&
         lastUserText(request).includes("Message from Dev:"),
       () => ({ text: "Thanks, Dev." }),
     );
@@ -45,7 +45,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     const avatarOf = (row: ReturnType<typeof agentRow>) =>
       row.locator('[data-slot="agent-avatar"]');
 
-    const starters = ["Lead", "Dev", "Reviewer", "Eggbot"];
+    const starters = ["Lead", "Dev", "Reviewer", "Dr. Eggbot"];
 
     await expect(agentRow("Lead")).toHaveCount(0);
 
@@ -134,9 +134,11 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     while ((await checkedSkills.count()) > 0) await checkedSkills.first().uncheck();
 
-    await expect(settings.getByRole("button", { name: /^Skills/ })).toContainText(
-      /0 of \d+ selected$/,
-    );
+    await expect(
+      settings
+        .getByRole("region", { name: "Skills", exact: true })
+        .getByText(/^0 of \d+ selected$/),
+    ).toBeVisible();
 
     await expect(saved).toBeVisible();
 
@@ -218,7 +220,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     const agentRequests = pi.server
       .conversationRequests()
-      .filter((request) => /You are (Lead|Dev|Reviewer|Eggbot), /.test(systemOf(request)));
+      .filter((request) => /You are (Lead|Dev|Reviewer|Dr\. Eggbot), /.test(systemOf(request)));
 
     expect(agentRequests.length, "the mentioned agent gets a turn").toBeGreaterThan(0);
     expect(

@@ -22,6 +22,7 @@ import {
   Threads,
   type RunStatus,
 } from "../controlled-pi";
+import { starterAgents } from "./starter-agents";
 
 type Args = {
   readonly prompt?: string;
@@ -86,7 +87,7 @@ await runPromise(
 
         const database = await openDatabase(path.join(directory, "chef.sqlite"));
         const bots = new Bots(database);
-        await bots.seed();
+        await bots.seed(starterAgents());
         const projectId = await database.createProject("Pantry", []);
         const seeded = (await database.snapshot()).bots;
         const dev = seeded.find((bot) => bot.name === "Dev");

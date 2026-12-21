@@ -33,6 +33,7 @@ import {
   said,
   Threads,
 } from "../controlled-pi";
+import { starterAgents } from "./starter-agents";
 
 type MessageStart = Extract<ThreadEvent, { type: "message-start" }>;
 
@@ -117,7 +118,7 @@ await runPromise(
         const databasePath = path.join(directory, "chef.sqlite");
         let database: Database = await openDatabase(databasePath);
         const bots = new Bots(database);
-        await bots.seed();
+        await bots.seed(starterAgents());
         const pantryId = await database.createProject("Pantry", [repository]);
         const cellarId = await database.createProject("Cellar", []);
         const seeded = (await database.snapshot()).bots;

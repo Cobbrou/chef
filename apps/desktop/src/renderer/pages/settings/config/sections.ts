@@ -9,10 +9,8 @@ import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconKeyboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconKeyboard";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
-import { IconPuzzle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPuzzle";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 
 export const forgePages = [
   { forge: "github", label: "GitHub", cli: "gh" },
@@ -56,11 +54,7 @@ export const settingsGroups = [
   },
   {
     label: "Capabilities",
-    items: [
-      { to: "/settings/skills", label: "Skills", icon: IconSparklesTwo, submenu: null },
-      { to: "/settings/mcp", label: "MCP servers", icon: IconPlugin1, submenu: null },
-      { to: "/settings/extensions", label: "Extensions", icon: IconPuzzle, submenu: null },
-    ],
+    items: [{ to: "/settings/mcp", label: "MCP servers", icon: IconPlugin1, submenu: null }],
   },
   {
     label: "Workspace",

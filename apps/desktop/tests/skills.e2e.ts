@@ -5,10 +5,10 @@ import path from "node:path";
 import type { SkillListScope } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 
-import { openMoreLink } from "./desktop-fixture";
+import { openInstalled } from "./desktop-fixture";
 import { withPiDesktop } from "./pi-fixture";
 
-test("Settings > Skills lists project skills to turn off, and creates, edits and deletes a skill the composer can mention", async () => {
+test("Marketplace > Skills lists project skills to turn off, and creates, edits and deletes a skill the composer can mention", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
   await withPiDesktop(async (desktop, pi) => {
     const binDirectory = path.join(desktop.directory, "bin");
@@ -42,20 +42,15 @@ test("Settings > Skills lists project skills to turn off, and creates, edits and
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
 
-    await openMoreLink(window, "Settings");
-    await window.getByRole("link", { name: "Skills", exact: true }).click();
+    await openInstalled(window, "Skills");
 
     await expect(window.getByRole("heading", { name: "Skills", level: 1 })).toBeVisible();
-    await expect(window.getByText("skills.sh actions are unavailable")).toBeVisible();
-    await expect(window.getByRole("button", { name: "Add from skills.sh" })).toBeDisabled();
+    await expect(window.getByText("Can’t add from skills.sh")).toBeVisible();
 
-    const installed = window.getByRole("region", { name: "Installed", exact: true });
     const skillsDirectory = path.join(desktop.dataDirectory, "skills", ".agents", "skills");
 
-    await expect(installed).toContainText(`Stored in ${skillsDirectory}.`);
-
     const builtin = window
-      .getByRole("region", { name: "Built-in", exact: true })
+      .getByRole("region", { name: "Built into Chef", exact: true })
       .getByRole("listitem")
       .filter({ hasText: "manage-agents" });
 
@@ -64,7 +59,7 @@ test("Settings > Skills lists project skills to turn off, and creates, edits and
     await expect(builtin.getByRole("switch", { name: "Enable manage-agents" })).toBeChecked();
 
     const projectRow = window
-      .getByRole("list", { name: "Project skills", exact: true })
+      .getByRole("list", { name: "From your projects", exact: true })
       .getByRole("listitem")
       .filter({ hasText: "mise-en-place" });
 
@@ -75,6 +70,7 @@ test("Settings > Skills lists project skills to turn off, and creates, edits and
     await expect(projectRow).toContainText(projectSkill);
     await expect(projectSwitch).toBeChecked();
 
+    await desktop.screenshot(test.info().outputPath("project-skills.png"));
     await projectSwitch.click();
 
     await expect(projectSwitch).not.toBeChecked();
@@ -112,7 +108,13 @@ test("Settings > Skills lists project skills to turn off, and creates, edits and
     await expect(listed(kitchenScope)).resolves.toContain("mise-en-place");
     await expect(listed(undefined)).resolves.not.toContain("mise-en-place");
 
-    await window.getByRole("button", { name: "New skill", exact: true }).click();
+    await window.getByRole("button", { name: "Add skill", exact: true }).click();
+
+    await expect(
+      window.getByRole("menuitem", { name: "From skills.sh or Git", exact: true }),
+    ).toBeDisabled();
+
+    await window.getByRole("menuitem", { name: "Write a skill", exact: true }).click();
     const create = window.getByRole("form", { name: "New skill", exact: true });
 
     await create.getByLabel("Name", { exact: true }).fill("plate check");
@@ -128,7 +130,7 @@ test("Settings > Skills lists project skills to turn off, and creates, edits and
 
     await expect(create).toHaveCount(0);
 
-    const userSkills = window.getByRole("list", { name: "Installed skills", exact: true });
+    const userSkills = window.getByRole("list", { name: "Added by you", exact: true });
     const row = userSkills.getByRole("listitem").filter({ hasText: "plate-check" });
 
     await expect(row).toContainText("Local");
@@ -184,8 +186,7 @@ test("Settings > Skills lists project skills to turn off, and creates, edits and
     ).toBeVisible();
 
     await prompt.press("Escape");
-    await openMoreLink(window, "Settings");
-    await window.getByRole("link", { name: "Skills", exact: true }).click();
+    await openInstalled(window, "Skills");
     await row.getByRole("button", { name: "More actions for plate-check", exact: true }).click();
     await window.getByRole("menuitem", { name: "Delete…", exact: true }).click();
     await window
@@ -193,6 +194,7 @@ test("Settings > Skills lists project skills to turn off, and creates, edits and
       .getByRole("button", { name: "Delete", exact: true })
       .click();
 
+    await expect(window.getByRole("alertdialog")).toHaveCount(0);
     await expect(row).toHaveCount(0);
     await expect(access(path.dirname(skillFile))).rejects.toThrow();
   });
