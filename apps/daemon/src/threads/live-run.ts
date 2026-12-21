@@ -1,4 +1,4 @@
-import type { Database } from "@chef/database";
+import type { AgentChangesInput, Database } from "@chef/database";
 import type {
   AgentReference,
   ChildRunKind,
@@ -14,6 +14,7 @@ import type {
   AgentMessages,
   AgentMissions,
   AgentConversations,
+  AgentRules,
 } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { EngineSession } from "../engines/engine";
@@ -64,6 +65,8 @@ export interface RunHost {
   missions(run: LiveRun): AgentMissions;
   conversations(run: LiveRun): AgentConversations;
   messages(run: LiveRun): AgentMessages | undefined;
+  rules(run: LiveRun, botId: string): AgentRules;
+  learn(run: LiveRun, input: Omit<AgentChangesInput, "runId">): Promise<boolean>;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;

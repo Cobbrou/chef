@@ -67,7 +67,7 @@ export interface AgentManager {
   create(
     settings: Pick<AgentSettings, "name" | "title"> & Partial<AgentSettings>,
   ): Promise<AgentToolReply>;
-  update(agent: string, patch: Partial<AgentSettings>): Promise<AgentToolReply>;
+  update(agent: string, patch: Partial<AgentSettings>, caller?: string): Promise<AgentToolReply>;
   remove(agent: string): Promise<AgentToolReply>;
 }
 
@@ -98,6 +98,10 @@ export interface AgentMissions {
 
 export interface AgentMessageRequest {
   readonly message: string;
+}
+
+export interface AgentRules {
+  add(rule: string): Promise<AgentToolReply>;
 }
 
 export interface AgentMessages {
@@ -169,6 +173,8 @@ export interface AgentRequest {
   missions?: AgentMissions;
   conversations?: AgentConversations;
   messages?: AgentMessages;
+  rules?: AgentRules;
+  agentSkills?: string;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;
 }

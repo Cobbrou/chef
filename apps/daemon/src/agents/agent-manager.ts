@@ -85,11 +85,20 @@ export function botManager(
 
         return `Created ${bot.name}: ${JSON.stringify(settingsOf(bot))}`;
       }),
-    update: (agent, patch) =>
+    update: (agent, patch, caller) =>
       withAgent(agent, async (bot) => {
         const fields = Object.keys(patch);
 
         if (fields.length === 0) return refuse("Pass at least one setting to change.");
+
+        if (
+          caller === bot.id &&
+          patch.instructions !== undefined &&
+          patch.instructions !== bot.instructions
+        )
+          return refuse(
+            "You can't rewrite your own instructions: the user wrote them. Add a standing rule with add_rule, or ask the user to edit your instructions in Settings.",
+          );
 
         return (
           reservedName(patch.name) ??

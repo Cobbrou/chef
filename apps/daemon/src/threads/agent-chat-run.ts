@@ -12,6 +12,15 @@ import {
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
+import {
+  agentSkillNames,
+  agentSkillsFolder,
+  type Learned,
+  learnedChanges,
+  learningGuide,
+  memoryNames,
+  readLearned,
+} from "../agents/learning";
 import type { McpScope } from "../engines/pi/mcp";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
@@ -43,6 +52,7 @@ function chatInstructions(
   bot: Bot,
   others: ReadonlyArray<Bot>,
   missions: ReadonlyArray<Mission>,
+  learning: string,
 ): string {
   return [
     `You are ${bot.name}, ${bot.title}. ${bot.description}`.trim(),
@@ -51,6 +61,7 @@ function chatInstructions(
     messagingLine,
     "The missions you own report here: when a turn ends with the work done, when one fails and when one has waited on the user for a while. So do the missions you started for another agent, when they end. Chef sends these reports, not the user, and the user doesn't see them as messages from you: decide what the user needs to hear and tell them only that, act on a failure if you can, or end your turn without replying when nothing matters.",
     "You work in a folder of your own, outside every repository. You may read the Projects' repositories, but don't change them from this chat: work that changes a repository belongs in a mission. Start one with create_mission, owned by you or by the agent best suited to the work.",
+    learning,
     bot.instructions.trim() ? `Your instructions:\n${bot.instructions.trim()}` : "",
   ]
     .filter(Boolean)
@@ -94,12 +105,32 @@ export async function executeChatRun(
 ): Promise<void> {
   const { bot, account } = chat;
   let projector: EventProjector | undefined;
+  let folder: string | undefined;
+  let learned: Learned | undefined;
+
+  const recordLearned = async () => {
+    if (folder === undefined || learned === undefined) return;
+    const changes = learnedChanges(bot.id, learned, await readLearned(folder));
+
+    learned = undefined;
+
+    if (changes.length) await host.learn(run, { changes, instructions: null });
+  };
 
   return runPromise(
     attempt(async () => {
       const directory = agentChatDirectory(host.dataDirectory, bot.id);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const cwd = await realpath(directory);
+
+      folder = cwd;
+      learned = await readLearned(cwd);
+      const [memory, ownSkills, undone] = await Promise.all([
+        memoryNames(cwd),
+        agentSkillNames(cwd),
+        host.database.undoneAgentChanges(bot.id),
+      ]);
+
       const saved = await host.database.threadSession(run.threadId);
       const session = saved?.cwd === cwd ? saved : null;
 
@@ -163,13 +194,20 @@ export async function executeChatRun(
           signal: run.controller.signal,
           mcp,
           skills: bot.skills,
-          agentManager: agentManagerFor(bot.skills, host.agentManager),
+          agentManager: agentManagerFor(bot.skills, host.agentManager, bot.id),
+          rules: host.rules(run, bot.id),
+          agentSkills: agentSkillsFolder(cwd),
           missions: host.missions(run),
           messages: host.messages(run),
           messaging: true,
           keep: { sessions: host.sessions, threadId: run.threadId, missionId: null },
           instructions: [
-            chatInstructions(bot, surroundings.others, surroundings.missions),
+            chatInstructions(
+              bot,
+              surroundings.others,
+              surroundings.missions,
+              learningGuide(cwd, memory, ownSkills, undone),
+            ),
             interfaces?.instructions,
           ]
             .filter(Boolean)
@@ -191,14 +229,18 @@ export async function executeChatRun(
       if (reply.started)
         await host.emit(run, [await host.endResponse(run, reply.messageId, reply.text)]);
 
+      await recordLearned();
       await host.emit(run, [{ type: "run-status", status: "completed", message: null }]);
     }).pipe(
       Effect.catch((cause) =>
         attempt(async () => {
           const reply = projector?.reply();
 
+          if (reply?.started)
+            await host.emit(run, [await host.endResponse(run, reply.messageId, reply.text)]);
+
+          await recordLearned().catch((cause: unknown) => host.callbacks.reportError(cause));
           await host.emit(run, [
-            ...(reply?.started ? [await host.endResponse(run, reply.messageId, reply.text)] : []),
             {
               type: "run-status",
               ...runFailure(

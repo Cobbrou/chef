@@ -1,6 +1,8 @@
 import {
   type ActivityDay,
   AgentAccountLogin,
+  type AgentChange,
+  type AgentMemoryFile,
   type Bot,
   TerminalEvent,
   ThreadEvent,
@@ -136,6 +138,20 @@ async function send(command: Command): Promise<Reply> {
   if (isPush(response)) throw new Error("Unexpected response from the local service");
 
   return response;
+}
+
+function memoryReply(response: Reply): ReadonlyArray<AgentMemoryFile> {
+  if (response.type !== "agent-memory")
+    throw new Error("Unexpected response from the local service");
+
+  return response.files;
+}
+
+function changeReply(response: Reply): AgentChange {
+  if (response.type !== "agent-change")
+    throw new Error("Unexpected response from the local service");
+
+  return response.change;
 }
 
 async function piPackageCommand(
@@ -514,6 +530,20 @@ export const desktop = {
       if (response.type !== "skills") throw new Error("Unexpected response from the local service");
       return response.skills;
     }),
+  agentMemory: async (botId: string): Promise<ReadonlyArray<AgentMemoryFile>> =>
+    memoryReply(await send({ type: "agent-memory", botId })),
+  saveAgentMemory: async (
+    botId: string,
+    name: string,
+    content: string,
+  ): Promise<ReadonlyArray<AgentMemoryFile>> =>
+    memoryReply(await send({ type: "save-agent-memory", botId, name, content })),
+  deleteAgentMemory: async (botId: string, name: string): Promise<ReadonlyArray<AgentMemoryFile>> =>
+    memoryReply(await send({ type: "delete-agent-memory", botId, name })),
+  agentChange: async (changeId: string): Promise<AgentChange> =>
+    changeReply(await send({ type: "agent-change", changeId })),
+  undoAgentChange: async (changeId: string): Promise<AgentChange> =>
+    changeReply(await send({ type: "undo-agent-change", changeId })),
   skillCatalog: async (): Promise<SkillCatalog> => {
     const response = await send({ type: "skill-catalog" });
 

@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { Database, ThreadRunContext } from "@chef/database";
+import { AgentChangeConflict, type Database, type ThreadRunContext } from "@chef/database";
 import {
+  type AgentChange,
+  type AgentMemoryFile,
   type Author,
   type Bot,
   botAvailableIn,
@@ -34,6 +36,13 @@ import type {
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "../agents/accounts";
 import { sameName } from "../agents/agent-manager";
+import {
+  deleteMemory,
+  listMemory,
+  saveMemory,
+  undoFileChange,
+  withoutRule,
+} from "../agents/learning";
 import type { LiveSessions } from "../agents/live-sessions";
 import type { AgentImage, AgentMissionRequest } from "../agents/request";
 import { runEngineTurn } from "../agents/run";
@@ -702,6 +711,83 @@ export class ThreadManager {
     return threadId
       ? { botId, threadId, ...(await this.database.agentChatPage(threadId, before)) }
       : { botId, ...emptyChat };
+  }
+
+  private async memoryFolder(botId: string): Promise<string> {
+    if (!(await this.database.bot(botId))) throw new ThreadError("This agent no longer exists.");
+
+    return agentChatDirectory(this.dataDirectory, botId);
+  }
+
+  async agentMemory(botId: string): Promise<ReadonlyArray<AgentMemoryFile>> {
+    return listMemory(await this.memoryFolder(botId));
+  }
+
+  async saveAgentMemory(
+    botId: string,
+    name: string,
+    content: string,
+  ): Promise<ReadonlyArray<AgentMemoryFile>> {
+    const folder = await this.memoryFolder(botId);
+
+    await saveMemory(folder, name, content);
+
+    return listMemory(folder);
+  }
+
+  async deleteAgentMemory(botId: string, name: string): Promise<ReadonlyArray<AgentMemoryFile>> {
+    const folder = await this.memoryFolder(botId);
+
+    await deleteMemory(folder, name);
+
+    return listMemory(folder);
+  }
+
+  async agentChange(changeId: string): Promise<AgentChange> {
+    const change = await this.database.agentChange(changeId);
+
+    if (!change) throw new ThreadError("This change no longer exists.");
+
+    return change;
+  }
+
+  async undoAgentChange(changeId: string): Promise<AgentChange> {
+    const change = await this.agentChange(changeId);
+
+    if (change.undoneAt !== null) throw new ThreadError("This change was already undone.");
+    const bot = await this.database.bot(change.botId);
+
+    if (!bot) throw new ThreadError("This agent no longer exists.");
+
+    let instructions = null;
+
+    if (change.kind === "rule") {
+      const after = withoutRule(bot.instructions, change);
+
+      if (after === null)
+        throw new ThreadError(
+          "This rule is no longer in the instructions as the agent wrote it. Edit the instructions in Settings instead.",
+        );
+
+      instructions = { before: bot.instructions, after };
+    } else await undoFileChange(agentChatDirectory(this.dataDirectory, bot.id), change);
+
+    const recorded = await this.database
+      .undoAgentChange(changeId, instructions)
+      .catch((cause: unknown) => {
+        if (cause instanceof AgentChangeConflict)
+          throw new ThreadError("The instructions changed meanwhile. Try again.");
+
+        throw cause;
+      });
+
+    if (!recorded) throw new ThreadError("This change was already undone.");
+
+    this.callbacks.publish(recorded.event, recorded.threadId);
+
+    if (instructions) await this.callbacks.snapshotChanged();
+
+    return this.agentChange(changeId);
   }
 
   async deleteAgent(botId: string): Promise<void> {

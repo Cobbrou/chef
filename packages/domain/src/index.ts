@@ -1396,6 +1396,59 @@ export const Bot = Schema.Struct({
 
 export type Bot = typeof Bot.Type;
 
+export const AgentChangeKind = Schema.Literals(["rule", "memory", "skill"]);
+
+export type AgentChangeKind = typeof AgentChangeKind.Type;
+
+export const agentRuleLimit = 300;
+
+export const agentChangeSummaryLimit = 300;
+
+export const agentMemoryFileLimit = 64 * 1024;
+
+export const agentMemoryFileCountLimit = 500;
+
+export const AgentMemoryName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/),
+  Schema.isMaxLength(128),
+);
+
+export const AgentMemoryFile = Schema.Struct({
+  name: AgentMemoryName,
+  content: Schema.NullOr(Schema.String.check(Schema.isMaxLength(agentMemoryFileLimit))),
+  updatedAt: Schema.String,
+});
+
+export type AgentMemoryFile = typeof AgentMemoryFile.Type;
+
+const AgentChangeLine = {
+  kind: AgentChangeKind,
+  created: Schema.Boolean,
+  target: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
+  summary: Schema.String.check(Schema.isMaxLength(agentChangeSummaryLimit)),
+};
+
+export const AgentChange = Schema.Struct({
+  id: UUID,
+  botId: BotId,
+  ...AgentChangeLine,
+  before: Schema.NullOr(Schema.String),
+  after: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  undoneAt: Schema.NullOr(Schema.String),
+});
+
+export type AgentChange = typeof AgentChange.Type;
+
+export function agentChangeLabel(change: Pick<AgentChange, "kind" | "created">): string {
+  return Match.value(change.kind).pipe(
+    Match.when("rule", () => "Rule"),
+    Match.when("memory", () => "Memory"),
+    Match.when("skill", () => (change.created ? "New skill" : "Skill")),
+    Match.exhaustive,
+  );
+}
+
 export function botAvailableIn(
   bot: Pick<Bot, "availability" | "archivedAt">,
   projectId: string | null,
@@ -1706,6 +1759,17 @@ export const ThreadEvent = Schema.Union([
     title: Schema.NonEmptyString.check(Schema.isMaxLength(agentConversationTitleLimit)),
     assignee: AgentReference,
     access: AgentConversationAccess,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("agent-learned"),
+    changeId: UUID,
+    ...AgentChangeLine,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("agent-change-undone"),
+    changeId: UUID,
   }),
   Schema.Struct({
     ...ThreadIdentity,

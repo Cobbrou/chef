@@ -55,6 +55,7 @@ import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { ModelSelector, usePiAccountModels } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
+import { AgentMemorySection } from "./AgentMemory";
 import { AvatarPicker, randomAvatar } from "./AvatarPicker";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 
@@ -363,6 +364,7 @@ function EditAgent({ agent }: { agent: Bot }) {
       >
         <AgentFields editor={editor} agentId={agent.id} />
       </form>
+      <AgentMemorySection agent={agent} />
       <SettingsSection title="Delete agent">
         <div className={settingsCard}>
           <SettingsRow
