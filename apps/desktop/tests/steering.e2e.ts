@@ -2,7 +2,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
 import { type PiFixture, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { lastUserText, messageText, steps } from "./pi-model-server";
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -118,5 +118,109 @@ test("A message sent while the agent works steers its running turn, with no queu
     await expect(window.getByRole("group", { name: "While the agent is working" })).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("behavior-settings.png"));
+  });
+});
+
+test("steering a working agent keeps its turn and its one chain of thought live: the guidance is an action of it, and the agent goes on in the same session", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script(
+      "fixture:steer-cot",
+      steps(
+        {
+          chunks: [{ reasoning: "Plan the install." }],
+          toolCall: { name: "bash", arguments: { command: "echo planned" } },
+        },
+        {
+          chunks: [{ reasoning: "Installing with npm." }, { hold: "mid" }],
+          toolCall: { name: "bash", arguments: { command: "echo npm" } },
+        },
+      ),
+    );
+
+    const after = pi.server.script(
+      "Use pnpm instead",
+      steps(
+        { toolCall: { name: "bash", arguments: { command: "echo pnpm" } } },
+        { text: "Switched to pnpm." },
+      ),
+    );
+
+    const { window, missionId } = await openCompletedMission(pi);
+    const chat = window.getByRole("form", { name: "Send message", exact: true });
+    const message = chat.getByLabel("Message", { exact: true });
+    const log = window.getByRole("log", { name: "Messages", exact: true });
+    const traces = log.locator('[data-slot="run-trace"]');
+    const trace = traces.last();
+    const live = trace.locator('[data-slot="agent-trace-live"]');
+    const worked = trace.getByRole("button", { name: /^Worked for / });
+    const before = await traces.count();
+
+    await message.fill("Install the dependencies fixture:steer-cot");
+    await message.press("Enter");
+    await pi.server.waiting("mid");
+
+    await expect(live).toBeVisible();
+
+    await message.fill("Use pnpm instead");
+    await message.press("Enter");
+
+    await expect(
+      window.getByRole("article", { name: "You message", exact: true }).last(),
+    ).toContainText("Use pnpm instead");
+
+    await expect(traces).toHaveCount(before + 1);
+    await expect(live).toBeVisible();
+    await expect(worked).toHaveCount(0);
+
+    await desktop.screenshot(test.info().outputPath("steered-live.png"));
+    pi.server.release("mid");
+
+    await expect(
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+    ).toContainText("Switched to pnpm.", { timeout: 30_000 });
+
+    await expect(traces).toHaveCount(before + 1);
+    await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
+
+    const order = await log.evaluate((node) =>
+      Array.from(node.children).flatMap((child) => {
+        if (child.getAttribute("data-slot") === "run-trace") return ["trace"];
+        const text = child.textContent ?? "";
+
+        if (text.includes("Use pnpm instead")) return ["steer"];
+        if (text.includes("Switched to pnpm.")) return ["reply"];
+
+        return [];
+      }),
+    );
+
+    expect(order.slice(-3)).toEqual(["trace", "steer", "reply"]);
+
+    await worked.click();
+
+    const titles = await trace
+      .locator('[data-slot="agent-trace-step"]')
+      .evaluateAll((rows) =>
+        rows.map((row) => row.querySelector("span.font-medium")?.textContent?.trim() ?? ""),
+      );
+
+    const steered = titles.indexOf("You steered");
+
+    expect(steered).toBeGreaterThan(0);
+    expect(titles.slice(steered + 1)).toContain("Ran a command");
+    await expect(trace).toContainText("echo pnpm");
+
+    const resumed = after.requests[0]!;
+
+    expect(resumed.messages.some((item) => messageText(item).includes("fixture:steer-cot"))).toBe(
+      true,
+    );
+
+    expect(resumed.messages.filter((item) => item.role === "tool").length).toBeGreaterThanOrEqual(
+      2,
+    );
+
+    await desktop.screenshot(test.info().outputPath("steered-done.png"));
   });
 });

@@ -1,4 +1,5 @@
 import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
+import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
 import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
@@ -253,6 +254,7 @@ const kindIcons: Record<TraceKind, ReactNode> = {
   narration: <IconNoteText />,
   effort: <IconGauge />,
   sent: <IconBubbleText />,
+  steered: <IconArrowCornerDownRight />,
   mission: <IconRocket />,
   learned: <IconBrain />,
   notice: <IconCircleInfo />,
@@ -279,6 +281,7 @@ const kindNames: Record<TraceKind, string> = {
   narration: "notes",
   effort: "effort changes",
   sent: "messages to you",
+  steered: "your steering",
   mission: "started missions",
   learned: "things learned",
   notice: "notes",
@@ -437,6 +440,14 @@ function StepDetails({ step }: { step: TraceStep }) {
         </AgentTraceDetails>
       ),
       entry: ({ entry }) => <FoldedEntryDetails entry={entry} />,
+      steered: (steered) => (
+        <AgentTraceDetails>
+          <AgentTraceField label="From">You</AgentTraceField>
+          <AgentTraceField label="Message">
+            <span className="whitespace-pre-wrap">{steered.text}</span>
+          </AgentTraceField>
+        </AgentTraceDetails>
+      ),
       sent: (sent) => (
         <AgentTraceDetails>
           <AgentTraceField label="To">You</AgentTraceField>

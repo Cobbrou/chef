@@ -28,6 +28,7 @@ export type TraceKind =
   | "narration"
   | "effort"
   | "sent"
+  | "steered"
   | "mission"
   | "learned"
   | "notice"
@@ -46,6 +47,7 @@ export type TraceStep =
   | (StepBase & { kind: "narration"; text: string })
   | (StepBase & { kind: "effort"; change: EffortChange })
   | (StepBase & { kind: "sent"; text: string })
+  | (StepBase & { kind: "steered"; text: string })
   | (StepBase & { kind: "entry"; of: TraceKind; entry: FoldedEntry })
   | (StepBase & {
       kind: "tool";
@@ -437,6 +439,16 @@ export function agentTrace(activity: PrimaryActivity): AgentTraceView {
 
             return step ? [step] : [];
           },
+          steered: (steered) => [
+            {
+              kind: "steered" as const,
+              id: steered.id,
+              text: steered.text,
+              status: "complete" as const,
+              title: "You steered",
+              summary: oneLine(steered.text),
+            },
+          ],
           sent: (sent) => [
             {
               kind: "sent" as const,

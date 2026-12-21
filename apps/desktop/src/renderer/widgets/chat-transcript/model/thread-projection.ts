@@ -81,6 +81,7 @@ export type ActivityStep =
   | { kind: "narration"; id: string; text: string }
   | { kind: "thinking"; id: string; text: string; startedAt: string; endedAt: string }
   | { kind: "sent"; id: string; text: string }
+  | { kind: "steered"; id: string; text: string }
   | ({ kind: "effort"; id: string } & EffortChange);
 
 export type PrimaryActivity = {
@@ -301,6 +302,14 @@ function foldWorkIntoOneActivityPerRun(
         : undefined;
 
     if (!part) {
+      if (entry.kind === "message" && entry.steered && turnsThatWorked.has(entry.turn)) {
+        fold(entry.turn, { kind: "steered", id: `${entry.id}:steered`, text: entry.text });
+
+        const steering = folded.get(`${entry.turn}:activity`);
+
+        if (steering) steering.settled = false;
+      }
+
       if (entry.kind === "message" && entry.sent && turnsThatWorked.has(entry.turn)) {
         fold(entry.turn, { kind: "sent", id: `${entry.id}:sent`, text: entry.text });
       }
@@ -359,7 +368,9 @@ function foldWorkIntoOneActivityPerRun(
     const first = result.findIndex(
       (entry) =>
         entry === activity ||
-        (entry.kind === "message" && entry.role === "assistant" && entry.turn === activity.turn),
+        (entry.kind === "message" &&
+          (entry.role === "assistant" || entry.steered) &&
+          entry.turn === activity.turn),
     );
 
     if (result[first] === activity) continue;
@@ -656,9 +667,6 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           const previous = latest.get(turnOf(event.runId));
 
           if (previous?.kind === "message") previous.complete = true;
-          else if (previous) previous.settled = true;
-
-          steers.set(event.runId, steers.get(event.runId)! + 1);
         } else if (event.role === "user") steers.set(event.runId, 0);
 
         const reply = replies.get(event.runId);

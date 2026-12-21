@@ -420,7 +420,7 @@ describe("thread Run outcome projection", () => {
     });
   });
 
-  test("a message steered into a running Run starts a new turn, so later work and replies follow it", () => {
+  test("a message steered into a running Run keeps its turn and its one chain of thought, which marks where the guidance arrived and goes on working", () => {
     const { events, append, message } = history();
     const tool = (callId: string) =>
       append("run", {
@@ -443,7 +443,15 @@ describe("thread Run outcome projection", () => {
     message("run", "first", "Using npm.");
     append("run", { type: "message-end", messageId: "first" });
     user("steer", "Use pnpm instead.");
+
+    const folds = () => projectThread(events).entries.filter((entry) => entry.kind === "activity");
+
+    expect(folds()).toEqual([expect.objectContaining({ settled: false, status: "running" })]);
+
     tool("read-b");
+
+    expect(folds()).toEqual([expect.objectContaining({ settled: false, status: "running" })]);
+
     message("run", "second", "Switched to pnpm.");
     append("run", { type: "message-end", messageId: "second" });
     append("run", { type: "run-status", status: "completed", message: null });
@@ -466,10 +474,8 @@ describe("thread Run outcome projection", () => {
       ),
     ).toEqual([
       "user:Install the dependencies.",
-      ["read-a"],
-      "assistant:Using npm.",
+      ["read-a", "Using npm.", "Use pnpm instead.", "read-b"],
       "user:Use pnpm instead.",
-      ["read-b"],
       "assistant:Switched to pnpm.",
     ]);
   });
