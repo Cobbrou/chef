@@ -142,7 +142,7 @@ class ComposerMentionNode extends DecoratorNode<React.ReactNode> {
       <ComposerMention
         mention={this.__mention}
         focusable={false}
-        className="transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] starting:opacity-0 motion-safe:starting:scale-96 motion-reduce:transition-opacity"
+        animateIn
       />
     )
   }
