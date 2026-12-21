@@ -21,7 +21,6 @@ const types = [
   "set-mission-watch-pull-requests",
   "set-mission-read",
   "set-thread-read",
-  "rename-thread",
 ] as const;
 
 export const isMissionCommand = commandsOf(types);
@@ -154,9 +153,6 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
           attempt(() => store.setMissionWatchPullRequests(missionId, watch)).pipe(
             Effect.tap(() => Effect.sync(() => pullRequestWatcher.poke())),
           ),
-        ),
-        Match.when({ type: "rename-thread" }, ({ missionId, threadId, name }) =>
-          attempt(async () => store.renameThread(await threads.target(missionId, threadId), name)),
         ),
         Match.exhaustive,
       );

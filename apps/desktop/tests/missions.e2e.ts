@@ -39,7 +39,6 @@ import {
   messageText,
   stepOf,
   steps,
-  submit,
   toolResults,
   type PiMatch,
   type PiModelRequest,
@@ -439,7 +438,7 @@ const gate = ${JSON.stringify(gate)};
   return { directory: gitDirectory, gate };
 }
 
-test("Mission header shows only the conversation and identifies only its actual workspaces, never its Project as a branch", async () => {
+test("Mission header shows the mission's name with no conversation picker and identifies only its actual workspaces, never its Project as a branch", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withPiDesktop(async (desktop) => {
     const bin = await isolatedBin(desktop.directory);
@@ -497,7 +496,8 @@ test("Mission header shows only the conversation and identifies only its actual 
       await expect(header).toBeVisible();
       await expect(header.getByRole("link")).toHaveCount(0);
       await expect(header.getByText(target.name, { exact: true })).toHaveCount(0);
-      await expect(header.getByRole("button", { name: /^Conversation: / })).toBeVisible();
+      await expect(header.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
+      await expect(header.getByRole("button", { name: /^Conversation: / })).toHaveCount(0);
       await expect(stop).toHaveCount(0);
 
       if (count === 0) {
@@ -532,7 +532,7 @@ test("Mission header shows only the conversation and identifies only its actual 
   });
 });
 
-test("a Mission holds independent threads that are named, renamed, run, stop and survive closing, reopening and a restart", async () => {
+test("a Mission has one conversation, whose thread is the Mission, and it survives closing, reopening and a restart", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const userTexts = (request: PiModelRequest) =>
@@ -551,13 +551,6 @@ test("a Mission holds independent threads that are named, renamed, run, stop and
       },
     );
 
-    pi.server.script("fixture:wait", () => ({ chunks: ["Working "], end: "hangUntilAborted" }));
-    pi.server.generate("title", (request) => {
-      const marker = /Remember marker: (\w+)/.exec(messageText(request.messages.at(-1)))?.[1];
-
-      return submit({ title: `Marker ${marker}`, type: "test", branch: "marker" });
-    });
-
     let window = await desktop.launch();
     const selected = await project(window, []);
     const missionId = await start(window, selected, "Remember marker: alpha", []);
@@ -569,133 +562,41 @@ test("a Mission holds independent threads that are named, renamed, run, stop and
         location.hash = `/missions/${id}`;
       }, missionId);
 
-    const picker = () => window.getByRole("button", { name: /^Conversation: / });
     const transcript = () =>
       window.getByRole("region", { name: "Conversation transcript", exact: true });
 
-    const renameDialog = () =>
-      window.getByRole("dialog", { name: "Rename conversation", exact: true });
-
-    const show = async (name: string) => {
-      await picker().click();
-      await window.getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
-
-      await expect(picker()).toHaveAccessibleName(`Conversation: ${name}`);
-    };
-
-    const send = async (text: string) => {
-      await window.getByLabel("Message", { exact: true }).fill(text);
-      await window.getByRole("button", { name: "Send message", exact: true }).click();
-    };
-
     const chats = async () =>
-      (await snapshot(window)).threads.filter((thread) => thread.missionId === missionId);
+      (await snapshot(window)).threads
+        .filter((thread) => thread.missionId === missionId)
+        .map((thread) => thread.id);
 
     await openMission();
 
     await expect(transcript()).toContainText("Native stored marker: alpha");
+    await expect(window.getByRole("button", { name: /^Conversation: / })).toHaveCount(0);
+    await expect(window.getByRole("menuitem", { name: "New conversation" })).toHaveCount(0);
 
-    await picker().click();
-    await window.getByRole("menuitem", { name: "New conversation", exact: true }).click();
-
-    await expect(picker()).toHaveAccessibleName("Conversation: Conversation 2");
-    await expect(
-      window.getByText("Send a message to continue this conversation.", { exact: true }),
-    ).toBeVisible();
-
-    await expect(transcript()).not.toContainText("Native stored marker: alpha");
-    await expect.poll(async () => (await chats()).length).toBe(2);
-
-    const secondId = (await chats())[1]!.id;
-
-    expect(secondId).not.toBe(missionId);
-
-    await send("Remember marker: beta");
-    await finished(window, missionId, "completed", secondId);
-
-    await expect(picker()).toHaveAccessibleName("Conversation: Marker beta");
-    expect((await snapshot(window)).missions.find((item) => item.id === missionId)?.name).toBe(
-      "Marker alpha",
-    );
-
-    await picker().click();
-    await window.getByRole("menuitem", { name: "Rename conversation", exact: true }).click();
-
-    await expect(renameDialog().getByLabel("Name", { exact: true })).toHaveValue("Marker beta");
-
-    await renameDialog().getByLabel("Name", { exact: true }).fill("  Beta work  ");
-    await renameDialog().getByRole("button", { name: "Save", exact: true }).click();
-
-    await expect(renameDialog()).toBeHidden();
-    await expect(picker()).toHaveAccessibleName("Conversation: Beta work");
-
-    await send("Repeat marker");
-
-    await expect(transcript().getByText("Native stored marker: beta", { exact: true })).toHaveCount(
-      2,
-    );
-
-    await expect(transcript()).not.toContainText("alpha");
-
-    await send("fixture:wait");
-
-    await expect
-      .poll(async () =>
-        (await snapshot(window)).activity.map((entry) => [entry.threadId, entry.status]),
-      )
-      .toEqual([[secondId, "running"]]);
-
-    await show("Conversation 1");
-    await send("Repeat marker");
+    await window.getByLabel("Message", { exact: true }).fill("Repeat marker");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
 
     await expect(
       transcript().getByText("Native stored marker: alpha", { exact: true }),
     ).toHaveCount(2);
 
-    await expect(transcript()).not.toContainText("beta");
-    await expect(window.getByRole("button", { name: "Stop agent", exact: true })).toHaveCount(0);
-
-    await show("Beta work");
-    await window.getByRole("button", { name: "Stop agent", exact: true }).click();
-    await finished(window, missionId, "cancelled", secondId);
-
-    expect(
-      (await events(window, missionId)).filter(
-        (event) => event.type === "run-status" && event.status === "cancelled",
-      ),
-    ).toHaveLength(0);
+    expect(await chats()).toEqual([missionId]);
 
     await desktop.close();
     await desktop.stopDaemon();
     window = await desktop.launch();
     await openMission();
-    await show("Beta work");
-
-    await expect(transcript().getByText("Native stored marker: beta", { exact: true })).toHaveCount(
-      2,
-    );
-
-    await show("Conversation 1");
 
     await expect(
       transcript().getByText("Native stored marker: alpha", { exact: true }),
     ).toHaveCount(2);
 
-    expect((await chats()).map((item) => item.id)).toEqual([missionId, secondId]);
+    expect(await chats()).toEqual([missionId]);
 
-    await picker().click();
-    await window.getByRole("menuitem", { name: "Rename conversation", exact: true }).click();
-
-    await expect(renameDialog().getByLabel("Name", { exact: true })).toHaveValue("Conversation 1");
-
-    await renameDialog().getByLabel("Name", { exact: true }).fill("Alpha work");
-    await renameDialog().getByLabel("Name", { exact: true }).press("Enter");
-
-    await expect(renameDialog()).toBeHidden();
-    await expect(picker()).toHaveAccessibleName("Conversation: Alpha work");
-    expect((await snapshot(window)).missions.find((item) => item.id === missionId)?.name).toBe(
-      "Marker alpha",
-    );
+    await desktop.screenshot(test.info().outputPath("mission-one-conversation.png"));
   });
 });
 

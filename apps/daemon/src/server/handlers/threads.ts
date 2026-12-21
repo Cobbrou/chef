@@ -10,19 +10,17 @@ const types = [
   "thread",
   "agent-chat",
   "start-mission",
-  "create-thread",
   "send-message",
   "send-agent-message",
   "cancel-run",
   "rewind-thread",
   "respond-approval",
-  "restart-conversation",
 ] as const;
 
 export const isThreadCommand = commandsOf(types);
 
 export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { store, threads, broadcast, readSnapshot, snapshotChanged },
+  { store, threads, broadcast, readSnapshot },
   { id, send, connection },
   command,
 ) =>
@@ -94,16 +92,6 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
       return sent;
     }
 
-    if (command.type === "create-thread") {
-      const threadId = yield* attempt(() => threads.create(command.missionId));
-
-      // SAFETY: the new conversation is listed in the snapshot, so every client's conversation picker learns about it.
-      yield* attempt(snapshotChanged);
-      send({ id, type: "thread-created", missionId: command.missionId, threadId });
-
-      return sent;
-    }
-
     const delivery = yield* Match.value(command).pipe(
       Match.when({ type: "send-message" }, (message) =>
         attempt(() => threads.send(message, author)),
@@ -129,11 +117,6 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
             approval.answers,
             approval.scope,
           ),
-        ),
-      ),
-      Match.when({ type: "restart-conversation" }, (conversation) =>
-        attempt(() =>
-          threads.restartConversation(conversation.missionId, conversation.conversationId),
         ),
       ),
       Match.exhaustive,

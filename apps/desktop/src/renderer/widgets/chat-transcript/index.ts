@@ -2,9 +2,7 @@ export { ChatTranscript, type ChatThread } from "./ui/ChatTranscript";
 export {
   ActivityLinkContext,
   agentIdentity,
-  conversationWorkStatus,
   DelegatedRunSteps,
-  OpenConversationContext,
   WorkStatus,
 } from "./ui/AgentTraces";
 export { ApprovalRequest, type ApprovalAsk } from "./ui/ApprovalRequest";

@@ -209,13 +209,7 @@ await runPromise(
 
             pi.script(reply("Pi here."));
 
-            const loose = await start("Hello", {
-              context: {
-                mentions: [],
-                attachmentIds: [],
-                recipients: [{ type: "bot", botId: dev.id }],
-              },
-            });
+            const loose = await start("Hello");
 
             const hello = await rootOf("Hello");
             await finished(hello);
@@ -237,24 +231,6 @@ await runPromise(
             );
 
             assert.equal(requests.at(-1)?.model, "m1", "Pi runs on the account's default model");
-
-            const prompt = threads.events.find(
-              (event) =>
-                event.type === "message-start" && event.runId === hello && event.role === "user",
-            );
-
-            assert.ok(prompt?.type === "message-start");
-            assert.equal(prompt.context?.recipients, undefined, "the daemon picks who answers");
-
-            pi.script(reply("Pi again."));
-
-            const mentioned = await send(loose, "Look at the shelf", {
-              recipients: [{ type: "bot", botId: reviewer.id }],
-            });
-
-            await finished(mentioned);
-            assert.deepEqual(authorsOf(mentioned), [null], "recipients don't route the message");
-            assert.deepEqual(children(mentioned), []);
 
             pi.script((context) => {
               assert.equal(speakerOf(context), "Dev");

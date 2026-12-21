@@ -130,7 +130,6 @@ export function runEngineTurn<A, E>(
           skills: request.skills,
           agentManager: request.agentManager,
           missions: request.missions,
-          conversations: request.conversations,
           messages: request.messages,
           rules: request.rules,
           agentSkills: request.agentSkills,

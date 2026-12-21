@@ -183,11 +183,7 @@ await runPromise(
             const kitchenSeen: Message[][] = [];
             const mentioning: SendMessageCommand = {
               ...message(kitchen, "@Sous plate it on the blue dish."),
-              context: {
-                mentions: [],
-                attachmentIds: [],
-                recipients: [{ type: "bot", botId: sousId }],
-              },
+              context: { mentions: [], attachmentIds: [] },
             };
 
             pi.script(

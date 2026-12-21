@@ -126,17 +126,6 @@ export type StartedMission = {
   missionId: string;
 };
 
-// SAFETY: a conversation an agent of this thread started and delegated; its live status is read from the snapshot's agentConversations by conversationId.
-export type StartedConversation = {
-  kind: "started-conversation";
-  id: string;
-  runId: string;
-  conversationId: string;
-  threadId: string;
-  title: string;
-  assignee: AgentReference;
-};
-
 export type SentAgentMessage = {
   kind: "agent-message";
   id: string;
@@ -176,7 +165,6 @@ export type ThreadProjection = {
     | ThreadNotice
     | OwnerChange
     | StartedMission
-    | StartedConversation
     | SentAgentMessage
     | AgentLearned
     | ThreadTasks
@@ -849,17 +837,6 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         for (const entry of entries)
           if (entry.kind === "agent-learned" && entry.changeId === event.changeId)
             entry.undone = true;
-        break;
-      case "conversation-started":
-        entries.push({
-          kind: "started-conversation",
-          id: `${event.runId}:conversation:${event.conversationId}`,
-          runId: event.runId,
-          conversationId: event.conversationId,
-          threadId: event.conversationThreadId,
-          title: event.title,
-          assignee: event.assignee,
-        });
         break;
       case "tasks-updated": {
         if (delegation) break;
