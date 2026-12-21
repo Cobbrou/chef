@@ -57,6 +57,7 @@ import {
   mapPiRecord,
   PiRecord,
   PiSessionStats,
+  piContextUsage,
   piUsage,
   PiTurnOutcome,
 } from "./messages";
@@ -453,6 +454,15 @@ export const openPiSession = (
       (value): ResumeToken => ({ engine: "pi", value }),
     );
 
+    const assumedWindow = yield* attempt(() => pi.modelsWithAssumedWindow()).pipe(
+      Effect.orElseSucceed((): ReadonlySet<string> => new Set()),
+    );
+
+    const contextWindow = (provider: string, id: string) =>
+      assumedWindow.has(`${provider}/${id}`)
+        ? undefined
+        : session.modelRuntime.getModel(provider, id)?.contextWindow;
+
     let state = idlePiState;
     let announced = false;
 
@@ -551,7 +561,11 @@ export const openPiSession = (
       if (betweenTurns()) return;
 
       const owner = turn;
+      const measured = piContextUsage(record, contextWindow);
+
       offer(mapped.events);
+
+      if (measured) offer([{ type: "context.measured", usage: measured.usage }]);
 
       if (owner && Option.isSome(mapped.outcome)) finish(mapped.outcome.value, owner);
     });

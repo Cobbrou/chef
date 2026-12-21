@@ -7,6 +7,7 @@ import type {
   BotSkills,
   EffortLevel,
   EngineCapabilities,
+  ContextUsage,
   RunUsage,
   ToolActivity,
 } from "@chef/domain";
@@ -100,6 +101,7 @@ export type EngineEvent =
       readonly sessionId: string | null;
       readonly cumulative?: boolean;
     }
+  | { readonly type: "context.measured"; readonly usage: ContextUsage | null }
   | {
       readonly type: "notice";
       readonly level: "info" | "warning" | "error";

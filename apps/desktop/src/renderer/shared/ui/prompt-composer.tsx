@@ -12,6 +12,7 @@ import {
   botAvailableIn,
   defaultAgentName,
   type Bot,
+  type ContextUsage,
   type FileReference,
   type MentionTarget,
   type MessageAttachment,
@@ -37,6 +38,7 @@ import {
   ComposerMenuPopover,
   ComposerWave,
   ComposerSubmit,
+  ComposerUsage,
   type ComposerMentionData,
   type ComposerSubmitProps,
 } from "@chef/ui/components/composer";
@@ -447,6 +449,21 @@ export function PromptSubmit(props: ComposerSubmitProps) {
   );
 }
 
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+const tokens = (count: number) => compact.format(count).replace("K", "k");
+
+function PromptContextUsage({ usage: { usedTokens, contextWindow } }: { usage: ContextUsage }) {
+  const percent = Math.round((usedTokens / contextWindow) * 100);
+
+  return (
+    <ComposerUsage
+      percent={percent}
+      label={`Context used: ${tokens(usedTokens)} of ${tokens(contextWindow)} tokens, ${percent}%`}
+    />
+  );
+}
+
 export function PromptComposer({
   ref,
   value,
@@ -467,6 +484,7 @@ export function PromptComposer({
   autoFocus = false,
   header,
   controls,
+  contextUsage = null,
   submit,
 }: {
   ref?: Ref<PromptComposerHandle>;
@@ -488,6 +506,7 @@ export function PromptComposer({
   autoFocus?: boolean;
   header?: ReactNode;
   controls?: ReactNode;
+  contextUsage?: ContextUsage | null;
   submit: ReactNode;
 }) {
   const id = useId();
@@ -1115,6 +1134,7 @@ export function PromptComposer({
                 </Button>
               </span>
             )}
+            {contextUsage && <PromptContextUsage usage={contextUsage} />}
             {submit}
           </ComposerFooterEnd>
         </ComposerFooter>

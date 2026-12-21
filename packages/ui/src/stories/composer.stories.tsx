@@ -28,6 +28,7 @@ import {
   ComposerMenuItem,
   ComposerMenuPopover,
   ComposerSubmit,
+  ComposerUsage,
 } from "@chef/ui/components/composer";
 import {
   ComposerEditor,
@@ -1157,6 +1158,49 @@ function RephraseDemo() {
     </div>
   );
 }
+
+export const ContextUsage: Story = {
+  render: () => (
+    <div className="flex w-full max-w-2xl flex-col gap-3">
+      {[38, 0, 104].map((percent) => (
+        <Composer key={percent}>
+          <ComposerFooter>
+            <ComposerFooterStart>
+              <ComposerControl icon={<IconSparklesTwo />}>Fixture Opus</ComposerControl>
+            </ComposerFooterStart>
+            <ComposerFooterEnd>
+              <ComposerUsage
+                percent={percent}
+                label={`Context used: ${percent * 2}k of 200k tokens, ${percent}%`}
+              />
+              <ComposerSubmit label="Send message" />
+            </ComposerFooterEnd>
+          </ComposerFooter>
+        </Composer>
+      ))}
+    </div>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    const label = "Context used: 76k of 200k tokens, 38%";
+    const usage = canvas.getByRole("meter", { name: label });
+
+    await expect(usage).toHaveTextContent("38%");
+    await expect(usage).toHaveAttribute("aria-valuenow", "38");
+
+    for (let step = 0; step < 5 && document.activeElement !== usage; step += 1)
+      await userEvent.tab();
+
+    await expect(usage).toHaveFocus();
+    await waitFor(() =>
+      expect(within(canvasElement.ownerDocument.body).getByText(label)).toBeVisible(),
+    );
+
+    const full = canvas.getByRole("meter", { name: /104%$/ });
+
+    await expect(full).toHaveTextContent("104%");
+    await expect(full).toHaveAttribute("aria-valuenow", "100");
+  },
+};
 
 export const Rephrasing: Story = {
   render: () => <RephraseDemo />,

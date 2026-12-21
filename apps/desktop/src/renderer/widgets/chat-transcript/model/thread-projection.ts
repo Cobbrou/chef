@@ -5,6 +5,7 @@ import {
   type AgentReference,
   type AgentTask,
   type Author,
+  type ContextUsage,
   messageAuthor,
   presentationToolNames,
   type ThreadEvent,
@@ -16,6 +17,7 @@ import {
   withoutRewoundRuns,
 } from "@chef/domain";
 
+import { projectContextUsage } from "./context-usage";
 import { projectMissionUsage, type MissionUsageSummary } from "./mission-usage";
 
 export type ThreadMessage = {
@@ -185,6 +187,7 @@ export type ThreadProjection = {
   status: ThreadStatus | "idle";
   statusMessage: string | null;
   usage: MissionUsageSummary;
+  contextUsage: ContextUsage | null;
   agents: boolean;
 };
 
@@ -906,6 +909,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     status,
     statusMessage,
     usage: projectMissionUsage(events),
+    contextUsage: projectContextUsage(events),
     agents,
   };
 }

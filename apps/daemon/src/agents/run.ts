@@ -58,6 +58,7 @@ function dispatch(
       "generation.started": ({ sessionId }) => notify(() => request.onUsage?.(null, sessionId)),
       "usage.reported": ({ report, sessionId }) =>
         notify(() => request.onUsage?.(report, sessionId)),
+      "context.measured": () => Effect.void,
       notice: () => Effect.void,
       "turn.completed": () => Effect.void,
     }),
