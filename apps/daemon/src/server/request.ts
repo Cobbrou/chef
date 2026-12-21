@@ -3,8 +3,7 @@ import { Cause, Effect, Option, Result, Schema } from "effect";
 import { log } from "evlog";
 import type { RawData, WebSocket } from "ws";
 
-import { assertOwnTargets } from "../missions/owners";
-import { commandAllowed, localAccess } from "../remote/access";
+import { commandAllowed } from "../remote/access";
 import { attempt, runPromise } from "../shared/errors";
 import type { Connections } from "./connections";
 import { failureResponse } from "./error-response";
@@ -25,9 +24,12 @@ export function serveConnection(
   const { store, remote, broadcast, readSnapshot, shutdown } = services;
   const { listener } = remote;
   const connection = connections.access.get(socket) ?? {
-    ...localAccess(),
     transport: "tcp",
     scopes: [],
+    deviceId: null,
+    pairingId: null,
+    ip: null,
+    client: null,
   };
 
   const send = connections.sender(socket);
@@ -59,16 +61,7 @@ export function serveConnection(
 
         if (compatible) connection.client = command.client;
         const machine = yield* attempt(() => store.machine());
-        send(
-          helloReply(
-            id,
-            machine,
-            listener.listening,
-            connection.scopes,
-            process.env,
-            connection.transport === "tcp" ? remote.users.status(connection.user) : undefined,
-          ),
-        );
+        send(helloReply(id, machine, listener.listening, connection.scopes, process.env));
 
         return;
       }
@@ -94,10 +87,6 @@ export function serveConnection(
 
         return;
       }
-
-      const { user } = connection;
-
-      if (user) yield* attempt(() => assertOwnTargets(store, user.id, command));
 
       const outcome = yield* route(services, exchange, command);
 

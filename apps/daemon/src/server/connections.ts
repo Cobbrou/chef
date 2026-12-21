@@ -1,24 +1,27 @@
 import type { Server } from "node:http";
 
-import { requestPayloadLimit, Response, type Push, type Snapshot } from "@chef/protocol";
+import { requestPayloadLimit, Response, type Push } from "@chef/protocol";
 import { Schema } from "effect";
 import { WebSocketServer, type WebSocket } from "ws";
 
-import { type MissionOwners, visibleSnapshot } from "../missions/owners";
-import { localAccess, pushAllowed, type ConnectionAccess } from "../remote/access";
+import { pushAllowed, type ConnectionAccess } from "../remote/access";
 
 const slowClientBacklog = 8 * 1024 * 1024;
 
-const snapshotFor = (snapshot: Snapshot, connection: ConnectionAccess | undefined) =>
-  connection?.user ? visibleSnapshot(snapshot, connection.user.id) : snapshot;
-
-export function openConnections(server: Server, owners: Pick<MissionOwners, "ownedBy">) {
+export function openConnections(server: Server) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: requestPayloadLimit });
   const access = new WeakMap<WebSocket, ConnectionAccess>();
 
   server.on("upgrade", (request, socket, head) => {
     sockets.handleUpgrade(request, socket, head, (client) => {
-      access.set(client, localAccess());
+      access.set(client, {
+        transport: "unix",
+        scopes: ["admin"],
+        deviceId: null,
+        pairingId: null,
+        ip: null,
+        client: null,
+      });
 
       sockets.emit("connection", client, request);
     });
@@ -94,42 +97,16 @@ export function openConnections(server: Server, owners: Pick<MissionOwners, "own
     client.send(message, () => pushBacklog.set(client, (pushBacklog.get(client) ?? size) - size));
   };
 
-  const encode = (response: Response) => JSON.stringify(Schema.encodeSync(Response)(response));
-
-  const broadcast = (push: Push, missionId?: string) => {
-    const message = encode(push);
-    const userSnapshots = new Map<string, string>();
-    const concernsMission = push.type === "thread-event" || push.type === "terminal-event";
+  const broadcast = (push: Push) => {
+    const message = JSON.stringify(Schema.encodeSync(Response)(push));
 
     for (const client of sockets.clients) {
       const connection = access.get(client);
 
       if (client.readyState !== client.OPEN) continue;
       if (!connection || !pushAllowed(connection, push)) continue;
-
-      const user = connection.user;
-
-      if (
-        user &&
-        (concernsMission || missionId !== undefined) &&
-        (missionId === undefined || !owners.ownedBy(missionId, user.id))
-      )
-        continue;
-
-      if (push.type !== "snapshot-changed") {
-        sendPush(client, connection, message);
-
-        continue;
-      }
-
-      const visible =
-        user === null
-          ? message
-          : (userSnapshots.get(user.id) ??
-            encode({ ...push, snapshot: visibleSnapshot(push.snapshot, user.id) }));
-
-      if (user) userSnapshots.set(user.id, visible);
-      sendSnapshot(client, push.snapshot.revision, visible);
+      if (push.type === "snapshot-changed") sendSnapshot(client, push.snapshot.revision, message);
+      else sendPush(client, connection, message);
     }
   };
 
@@ -145,14 +122,9 @@ export function openConnections(server: Server, owners: Pick<MissionOwners, "own
       const delivery = snapshotDeliveryOf(socket);
 
       delivery.revision = Math.max(delivery.revision, response.snapshot.revision);
-      socket.send(
-        encode({ ...response, snapshot: snapshotFor(response.snapshot, access.get(socket)) }),
-      );
-
-      return;
     }
 
-    socket.send(encode(response));
+    socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
   };
 
   return { sockets, access, tcpClients, broadcast, sender };

@@ -11,7 +11,6 @@ export type RemoteAuthConfig = {
     readonly scopes: ReadonlyArray<CommandScope>;
   } | null;
   readonly allowedOrigins: ReadonlySet<string>;
-  readonly openSignUp: boolean;
 };
 
 export class RemoteListenerConfigError extends Error {
@@ -60,11 +59,6 @@ export function remoteAuthConfig(environment: NodeJS.ProcessEnv): RemoteAuthConf
       `CHEF_DAEMON_TOKEN needs at least ${minimumTokenLength} characters`,
     );
 
-  const signUp = environment.CHEF_SIGN_UP?.trim() ?? "";
-
-  if (signUp !== "" && signUp !== "open" && signUp !== "invite")
-    throw new RemoteListenerConfigError("CHEF_SIGN_UP accepts open or invite");
-
   const origins = (environment.CHEF_DAEMON_ALLOWED_ORIGINS ?? "")
     .split(",")
     .map((origin) => origin.trim())
@@ -76,6 +70,5 @@ export function remoteAuthConfig(environment: NodeJS.ProcessEnv): RemoteAuthConf
         ? null
         : { digest: digest(token), scopes: parseScopes(environment.CHEF_DAEMON_TOKEN_SCOPES) },
     allowedOrigins: new Set(origins),
-    openSignUp: signUp === "open",
   };
 }

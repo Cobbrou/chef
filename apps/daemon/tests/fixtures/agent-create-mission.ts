@@ -204,7 +204,6 @@ await runPromise(
                 mode: mission.mode,
                 parentMissionId: mission.parentMissionId,
                 startedFrom: mission.startedFrom,
-                createdBy: mission.createdBy,
               },
               {
                 projectId: mission === own ? projectId : mission === handed ? cellarId : null,
@@ -216,7 +215,6 @@ await runPromise(
                 mode: "worktree",
                 parentMissionId: null,
                 startedFrom: fromChat,
-                createdBy: null,
               },
               "a Mission from an agent chat leaves its model and effort to its owner agent, then the account defaults",
             );

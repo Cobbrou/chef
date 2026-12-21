@@ -1,6 +1,5 @@
 import { HarnessId, type Machine } from "@chef/domain";
 import {
-  type AccountStatus,
   type Capabilities,
   type CommandScope,
   type HelloReply,
@@ -26,7 +25,6 @@ export function capabilities(tcpListening: boolean): Capabilities {
     "ws-ticket": tcpListening,
     pairing: true,
     "listener-control": true,
-    accounts: true,
   };
 }
 
@@ -36,9 +34,8 @@ export function helloReply(
   tcpListening: boolean,
   scopes: ReadonlyArray<CommandScope>,
   environment: NodeJS.ProcessEnv,
-  account?: AccountStatus,
 ): HelloReply {
-  const reply: HelloReply = {
+  return {
     id,
     type: "hello",
     protocolVersion,
@@ -49,6 +46,4 @@ export function helloReply(
     managed: environment.CHEF_DAEMON_MANAGED === "1",
     scopes,
   };
-
-  return account ? { ...reply, account } : reply;
 }

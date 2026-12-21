@@ -82,12 +82,6 @@ import {
   WorkspaceChanges,
   WorkspaceFileDiff,
   WorkspaceGitAction,
-  User,
-  UserEmail,
-  UserId,
-  UserInvite,
-  UserName,
-  UserRole,
 } from "@chef/domain";
 import { Schema, Struct } from "effect";
 
@@ -766,7 +760,6 @@ export const Device = Schema.Struct({
   lastSeenAt: Schema.NullOr(Schema.String),
   lastSeenIp: Schema.NullOr(Schema.String),
   online: Schema.Boolean,
-  userId: Schema.optional(Schema.NullOr(UserId)),
 });
 
 export type Device = typeof Device.Type;
@@ -888,57 +881,6 @@ export const RemoteAccessCommand = Schema.Union([
 
 export type RemoteAccessCommand = typeof RemoteAccessCommand.Type;
 
-export const Password = Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(1024));
-
-export const SignInMethod = Schema.Union([Schema.Struct({ type: Schema.Literal("password") })]);
-
-export type SignInMethod = typeof SignInMethod.Type;
-
-export const SignUpPolicy = Schema.Literals(["setup", "invite", "open"]);
-
-export type SignUpPolicy = typeof SignUpPolicy.Type;
-
-export const AccountStatus = Schema.Struct({
-  signUp: SignUpPolicy,
-  signInMethods: Schema.Array(SignInMethod),
-  user: Schema.NullOr(User),
-});
-
-export type AccountStatus = typeof AccountStatus.Type;
-
-const SignedInDevice = {
-  deviceName: DeviceName,
-  platform: Schema.optional(DevicePlatform),
-};
-
-export const AccountCommand = Schema.Union([
-  Schema.Struct({
-    type: Schema.Literal("sign-up"),
-    email: UserEmail,
-    name: UserName,
-    password: Password,
-    setupCode: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
-    invite: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
-    ...SignedInDevice,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("sign-in"),
-    email: Schema.String.check(Schema.isMaxLength(254)),
-    password: Schema.String.check(Schema.isMaxLength(1024)),
-    ...SignedInDevice,
-  }),
-  Schema.Struct({ type: Schema.Literal("sign-out") }),
-  Schema.Struct({ type: Schema.Literal("list-users") }),
-  Schema.Struct({ type: Schema.Literal("list-user-invites") }),
-  Schema.Struct({ type: Schema.Literal("invite-user"), email: UserEmail, role: UserRole }),
-  Schema.Struct({ type: Schema.Literal("revoke-user-invite"), inviteId: UUID }),
-  Schema.Struct({ type: Schema.Literal("set-user-role"), userId: UserId, role: UserRole }),
-  Schema.Struct({ type: Schema.Literal("remove-user"), userId: UserId }),
-  Schema.Struct({ type: Schema.Literal("setup-code") }),
-]);
-
-export type AccountCommand = typeof AccountCommand.Type;
-
 export const ErrorCode = Schema.Literals([
   "hello-required",
   "forbidden",
@@ -960,15 +902,6 @@ export const ErrorCode = Schema.Literals([
   "env-override",
   "invalid-url",
   "name-taken",
-  "token-expired",
-  "invalid-credentials",
-  "setup-code-invalid",
-  "invite-required",
-  "email-taken",
-  "last-admin",
-  "self-removal",
-  "user-unknown",
-  "invite-unknown",
 ]);
 
 export type ErrorCode = typeof ErrorCode.Type;
@@ -990,7 +923,6 @@ export const Command = Schema.Union([
   SnapshotCommand,
   NavigationCommand,
   RemoteAccessCommand,
-  AccountCommand,
   SkillCommand,
   PiExtensionCommand,
   CreateProjectCommand,
@@ -1100,16 +1032,12 @@ export type Command = typeof Command.Type;
 
 export const Request = Schema.Struct({ id: Schema.String, command: Command });
 
-export type CommandRequirement = CommandScope | "pairing" | "sign-in";
+export type CommandRequirement = CommandScope | "pairing";
 
 export const commandScopes: { readonly [Type in Command["type"]]: CommandRequirement } = {
   hello: "read",
   "pairing-preview": "pairing",
   "pair-device": "pairing",
-  "sign-up": "sign-in",
-  "sign-in": "sign-in",
-  "sign-out": "read",
-  "list-users": "read",
   snapshot: "read",
   thread: "read",
   "agent-account-status": "read",
@@ -1178,7 +1106,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "terminal-input": "terminal",
   "terminal-resize": "terminal",
   "terminate-terminal": "terminal",
-  "create-project": "operate",
+  "create-project": "admin",
   "rename-project": "admin",
   "rename-machine": "admin",
   "attach-repositories": "admin",
@@ -1238,12 +1166,6 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "list-devices": "admin",
   "rename-device": "admin",
   "revoke-device": "admin",
-  "list-user-invites": "admin",
-  "invite-user": "admin",
-  "revoke-user-invite": "admin",
-  "set-user-role": "admin",
-  "remove-user": "admin",
-  "setup-code": "admin",
 };
 
 export const allCommandScopes: ReadonlyArray<CommandScope> = CommandScope.literals;
@@ -1277,7 +1199,6 @@ export const HelloReply = Schema.Struct({
   capabilities: Capabilities,
   managed: Schema.Boolean,
   scopes: Schema.Array(CommandScope),
-  account: Schema.optional(AccountStatus),
 });
 
 export type HelloReply = typeof HelloReply.Type;
@@ -1559,32 +1480,6 @@ export const Response = Schema.Union([
     type: Schema.Literal("devices"),
     devices: Schema.Array(Device),
   }),
-  Schema.Struct({
-    id: Schema.String,
-    type: Schema.Literal("signed-in"),
-    user: User,
-    device: Device,
-    token: Schema.String,
-    environmentId: Schema.String,
-    machine: Machine,
-  }),
-  Schema.Struct({ id: Schema.String, type: Schema.Literal("users"), users: Schema.Array(User) }),
-  Schema.Struct({
-    id: Schema.String,
-    type: Schema.Literal("user-invites"),
-    invites: Schema.Array(UserInvite),
-  }),
-  Schema.Struct({
-    id: Schema.String,
-    type: Schema.Literal("user-invited"),
-    invite: UserInvite,
-    secret: Schema.String,
-  }),
-  Schema.Struct({
-    id: Schema.String,
-    type: Schema.Literal("setup-code"),
-    code: Schema.NullOr(Schema.String),
-  }),
   Schema.Struct({ type: Schema.Literal("pairing-changed"), change: PairingChange }),
   Schema.Struct({ type: Schema.Literal("devices-changed"), devices: Schema.Array(Device) }),
   Schema.Struct({ type: Schema.Literal("remote-listener-changed"), listener: RemoteListener }),
@@ -1632,7 +1527,6 @@ export const decodeHelloVersion = Schema.decodeUnknownOption(
 
 export const pairingSecretPrefix = "cps_";
 export const deviceTokenPrefix = "cdt_";
-export const inviteSecretPrefix = "cin_";
 export const shortCodeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 const shortCodeAliases: Readonly<Record<string, string>> = { I: "1", L: "1", O: "0" };

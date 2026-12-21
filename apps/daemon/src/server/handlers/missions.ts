@@ -3,7 +3,6 @@ import { Effect, Match } from "effect";
 
 import { busyMissionIds } from "../../missions/deletion";
 import { RepositoryError } from "../../projects/repositories";
-import { authorOf } from "../../remote/access";
 import { attempt } from "../../shared/errors";
 import { changed, commandsOf, sent, type CommandOf, type Handler } from "../exchange";
 import { reportError } from "../report-error";
@@ -36,13 +35,10 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
     snapshotChanged,
     pullRequestWatcher,
   },
-  { id, send, connection },
+  { id, send },
   command,
 ) =>
   Effect.gen(function* () {
-    const owns = (mission: { readonly createdBy?: string | null }) =>
-      connection.user === null || mission.createdBy === connection.user.id;
-
     const { deleteMissions, deleteIdleArchivedMissions } = deletion;
 
     const stopMission = (snapshot: Snapshot, missionId: string) =>
@@ -107,7 +103,7 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
       yield* deleteIdleArchivedMissions(
         snapshot,
-        (mission) => owns(mission) && mission.archivedAt !== null && mission.archivedAt <= cutoff,
+        (mission) => mission.archivedAt !== null && mission.archivedAt <= cutoff,
       );
     } else if (command.type === "delete-mission") {
       const snapshot = yield* attempt(readSnapshot);
@@ -138,7 +134,7 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
       yield* attempt(() => store.restoreArchivedMissions(command.missionIds));
       pullRequestWatcher.poke();
     } else if (command.type === "hand-off-mission") {
-      yield* attempt(() => threads.handOff(command, authorOf(connection)));
+      yield* attempt(() => threads.handOff(command));
     } else {
       const updated = yield* Match.value(command).pipe(
         Match.when({ type: "rename-mission" }, ({ missionId, name }) =>
