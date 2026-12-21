@@ -35,7 +35,7 @@ import type { EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { transcriptBlocks } from "../model/agent-exchange";
-import { rewindBlocker } from "../model/rewind";
+import { forkBlocker, rewindBlocker } from "../model/rewind";
 import type {
   ThreadMessage,
   ThreadNotice,
@@ -196,9 +196,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
   streaming,
   repositories,
   rewindBlocked,
+  forkBlocked,
   steeredInto,
   onReply,
   onRewind,
+  onFork,
 }: {
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
   message: ThreadMessage;
@@ -212,9 +214,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
   streaming: boolean;
   repositories: Project["repositories"];
   rewindBlocked: string | null;
+  forkBlocked: string | null;
   steeredInto: string;
   onReply(message: ThreadMessage): void;
   onRewind: ((message: ThreadMessage) => Promise<boolean>) | undefined;
+  onFork: ((message: ThreadMessage) => Promise<void>) | undefined;
 }) {
   return (
     <Message
@@ -279,6 +283,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     }
                   : undefined
               }
+              fork={
+                onFork && message.role === "assistant" && !message.agentReply
+                  ? { disabledReason: forkBlocked, onFork: () => onFork(message) }
+                  : undefined
+              }
             />
           </>
         )
@@ -332,6 +341,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   bots,
   onReply,
   onRewind,
+  onFork,
   onPrompt,
   onFollowChange,
   viewportRef,
@@ -350,6 +360,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   account: EngineAccount | undefined;
   onReply(message: ThreadMessage): void;
   onRewind?: (message: ThreadMessage) => Promise<boolean>;
+  onFork?: (message: ThreadMessage) => Promise<void>;
   onPrompt(prompt: string): void;
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
@@ -511,8 +522,10 @@ export const ChatTranscript = memo(function ChatTranscript({
                     },
                     message,
                   )}
+                  forkBlocked={forkBlocker(account, { active, connected: !connectionLost })}
                   onReply={onReply}
                   onRewind={onRewind}
+                  onFork={onFork}
                 />
               );
             },

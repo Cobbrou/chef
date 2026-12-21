@@ -1,0 +1,83 @@
+import { expect, test } from "@playwright/test";
+
+import { choosePi, withPiDesktop } from "./pi-fixture";
+import { messageText } from "./pi-model-server";
+
+test("forking a mission from a response opens a new mission with the conversation up to it", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const project = await window.evaluate(() =>
+      globalThis.window.chef.request({ type: "create-project", name: "Fork", sources: [] }),
+    );
+
+    if (project.type !== "project-created") throw new Error("Expected a real Project");
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    await choosePi(window);
+    await window.getByLabel("Prompt", { exact: true }).fill("Where is the flour?");
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
+    const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
+
+    await expect(complete).toBeVisible();
+    await expect(window).toHaveURL(/#\/missions\/[^/]+$/);
+
+    const original = new URL(window.url()).hash;
+
+    const composer = window.getByRole("combobox", { name: "Message", exact: true });
+    await composer.fill("And the sugar?");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+    const prompts = window.getByRole("article", { name: "You message", exact: true });
+    const responses = window.getByRole("article", { name: "Pi message", exact: true });
+
+    await expect(responses).toHaveCount(2);
+    await expect(complete).toBeVisible();
+
+    await expect(prompts.first().getByRole("button", { name: "Fork", exact: true })).toHaveCount(0);
+
+    await responses.first().hover();
+    await desktop.screenshot(test.info().outputPath("fork-action.png"), responses.first());
+    await responses.first().getByRole("button", { name: "Fork", exact: true }).click();
+
+    await expect.poll(() => new URL(window.url()).hash).not.toBe(original);
+    await expect(window).toHaveURL(/#\/missions\/[^/]+$/);
+    await expect(prompts).toHaveCount(1);
+    await expect(responses).toHaveCount(1);
+    await expect(prompts.first()).toContainText("Where is the flour?");
+
+    await desktop.screenshot(test.info().outputPath("forked-mission.png"));
+
+    const before = pi.server.conversationRequests().length;
+
+    await composer.fill("And the salt?");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(responses).toHaveCount(2);
+    await expect(complete).toBeVisible();
+
+    const said = (pi.server.conversationRequests().slice(before)[0]?.messages ?? []).flatMap(
+      (message) => (message.role === "user" ? [messageText(message)] : []),
+    );
+
+    expect(said.some((text) => text.includes("Where is the flour?"))).toBe(true);
+    expect(said.some((text) => text.includes("And the salt?"))).toBe(true);
+    expect(said.some((text) => text.includes("And the sugar?"))).toBe(false);
+
+    const snapshot = await window.evaluate(() =>
+      globalThis.window.chef.request({ type: "snapshot" }),
+    );
+
+    if (snapshot.type !== "snapshot") throw new Error("Expected a snapshot");
+
+    expect(snapshot.snapshot.missions).toHaveLength(2);
+
+    await window.evaluate((hash) => {
+      location.hash = hash;
+    }, original);
+
+    await expect(prompts).toHaveCount(2);
+    await expect(responses).toHaveCount(2);
+    await expect(prompts.last()).toContainText("And the sugar?");
+  });
+});

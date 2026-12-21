@@ -486,6 +486,7 @@ export const ThreadCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), ...RunTarget }),
   Schema.Struct({ type: Schema.Literal("rewind-thread"), ...ThreadTarget, messageId: UUID }),
+  Schema.Struct({ type: Schema.Literal("fork-mission"), ...ThreadTarget, messageId: UUID }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
     ...RunTarget,
@@ -1126,6 +1127,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "send-agent-message": "operate",
   "agent-chat": "read",
   "rewind-thread": "operate",
+  "fork-mission": "operate",
   "respond-approval": "operate",
   "stage-attachment": "operate",
   "refresh-mission": "operate",

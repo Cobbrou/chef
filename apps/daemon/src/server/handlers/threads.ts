@@ -14,6 +14,7 @@ const types = [
   "send-agent-message",
   "cancel-run",
   "rewind-thread",
+  "fork-mission",
   "respond-approval",
 ] as const;
 
@@ -87,6 +88,23 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
         snapshot,
       });
 
+      broadcast({ type: "snapshot-changed", snapshot });
+
+      return sent;
+    }
+
+    if (command.type === "fork-mission") {
+      const mission = yield* attempt(async () =>
+        threads.fork(
+          command.missionId,
+          await threads.target(command.missionId, command.threadId),
+          command.messageId,
+          connection.user?.id ?? null,
+        ),
+      );
+
+      const snapshot = yield* attempt(() => readSnapshot());
+      send({ id, type: "mission-started", missionId: mission.id, threadId: mission.id, snapshot });
       broadcast({ type: "snapshot-changed", snapshot });
 
       return sent;

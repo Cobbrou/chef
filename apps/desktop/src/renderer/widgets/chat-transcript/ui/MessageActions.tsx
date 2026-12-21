@@ -1,6 +1,7 @@
 import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft";
 import { IconArrowUndoUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUndoUp";
 import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
+import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
 import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
 import {
   AlertDialog,
@@ -96,22 +97,30 @@ export type MessageRewind = {
   onRewind(): Promise<boolean>;
 };
 
+export type MessageFork = {
+  disabledReason: string | null;
+  onFork(): Promise<void>;
+};
+
 export function MessageActions({
   text,
   createdAt,
   align,
   rewind,
+  fork,
   onReply,
 }: {
   text: string;
   createdAt: string;
   align: "start" | "end";
   rewind?: MessageRewind;
+  fork?: MessageFork;
   onReply?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [rewinding, setRewinding] = useState(false);
+  const [forking, setForking] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
   const time = sentTime(createdAt);
 
@@ -128,6 +137,16 @@ export function MessageActions({
 
     if (copyTimer.current) window.clearTimeout(copyTimer.current);
     copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
+  }
+
+  async function startFork() {
+    setForking(true);
+
+    try {
+      await fork?.onFork();
+    } finally {
+      setForking(false);
+    }
   }
 
   async function confirmRewind() {
@@ -167,6 +186,19 @@ export function MessageActions({
           onClick={() => setConfirming(true)}
         >
           <IconArrowUndoUp aria-hidden="true" />
+        </Action>
+      )}
+      {fork && (
+        <Action
+          label={forking ? "Forking" : "Fork"}
+          tooltip={
+            fork.disabledReason ??
+            (forking ? "Creating the fork…" : "Fork a new mission from this message")
+          }
+          disabled={fork.disabledReason !== null || forking}
+          onClick={() => void startFork()}
+        >
+          {forking ? <Spinner /> : <IconForkCode aria-hidden="true" />}
         </Action>
       )}
       {time && (

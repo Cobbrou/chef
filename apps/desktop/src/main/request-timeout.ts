@@ -34,6 +34,7 @@ const timeouts: Partial<Record<Command["type"], number>> = {
   "send-message": 30_000,
   "cancel-run": 30_000,
   "rewind-thread": 30_000,
+  "fork-mission": 150_000,
 };
 
 export function requestTimeout(command: Command): number {
