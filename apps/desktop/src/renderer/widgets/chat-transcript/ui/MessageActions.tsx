@@ -29,7 +29,7 @@ const dayAndTime = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
-function sentTime(createdAt: string): string | null {
+export function sentTime(createdAt: string): string | null {
   const sent = new Date(createdAt);
 
   if (!Number.isFinite(sent.getTime())) return null;

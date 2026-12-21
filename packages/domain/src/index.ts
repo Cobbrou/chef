@@ -1527,6 +1527,8 @@ export const AgentMessageStop = Schema.Literals(["exchange", "repeat", "rate"]);
 
 export type AgentMessageStop = typeof AgentMessageStop.Type;
 
+export const agentMessageTextLimit = 16_000;
+
 export const agentMessageLimits = {
   exchange: 4,
   rate: 20,
@@ -1688,6 +1690,7 @@ export const ThreadEvent = Schema.Union([
     sender: AgentReference,
     target: AgentMessageTarget,
     ask: Schema.Boolean,
+    text: Schema.optional(Schema.String.check(Schema.isMaxLength(agentMessageTextLimit))),
     stopped: Schema.optional(AgentMessageStop),
   }),
   Schema.Struct({

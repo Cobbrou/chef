@@ -189,10 +189,16 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(reply.first().locator('[data-slot="message-author"]')).toHaveCount(0);
 
-    const collaborator = window.getByRole("article", { name: "Dev message", exact: true });
+    const collaborator = window.getByRole("button", { name: "Message from Dev", exact: true });
 
-    await expect(collaborator).toContainText("Message from Dev", { timeout: 30_000 });
-    await expect(collaborator).toContainText("The shelves look fine.");
+    await expect(collaborator).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
+
+    await collaborator.click();
+
+    await expect(window.getByRole("list", { name: "Message from Dev", exact: true })).toContainText(
+      "The shelves look fine.",
+    );
+
     await expect(reply.last()).toContainText("Thanks, Dev.", { timeout: 30_000 });
 
     const asked = window.getByRole("article", { name: "You message", exact: true }).first();
