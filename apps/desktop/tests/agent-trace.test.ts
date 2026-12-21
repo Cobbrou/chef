@@ -236,6 +236,29 @@ describe("Agent Trace steps", () => {
     expect(view.kinds).toEqual(["thought", "effort", "sent"]);
   });
 
+  test("a sub-agent whose start is reported before the call that started it follows that call, and is the action in progress while it runs", () => {
+    const { append, tool, trace } = run();
+
+    append(
+      1,
+      {
+        type: "run-started",
+        parentRunId: "run",
+        mission: "Inspect the hinge",
+        tools: ["Read"],
+        kind: "subagent",
+      },
+      "child",
+    );
+
+    tool(2, "spawn", "run_subagents", "running");
+
+    const view = trace();
+
+    expect(view.steps.map((step) => step.title)).toEqual(["Running sub-agents", "Sub-agent"]);
+    expect(view.current).toMatchObject({ title: "Sub-agent", summary: "Inspect the hinge" });
+  });
+
   test("durations and the live clock read the way people say them", () => {
     expect(formatDuration(0.42)).toBe("0.4s");
     expect(formatDuration(12)).toBe("12s");

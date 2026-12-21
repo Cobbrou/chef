@@ -20,7 +20,7 @@ function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("an agent messages another agent's chat and asks for an answer: both chats show the exchange, the names link to each other's chats, and Chef stops a repeated message with a visible reason", async () => {
+test("an agent messages another agent's chat and asks for an answer: the message is an action of its chain of thought, the answer shows in both chats, the names link to each other's chats, and Chef stops a repeated message with a visible reason", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(async (desktop, pi) => {
     const question = "fixture:review-hinge Is the pantry hinge safe?";
@@ -84,15 +84,22 @@ test("an agent messages another agent's chat and asks for an answer: both chats 
       timeout: 30_000,
     });
 
-    const sentLine = transcript.getByRole("button", {
-      name: "Lead asked Reviewer",
-      exact: true,
-    });
+    const trace = transcript.locator('[data-slot="run-trace"]').first();
 
-    const stopped = transcript.locator('[data-slot="agent-message-stopped"]');
+    await expect(transcript.locator('[data-slot="agent-message-stopped"]')).toHaveCount(0);
 
-    await expect(sentLine).toHaveAttribute("aria-expanded", "false");
-    await expect(stopped).toHaveText(
+    await trace.getByRole("button", { name: /^Worked for / }).click();
+
+    const rows = trace.locator('[data-slot="agent-trace-step"]');
+    const asked = rows.filter({ hasText: "Asked Reviewer" });
+    const stoppedRow = rows.filter({ hasText: "Chef stopped a message to Reviewer" });
+
+    await expect(asked).toHaveCount(1);
+    await expect(stoppedRow).toHaveCount(1);
+
+    await stoppedRow.getByRole("button").first().click();
+
+    await expect(stoppedRow.locator('[data-slot="agent-message-stopped"]')).toHaveText(
       "Chef stopped Lead messaging Reviewer: the same message was already sent in this exchange. A message from you starts fresh.",
     );
 
@@ -109,9 +116,9 @@ test("an agent messages another agent's chat and asks for an answer: both chats 
 
     await expect(answer).toContainText("The hinge is safe: both screws are tight.");
 
-    await sentLine.click();
+    await asked.getByRole("button").first().click();
 
-    const sent = transcript.getByRole("list", { name: "Lead asked Reviewer", exact: true });
+    const sent = asked.locator('[data-slot="agent-trace-step-body"]');
 
     await expect(sent).toContainText(question);
     await expect(sent).toContainText("Asked for an answer.");

@@ -1,10 +1,12 @@
 import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
 import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
+import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
 import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
 import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
+import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
 import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { IconFileEdit } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileEdit";
@@ -18,6 +20,7 @@ import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
 import { IconPeople } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPeople";
+import { IconRocket } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRocket";
 import { IconSend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSend";
 import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
@@ -76,13 +79,21 @@ import {
   agentTrace,
   formatDuration,
   type AgentTraceView,
+  kindOf,
   type TraceKind,
   type TraceStep,
 } from "../model/agent-trace";
 import { cookingPhrase } from "../model/cooking-phrases";
 import { effortStepText } from "../model/effort-step";
-import type { Delegation, PrimaryActivity, StartedMission } from "../model/thread-projection";
+import type {
+  Delegation,
+  FoldedEntry,
+  PrimaryActivity,
+  StartedMission,
+} from "../model/thread-projection";
 import { useRevealedText } from "../model/use-revealed-text";
+import { AgentLearnedRow } from "./AgentLearnedRow";
+import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 
@@ -242,6 +253,10 @@ const kindIcons: Record<TraceKind, ReactNode> = {
   narration: <IconNoteText />,
   effort: <IconGauge />,
   sent: <IconBubbleText />,
+  mission: <IconRocket />,
+  learned: <IconBrain />,
+  notice: <IconCircleInfo />,
+  stopped: <IconExclamationTriangle />,
   command: <IconConsole />,
   read: <IconFileText />,
   edit: <IconPencilLine />,
@@ -264,6 +279,10 @@ const kindNames: Record<TraceKind, string> = {
   narration: "notes",
   effort: "effort changes",
   sent: "messages to you",
+  mission: "started missions",
+  learned: "things learned",
+  notice: "notes",
+  stopped: "stopped messages",
   command: "commands",
   read: "file reads",
   edit: "file edits",
@@ -283,10 +302,8 @@ const kindNames: Record<TraceKind, string> = {
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-const stepKind = (step: TraceStep): TraceKind => (step.kind === "tool" ? step.tool : step.kind);
-
 const stepIcon = (step: TraceStep) =>
-  step.status === "waiting" ? <IconShieldCheck /> : kindIcons[stepKind(step)];
+  step.status === "waiting" ? <IconShieldCheck /> : kindIcons[kindOf(step)];
 
 function TraceKinds({ kinds }: { kinds: ReadonlyArray<TraceKind> }) {
   return kinds.length > 0 ? (
@@ -322,6 +339,16 @@ function LiveElapsed({ startedAt }: { startedAt: number }) {
   );
 }
 
+function stepMeta(step: TraceStep): ReactNode {
+  if (step.kind === "tool") return toolMeta(step);
+  if (step.kind !== "entry" || step.entry.kind !== "delegation") return undefined;
+  const delegation = step.entry;
+
+  return isActive(delegation.status)
+    ? delegationStep(delegation)
+    : (delegationTook(delegation) ?? workStatusLabel(delegation.status));
+}
+
 function toolMeta(step: Extract<TraceStep, { kind: "tool" }>): ReactNode {
   if (step.status === "failed") return "Failed";
 
@@ -336,6 +363,57 @@ function toolOutput(step: Extract<TraceStep, { kind: "tool" }>): string {
   if (step.status === "failed") return `(${capitalized(step.toolName)} failed with no output)`;
 
   return step.note ?? "No output yet";
+}
+
+function MessageRecipient({ tool }: { tool: Extract<TraceStep, { kind: "tool" }> }) {
+  const { view } = useDesktopState();
+  const bots = view.status === "ready" ? view.snapshot.bots : [];
+  const bot =
+    tool.toolName.toLowerCase() === "message_agent"
+      ? bots.find((candidate) => candidate.name === tool.recipient)
+      : undefined;
+
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-2">
+      {bot ? (
+        <AgentLink agent={{ botId: bot.id, name: bot.name }} bots={bots} />
+      ) : (
+        (tool.recipient ?? "Unknown")
+      )}
+      {tool.ask ? (
+        <span className="text-xs text-muted-foreground">Asked for an answer.</span>
+      ) : null}
+    </span>
+  );
+}
+
+function FoldedEntryDetails({ entry }: { entry: FoldedEntry }) {
+  const openActivity = useContext(ActivityLinkContext);
+  const { view } = useDesktopState();
+  const bots = view.status === "ready" ? view.snapshot.bots : [];
+
+  return Match.value(entry).pipe(
+    Match.discriminatorsExhaustive("kind")({
+      delegation: (delegation) => (
+        <div className="space-y-2">
+          <DelegatedRunSteps delegation={delegation} />
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            onClick={() => openActivity(delegation.id)}
+          >
+            Open in Activity
+            <IconArrowRight aria-hidden="true" data-icon="inline-end" />
+          </Button>
+        </div>
+      ),
+      "started-mission": (started) => <HandOffRow item={{ kind: "mission", entry: started }} />,
+      "agent-message": (sent) => <AgentMessageRow entry={sent} bots={bots} />,
+      "agent-learned": (learned) => <AgentLearnedRow entry={learned} />,
+      notice: (notice) => <AgentTraceThought>{notice.text}</AgentTraceThought>,
+    }),
+  );
 }
 
 function StepDetails({ step }: { step: TraceStep }) {
@@ -358,6 +436,7 @@ function StepDetails({ step }: { step: TraceStep }) {
           <AgentTraceField label="Why">{effortStepText(change)}</AgentTraceField>
         </AgentTraceDetails>
       ),
+      entry: ({ entry }) => <FoldedEntryDetails entry={entry} />,
       sent: (sent) => (
         <AgentTraceDetails>
           <AgentTraceField label="To">You</AgentTraceField>
@@ -369,7 +448,9 @@ function StepDetails({ step }: { step: TraceStep }) {
       tool: (tool) =>
         tool.tool === "message" ? (
           <AgentTraceDetails>
-            <AgentTraceField label="To">{tool.recipient ?? "Unknown"}</AgentTraceField>
+            <AgentTraceField label="To">
+              <MessageRecipient tool={tool} />
+            </AgentTraceField>
             <AgentTraceField label="Message">
               <span className="whitespace-pre-wrap">{tool.message ?? ""}</span>
             </AgentTraceField>
@@ -405,14 +486,27 @@ function StepDetails({ step }: { step: TraceStep }) {
   );
 }
 
+function useStepSummary(step: TraceStep): string | null {
+  const { view } = useDesktopState();
+
+  if (step.kind !== "entry" || step.entry.kind !== "started-mission" || view.status !== "ready")
+    return step.summary;
+
+  const missionId = step.entry.missionId;
+
+  return view.snapshot.missions.find((mission) => mission.id === missionId)?.name ?? null;
+}
+
 function TraceStepItem({ step }: { step: TraceStep }) {
+  const summary = useStepSummary(step);
+
   return (
     <AgentTraceStep
       icon={stepIcon(step)}
       status={step.status}
       title={step.title}
-      summary={step.summary ?? undefined}
-      meta={step.kind === "tool" ? toolMeta(step) : undefined}
+      summary={summary ?? undefined}
+      meta={stepMeta(step)}
       collapsible
     >
       <StepDetails step={step} />
@@ -427,7 +521,7 @@ function CurrentStep({ step }: { step: TraceStep }) {
       status={step.status === "complete" ? "active" : step.status}
       title={step.title}
       summary={step.kind === "thought" ? undefined : (step.summary ?? undefined)}
-      meta={step.kind === "tool" ? toolMeta(step) : undefined}
+      meta={stepMeta(step)}
     />
   );
 }
@@ -576,10 +670,47 @@ function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
     .join(" and ");
 }
 
+function HandOffRow({ item }: { item: HandOffItem }) {
+  const openActivity = useContext(ActivityLinkContext);
+  const { view } = useDesktopState();
+
+  if (item.kind === "mission") {
+    const started =
+      view.status === "ready"
+        ? view.snapshot.missions.find((mission) => mission.id === item.entry.missionId)
+        : undefined;
+
+    const working =
+      view.status === "ready" &&
+      view.snapshot.activity.some((entry) => entry.missionId === item.entry.missionId);
+
+    const owner =
+      started && started.ownerBotId !== null && view.status === "ready"
+        ? view.snapshot.bots.find((bot) => bot.id === started.ownerBotId)
+        : undefined;
+
+    return <StartedMissionRow mission={started} owner={owner} working={working} />;
+  }
+
+  const { delegation } = item;
+
+  return (
+    <button
+      type="button"
+      onClick={() => openActivity(delegation.id)}
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <IconAgents aria-hidden="true" className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{delegation.mission}</span>
+      {delegation.subagent && <DelegationProgress delegation={delegation} />}
+      <WorkStatus status={delegation.status} />
+    </button>
+  );
+}
+
 // SAFETY: hand-offs show one line each, on the answer's indent, under a line that folds them and links to Activity, where each one is followed in full.
 export function HandOffs({ items }: { items: ReadonlyArray<HandOffItem> }) {
   const openActivity = useContext(ActivityLinkContext);
-  const { view } = useDesktopState();
   const [open, setOpen] = useState(true);
   const summary = `Started ${handOffSummary(items)}`;
 
@@ -613,46 +744,11 @@ export function HandOffs({ items }: { items: ReadonlyArray<HandOffItem> }) {
       </div>
       <CollapsibleContent>
         <ul className="mt-2 space-y-1">
-          {items.map((item) => {
-            if (item.kind === "mission") {
-              const started =
-                view.status === "ready"
-                  ? view.snapshot.missions.find((mission) => mission.id === item.entry.missionId)
-                  : undefined;
-
-              const working =
-                view.status === "ready" &&
-                view.snapshot.activity.some((entry) => entry.missionId === item.entry.missionId);
-
-              const owner =
-                started && started.ownerBotId !== null && view.status === "ready"
-                  ? view.snapshot.bots.find((bot) => bot.id === started.ownerBotId)
-                  : undefined;
-
-              return (
-                <li key={handOffId(item)}>
-                  <StartedMissionRow mission={started} owner={owner} working={working} />
-                </li>
-              );
-            }
-
-            const { delegation } = item;
-
-            return (
-              <li key={handOffId(item)}>
-                <button
-                  type="button"
-                  onClick={() => openActivity(delegation.id)}
-                  className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <IconAgents aria-hidden="true" className="size-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{delegation.mission}</span>
-                  {delegation.subagent && <DelegationProgress delegation={delegation} />}
-                  <WorkStatus status={delegation.status} />
-                </button>
-              </li>
-            );
-          })}
+          {items.map((item) => (
+            <li key={handOffId(item)}>
+              <HandOffRow item={item} />
+            </li>
+          ))}
         </ul>
       </CollapsibleContent>
     </Collapsible>

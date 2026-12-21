@@ -180,7 +180,9 @@ describe("thread Run outcome projection", () => {
                   ? `${step.callId}:${entry.tools.find((item) => item.callId === step.callId)?.status}`
                   : step.kind === "effort"
                     ? `effort:${step.effort}`
-                    : `${step.kind}:${step.text}`,
+                    : step.kind === "entry"
+                      ? `entry:${step.entry.kind}`
+                      : `${step.kind}:${step.text}`,
               ),
             }
           : entry.kind === "message"
@@ -265,7 +267,9 @@ describe("thread Run outcome projection", () => {
                   ? step.callId
                   : step.kind === "effort"
                     ? `effort:${step.effort}`
-                    : `${step.kind}:${step.text}`,
+                    : step.kind === "entry"
+                      ? `entry:${step.entry.kind}`
+                      : `${step.kind}:${step.text}`,
               )
             : entry.kind === "message"
               ? `${entry.sent ? "sent" : "reply"}:${entry.text}`
@@ -448,7 +452,13 @@ describe("thread Run outcome projection", () => {
       projectThread(events).entries.map((entry) =>
         entry.kind === "activity"
           ? entry.steps.map((step) =>
-              step.kind === "tool" ? step.callId : step.kind === "effort" ? step.effort : step.text,
+              step.kind === "tool"
+                ? step.callId
+                : step.kind === "effort"
+                  ? step.effort
+                  : step.kind === "entry"
+                    ? step.entry.kind
+                    : step.text,
             )
           : entry.kind === "message"
             ? `${entry.role}:${entry.text}`
@@ -580,6 +590,55 @@ describe("thread Run outcome projection", () => {
 
     expect(working.entries.filter((entry) => entry.kind === "activity")).toEqual([
       expect.objectContaining({ runId: "parent", tools: [] }),
+    ]);
+  });
+});
+
+describe("intermediate output of a turn", () => {
+  test("hand-offs and notes fold into the turn's chain of thought, while errors and messages stay in the chat", () => {
+    const { events, append } = history();
+
+    append("run", { type: "message-start", messageId: "prompt", role: "user" });
+    append("run", { type: "message-delta", messageId: "prompt", text: "Fix the hinge" });
+    append("run", { type: "run-status", status: "running", message: null });
+    append("run", { type: "notice", level: "info", text: "pi-lint: watching files" });
+    append("child", {
+      type: "run-started",
+      parentRunId: "run",
+      mission: "Inspect the hinge",
+      tools: ["Read"],
+      kind: "subagent",
+    });
+
+    append("run", {
+      type: "tool-activity",
+      callId: "spawn",
+      toolName: "run_subagents",
+      status: "running",
+      operation: {},
+    });
+
+    append("run", {
+      type: "mission-started",
+      startedMissionId: "00000000-0000-4000-8000-000000000001",
+    });
+
+    append("run", { type: "notice", level: "error", text: "The provider failed once." });
+    append("run", { type: "message-start", messageId: "done", role: "assistant", sent: true });
+    append("run", { type: "message-delta", messageId: "done", text: "The hinge is fixed." });
+    append("run", { type: "message-end", messageId: "done" });
+
+    expect(
+      projectThread(events).entries.map((entry) =>
+        entry.kind === "activity"
+          ? entry.steps.map((step) => (step.kind === "entry" ? `${step.entry.kind}` : step.kind))
+          : entry.kind,
+      ),
+    ).toEqual([
+      "message",
+      ["notice", "delegation", "tool", "started-mission", "sent"],
+      "notice",
+      "message",
     ]);
   });
 });

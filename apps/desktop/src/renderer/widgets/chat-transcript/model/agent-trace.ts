@@ -1,8 +1,8 @@
-import { subagentToolName } from "@chef/domain";
+import { agentMessageStopReason, subagentToolName, type ThreadStatus } from "@chef/domain";
 import { Match, Option, Schema } from "effect";
 
 import { effortLabels } from "../../../entities/agent-model";
-import type { ActivityStep, EffortChange, PrimaryActivity } from "./thread-projection";
+import type { ActivityStep, EffortChange, FoldedEntry, PrimaryActivity } from "./thread-projection";
 
 export type TraceStatus = "complete" | "active" | "pending" | "waiting" | "failed";
 
@@ -23,7 +23,16 @@ export type TraceToolKind =
   | "subagent"
   | "tool";
 
-export type TraceKind = "thought" | "narration" | "effort" | "sent" | TraceToolKind;
+export type TraceKind =
+  | "thought"
+  | "narration"
+  | "effort"
+  | "sent"
+  | "mission"
+  | "learned"
+  | "notice"
+  | "stopped"
+  | TraceToolKind;
 
 type StepBase = {
   id: string;
@@ -37,6 +46,7 @@ export type TraceStep =
   | (StepBase & { kind: "narration"; text: string })
   | (StepBase & { kind: "effort"; change: EffortChange })
   | (StepBase & { kind: "sent"; text: string })
+  | (StepBase & { kind: "entry"; of: TraceKind; entry: FoldedEntry })
   | (StepBase & {
       kind: "tool";
       tool: TraceToolKind;
@@ -51,6 +61,7 @@ export type TraceStep =
       output: string | null;
       recipient: string | null;
       message: string | null;
+      ask: boolean;
     });
 
 export type TraceOutcome =
@@ -256,86 +267,188 @@ function toolStep(tool: Tool, activity: PrimaryActivity, active: boolean): Trace
     output: tool.output ?? null,
     recipient,
     message,
+    ask: kind === "message" && sent.ask === true,
   };
+}
+
+const runStatus = (status: ThreadStatus): TraceStatus =>
+  Match.value(status).pipe(
+    Match.whenOr("preparing", "running", () => "active" as const),
+    Match.when("awaiting-approval", () => "waiting" as const),
+    Match.when("failed", () => "failed" as const),
+    Match.when("completed", () => "complete" as const),
+    Match.orElse(() => "pending" as const),
+  );
+
+function entryStep(id: string, entry: FoldedEntry): TraceStep | null {
+  const base = { kind: "entry" as const, id, entry };
+
+  return Match.value(entry).pipe(
+    Match.discriminatorsExhaustive("kind")({
+      delegation: (delegation): TraceStep => ({
+        ...base,
+        of: delegation.subagent ? "subagent" : "delegate",
+        status: runStatus(delegation.status),
+        title: delegation.subagent ? "Sub-agent" : "Delegated mission",
+        summary: oneLine(delegation.mission),
+      }),
+      "started-mission": (): TraceStep => ({
+        ...base,
+        of: "mission",
+        status: "complete",
+        title: "Started a mission",
+        summary: null,
+      }),
+      "agent-message": (sent): TraceStep | null =>
+        sent.stopped
+          ? {
+              ...base,
+              of: "stopped",
+              status: "failed",
+              title: `Chef stopped a message to ${sent.target.type === "agent" ? sent.target.name : "a mission"}`,
+              summary: agentMessageStopReason(sent.stopped),
+            }
+          : null,
+      "agent-learned": (learned): TraceStep => ({
+        ...base,
+        of: "learned",
+        status: "complete",
+        title: Match.value(learned.change.kind).pipe(
+          Match.when("rule", () => "Added a rule"),
+          Match.when("memory", () => "Saved a memory"),
+          Match.when("skill", () =>
+            learned.change.created ? "Created a skill" : "Updated a skill",
+          ),
+          Match.exhaustive,
+        ),
+        summary: oneLine(learned.change.summary),
+      }),
+      notice: (notice): TraceStep => ({
+        ...base,
+        of: "notice",
+        status: "complete",
+        title: notice.level === "warning" ? "Warning" : "Note",
+        summary: oneLine(notice.text),
+      }),
+    }),
+  );
 }
 
 const isActive = (activity: PrimaryActivity) =>
   !activity.settled && ["preparing", "running", "awaiting-approval"].includes(activity.status);
 
-const kindOf = (step: TraceStep): TraceKind => (step.kind === "tool" ? step.tool : step.kind);
+export const kindOf = (step: TraceStep): TraceKind =>
+  Match.value(step).pipe(
+    Match.when({ kind: "tool" }, (tool) => tool.tool),
+    Match.when({ kind: "entry" }, (entry) => entry.of),
+    Match.orElse((other) => other.kind),
+  );
+
+const spawns = (step: TraceStep) =>
+  step.kind === "tool" && (step.tool === "subagent" || step.tool === "delegate");
+
+function afterTheirSpawn(steps: TraceStep[]): TraceStep[] {
+  const lastSpawn = steps.findLastIndex(spawns);
+  const ordered: TraceStep[] = [];
+  let waiting: TraceStep[] = [];
+
+  steps.forEach((step, index) => {
+    if (step.kind === "entry" && step.entry.kind === "delegation" && index < lastSpawn) {
+      waiting.push(step);
+
+      return;
+    }
+
+    ordered.push(step);
+
+    if (spawns(step)) {
+      ordered.push(...waiting);
+      waiting = [];
+    }
+  });
+
+  return [...ordered, ...waiting];
+}
 
 export function agentTrace(activity: PrimaryActivity): AgentTraceView {
   const active = isActive(activity);
   const tools = new Map(activity.tools.map((tool) => [tool.callId, tool]));
   const last = activity.steps.findLast((step) => step.kind !== "sent");
 
-  const steps = activity.steps.flatMap((step: ActivityStep): TraceStep[] =>
-    Match.value(step).pipe(
-      Match.discriminatorsExhaustive("kind")({
-        tool: ({ callId }) => {
-          const tool = tools.get(callId);
+  const steps = afterTheirSpawn(
+    activity.steps.flatMap((step: ActivityStep): TraceStep[] =>
+      Match.value(step).pipe(
+        Match.discriminatorsExhaustive("kind")({
+          tool: ({ callId }) => {
+            const tool = tools.get(callId);
 
-          return tool ? [toolStep(tool, activity, active)] : [];
-        },
-        thinking: (thinking) => {
-          const live = active && thinking === last;
-
-          return [
-            {
-              kind: "thought" as const,
-              id: thinking.id,
-              text: thinking.text,
-              status: live ? ("active" as const) : ("complete" as const),
-              duration: live ? null : seconds(thinking.startedAt, thinking.endedAt),
-              title: live ? "Thinking" : "Thought",
-              summary: oneLine(thinking.text),
-            },
-          ];
-        },
-        narration: (narration) => {
-          const live = active && narration === last;
-
-          return [
-            {
-              kind: "narration" as const,
-              id: narration.id,
-              text: narration.text,
-              status: live ? ("active" as const) : ("complete" as const),
-              title: live ? "Writing notes" : "Wrote notes",
-              summary: oneLine(narration.text),
-            },
-          ];
-        },
-        effort: (effort) => {
-          const change: EffortChange = {
-            effort: effort.effort,
-            previous: effort.previous,
-            reason: effort.reason,
-            note: effort.note,
-          };
-
-          return [
-            {
-              kind: "effort" as const,
-              id: effort.id,
-              status: "complete" as const,
-              change,
-              title: "Changed effort",
-              summary: effortSummary(change),
-            },
-          ];
-        },
-        sent: (sent) => [
-          {
-            kind: "sent" as const,
-            id: sent.id,
-            text: sent.text,
-            status: "complete" as const,
-            title: "Sent you a message",
-            summary: oneLine(sent.text),
+            return tool ? [toolStep(tool, activity, active)] : [];
           },
-        ],
-      }),
+          thinking: (thinking) => {
+            const live = active && thinking === last;
+
+            return [
+              {
+                kind: "thought" as const,
+                id: thinking.id,
+                text: thinking.text,
+                status: live ? ("active" as const) : ("complete" as const),
+                duration: live ? null : seconds(thinking.startedAt, thinking.endedAt),
+                title: live ? "Thinking" : "Thought",
+                summary: oneLine(thinking.text),
+              },
+            ];
+          },
+          narration: (narration) => {
+            const live = active && narration === last;
+
+            return [
+              {
+                kind: "narration" as const,
+                id: narration.id,
+                text: narration.text,
+                status: live ? ("active" as const) : ("complete" as const),
+                title: live ? "Writing notes" : "Wrote notes",
+                summary: oneLine(narration.text),
+              },
+            ];
+          },
+          effort: (effort) => {
+            const change: EffortChange = {
+              effort: effort.effort,
+              previous: effort.previous,
+              reason: effort.reason,
+              note: effort.note,
+            };
+
+            return [
+              {
+                kind: "effort" as const,
+                id: effort.id,
+                status: "complete" as const,
+                change,
+                title: "Changed effort",
+                summary: effortSummary(change),
+              },
+            ];
+          },
+          entry: ({ id, entry }) => {
+            const step = entryStep(id, entry);
+
+            return step ? [step] : [];
+          },
+          sent: (sent) => [
+            {
+              kind: "sent" as const,
+              id: sent.id,
+              text: sent.text,
+              status: "complete" as const,
+              title: "Sent you a message",
+              summary: oneLine(sent.text),
+            },
+          ],
+        }),
+      ),
     ),
   );
 

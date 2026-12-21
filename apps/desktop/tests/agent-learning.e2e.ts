@@ -78,6 +78,15 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
       timeout: 30_000,
     });
 
+    const trace = transcript.locator('[data-slot="run-trace"]');
+
+    await trace.getByRole("button", { name: /^Worked for / }).click();
+
+    const steps = trace.locator('[data-slot="agent-trace-step"]');
+
+    for (const title of ["Added a rule", "Saved a memory"])
+      await steps.filter({ hasText: title }).getByRole("button").first().click();
+
     const lines = transcript.locator('[data-slot="agent-learned"]');
 
     await expect(lines).toHaveCount(2);

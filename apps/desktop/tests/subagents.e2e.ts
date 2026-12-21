@@ -6,7 +6,7 @@ import { lastToolResult, lastUserText, type PiModelRequest } from "./pi-model-se
 const asked = (tag: string) => (request: PiModelRequest) =>
   request.kind === "conversation" && lastUserText(request).includes(tag);
 
-test("sub-agents started in a turn show live in the thread with their task, latest step and time, then their answers reach the agent", async () => {
+test("sub-agents started in a turn show live in the chain of thought with their task and latest step, then fold into it as actions, and their answers reach the agent", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (_desktop, pi) => {
     const prompt = "fixture:subagents";
@@ -60,32 +60,47 @@ test("sub-agents started in a turn show live in the thread with their task, late
     await pi.server.waiting("shelf");
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
-    const started = transcript.getByRole("region", { name: "Started 2 sub-agents", exact: true });
-    const shelfRow = started.getByRole("button", { name: /\[task:shelf\]/ });
-    const jarsRow = started.getByRole("button", { name: /\[task:jars\]/ });
+    const trace = transcript.locator('[data-slot="run-trace"]');
+    const live = trace.locator('[data-slot="agent-trace-live"]');
+    const current = live.locator('[data-slot="agent-trace-step"]');
 
-    await expect(shelfRow).toContainText("Thinking");
-    await expect(shelfRow).toContainText("In progress");
-    await expect(shelfRow).toContainText(/\d+s/);
-    await expect(jarsRow).toContainText("Completed");
+    await expect(transcript.getByRole("region", { name: /^Started / })).toHaveCount(0);
+    await expect(current).toContainText("Sub-agent");
+    await expect(current).toContainText("[task:shelf]");
+    await expect(current).toContainText("Thinking");
+    await expect(live.getByRole("img", { name: /^Actions: / })).toHaveAccessibleName(/sub-agents/);
 
     await window.screenshot({ path: test.info().outputPath("subagents-running.png") });
 
-    await shelfRow.click();
+    pi.server.release("shelf");
+
+    await expect(
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+    ).toContainText("Both sub-agents reported back.", { timeout: 20_000 });
+
+    await trace.getByRole("button", { name: /^Worked for / }).click();
+
+    const steps = trace
+      .locator('[data-slot="agent-trace-step"]')
+      .filter({ has: window.getByText("Sub-agent", { exact: true }) });
+
+    const shelfRow = steps.filter({ hasText: "[task:shelf]" });
+    const jarsRow = steps.filter({ hasText: "[task:jars]" });
+
+    await expect(shelfRow).toHaveCount(1);
+    await expect(jarsRow).toHaveCount(1);
+
+    await shelfRow.getByRole("button").first().click();
+
+    await expect(shelfRow).toContainText("Labels: jam, honey.");
+
+    await shelfRow.getByRole("button", { name: "Open in Activity", exact: true }).click();
 
     const panel = window.getByRole("complementary", { name: "Sub-agent", exact: true });
 
     await expect(panel.getByText(shelf, { exact: true }).first()).toBeVisible();
     await expect(panel.getByText("Tools: Read, Grep, Glob", { exact: true })).toBeVisible();
-    await expect(panel.getByText("Thinking", { exact: true })).toBeVisible();
 
     await window.screenshot({ path: test.info().outputPath("subagent-panel.png") });
-
-    pi.server.release("shelf");
-
-    await expect(shelfRow).toContainText("Completed", { timeout: 20_000 });
-    await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
-    ).toContainText("Both sub-agents reported back.", { timeout: 20_000 });
   });
 });

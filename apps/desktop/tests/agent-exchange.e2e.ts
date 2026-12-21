@@ -20,7 +20,7 @@ function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("messages between two agents show as one collapsed line in the chat, and open in place by keyboard and pointer to show each message with its sender and recipient", async () => {
+test("messages an agent sends to another agent fold into its chain of thought, each opening in place by keyboard and pointer on its recipient and text", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(async (desktop, pi) => {
     const hinge = "fixture:exchange Is the pantry hinge safe?";
@@ -69,43 +69,33 @@ test("messages between two agents show as one collapsed line in the chat, and op
       timeout: 30_000,
     });
 
-    const line = transcript.getByRole("button", {
-      name: "2 messages between Lead and Reviewer",
-      exact: true,
-    });
+    const trace = transcript.locator('[data-slot="run-trace"]');
+    const worked = trace.getByRole("button", { name: /^Worked for / });
 
-    await expect(line).toHaveAttribute("aria-expanded", "false");
-    await expect(transcript.locator('[data-slot="agent-exchange"]')).toHaveCount(1);
+    await expect(transcript.locator('[data-slot="agent-exchange"]')).toHaveCount(0);
     await expect(transcript.getByText("Is the pantry hinge safe?")).toHaveCount(0);
     await expect(
       transcript.getByRole("article", { name: "You message", exact: true }),
     ).toContainText("Ask Reviewer two things.");
 
-    await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
-    );
-
-    await desktop.screenshot(test.info().outputPath("agent-exchange-collapsed.png"));
-
-    await line.focus();
+    await worked.focus();
     await window.keyboard.press("Enter");
 
-    await expect(line).toHaveAttribute("aria-expanded", "true");
-    await expect(line).toBeFocused();
+    const rows = trace.locator('[data-slot="agent-trace-step"]');
+    const first = rows.nth(0).getByRole("button").first();
+    const second = rows.nth(1).getByRole("button").first();
 
-    const messages = transcript
-      .getByRole("list", { name: "2 messages between Lead and Reviewer", exact: true })
-      .getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    await expect(first).toHaveAccessibleName(/^Messaged Reviewer/);
+    await expect(second).toHaveAccessibleName(/^Messaged Reviewer/);
 
-    await expect(messages).toHaveCount(2);
-    await expect(messages.nth(0)).toContainText("Lead");
-    await expect(messages.nth(0)).toContainText("Reviewer");
-    await expect(messages.nth(0)).toContainText(hinge);
-    await expect(messages.nth(1)).toContainText(shelves);
-    await expect(messages.nth(0).locator("time")).toHaveCount(1);
-    await expect(
-      messages.nth(0).getByRole("link", { name: "Reviewer", exact: true }),
-    ).toBeVisible();
+    await first.focus();
+    await window.keyboard.press("Enter");
+
+    await expect(first).toHaveAttribute("aria-expanded", "true");
+    await expect(first).toBeFocused();
+    await expect(rows.nth(0)).toContainText(hinge);
+    await expect(second).toHaveAttribute("aria-expanded", "false");
 
     await window.waitForFunction(() =>
       document.getAnimations().every((animation) => animation.playState !== "running"),
@@ -113,13 +103,13 @@ test("messages between two agents show as one collapsed line in the chat, and op
 
     await desktop.screenshot(test.info().outputPath("agent-exchange-expanded.png"));
 
-    await line.click();
+    await second.click();
 
-    await expect(line).toHaveAttribute("aria-expanded", "false");
-    await expect(messages).toHaveCount(0);
+    await expect(rows.nth(1)).toContainText(shelves);
 
-    await line.click();
+    await first.click();
 
-    await expect(messages).toHaveCount(2);
+    await expect(first).toHaveAttribute("aria-expanded", "false");
+    await expect(second).toHaveAttribute("aria-expanded", "true");
   });
 });

@@ -47,6 +47,7 @@ type DelegatedTool = Pick<ToolActivity, "callId" | "toolName" | "status" | "oper
 export type Delegation = {
   kind: "delegation";
   id: string;
+  parentRunId: string;
   subagent: boolean;
   mission: string;
   tools: ReadonlyArray<string>;
@@ -67,8 +68,16 @@ export type EffortChange = Pick<
   "effort" | "previous" | "reason" | "note"
 >;
 
+export type FoldedEntry =
+  | Delegation
+  | StartedMission
+  | SentAgentMessage
+  | AgentLearned
+  | ThreadNotice;
+
 export type ActivityStep =
   | { kind: "tool"; callId: string }
+  | { kind: "entry"; id: string; entry: FoldedEntry }
   | { kind: "narration"; id: string; text: string }
   | { kind: "thinking"; id: string; text: string; startedAt: string; endedAt: string }
   | { kind: "sent"; id: string; text: string }
@@ -229,6 +238,18 @@ function turnsThatSent(entries: ThreadProjection["entries"]): {
   };
 }
 
+function foldedEntry(entry: ThreadProjection["entries"][number]): FoldedEntry | null {
+  if (
+    entry.kind === "delegation" ||
+    entry.kind === "started-mission" ||
+    entry.kind === "agent-message" ||
+    entry.kind === "agent-learned"
+  )
+    return entry;
+
+  return entry.kind === "notice" && entry.level !== "error" ? entry : null;
+}
+
 function foldWorkIntoOneActivityPerRun(
   entries: ThreadProjection["entries"],
 ): ThreadProjection["entries"] {
@@ -241,9 +262,30 @@ function foldWorkIntoOneActivityPerRun(
   const sending = turnsThatSent(entries);
   const folded = new Map<string, PrimaryActivity>();
   const sentBefore = new Map<string, ActivityStep[]>();
+  const runTurns = new Map<string, string>();
   const result: ThreadProjection["entries"] = [];
 
+  const fold = (turn: string, step: ActivityStep) => {
+    const working = folded.get(`${turn}:activity`);
+
+    if (working) working.steps.push(step);
+    else sentBefore.set(turn, [...(sentBefore.get(turn) ?? []), step]);
+  };
+
   for (const entry of entries) {
+    if (entry.kind === "message" || entry.kind === "activity")
+      runTurns.set(entry.runId, entry.turn);
+
+    const folding = foldedEntry(entry);
+    const foldedTurn =
+      folding && runTurns.get(folding.kind === "delegation" ? folding.parentRunId : folding.runId);
+
+    if (folding && foldedTurn && turnsThatWorked.has(foldedTurn)) {
+      fold(foldedTurn, { kind: "entry", id: `${folding.id}:folded`, entry: folding });
+
+      continue;
+    }
+
     const isWorkLog =
       entry.kind === "message" &&
       entry.role === "assistant" &&
@@ -260,11 +302,7 @@ function foldWorkIntoOneActivityPerRun(
 
     if (!part) {
       if (entry.kind === "message" && entry.sent && turnsThatWorked.has(entry.turn)) {
-        const step: ActivityStep = { kind: "sent", id: `${entry.id}:sent`, text: entry.text };
-        const working = folded.get(`${entry.turn}:activity`);
-
-        if (working) working.steps.push(step);
-        else sentBefore.set(entry.turn, [...(sentBefore.get(entry.turn) ?? []), step]);
+        fold(entry.turn, { kind: "sent", id: `${entry.id}:sent`, text: entry.text });
       }
 
       result.push(entry);
@@ -588,6 +626,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         const started: Delegation = {
           kind: "delegation",
           id: event.runId,
+          parentRunId: event.parentRunId,
           subagent: event.kind === "subagent",
           mission: event.mission,
           tools: event.tools,
