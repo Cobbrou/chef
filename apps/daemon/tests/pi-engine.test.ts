@@ -555,6 +555,11 @@ describe("Pi engine session", () => {
         activity: { callId: "call-1", toolName: "bash", status, operation },
       });
 
+      const measured: EngineEvent = {
+        type: "context.measured",
+        usage: { usedTokens: expect.any(Number), contextWindow: 128_000 },
+      };
+
       expect(first.failure).toBeUndefined();
       expect(path.dirname(file)).toBe(pi.sessionDirectory);
       expect(path.basename(file)).toEndWith(`_${id}.jsonl`);
@@ -565,6 +570,7 @@ describe("Pi engine session", () => {
         { type: "reasoning.delta", text: "Plan the pantry." },
         { type: "message.delta", text: "Checking the shelves." },
         bash("pending", {}),
+        measured,
         bash("running", { command: "echo stocked" }),
         {
           type: "approval.requested",
@@ -580,6 +586,7 @@ describe("Pi engine session", () => {
         bash("completed", { command: "echo stocked" }),
         { type: "message.delta", text: "\n\n" },
         { type: "message.delta", text: "Done." },
+        measured,
         { type: "session.checkpoint", sessionId: file, checkpoint: expect.any(String) },
         totalUsage(usages.slice(0, 2), "faux/m1", id),
         { type: "turn.completed", structuredOutput: undefined, status: "completed" },
@@ -592,6 +599,7 @@ describe("Pi engine session", () => {
         { type: "turn.started" },
         { type: "generation.started", sessionId: id },
         { type: "message.delta", text: "Still stocked." },
+        measured,
         { type: "session.checkpoint", sessionId: file, checkpoint: expect.any(String) },
         totalUsage(usages, "faux/m1", id),
         { type: "turn.completed", structuredOutput: undefined, status: "completed" },

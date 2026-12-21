@@ -219,6 +219,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
           emitNow([{ type: "run-usage", phase: options.phase, sessionId, report: null }]),
         "usage.reported": ({ report, sessionId }) =>
           emitNow([{ type: "run-usage", phase: options.phase, sessionId, report }]),
+        "context.measured": ({ usage }) => emitNow([{ type: "context-usage", usage }]),
         notice: ({ level, text }) => emitNow([{ type: "notice", level, text }]),
         "turn.completed": () => flush,
       }),

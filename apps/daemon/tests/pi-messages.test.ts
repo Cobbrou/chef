@@ -16,6 +16,7 @@ import {
   idlePiState,
   interruptPiTurn,
   mapPiRecord,
+  piContextUsage,
   piToolKind,
   piToolOperation,
   piUsage,
@@ -150,6 +151,61 @@ describe("Pi tool mapping", () => {
 
     expect(piToolOperation("bash", { command }).command).toBe("a".repeat(1023));
   });
+});
+
+describe("Pi context usage", () => {
+  const finished = (usage: { input: number; cacheRead: number; cacheWrite: number }): PiRecord => ({
+    type: "message_end",
+    message: { role: "assistant", provider: "p", model: "m", stopReason: "stop", usage },
+  });
+
+  const windowOf = (provider: string, model: string) =>
+    `${provider}/${model}` === "p/m" ? 200_000 : undefined;
+
+  test("counts cached input against the window of the model that answered", () => {
+    expect(
+      piContextUsage(finished({ input: 1_000, cacheRead: 70_000, cacheWrite: 5_000 }), windowOf),
+    ).toEqual({ usage: { usedTokens: 76_000, contextWindow: 200_000 } });
+  });
+
+  test("an unknown window measures nothing to show", () => {
+    expect(
+      piContextUsage(finished({ input: 10, cacheRead: 0, cacheWrite: 0 }), () => undefined),
+    ).toEqual({ usage: null });
+  });
+
+  test("a request without usage keeps the last measure, and a compaction drops it", () => {
+    expect(
+      piContextUsage(finished({ input: 0, cacheRead: 0, cacheWrite: 0 }), windowOf),
+    ).toBeUndefined();
+
+    const compaction = { type: "compaction_end", reason: "threshold", willRetry: false };
+
+    expect(
+      piContextUsage({ ...compaction, result: undefined, aborted: true }, windowOf),
+    ).toBeUndefined();
+
+    expect(
+      piContextUsage({ ...compaction, result: { summary: "So far" }, aborted: false }, windowOf),
+    ).toEqual({ usage: null });
+  });
+});
+
+test("a finished message with malformed usage still settles its turn", () => {
+  const record: PiRecord = {
+    type: "message_end",
+    message: {
+      role: "assistant",
+      stopReason: "error",
+      errorMessage: "Closed.",
+      usage: { input: "?" },
+    },
+  };
+
+  expect(piContextUsage(record, () => 200_000)).toBeUndefined();
+  expect(replay([record, settled()]).outcome).toEqual(
+    Option.some(PiTurnOutcome.Failed({ error: new Error("Closed.") })),
+  );
 });
 
 describe("Pi record mapper", () => {

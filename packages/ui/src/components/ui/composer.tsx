@@ -166,6 +166,69 @@ function ComposerControlSeparator({
   )
 }
 
+type ComposerUsageProps = Omit<
+  React.ComponentProps<"span">,
+  "children" | "role"
+> & {
+  percent: number
+  label: string
+}
+
+function ComposerUsage({
+  percent,
+  label,
+  className,
+  ...props
+}: ComposerUsageProps) {
+  const filled = Math.min(Math.max(percent, 0), 100)
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            data-slot="composer-usage"
+            role="meter"
+            tabIndex={0}
+            aria-label={label}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={filled}
+            className={cn(
+              "flex h-8 items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+              className
+            )}
+            {...props}
+          />
+        }
+      >
+        <svg
+          viewBox="0 0 14 14"
+          fill="none"
+          strokeWidth={2}
+          aria-hidden="true"
+          className="size-3.5 -rotate-90"
+        >
+          <circle cx="7" cy="7" r="6" className="stroke-border" />
+          {filled > 0 && (
+            <circle
+              cx="7"
+              cy="7"
+              r="6"
+              pathLength={100}
+              strokeDasharray={`${filled} 100`}
+              strokeLinecap="round"
+              className="stroke-primary motion-safe:transition-[stroke-dasharray]"
+            />
+          )}
+        </svg>
+        {percent}%
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 type ComposerSubmitProps = Omit<
   React.ComponentProps<"button">,
   "type" | "children" | "aria-label"
@@ -828,6 +891,7 @@ export {
   ComposerMenuItem,
   ComposerMenuPopover,
   ComposerSubmit,
+  ComposerUsage,
   ComposerWave,
 }
 export type {
@@ -843,4 +907,5 @@ export type {
   ComposerMenuItemProps,
   ComposerMenuPopoverProps,
   ComposerSubmitProps,
+  ComposerUsageProps,
 }

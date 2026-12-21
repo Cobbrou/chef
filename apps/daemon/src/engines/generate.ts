@@ -41,6 +41,7 @@ const step = (
           .pipe(Effect.as(generated)),
       "generation.started": (progress) => report(progress, generated),
       "usage.reported": (progress) => report(progress, { ...generated, usage: progress.report }),
+      "context.measured": () => Effect.succeed(generated),
       "turn.completed": ({ structuredOutput }) =>
         Effect.succeed({ ...generated, structuredOutput }),
       "session.ready": () => Effect.succeed(generated),

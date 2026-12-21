@@ -444,6 +444,7 @@ export function AgentChat({ agent, hidden }: { agent: Bot; hidden: boolean }) {
             disabled={sending || archived}
             blocked={chat.loading}
             error={error}
+            contextUsage={chat.contextUsage}
             submit={
               active || stopping ? (
                 <>

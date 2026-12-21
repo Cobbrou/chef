@@ -422,6 +422,7 @@ export function MissionThread({
               disabled={sending || !!thread.error}
               blocked={thread.loading}
               error={error}
+              contextUsage={thread.contextUsage}
               controls={
                 <ModelSelector
                   value={

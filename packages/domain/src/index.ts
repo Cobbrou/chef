@@ -994,6 +994,15 @@ export const RunUsage = Schema.Struct({
 
 export type RunUsage = typeof RunUsage.Type;
 
+const ContextTokens = Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0));
+
+export const ContextUsage = Schema.Struct({
+  usedTokens: ContextTokens,
+  contextWindow: ContextTokens,
+});
+
+export type ContextUsage = typeof ContextUsage.Type;
+
 export const GenerationKind = Schema.Literals([
   "reply",
   "title",
@@ -1640,6 +1649,11 @@ export const ThreadEvent = Schema.Union([
     phase: Schema.Literals(["metadata", "response", "delegation"]),
     sessionId: Schema.NullOr(Schema.String),
     report: Schema.NullOr(RunUsage),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("context-usage"),
+    usage: Schema.NullOr(ContextUsage),
   }),
   Schema.Struct({
     ...ThreadIdentity,

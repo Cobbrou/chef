@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, delimiter, join, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -15,6 +15,7 @@ import { Result, Schema } from "effect";
 import { log } from "evlog";
 
 import { installBuiltinSkills } from "../../skills/builtin";
+import { modelsWithAssumedWindow } from "./context-windows";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
@@ -188,6 +189,12 @@ export class PiAccountRuntime {
 
   async availableModel(provider: string, id: string): Promise<PiModel | undefined> {
     return (await (await this.models()).getAvailable(provider)).find((model) => model.id === id);
+  }
+
+  async modelsWithAssumedWindow(): Promise<ReadonlySet<string>> {
+    const text = await readFile(this.runtime.paths.modelsPath, "utf8").catch(() => "{}");
+
+    return modelsWithAssumedWindow(text);
   }
 
   // SAFETY: returns a classifier model (Pi's ClassifierModel) Chef can call for its own built-in operations, preferring a recognized classifier/decision API family (Jev, Clef, decisions) and otherwise any available one, since classify() answers the effort question regardless of provider. getAvailableOfType only lists classifiers whose provider has working credentials.
