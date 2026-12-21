@@ -308,17 +308,28 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 const stepIcon = (step: TraceStep) =>
   step.status === "waiting" ? <IconShieldCheck /> : kindIcons[kindOf(step)];
 
+const shownKinds = 5;
+
 function TraceKinds({ kinds }: { kinds: ReadonlyArray<TraceKind> }) {
+  const shown = kinds.length > shownKinds ? kinds.slice(0, shownKinds - 1) : kinds;
+  const hidden = kinds.slice(shown.length);
+
   return kinds.length > 0 ? (
     <AgentTraceKinds
       role="img"
       aria-label={`Actions: ${kinds.map((kind) => kindNames[kind]).join(", ")}`}
     >
-      {kinds.map((kind) => (
+      {shown.map((kind) => (
         <span key={kind} className="contents">
           {kindIcons[kind]}
         </span>
       ))}
+      {hidden.length > 0 ? (
+        <span
+          title={hidden.map((kind) => kindNames[kind]).join(", ")}
+          className="text-xs tabular-nums"
+        >{`+${hidden.length}`}</span>
+      ) : null}
     </AgentTraceKinds>
   ) : null;
 }

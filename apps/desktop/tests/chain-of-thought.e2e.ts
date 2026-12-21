@@ -190,6 +190,10 @@ test("the chain of thought shows only the action in progress while the agent wor
 
       await expect(worked).toBeVisible({ timeout: 30_000 });
       await expect(worked).toHaveAttribute("aria-expanded", "false");
+      await expect(worked).toContainText("+3");
+      await expect(worked.locator('[data-slot="agent-trace-kinds"] svg')).toHaveCount(4);
+
+      await desktop.screenshot(test.info().outputPath("chain-of-thought-kinds.png"), worked);
 
       const entries = log.locator(
         ':scope > article[data-slot="message"], :scope > section[data-slot="run-trace"]',
