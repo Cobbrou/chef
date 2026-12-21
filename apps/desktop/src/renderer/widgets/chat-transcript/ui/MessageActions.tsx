@@ -1,6 +1,7 @@
 import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft";
 import { IconArrowUndoUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUndoUp";
 import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
+import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
 import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
 import {
@@ -15,6 +16,12 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@chef/ui/components/dropdown-menu";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
@@ -91,6 +98,32 @@ function Action({
   );
 }
 
+function MenuAction({
+  label,
+  description,
+  disabledReason,
+  onClick,
+  children,
+}: {
+  label: string;
+  description?: string;
+  disabledReason: string | null;
+  onClick(): void;
+  children: ReactNode;
+}) {
+  const detail = disabledReason ?? description;
+
+  return (
+    <DropdownMenuItem disabled={disabledReason !== null} onClick={onClick} className="items-start">
+      <span className="mt-0.5">{children}</span>
+      <span className="flex flex-col">
+        <span>{label}</span>
+        {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
+      </span>
+    </DropdownMenuItem>
+  );
+}
+
 export type MessageRewind = {
   disabledReason: string | null;
   role: "user" | "assistant";
@@ -121,6 +154,7 @@ export function MessageActions({
   const [confirming, setConfirming] = useState(false);
   const [rewinding, setRewinding] = useState(false);
   const [forking, setForking] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
   const time = sentTime(createdAt);
 
@@ -164,7 +198,7 @@ export function MessageActions({
       role="toolbar"
       data-slot="message-actions"
       aria-label="Message actions"
-      className={`flex items-center gap-0.5 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none ${align === "end" ? "flex-row-reverse self-end" : "self-start"}`}
+      className={`flex items-center gap-0.5 ${menuOpen ? "opacity-100" : "opacity-0"} transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none ${align === "end" ? "flex-row-reverse self-end" : "self-start"}`}
     >
       <Action label={copied ? "Copied" : "Copy message"} onClick={() => void copy()}>
         {copied ? (
@@ -178,28 +212,50 @@ export function MessageActions({
           <IconArrowShareLeft aria-hidden="true" />
         </Action>
       )}
-      {rewind && (
-        <Action
-          label="Rewind to here"
-          tooltip={rewind.disabledReason ?? "Rewind the conversation to this message"}
-          disabled={rewind.disabledReason !== null}
-          onClick={() => setConfirming(true)}
-        >
-          <IconArrowUndoUp aria-hidden="true" />
-        </Action>
-      )}
-      {fork && (
-        <Action
-          label={forking ? "Forking" : "Fork"}
-          tooltip={
-            fork.disabledReason ??
-            (forking ? "Creating the fork…" : "Fork a new mission from this message")
-          }
-          disabled={fork.disabledReason !== null || forking}
-          onClick={() => void startFork()}
-        >
-          {forking ? <Spinner /> : <IconForkCode aria-hidden="true" />}
-        </Action>
+      {(rewind || fork) && (
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={forking ? "More actions, forking" : "More actions"}
+                      disabled={forking}
+                    />
+                  }
+                />
+              }
+            >
+              {forking ? <Spinner /> : <IconDotGrid1x3Horizontal aria-hidden="true" />}
+            </TooltipTrigger>
+            <TooltipContent>{forking ? "Creating the fork…" : "More actions"}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align={align} className="w-64">
+            {rewind && (
+              <MenuAction
+                label="Rewind to here"
+                disabledReason={rewind.disabledReason}
+                onClick={() => setConfirming(true)}
+              >
+                <IconArrowUndoUp aria-hidden="true" />
+              </MenuAction>
+            )}
+            {fork && (
+              <MenuAction
+                label="Fork"
+                description="Start a new mission from this message"
+                disabledReason={fork.disabledReason}
+                onClick={() => void startFork()}
+              >
+                <IconForkCode aria-hidden="true" />
+              </MenuAction>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {time && (
         <Tooltip>

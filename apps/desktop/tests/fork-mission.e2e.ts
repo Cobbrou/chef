@@ -34,11 +34,29 @@ test("forking a mission from a response opens a new mission with the conversatio
     await expect(responses).toHaveCount(2);
     await expect(complete).toBeVisible();
 
-    await expect(prompts.first().getByRole("button", { name: "Fork", exact: true })).toHaveCount(0);
+    const more = (message: typeof responses) =>
+      message.getByRole("button", { name: "More actions", exact: true }).click();
+
+    const forkItem = window.getByRole("menuitem", { name: /^Fork/ });
+
+    await more(prompts.first());
+
+    const rewindItem = window.getByRole("menuitem", { name: /^Rewind to here/ });
+
+    await expect(rewindItem).toBeVisible();
+    await expect(forkItem).toHaveCount(0);
+
+    await window.keyboard.press("Escape");
+
+    await expect(rewindItem).toHaveCount(0);
 
     await responses.first().hover();
-    await desktop.screenshot(test.info().outputPath("fork-action.png"), responses.first());
-    await responses.first().getByRole("button", { name: "Fork", exact: true }).click();
+    await more(responses.first());
+
+    await expect(forkItem).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("fork-action.png"));
+    await forkItem.click();
 
     await expect.poll(() => new URL(window.url()).hash).not.toBe(original);
     await expect(window).toHaveURL(/#\/missions\/[^/]+$/);
