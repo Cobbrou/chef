@@ -62,8 +62,6 @@ export const serve = (
     yield* attempt(() => chmod(join(dataDir, "chef.sqlite"), 0o600));
     yield* attempt(() => database.interruptTerminalSessions());
     yield* attempt(() => database.interruptThreadRuns());
-    // SAFETY: conversations the stopped daemon left running go back to ready; threads.recover() resumes them in their saved engine sessions.
-    yield* attempt(() => database.recoverConversations());
     // SAFETY: leftover Claude profiles are best-effort cleanup; a folder that can't be removed must not keep the daemon from starting.
     yield* attempt(() => removeClaudeProfileDirectories(dataDir)).pipe(
       Effect.catch((cause) =>
@@ -305,11 +303,9 @@ export const serve = (
         `Chef setup code: ${setupCode}\nCreate the first account (the admin) with it. Show it again with: chef-daemon setup-code\n`,
       );
 
-    // SAFETY: starts the conversations left ready and delivers results that never reached their creator, once the snapshot and the listeners exist.
+    // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.
     yield* attempt(() => threads.recover()).pipe(
-      Effect.catch((cause) =>
-        Effect.sync(() => reportError("conversation_recovery_failed", cause)),
-      ),
+      Effect.catch((cause) => Effect.sync(() => reportError("thread_recovery_failed", cause))),
     );
 
     pullRequestWatcher.start();

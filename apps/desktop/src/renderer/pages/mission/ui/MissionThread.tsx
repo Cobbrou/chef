@@ -96,13 +96,7 @@ export function MissionThread({
 
   const [prompt, setPrompt] = useState(emptyComposerValue);
   const bots = view.status === "ready" ? view.snapshot.bots : noBots;
-  const conversation =
-    view.status === "ready"
-      ? view.snapshot.agentConversations.find((item) => item.threadId === threadId)
-      : undefined;
-
-  const answererId = conversation ? conversation.assignee.botId : mission.ownerBotId;
-  const answerer = bots.find((bot) => bot.id === answererId);
+  const answerer = bots.find((bot) => bot.id === mission.ownerBotId);
   const rootAgent = useMemo(
     () => (answerer ? { botId: answerer.id, name: answerer.name } : null),
     [answerer],

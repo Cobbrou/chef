@@ -3,7 +3,6 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { Database } from "@chef/database";
 import {
-  addressedAgents,
   type Bot,
   defaultAgentName,
   type Author,
@@ -52,13 +51,6 @@ function authorName(author: Author): string {
   if (author.type === "chef") return "Chef";
 
   return author.type === "pi" ? defaultAgentName : author.name;
-}
-
-function wasPromptOf(message: ChatMessage, participant: Recipient, root: boolean): boolean {
-  if (!message.context?.recipients?.length) return root;
-  const addressed = addressedAgents(message.context);
-
-  return participant.type === "pi" ? addressed.pi : addressed.botIds.includes(participant.botId);
 }
 
 function speaks(author: Author, participant: Recipient): boolean {
@@ -132,8 +124,7 @@ export function chatContext(
 
   const unread = earlier.filter((message, index) => {
     if (speaks(message.author, participant)) return false;
-    if (message.author.type === "person")
-      return sinceLastSpoke(index) && (fresh || !wasPromptOf(message, participant, root));
+    if (message.author.type === "person") return sinceLastSpoke(index) && (fresh || !root);
 
     return sinceLastSpoke(index) || answersSameMessage(message);
   });

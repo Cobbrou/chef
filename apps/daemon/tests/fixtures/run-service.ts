@@ -124,7 +124,7 @@ await runPromise(
               startedFrom: null,
             });
 
-            const reserve = (target: Mission, prompt: string, create = true, threadId?: string) =>
+            const reserve = (target: Mission, prompt: string, create = true) =>
               runs.service.reserve(
                 target,
                 project,
@@ -133,7 +133,6 @@ await runPromise(
                 { mentions: [], attachmentIds: [] },
                 create,
                 new Map(),
-                threadId,
               );
 
             const completed = mission("Completed run");
@@ -171,55 +170,12 @@ await runPromise(
               { missionId: busy.id, threadId: busy.id, status: "running" },
             ]);
 
-            const second = await database.createThread(busy.id);
-            assert.deepEqual(await database.missionThreads(busy.id), [busy.id, second]);
-
-            const secondHold = held();
-            pi.script(secondHold.step);
-            await reserve(busy, "Second thread.", false, second);
-            await secondHold.reached;
-
-            assert.deepEqual(
-              runs.service
-                .activity()
-                .map((entry) => entry.threadId)
-                .sort(),
-              [busy.id, second].sort(),
-            );
-
-            const primaryReplay = await database.threadReplay(busy.id, 0);
-            const secondReplay = await database.threadReplay(second, 0);
-            assert.equal(secondReplay.events[0]?.sequence, 1);
-            assert.ok(
-              secondReplay.events.some(
-                (event) => event.type === "message-delta" && event.text === "Second thread.",
-              ),
-            );
-
-            assert.ok(
-              primaryReplay.events.every(
-                (event) => event.type !== "message-delta" || event.text !== "Second thread.",
-              ),
-            );
-
-            await runs.service.cancel(second);
-            assert.equal((await runs.finished(busy.id, second)).status, "cancelled");
-            assert.deepEqual(runs.service.activity(), [
-              { missionId: busy.id, threadId: busy.id, status: "running" },
-            ]);
+            assert.deepEqual(await database.missionThreads(busy.id), [busy.id]);
 
             await runs.service.cancel(busy.id);
 
             assert.equal((await runs.finished(busy.id)).status, "cancelled");
             assert.deepEqual(runs.service.activity(), []);
-            assert.deepEqual(runs.lifecycle(busy.id, second).slice(0, 4), [
-              "message-start:user",
-              "message-end",
-              "run-status:preparing",
-              "run-status:running",
-            ]);
-
-            assert.equal(runs.lifecycle(busy.id, second).at(-1), "run-status:cancelled");
             await assert.rejects(database.threadReplay(randomUUID(), 0), /Thread no longer exists/);
             assert.equal(pi.unanswered(), 0);
             assert.deepEqual(runs.failures, []);

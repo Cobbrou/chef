@@ -262,14 +262,6 @@ export const desktop = {
 
     return response;
   },
-  createThread: async (missionId: string): Promise<string> => {
-    const response = await send({ type: "create-thread", missionId });
-
-    if (response.type !== "thread-created")
-      throw new Error("Unexpected response from the local service");
-
-    return response.threadId;
-  },
   agentChat: async (botId: string, before?: number) => {
     const response = await send({ type: "agent-chat", botId, before });
 
@@ -290,9 +282,6 @@ export const desktop = {
   },
   cancelRun: async (missionId: string | null, threadId: string): Promise<void> => {
     await acknowledge({ type: "cancel-run", missionId, threadId });
-  },
-  restartConversation: async (missionId: string, conversationId: string): Promise<void> => {
-    await acknowledge({ type: "restart-conversation", missionId, conversationId });
   },
   rewindThread: async (missionId: string, threadId: string, messageId: string): Promise<void> => {
     const response = await send({ type: "rewind-thread", missionId, threadId, messageId });

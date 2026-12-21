@@ -3,13 +3,7 @@ import { createHash } from "node:crypto";
 import { Effect, Exit, Option, Scope } from "effect";
 
 import type { EngineDriver, EngineError, EngineSession, OpenSessionInput } from "../engines/engine";
-import type {
-  AgentEffortControl,
-  AgentMissions,
-  AgentMessages,
-  AgentConversations,
-  AgentToolReply,
-} from "./request";
+import type { AgentEffortControl, AgentMissions, AgentMessages, AgentToolReply } from "./request";
 
 // SAFETY: an unused session still holds its MCP server processes and its transcript in memory, so it closes after this long without a turn.
 const defaultIdleMs = 10 * 60_000;
@@ -30,7 +24,6 @@ export interface SessionKeep extends SessionOwner {
 interface RunBindings {
   effortControl?: AgentEffortControl;
   missions?: AgentMissions;
-  conversations?: AgentConversations;
   messages?: AgentMessages;
 }
 
@@ -56,7 +49,7 @@ const tokenOf = (session: EngineSession) =>
 
 const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text, isError: true });
 
-// SAFETY: the effort, create_mission, start_conversation and messaging tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
+// SAFETY: the effort, create_mission and messaging tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
 
 const forwardedMissions = (bindings: RunBindings): AgentMissions => ({
   start: (request) =>
@@ -66,12 +59,6 @@ const forwardedMissions = (bindings: RunBindings): AgentMissions => ({
   takeOver: (request) =>
     bindings.missions?.takeOver(request) ??
     ended("The run that could take over Missions has ended."),
-});
-
-const forwardedConversations = (bindings: RunBindings): AgentConversations => ({
-  create: (conversation) =>
-    bindings.conversations?.create(conversation) ??
-    ended("The run that could create conversations has ended."),
 });
 
 const forwardedMessages = (bindings: RunBindings): AgentMessages => ({
@@ -107,7 +94,6 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         skills: input.skills ?? null,
         agentManager: input.agentManager !== undefined,
         missions: input.missions !== undefined,
-        conversations: input.conversations !== undefined,
         messages: input.messages !== undefined,
         rules: input.rules !== undefined,
         agentSkills: input.agentSkills ?? null,
@@ -198,7 +184,6 @@ export class LiveSessions {
           ...input,
           effortControl: input.effortControl && forwardedEffortControl(entry.bindings),
           missions: input.missions && forwardedMissions(entry.bindings),
-          conversations: input.conversations && forwardedConversations(entry.bindings),
           messages: input.messages && forwardedMessages(entry.bindings),
         })
         .pipe(Scope.provide(entry.scope));
@@ -240,7 +225,6 @@ export class LiveSessions {
     entry.leased = true;
     entry.bindings.effortControl = input.effortControl;
     entry.bindings.missions = input.missions;
-    entry.bindings.conversations = input.conversations;
     entry.bindings.messages = input.messages;
   }
 
@@ -259,7 +243,6 @@ export class LiveSessions {
       entry.leased = false;
       entry.bindings.effortControl = undefined;
       entry.bindings.missions = undefined;
-      entry.bindings.conversations = undefined;
       entry.bindings.messages = undefined;
 
       const keep =
