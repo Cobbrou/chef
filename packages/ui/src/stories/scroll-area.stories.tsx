@@ -2,6 +2,7 @@ import { ScrollArea, ScrollBar } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Fragment } from "react";
+import { expect, userEvent, waitFor } from "storybook/test";
 
 const releases = Array.from({ length: 40 }, (_, index) => `Version 1.${40 - index}.0`);
 
@@ -32,7 +33,11 @@ type Story = StoryObj<typeof meta>;
 export const Releases: Story = {
   render: (args) => (
     <div className="h-72 w-56 overflow-hidden rounded-lg border">
-      <ScrollArea {...args} className="size-full">
+      <ScrollArea
+        {...args}
+        className="size-full"
+        viewportProps={{ role: "region", "aria-label": "Releases" }}
+      >
         <div className="p-4">
           <h4 className="mb-4 text-sm font-medium">Releases</h4>
           {releases.map((release) => (
@@ -45,6 +50,14 @@ export const Releases: Story = {
       </ScrollArea>
     </div>
   ),
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("region", { name: "Releases" });
+
+    await userEvent.tab();
+    await expect(viewport).toHaveFocus();
+    viewport.scrollTop = viewport.scrollHeight;
+    await waitFor(() => expect(canvas.getByText("Version 1.1.0")).toBeVisible());
+  },
 };
 
 export const Horizontal: Story = {

@@ -1,46 +1,97 @@
+"use client"
+
+import type { CSSProperties } from "react"
 import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck"
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo"
 import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX"
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle"
+
+import { useIcons } from "../fluid/lib/icon-context"
+import { useShape } from "../fluid/lib/shape-context"
+import { useSize } from "../fluid/lib/size-context"
+import { spring } from "../fluid/lib/springs"
+import { useSurface } from "../fluid/lib/surface-context"
+import { cn } from "../fluid/lib/utils"
+import { springTimingVars } from "./css-spring"
 import { Spinner } from "./spinner"
 
-const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+const TOAST_OFFSET = 3
+
+const TOAST_SURFACE: Record<number, string> = {
+  1: "bg-surface-1! shadow-surface-1!",
+  2: "bg-surface-2! shadow-surface-2!",
+  3: "bg-surface-3! shadow-surface-3!",
+  4: "bg-surface-4! shadow-surface-4!",
+  5: "bg-surface-5! shadow-surface-5!",
+  6: "bg-surface-6! shadow-surface-6!",
+  7: "bg-surface-7! shadow-surface-7!",
+  8: "bg-surface-8! shadow-surface-8!",
+}
+
+const toasterTiming = springTimingVars(spring.moderate)
+
+function resolveTheme(theme: string | undefined): ToasterProps["theme"] {
+  if (theme === "light" || theme === "dark") return theme
+  return "system"
+}
+
+const Toaster = ({ style, toastOptions, ...props }: ToasterProps) => {
+  const { theme } = useTheme()
+  const icons = useIcons()
+  const CloseIcon = icons.x
+  const shape = useShape()
+  const sizeClasses = useSize()
+  const level = Math.min(useSurface() + TOAST_OFFSET, 8)
+  const toasterStyle: CSSProperties & Record<`--${string}`, string> = {
+    ...toasterTiming,
+    "--normal-bg": `var(--surface-${level})`,
+    "--normal-text": "var(--foreground)",
+    "--normal-border": "transparent",
+    "--border-radius": `${shape.containerRadius}px`,
+    ...style,
+  }
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={resolveTheme(theme)}
       className="toaster group"
       icons={{
-        success: (
-          <IconCircleCheck className="size-4" />
-        ),
-        info: (
-          <IconCircleInfo className="size-4" />
-        ),
-        warning: (
-          <IconExclamationTriangle className="size-4" />
-        ),
-        error: (
-          <IconCircleX className="size-4" />
-        ),
-        loading: (
-          <Spinner aria-hidden="true" role={undefined} className="size-4" />
-        ),
+        success: <IconCircleCheck className="size-4 text-success" />,
+        info: <IconCircleInfo className="size-4 text-info" />,
+        warning: <IconExclamationTriangle className="size-4 text-warning" />,
+        error: <IconCircleX className="size-4 text-destructive" />,
+        loading: <Spinner aria-hidden="true" role={undefined} className="size-4" />,
+        close: <CloseIcon size={12} />,
       }}
-      style={
-        {
-          "--normal-bg": "var(--popover)",
-          "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
-          "--border-radius": "var(--radius)",
-        } as React.CSSProperties
-      }
+      style={toasterStyle}
       toastOptions={{
+        ...toastOptions,
         classNames: {
-          toast: "cn-toast",
+          ...toastOptions?.classNames,
+          toast: cn(
+            "cn-toast border-transparent!",
+            TOAST_SURFACE[level],
+            "[transition-duration:var(--fluid-enter-duration)]! [transition-timing-function:var(--fluid-enter-ease)]!",
+            "data-[removed=true]:[transition-duration:var(--fluid-exit-duration)]! data-[removed=true]:[transition-timing-function:ease-out]!",
+            "motion-reduce:[transition-property:opacity]!",
+            toastOptions?.classNames?.toast,
+          ),
+          title: cn(
+            sizeClasses.type.subtitle,
+            "font-[550]! text-foreground",
+            toastOptions?.classNames?.title,
+          ),
+          description: cn(
+            sizeClasses.type.body,
+            "text-muted-foreground!",
+            toastOptions?.classNames?.description,
+          ),
+          closeButton: cn(
+            "border-transparent! bg-(--normal-bg)! text-muted-foreground! shadow-surface-2! hover:text-foreground! focus-visible:ring-1! focus-visible:ring-ring!",
+            toastOptions?.classNames?.closeButton,
+          ),
         },
       }}
       {...props}

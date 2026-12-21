@@ -16,6 +16,7 @@ import {
   ItemTitle,
 } from "@chef/ui/components/item";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent } from "storybook/test";
 
 const members = [
   { initials: "AM", name: "Alex Morgan", email: "alex@example.com", role: "Owner" },
@@ -121,4 +122,44 @@ export const Links: Story = {
       </Item>
     </div>
   ),
+};
+
+const sections = [
+  { href: "#general", title: "General", icon: IconSettingsGear2 },
+  { href: "#security", title: "Security", icon: IconShieldCheck },
+  { href: "#storage", title: "Storage", icon: IconFolder1 },
+];
+
+export const NavigationGroup: Story = {
+  render: () => (
+    <ItemGroup aria-label="Settings" className="w-md">
+      {sections.map(({ href, title, icon: Icon }) => (
+        <div key={href} role="listitem">
+          <Item size="sm" render={<a href={href} />}>
+            <ItemMedia variant="icon">
+              <Icon />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>{title}</ItemTitle>
+            </ItemContent>
+            <ItemActions>
+              <IconChevronRight className="size-4" />
+            </ItemActions>
+          </Item>
+        </div>
+      ))}
+    </ItemGroup>
+  ),
+  play: async ({ canvas }) => {
+    const list = canvas.getByRole("list", { name: "Settings" });
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(sections.length);
+    const links = canvas.getAllByRole("link");
+    await userEvent.hover(links[1]!);
+    await userEvent.tab();
+    await expect(links[0]).toHaveFocus();
+    await userEvent.tab();
+    await expect(links[1]).toHaveFocus();
+    await expect(links[1]).toHaveAttribute("href", "#security");
+    await userEvent.unhover(list);
+  },
 };

@@ -85,3 +85,44 @@ export const Types: Story = {
     </div>
   ),
 };
+
+function Quantity() {
+  const [value, setValue] = useState("2");
+
+  return (
+    <div className="grid w-72 gap-2">
+      <Label htmlFor="input-quantity-stepper">Quantity</Label>
+      <Input
+        id="input-quantity-stepper"
+        type="number"
+        min={1}
+        max={3}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+      />
+      <p role="status" className="text-sm text-muted-foreground">
+        {value} selected
+      </p>
+    </div>
+  );
+}
+
+export const NumberStepper: Story = {
+  render: () => <Quantity />,
+  play: async ({ canvas }) => {
+    const input = canvas.getByLabelText("Quantity");
+    const increase = canvas.getByRole("button", { name: "Increase" });
+    const decrease = canvas.getByRole("button", { name: "Decrease" });
+    await userEvent.click(increase);
+    await expect(input).toHaveValue(3);
+    await expect(canvas.getByRole("status")).toHaveTextContent("3 selected");
+    await userEvent.click(increase);
+    await expect(input).toHaveValue(3);
+    await userEvent.click(decrease);
+    await userEvent.click(decrease);
+    await expect(input).toHaveValue(1);
+    await expect(canvas.getByRole("status")).toHaveTextContent("1 selected");
+  },
+};
+
+export const Compact: Story = { args: { size: "compact" } };

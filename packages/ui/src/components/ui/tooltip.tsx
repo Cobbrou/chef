@@ -1,27 +1,51 @@
 "use client"
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
-import { cn } from "cn"
-import { createContext, useContext, type ReactNode } from "react"
+import { motion } from "motion/react"
+import { createContext, useContext, type ReactNode, type RefObject } from "react"
+import { fontWeights } from "../fluid/lib/font-weight"
+import { KeyCaps } from "../fluid/lib/key-cap"
+import { useShape } from "../fluid/lib/shape-context"
+import { spring } from "../fluid/lib/springs"
+import { cn } from "../fluid/lib/utils"
+import { motionSafeProps, usePopupExit } from "./popup-exit"
 
 const TooltipDelayContext = createContext<number | undefined>(undefined)
 
-function TooltipProvider({
-  delay = 0,
-  children,
-}: {
-  delay?: number
-  children?: ReactNode
-}) {
-  return (
-    <TooltipDelayContext.Provider value={delay}>
-      {children}
-    </TooltipDelayContext.Provider>
-  )
+function TooltipProvider({ delay = 0, children }: { delay?: number; children?: ReactNode }) {
+  return <TooltipDelayContext.Provider value={delay}>{children}</TooltipDelayContext.Provider>
 }
 
-function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+type TooltipActions = RefObject<TooltipPrimitive.Root.Actions | null>
+
+const TooltipExitContext = createContext<TooltipActions | null>(null)
+
+function Tooltip({
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange: onOpenChangeProp,
+  actionsRef: actionsRefProp,
+  ...props
+}: TooltipPrimitive.Root.Props) {
+  const exit = usePopupExit({
+    open: openProp,
+    defaultOpen,
+    onOpenChange: onOpenChangeProp,
+    actionsRef: actionsRefProp,
+    tier: spring.fast,
+  })
+
+  return (
+    <TooltipExitContext.Provider value={exit.actionsRef}>
+      <TooltipPrimitive.Root
+        data-slot="tooltip"
+        {...props}
+        open={exit.rootOpen}
+        onOpenChange={exit.onOpenChange}
+        actionsRef={exit.actionsRef}
+      />
+    </TooltipExitContext.Provider>
+  )
 }
 
 function TooltipTrigger({ delay, ...props }: TooltipPrimitive.Trigger.Props) {
@@ -36,19 +60,47 @@ function TooltipTrigger({ delay, ...props }: TooltipPrimitive.Trigger.Props) {
   )
 }
 
+function slideOffset(side: string) {
+  switch (side) {
+    case "bottom":
+      return { x: 0, y: -4 }
+    case "left":
+    case "inline-start":
+      return { x: 4, y: 0 }
+    case "right":
+    case "inline-end":
+      return { x: -4, y: 0 }
+    default:
+      return { x: 0, y: 4 }
+  }
+}
+
+function TooltipShortcut({
+  children,
+  className,
+}: {
+  children: string | readonly string[]
+  className?: string
+}) {
+  return <KeyCaps keys={children} tone="inverted" className={cn("-my-1.5", className)} />
+}
+
 function TooltipContent({
   className,
   side = "top",
-  sideOffset = 4,
+  sideOffset = 8,
   align = "center",
   alignOffset = 0,
+  shortcut,
   children,
   ...props
 }: TooltipPrimitive.Popup.Props &
-  Pick<
-    TooltipPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
-  >) {
+  Pick<TooltipPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset"> & {
+    shortcut?: string | readonly string[]
+  }) {
+  const shape = useShape()
+  const actionsRef = useContext(TooltipExitContext)
+
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Positioner
@@ -56,22 +108,44 @@ function TooltipContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
-        className="isolate z-50"
+        className="isolate z-[var(--z-tooltip,70)]"
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            "z-50 inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background has-data-[slot=kbd]:pr-1.5 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-            className
+            "inline-flex w-fit max-w-xs items-center gap-1.5 bg-foreground px-2 py-1 text-caption text-background outline-none",
+            "has-data-[slot=kbd]:pr-1 **:data-[slot=kbd]:-my-1.5 **:data-[slot=kbd]:bg-background/15 **:data-[slot=kbd]:text-background",
+            shape.bg,
+            className,
           )}
           {...props}
+          render={(popupProps, state) => {
+            const exiting = state.transitionStatus === "ending"
+            const offset = slideOffset(state.side)
+            const instant = state.instant === "dismiss"
+            const { style, ...rest } = motionSafeProps(popupProps)
+            return (
+              <motion.div
+                {...rest}
+                style={{ ...style, fontVariationSettings: fontWeights.normal }}
+                initial={{ opacity: 0, ...offset }}
+                animate={exiting ? { opacity: 0, ...offset } : { opacity: 1, x: 0, y: 0 }}
+                transition={exiting ? (instant ? { duration: 0 } : spring.fast.exit) : spring.fast}
+                onAnimationComplete={() => {
+                  if (exiting) actionsRef?.current?.unmount()
+                }}
+              />
+            )
+          }}
         >
           {children}
-          <TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%-2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground data-[side=bottom]:top-1 data-[side=inline-end]:top-1/2! data-[side=inline-end]:-left-1 data-[side=inline-end]:-translate-y-1/2 data-[side=inline-start]:top-1/2! data-[side=inline-start]:-right-1 data-[side=inline-start]:-translate-y-1/2 data-[side=left]:top-1/2! data-[side=left]:-right-1 data-[side=left]:-translate-y-1/2 data-[side=right]:top-1/2! data-[side=right]:-left-1 data-[side=right]:-translate-y-1/2 data-[side=top]:-bottom-2.5" />
+          {shortcut != null && shortcut.length > 0 ? (
+            <TooltipShortcut>{shortcut}</TooltipShortcut>
+          ) : null}
         </TooltipPrimitive.Popup>
       </TooltipPrimitive.Positioner>
     </TooltipPrimitive.Portal>
   )
 }
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider }
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, TooltipShortcut }
