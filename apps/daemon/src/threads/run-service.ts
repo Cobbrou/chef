@@ -112,6 +112,9 @@ export interface RunServiceDependencies {
   readonly agentMessages?: AgentMessageDelivery;
 }
 
+const leaseOwner = (run: LiveRun): LiveRun =>
+  run.delegator ? leaseOwner(run.delegator) : run.parent?.conversation ? run.parent : run;
+
 export class RunService {
   private readonly runs = new Map<string, LiveRun>();
   private readonly reserving = new Set<string>();
@@ -904,12 +907,12 @@ export class RunService {
     if (!run.mission) return null;
     const missionId = run.mission.id;
     const holder = this.leases.get(missionId);
-    // SAFETY: a conversation's assignee answers in a child run of the conversation's run, under the lease the conversation reserved.
-    const owner = run.parent?.conversation ? run.parent : run;
+    // SAFETY: a conversation's assignee answers in a child run of the conversation's run, under the lease the conversation reserved; a sub-agent works under the lease of the run that started it.
+    const owner = leaseOwner(run);
 
     if (holder === owner) return null;
-    if (holder === undefined && !owner.conversation && !run.ended) {
-      this.leases.set(missionId, run);
+    if (holder === undefined && !owner.conversation && !run.ended && !owner.ended) {
+      this.leases.set(missionId, owner);
 
       return null;
     }

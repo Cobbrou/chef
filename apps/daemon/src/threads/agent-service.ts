@@ -3,17 +3,22 @@ import { randomUUID } from "node:crypto";
 import type { ChildRunParticipation, Database } from "@chef/database";
 import {
   type AgentReference,
+  type ApprovalMode,
   type Bot,
   type BotSkills,
   botUsesSkill,
   defaultAgentName,
   type Author,
+  type EffortLevel,
   type Mission,
   nameList,
   type Recipient,
+  subagentAnswerLimit,
+  subagentParallelLimit,
   type ThreadEvent,
+  type ThreadStatus,
 } from "@chef/domain";
-import { Effect } from "effect";
+import { Effect, Match, Stream } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import type { LiveSessions } from "../agents/live-sessions";
@@ -23,6 +28,9 @@ import {
   type AgentMissions,
   type AgentRequest,
   type AgentConversations,
+  type AgentSubagents,
+  type AgentSubagentTask,
+  refuse,
 } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { McpScope } from "../engines/pi/mcp";
@@ -198,6 +206,57 @@ function addressedLine(self: AgentReference, addressed: ReadonlyArray<AgentRefer
     : "The user addressed this message to you.";
 }
 
+export interface SubagentSetup {
+  readonly account: ResolvedAgentAccount;
+  readonly model: string | null;
+  readonly effort: EffortLevel | null;
+  readonly cwd: string;
+  readonly protectedDirectories: readonly string[];
+  readonly approvalScope: ApprovalScope;
+  readonly context: string;
+  readonly mcp?: McpScope;
+  readonly skills?: BotSkills;
+}
+
+const subagentName = "The sub-agent";
+
+const readTools = ["Read", "Grep", "Glob"];
+
+const allTools = [...readTools, "Bash", "Edit", "Write"];
+
+function subagentInstructions(readOnly: boolean): string {
+  return [
+    "You are a sub-agent: another agent working in Chef started you for one task. You see only that task and the workspace, not the conversation that led to it, and you can't reach the user.",
+    readOnly
+      ? "You can only read: you have the read, grep, find and ls tools, and no commands or file edits."
+      : "Your commands and file edits follow the chat's approval mode. Other sub-agents may work in the same workspace at the same time, so change only the files your task is about.",
+    `Work on the task, then end your turn with your answer as text. The agent that started you receives only the text you write after your last tool call, cut to ${subagentAnswerLimit} characters, so make it complete, self-contained and concise: what you found or did, with the file paths that matter. If the task is unclear, make a reasonable choice and say which in your answer.`,
+  ].join("\n\n");
+}
+
+type SubagentOutcome = { readonly status: ThreadStatus; readonly message: string | null };
+
+function subagentReport(
+  results: ReadonlyArray<SubagentOutcome & { readonly answer: string }>,
+): string {
+  return results
+    .map(({ status, message, answer }, index) => {
+      const ended = Match.value(status).pipe(
+        Match.when("completed", () => "finished"),
+        Match.when("failed", () => `failed: ${message ?? "it stopped unexpectedly."}`),
+        Match.orElse(() => `was stopped: ${message ?? "the run ended."}`),
+      );
+
+      const cut = answer.length > subagentAnswerLimit;
+      const body = answer.trim()
+        ? `${answer.slice(0, subagentAnswerLimit).trim()}${cut ? `\n[Answer cut to ${subagentAnswerLimit} characters.]` : ""}`
+        : "(No answer.)";
+
+      return `Sub-agent ${index + 1} ${ended}\n${body}`;
+    })
+    .join("\n\n");
+}
+
 const answerEvents: ReadonlySet<string> = new Set([
   "message-start",
   "message-delta",
@@ -237,6 +296,17 @@ export class AgentService {
         {
           ...this.launch(child.run, stage, bot),
           conversations: this.host.conversations(child.run),
+          subagents: this.subagents(child.run, {
+            account: stage.account,
+            model: bot.model ?? stage.account.defaultModel,
+            effort: bot.effort ?? (bot.model ? null : stage.account.defaultEffort),
+            cwd: stage.cwd,
+            protectedDirectories: stage.protectedDirectories,
+            approvalScope: stage.approvalScope,
+            context: stage.context,
+            mcp: botMcpScope(bot),
+            skills: bot.skills,
+          }),
           resume,
           keep: {
             sessions: this.host.sessions,
@@ -314,10 +384,120 @@ export class AgentService {
 
     const answer = projector.reply().text.trim();
 
-    if (answered && answer)
+    if (answered.status === "completed" && answer)
       await this.host
         .collaborated(root, bot, answer)
         .catch((cause: unknown) => this.host.reportError(cause));
+  }
+
+  subagents(delegator: LiveRun, setup: SubagentSetup): AgentSubagents {
+    return {
+      run: async (tasks, callId, signal) => {
+        const root = delegator.parent ?? delegator;
+        const running = [...root.children.values()].filter(
+          (child) => child.delegator === delegator && !child.ended,
+        ).length;
+
+        if (running + tasks.length > subagentParallelLimit)
+          return refuse(
+            `At most ${subagentParallelLimit} of your sub-agents run at once, and ${running} already ${running === 1 ? "runs" : "run"}. Wait for their answers, or pass fewer tasks.`,
+          );
+
+        const results = await Promise.all(
+          tasks.map((task) => this.subagent(root, delegator, setup, task, callId, signal)),
+        );
+
+        return {
+          text: subagentReport(results),
+          isError: results.every((result) => result.status !== "completed"),
+        };
+      },
+    };
+  }
+
+  private async subagent(
+    root: LiveRun,
+    delegator: LiveRun,
+    setup: SubagentSetup,
+    task: AgentSubagentTask,
+    callId: string,
+    signal: AbortSignal | undefined,
+  ): Promise<SubagentOutcome & { readonly answer: string }> {
+    const readOnly = task.readOnly || delegator.readOnly === true || root.readOnly === true;
+    const tools = readOnly ? readTools : allTools;
+    const child = await this.open(root, {
+      mission: task.task,
+      tools,
+      approvalMode: delegator.approvalMode,
+      agentName: subagentName,
+      delegator,
+      readOnly,
+      participation: {
+        kind: "subagent",
+        requestedBy: delegator.agent ?? piReference,
+        requesterRunId: delegator.id,
+        requesterCallId: callId.length <= 256 ? callId : undefined,
+      },
+      policy: { scope: setup.approvalScope, protectedDirectories: setup.protectedDirectories },
+    });
+
+    if (!child)
+      return {
+        status: "cancelled",
+        message: "The run that started it has ended.",
+        answer: "",
+      };
+
+    const stop = () => child.run.controller.abort(new ThreadError(`${subagentName} was stopped.`));
+
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
+
+    let answer = "";
+    const projector = makeEventProjector({
+      messageId: randomUUID(),
+      phase: "delegation",
+      replyLimit: Number.POSITIVE_INFINITY,
+      emit: (events) => attempt(() => this.host.emit(child.run, events)),
+      approve: (approval) => attempt(() => child.approve(approval)),
+      end: (id, text) => attempt(() => this.host.endResponse(child.run, id, text)),
+      coalescing: this.host.coalescing,
+    });
+
+    const outcome = await this.drive(child, projector, () =>
+      this.host.runTurn(
+        {
+          harnessId: setup.account.account.harnessId,
+          pi: setup.account.pi,
+          environment: setup.account.environment,
+          model: setup.model,
+          effort: setup.effort,
+          cwd: setup.cwd,
+          protectedDirectories: setup.protectedDirectories,
+          resume: null,
+          signal: child.run.controller.signal,
+          tools,
+          mcp: readOnly ? undefined : setup.mcp,
+          skills: setup.skills,
+          instructions: subagentInstructions(readOnly),
+          prompt: `${setup.context}\n\nYour task, from the agent that started you:\n${task.task}`,
+        },
+        (session) =>
+          projector.run({
+            respond: session.respond,
+            events: session.events.pipe(
+              Stream.tap((event) =>
+                Effect.sync(() => {
+                  if (event.type === "tool.updated") answer = "";
+                  else if (event.type === "message.delta") answer += event.text;
+                }),
+              ),
+            ),
+          }),
+      ),
+    ).finally(() => signal?.removeEventListener("abort", stop));
+
+    return { ...outcome, answer };
   }
 
   private launch(run: LiveRun, stage: AgentStage, bot: Bot) {
@@ -343,20 +523,53 @@ export class AgentService {
     };
   }
 
-  private async begin(
+  private begin(
     root: MissionRun,
     stage: AgentStage,
     bot: Bot,
     participation: ChildRunParticipation & { agent: AgentReference },
     readOnly = false,
   ) {
-    if (root.ended || root.controller.signal.aborted || this.host.closing()) return null;
+    return this.open(root, {
+      mission: stage.prompt,
+      tools: [],
+      approvalMode: bot.approvalMode === "ask" ? "ask" : root.approvalMode,
+      agentName: participation.agent.name,
+      agent: participation.agent,
+      readOnly,
+      participation,
+      policy: { scope: stage.approvalScope, protectedDirectories: stage.protectedDirectories },
+    });
+  }
+
+  private async open(
+    root: LiveRun,
+    options: {
+      readonly mission: string;
+      readonly tools: readonly string[];
+      readonly approvalMode: ApprovalMode;
+      readonly agentName: string;
+      readonly agent?: AgentReference;
+      readonly delegator?: LiveRun;
+      readonly readOnly: boolean;
+      readonly participation: ChildRunParticipation;
+      readonly policy: ApprovalPolicy;
+    },
+  ) {
+    const chain = options.delegator ? [root, options.delegator] : [root];
+
+    if (
+      chain.some((run) => run.ended || run.controller.signal.aborted) ||
+      root.parent !== undefined ||
+      this.host.closing()
+    )
+      return null;
 
     const finished = Promise.withResolvers<void>();
     const run: LiveRun = {
       id: randomUUID(),
       mission: root.mission,
-      approvalMode: bot.approvalMode === "ask" ? "ask" : root.approvalMode,
+      approvalMode: options.approvalMode,
       controller: new AbortController(),
       approvals: new Map(),
       finished: finished.promise,
@@ -366,16 +579,17 @@ export class AgentService {
       ended: false,
       status: "running",
       threadId: root.threadId,
-      agentName: participation.agent.name,
-      agent: participation.agent,
-      kind: participation.kind,
-      readOnly,
+      agentName: options.agentName,
+      agent: options.agent,
+      kind: options.participation.kind,
+      readOnly: options.readOnly,
+      delegator: options.delegator,
     };
 
-    const stop = () =>
-      run.controller.abort(new ThreadError(`${participation.agent.name} was stopped.`));
+    const stop = () => run.controller.abort(new ThreadError(`${options.agentName} was stopped.`));
+    const signals = [...new Set(chain.map((source) => source.controller.signal))];
 
-    root.controller.signal.addEventListener("abort", stop, { once: true });
+    for (const signal of signals) signal.addEventListener("abort", stop, { once: true });
 
     root.children.set(run.id, run);
 
@@ -384,7 +598,7 @@ export class AgentService {
         .track(run, () => {
           run.ended = true;
 
-          root.controller.signal.removeEventListener("abort", stop);
+          for (const signal of signals) signal.removeEventListener("abort", stop);
           root.children.delete(run.id);
           finished.resolve();
         })
@@ -394,12 +608,12 @@ export class AgentService {
     const recorded = await this.host
       .serialize(run, async () => {
         const events = await this.host.database.beginChildRun(
-          root.mission.id,
+          root.mission?.id ?? null,
           root.id,
           run.id,
-          stage.prompt.slice(0, childMissionLimit),
-          [],
-          participation,
+          options.mission.slice(0, childMissionLimit),
+          options.tools,
+          options.participation,
         );
 
         for (const event of events) this.host.publish(event, run.threadId);
@@ -419,14 +633,7 @@ export class AgentService {
       return null;
     }
 
-    return {
-      run,
-      end,
-      approve: this.host.permission(run, {
-        scope: stage.approvalScope,
-        protectedDirectories: stage.protectedDirectories,
-      }),
-    };
+    return { run, end, approve: this.host.permission(run, options.policy) };
   }
 
   private drive(
@@ -434,11 +641,11 @@ export class AgentService {
     projector: { reply(): { started: boolean; messageId: string; text: string } },
     turn: () => Promise<void>,
     responds = true,
-  ): Promise<boolean> {
+  ): Promise<SubagentOutcome> {
     const { run } = child;
 
     return runPromise(
-      attempt(async () => {
+      attempt(async (): Promise<SubagentOutcome> => {
         await turn();
 
         const reply = projector.reply();
@@ -450,10 +657,10 @@ export class AgentService {
 
         await this.host.emit(run, [{ type: "run-status", status: "completed", message: null }]);
 
-        return true;
+        return { status: "completed", message: null };
       }).pipe(
         Effect.catch((cause) => {
-          const { status, message } = runFailure(
+          const failure = runFailure(
             run,
             () => this.host.closing(),
             cause,
@@ -467,11 +674,11 @@ export class AgentService {
               ...(reply.started && responds
                 ? [await this.host.endResponse(run, reply.messageId, reply.text)]
                 : []),
-              { type: "run-status", status, message },
+              { type: "run-status", ...failure },
             ]);
           }).pipe(
-            Effect.catch((failure) => Effect.sync(() => this.host.reportError(failure))),
-            Effect.as(false),
+            Effect.catch((error) => Effect.sync(() => this.host.reportError(error))),
+            Effect.as<SubagentOutcome>(failure),
           );
         }),
         Effect.ensuring(Effect.sync(() => child.end())),

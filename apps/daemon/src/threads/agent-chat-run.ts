@@ -171,6 +171,9 @@ export async function executeChatRun(
       projector = projection;
 
       const mcp: McpScope = { type: "bot", bot: bot.id, servers: bot.mcpServers };
+      const model = bot.model ?? account.defaultModel;
+      const effort = bot.effort ?? (bot.model ? null : account.defaultEffort);
+      const context = chatContextLine(cwd, surroundings.projects);
       const interfaces = generativeUi(threadGenerativeUi(await host.database.threadSettings()));
       const chat = session
         ? ""
@@ -186,8 +189,8 @@ export async function executeChatRun(
           harnessId: account.account.harnessId,
           pi: account.pi,
           environment: account.environment,
-          model: bot.model ?? account.defaultModel,
-          effort: bot.effort ?? (bot.model ? null : account.defaultEffort),
+          model,
+          effort,
           cwd,
           resume: session?.sessionId ?? null,
           resumeAt: session?.resumeAt ?? null,
@@ -199,6 +202,17 @@ export async function executeChatRun(
           agentSkills: agentSkillsFolder(cwd),
           missions: host.missions(run),
           messages: host.messages(run),
+          subagents: host.agents.subagents(run, {
+            account,
+            model,
+            effort,
+            cwd,
+            protectedDirectories,
+            approvalScope: { cwd, workspaces: [] },
+            context,
+            mcp,
+            skills: bot.skills,
+          }),
           messaging: true,
           keep: { sessions: host.sessions, threadId: run.threadId, missionId: null },
           instructions: [
@@ -213,7 +227,7 @@ export async function executeChatRun(
             .filter(Boolean)
             .join("\n\n"),
           interfaces: interfaces?.interfaces,
-          prompt: `${chatContextLine(cwd, surroundings.projects)}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path; Chef displays it inline.${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`,
+          prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path; Chef displays it inline.${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`,
           userPrompt: prompt,
           images: attached.images,
         },

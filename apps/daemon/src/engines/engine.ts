@@ -24,6 +24,7 @@ import type {
   AgentConversations,
   AgentRequest,
   AgentRules,
+  AgentSubagents,
 } from "../agents/request";
 import type { EngineOptionUnsupported } from "./options";
 import type { PiAccountRuntime } from "./pi/account-runtime";
@@ -152,6 +153,7 @@ export interface OpenSessionInput {
   readonly missions?: AgentMissions;
   readonly conversations?: AgentConversations;
   readonly messages?: AgentMessages;
+  readonly subagents?: AgentSubagents;
   readonly rules?: AgentRules;
   readonly agentSkills?: string;
   readonly systemPrompt?: string;

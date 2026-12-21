@@ -63,7 +63,7 @@ const kinds: Record<
     label: "Sub-agents",
     icon: IconAgents,
     swatch: "bg-chart-5",
-    describe: (count) => `${plural(count, "mission")} handed off`,
+    describe: (count) => `${plural(count, "sub-agent")} started`,
   },
   rephrase: {
     label: "Rephrasing",

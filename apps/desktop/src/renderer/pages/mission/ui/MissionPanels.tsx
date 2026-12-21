@@ -220,7 +220,7 @@ export function ActivityPanel({
   if (opened) {
     return (
       <SidePanel
-        label="Delegated mission"
+        label={opened.subagent ? "Sub-agent" : "Delegated mission"}
         onClose={onClose}
         header={
           <>
@@ -394,38 +394,41 @@ export function ActivityPanel({
                 })}
               </ActivitySection>
             )}
-            {activity.delegations.length > 0 && (
-              <ActivitySection
-                title="Delegated missions"
-                count={activity.delegations.length}
-                Icon={IconAgents}
-              >
-                {activity.delegations.map((delegation) => (
-                  <li key={delegation.id}>
-                    <button
-                      type="button"
-                      onClick={() => onSelect(delegation.id)}
-                      className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
-                    >
-                      <IconAgents aria-hidden="true" className="size-5 shrink-0" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">
-                          Delegated mission
+            {[
+              { subagent: true, title: "Sub-agents", noun: "Sub-agent" },
+              { subagent: false, title: "Delegated missions", noun: "Delegated mission" },
+            ].map(({ subagent, title, noun }) => {
+              const listed = activity.delegations.filter(
+                (delegation) => delegation.subagent === subagent,
+              );
+
+              return listed.length > 0 ? (
+                <ActivitySection key={title} title={title} count={listed.length} Icon={IconAgents}>
+                  {listed.map((delegation) => (
+                    <li key={delegation.id}>
+                      <button
+                        type="button"
+                        onClick={() => onSelect(delegation.id)}
+                        className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+                      >
+                        <IconAgents aria-hidden="true" className="size-5 shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{noun}</span>
+                          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                            <span className="min-w-0 truncate">“{delegation.mission}”</span>
+                            <WorkStatus status={delegation.status} />
+                          </span>
                         </span>
-                        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                          <span className="min-w-0 truncate">“{delegation.mission}”</span>
-                          <WorkStatus status={delegation.status} />
-                        </span>
-                      </span>
-                      <IconChevronRight
-                        aria-hidden="true"
-                        className="size-4 shrink-0 text-muted-foreground"
-                      />
-                    </button>
-                  </li>
-                ))}
-              </ActivitySection>
-            )}
+                        <IconChevronRight
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                      </button>
+                    </li>
+                  ))}
+                </ActivitySection>
+              ) : null;
+            })}
           </div>
         </ScrollArea>
       )}

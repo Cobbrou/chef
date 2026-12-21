@@ -126,6 +126,19 @@ export interface AgentConversations {
   create(conversation: AgentConversationRequest): Promise<AgentToolReply>;
 }
 
+export interface AgentSubagentTask {
+  readonly task: string;
+  readonly readOnly: boolean;
+}
+
+export interface AgentSubagents {
+  run(
+    tasks: ReadonlyArray<AgentSubagentTask>,
+    callId: string,
+    signal: AbortSignal | undefined,
+  ): Promise<AgentToolReply>;
+}
+
 export interface AgentInterfaces {
   readonly reference: string;
   readonly limit: number;
@@ -178,6 +191,7 @@ export interface AgentRequest {
   missions?: AgentMissions;
   conversations?: AgentConversations;
   messages?: AgentMessages;
+  subagents?: AgentSubagents;
   rules?: AgentRules;
   agentSkills?: string;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.

@@ -69,6 +69,7 @@ import {
 } from "./mission-tools";
 import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
+import { subagentTool } from "./subagent-tool";
 
 type Envelope = Data.TaggedEnum<{
   Event: { readonly event: EngineEvent };
@@ -304,6 +305,7 @@ export const openPiSession = (
       ...(input.messages && extensions
         ? [agentMessageTool(input.messages), missionMessageTool(input.messages)]
         : []),
+      ...(input.subagents && extensions ? [subagentTool(input.subagents)] : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
