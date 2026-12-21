@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  type AgentChangesInput,
   AttachmentUnavailableError,
   ThreadRewindError,
   type Database,
@@ -33,6 +34,7 @@ import type { ResolvedAgentAccount } from "../agents/accounts";
 import { botManager } from "../agents/agent-manager";
 import { sameName } from "../agents/agent-manager";
 import { Bots } from "../agents/bots";
+import { agentRules } from "../agents/learning";
 import { LiveSessions } from "../agents/live-sessions";
 import {
   type AgentHandOffRequest,
@@ -205,6 +207,13 @@ export class RunService {
       missions: (run) => this.missionsFor(run),
       conversations: (run) => this.conversationsFor(run),
       messages: (run) => this.messagesFor(run),
+      rules: (run, botId) =>
+        agentRules({
+          bot: () => this.database.bot(botId),
+          undone: () => this.database.undoneAgentChanges(botId),
+          record: (input) => this.learn(run, input),
+        }),
+      learn: (run, input) => this.learn(run, input),
       closing: () => this.stopping,
       emit: (run, events) => this.emit(run, events),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
@@ -935,6 +944,20 @@ export class RunService {
     );
 
     return operation;
+  }
+
+  private learn(run: LiveRun, input: Omit<AgentChangesInput, "runId">): Promise<boolean> {
+    return this.serialize(run, async () => {
+      const events = await this.database.recordAgentChanges({ ...input, runId: run.id });
+
+      if (!events) return false;
+
+      for (const event of events) this.callbacks.publish(event, run.threadId);
+
+      if (input.instructions) await this.callbacks.snapshotChanged();
+
+      return true;
+    });
   }
 
   private emit(run: LiveRun, events: readonly EventBody[]): Promise<void> {
