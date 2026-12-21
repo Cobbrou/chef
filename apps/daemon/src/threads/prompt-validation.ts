@@ -1,11 +1,5 @@
 import type { Database } from "@chef/database";
-import {
-  botAvailableIn,
-  addressedAgents,
-  mentionedRepositoryId,
-  type Mission,
-  type Project,
-} from "@chef/domain";
+import { mentionedRepositoryId, type Mission, type Project } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 
 import { skillDirectories, skillLocation } from "../skills/catalog";
@@ -13,7 +7,7 @@ import { locateSkills, type LocatedSkill } from "../skills/locate";
 import { ThreadError } from "./errors";
 
 export async function validatePrompt(
-  database: Pick<Database, "snapshot" | "bots">,
+  database: Pick<Database, "snapshot">,
   dataDirectory: string,
   mission: Mission | null,
   project: Project | null,
@@ -26,11 +20,10 @@ export async function validatePrompt(
 
   if (
     mission === null &&
-    (requested.recipients?.length ||
-      mentions.some(
-        ({ target }) =>
-          mentionedRepositoryId(target) !== null || target.type === "bot" || target.type === "pi",
-      ))
+    mentions.some(
+      ({ target }) =>
+        mentionedRepositoryId(target) !== null || target.type === "bot" || target.type === "pi",
+    )
   )
     throw new ThreadError(
       "An agent chat talks to its own agent: mention skills, Missions and attached files only.",
@@ -74,25 +67,6 @@ export async function validatePrompt(
   const missionIds = new Set(
     mentions.flatMap(({ target }) => (target.type === "mission" ? [target.missionId] : [])),
   );
-
-  const botIds = addressedAgents(requested).botIds;
-
-  if (botIds.length > 0) {
-    const bots = await database.bots();
-
-    for (const botId of botIds) {
-      const bot = bots.find((item) => item.id === botId);
-
-      if (!bot || bot.archivedAt !== null)
-        throw new ThreadError(
-          "An agent this message is for was deleted. Choose another and try again.",
-          "context",
-        );
-
-      if (!botAvailableIn(bot, project?.id ?? null))
-        throw new ThreadError(`${bot.name} isn't available in this project.`, "context");
-    }
-  }
 
   if (missionIds.size > 0) {
     const { missions } = await database.snapshot();

@@ -571,17 +571,10 @@ export function missionWatchesPullRequests(
 
 export const defaultMissionName = "New mission";
 
-// SAFETY: null means the thread was never named; the UI then numbers it. Generated names only fill a null name, so a user's rename is never overwritten.
-export const ThreadName = Schema.NonEmptyString.check(
-  Schema.isPattern(/\S/),
-  Schema.isMaxLength(100),
-);
-
 export const Thread = Schema.Struct({
   id: ThreadId,
   missionId: Schema.NullOr(MissionId),
   botId: Schema.NullOr(BotId),
-  name: Schema.NullOr(ThreadName),
   createdAt: Schema.String,
   lastActivityAt: Schema.String,
   lastReadAt: Schema.NullOr(Schema.String),
@@ -1208,20 +1201,6 @@ export const MentionTarget = Schema.Union([
 
 export type MentionTarget = typeof MentionTarget.Type;
 
-export function addressedAgents(context: { readonly recipients?: ReadonlyArray<Recipient> }): {
-  pi: boolean;
-  botIds: string[];
-} {
-  const botIds = new Set<string>();
-  let pi = false;
-
-  for (const recipient of context.recipients ?? [])
-    if (recipient.type === "pi") pi = true;
-    else botIds.add(recipient.botId);
-
-  return { pi: pi || botIds.size === 0, botIds: [...botIds] };
-}
-
 export function mentionedRepositoryId(target: MentionTarget): string | null {
   return target.type === "repository" || target.type === "file" || target.type === "folder"
     ? target.repositoryId
@@ -1244,8 +1223,6 @@ export const Recipient = Schema.Union([
 ]);
 
 export type Recipient = typeof Recipient.Type;
-
-export const recipientLimit = 16;
 
 export const MissionReportKind = Schema.Literals(["done", "failed", "waiting"]);
 
@@ -1281,7 +1258,6 @@ export type MissionReport = typeof MissionReport.Type;
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
-  recipients: Schema.optional(Schema.Array(Recipient).check(Schema.isMaxLength(recipientLimit))),
   reports: Schema.optional(
     Schema.Array(ReportedMission).check(Schema.isMaxLength(missionReportLimit)),
   ),
@@ -1293,17 +1269,11 @@ export const MessageContext = Schema.Struct({
 export type MessageContext = typeof MessageContext.Type;
 
 export function messageContext(
-  requested: Pick<MessageContext, "mentions" | "recipients" | "reports" | "pullRequests">,
+  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests">,
   attachments: MessageContext["attachments"],
 ): MessageContext {
   const context = { mentions: requested.mentions, attachments };
-  const addressed = requested.recipients?.length
-    ? { ...context, recipients: requested.recipients }
-    : context;
-
-  const reported = requested.reports?.length
-    ? { ...addressed, reports: requested.reports }
-    : addressed;
+  const reported = requested.reports?.length ? { ...context, reports: requested.reports } : context;
 
   return requested.pullRequests?.length
     ? { ...reported, pullRequests: requested.pullRequests }
@@ -1620,58 +1590,6 @@ export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult", "
 
 export type ChildRunKind = typeof ChildRunKind.Type;
 
-export const agentConversationTitleLimit = 120;
-
-export const agentConversationBriefLimit = 16_000;
-
-export const agentConversationResultLimit = 16_000;
-
-// SAFETY: how deep conversations may nest: a conversation's agent may start conversations until the chain is this long.
-export const agentConversationDepthLimit = 3;
-
-export const AgentConversationAccess = Schema.Literals(["edit", "read"]);
-
-export type AgentConversationAccess = typeof AgentConversationAccess.Type;
-
-export const AgentConversationStatus = Schema.Literals([
-  "ready",
-  "running",
-  "awaiting-approval",
-  "done",
-  "failed",
-  "stopped",
-]);
-
-export type AgentConversationStatus = typeof AgentConversationStatus.Type;
-
-// SAFETY: a conversation an agent starts in a thread of the same Mission and hands to the agent it assigns, which works on its own and reports back; `above` lists the agents up the chain of conversations that led to it, who can't be assigned another conversation of this chain.
-export const AgentConversation = Schema.Struct({
-  id: UUID,
-  missionId: MissionId,
-  threadId: ThreadId,
-  creatorThreadId: ThreadId,
-  creator: AgentReference,
-  assignee: AgentReference,
-  above: Schema.Array(AgentReference),
-  title: Schema.NonEmptyString.check(Schema.isMaxLength(agentConversationTitleLimit)),
-  brief: Schema.NonEmptyString.check(Schema.isMaxLength(agentConversationBriefLimit)),
-  access: AgentConversationAccess,
-  status: AgentConversationStatus,
-  result: Schema.NullOr(Schema.String.check(Schema.isMaxLength(agentConversationResultLimit))),
-  createdAt: Schema.String,
-  // SAFETY: when the conversation's latest run started; null while it waits its turn.
-  startedAt: Schema.NullOr(Schema.String),
-});
-
-export type AgentConversation = typeof AgentConversation.Type;
-
-// SAFETY: what clients see of a conversation; its brief and result stay in the daemon and the conversation's thread, so snapshots stay small however many conversations a Mission keeps.
-export const AgentConversationSummary = AgentConversation.mapFields(
-  Struct.omit(["brief", "result"]),
-);
-
-export type AgentConversationSummary = typeof AgentConversationSummary.Type;
-
 export const AgentMessageTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("agent"), botId: BotId, name: BotName }),
   Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
@@ -1856,15 +1774,6 @@ export const ThreadEvent = Schema.Union([
     from: Schema.NullOr(OwnerReference),
     to: Schema.NullOr(OwnerReference),
     note: Schema.optional(HandOffNote),
-  }),
-  Schema.Struct({
-    ...ThreadIdentity,
-    type: Schema.Literal("conversation-started"),
-    conversationId: UUID,
-    conversationThreadId: ThreadId,
-    title: Schema.NonEmptyString.check(Schema.isMaxLength(agentConversationTitleLimit)),
-    assignee: AgentReference,
-    access: AgentConversationAccess,
   }),
   Schema.Struct({
     ...ThreadIdentity,

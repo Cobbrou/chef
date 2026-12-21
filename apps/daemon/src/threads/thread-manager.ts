@@ -9,11 +9,7 @@ import {
   type Author,
   type Bot,
   botAvailableIn,
-  defaultAgentName,
   defaultMissionName,
-  type AgentReference,
-  type AgentConversation,
-  agentConversationResultLimit,
   type ThreadStatus,
   type MessageAttachment,
   messageContext,
@@ -58,7 +54,7 @@ import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
 import type { MissionOwners } from "../missions/owners";
 import { type AgentChat, agentChatDirectory } from "./agent-chat-run";
 import { AgentMessenger } from "./agent-messages";
-import { authorOf, botReference, participantOf, sameAgent } from "./agent-service";
+import { authorOf, botReference } from "./agent-service";
 import type { ApprovalAsk } from "./approvals/approval-broker";
 import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
@@ -81,17 +77,7 @@ import {
   type OwnerCaller,
   type OwnerRequest,
   RunService,
-  WorkspaceBusyError,
 } from "./run-service";
-
-// SAFETY: at most this many conversations of one Mission run at once; edit conversations take one of them at a time.
-const maxRunningConversations = 3;
-
-const conversationOutcomes: Partial<Record<ThreadStatus, "done" | "failed" | "stopped">> = {
-  completed: "done",
-  failed: "failed",
-  cancelled: "stopped",
-};
 
 // SAFETY: a Mission whose Project is gone has no scope; a Mission outside any Project has a null one.
 function scopeOf(
@@ -105,33 +91,6 @@ function scopeOf(
       : snapshot.projects.find((item) => item.id === mission?.projectId);
 
   return mission && project !== undefined ? { mission, project } : undefined;
-}
-
-const shownName = (agent: AgentReference) => (agent.botId === null ? defaultAgentName : agent.name);
-
-function conversationBrief(conversation: AgentConversation): string {
-  return [
-    `${shownName(conversation.creator)} handed you this conversation, "${conversation.title}". It runs in a thread of its own; when you finish, end with your result, which goes back to ${shownName(conversation.creator)}.`,
-    conversation.access === "read"
-      ? "This is a read conversation: read files and report back, but run no commands and change no files; Chef refuses them."
-      : "",
-    conversation.brief,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-const resumedBrief =
-  "This conversation was interrupted before it finished. Check the current state of the files before you go on, since part of the work may already be done, then finish the conversation and end with your result.";
-
-function resultsPrompt(conversations: ReadonlyArray<AgentConversation>): string {
-  return [
-    `${conversations.length === 1 ? "A conversation you handed off has" : "Conversations you handed off have"} ended. Carry on with the work using ${conversations.length === 1 ? "its result" : "their results"}.`,
-    ...conversations.map(
-      (conversation) =>
-        `## Conversation "${conversation.title}" by ${shownName(conversation.assignee)}: ${conversation.status}\n\n${conversation.result ?? "(No result.)"}`,
-    ),
-  ].join("\n\n");
 }
 
 function assertEngineOptions(
@@ -196,17 +155,11 @@ function availableTo(bot: Bot, mission: Mission): Bot {
 
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
 
-const unrouted = ({ mentions, attachmentIds }: SendMessageCommand["context"]) => ({
-  mentions,
-  attachmentIds,
-});
-
 export class ThreadManager {
   private readonly attachments: AttachmentService;
   private readonly runs: RunService;
   private readonly prompts: PromptAssembler;
   private readonly messenger: AgentMessenger;
-  private readonly scheduling = new Map<string, Promise<void>>();
   private readonly releasing = new Map<string, Promise<void>>();
   private readonly owners: Pick<MissionOwners, "record"> | undefined;
   private readonly reports: MissionReports;
@@ -257,7 +210,6 @@ export class ThreadManager {
         after: this.reports.timing.waitingMs,
         report: (run, approvalId, ask) => this.waitingReport(run, approvalId, ask),
       },
-      conversationStarted: (conversation) => this.conversationStarted(conversation),
       startMission: (from, request) => this.startFrom(from, request),
       changeOwner: (caller, request) => this.agentChangesOwner(caller, request),
       deliverable: (threadId) => this.release(threadId),
@@ -367,10 +319,9 @@ export class ThreadManager {
       project,
       agent,
       command.prompt,
-      unrouted(command.context),
+      command.context,
       true,
       branches,
-      mission.id,
       { author },
     );
 
@@ -657,7 +608,6 @@ export class ThreadManager {
           { mentions: [], attachmentIds: [] },
           false,
           new Map(),
-          missionId,
           { author: pending.author, handsOff: true },
         );
 
@@ -673,8 +623,7 @@ export class ThreadManager {
     }
   }
 
-  async send(sent: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
-    const command = await this.routed(sent);
+  async send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
     const owner = (await this.database.snapshot()).missions.find(
       (mission) => mission.id === command.missionId,
     )?.ownerBotId;
@@ -914,19 +863,6 @@ export class ThreadManager {
     });
   }
 
-  private async routed(command: SendMessageCommand): Promise<SendMessageCommand> {
-    const conversation = await this.database.threadConversation(
-      command.threadId ?? command.missionId,
-    );
-
-    return {
-      ...command,
-      context: conversation
-        ? { ...unrouted(command.context), recipients: [participantOf(conversation.assignee)] }
-        : unrouted(command.context),
-    };
-  }
-
   private async holds(threadId: string): Promise<boolean> {
     return (await this.database.heldRequests(threadId)).length > 0;
   }
@@ -1091,7 +1027,6 @@ export class ThreadManager {
         command.context,
         false,
         new Map(),
-        threadId,
         { author, releases },
       );
 
@@ -1099,11 +1034,10 @@ export class ThreadManager {
     });
   }
 
-  // SAFETY: how a conversation ended is saved even while the daemon shuts down; held messages start the next turn only after it is, so the conversation's result is read from the turn that just ended.
   private settled(threadId: string, status: ThreadStatus, runId: string): void {
-    const ending = this.ended(threadId, status).catch((cause: unknown) =>
-      this.callbacks.reportError(cause),
-    );
+    const ending = this.messenger
+      .answerAsks(threadId)
+      .catch((cause: unknown) => this.callbacks.reportError(cause));
 
     this.whileOpen(this.reportRun(threadId, status, runId));
 
@@ -1111,125 +1045,7 @@ export class ThreadManager {
       void ending.then(() => this.handOver(threadId)).then(() => this.release(threadId));
   }
 
-  // SAFETY: a run ended: save how its conversation ended, deliver the results waiting for this thread and for the conversation's creator, and start what the freed workspace lease allows.
-  private async ended(threadId: string, status: ThreadStatus): Promise<void> {
-    const conversation = await this.database.threadConversation(threadId);
-    const outcome = conversationOutcomes[status];
-
-    if (
-      conversation &&
-      outcome &&
-      (conversation.status === "running" || conversation.status === "awaiting-approval")
-    ) {
-      const result = outcome === "stopped" ? null : await this.conversationResult(conversation);
-
-      if (await this.database.finishConversation(conversation.id, outcome, result))
-        await this.callbacks.snapshotChanged();
-    } else if (
-      conversation &&
-      outcome === "done" &&
-      (conversation.status === "done" || conversation.status === "failed") &&
-      (await this.database.conversationsStartedIn(conversation.threadId)).length > 0
-    ) {
-      // SAFETY: the finished conversation's own conversations reported back and it took another turn; that turn's answer is its result now, delivered again to its creator.
-      if (
-        await this.database.refreshConversationResult(
-          conversation.id,
-          await this.conversationResult(conversation),
-        )
-      )
-        await this.callbacks.snapshotChanged();
-    }
-
-    const missionId = conversation?.missionId ?? (await this.database.threadMission(threadId));
-
-    // SAFETY: this thread's results first, then those that waited on a busy thread or on the workspace lease this run may have freed.
-    const creators = missionId
-      ? (await this.database.undeliveredConversations({ missionId })).map(
-          (waiting) => waiting.creatorThreadId,
-        )
-      : [];
-
-    for (const creatorThreadId of new Set([threadId, ...creators]))
-      await this.deliver(creatorThreadId);
-
-    await this.messenger.answerAsks(threadId);
-
-    if (missionId) this.schedule(missionId);
-  }
-
-  // SAFETY: a conversation's result waits while its thread runs or its own conversations are still out, so its creator hears the answer that includes their results.
-  private async held(conversation: AgentConversation): Promise<boolean> {
-    if (this.runs.busy(conversation.threadId)) return true;
-
-    const [children, undelivered] = await Promise.all([
-      this.database.conversationsStartedIn(conversation.threadId),
-      this.database.undeliveredConversations({ creatorThreadId: conversation.threadId }),
-    ]);
-
-    return (
-      undelivered.length > 0 ||
-      children.some(
-        (child) =>
-          child.status === "running" ||
-          child.status === "awaiting-approval" ||
-          child.status === "ready",
-      )
-    );
-  }
-
-  // SAFETY: the result is what the assignee replied since the last prompt, whoever wrote that prompt (the creator's brief or the user).
-  private async conversationResult(conversation: AgentConversation): Promise<string | null> {
-    const { messages } = await this.prompts.chatLog(conversation.threadId);
-    const last = messages.findLastIndex((message) => message.role === "user");
-    const replies = messages.slice(last + 1).map((message) => message.text.trim());
-    const text = replies.join("\n\n");
-
-    return text
-      ? text.length > agentConversationResultLimit
-        ? `${text.slice(0, agentConversationResultLimit - 20)}\n\n(Result cut short.)`
-        : text
-      : null;
-  }
-
-  private conversationStarted(conversation: AgentConversation): void {
-    void this.callbacks
-      .snapshotChanged()
-      .catch((cause: unknown) => this.callbacks.reportError(cause));
-
-    this.schedule(conversation.missionId);
-  }
-
-  async restartConversation(missionId: string, conversationId: string): Promise<void> {
-    if (this.runs.closing) throw new ThreadError("The local service is shutting down.");
-    const conversation = await this.database.conversation(conversationId);
-
-    if (!conversation || conversation.missionId !== missionId)
-      throw new ThreadError("This conversation no longer exists.");
-
-    if (this.runs.busy(conversation.threadId))
-      throw new ThreadError(
-        "This conversation has an active run. Wait for it to finish or stop it first.",
-      );
-
-    if (!(await this.database.restartConversation(missionId, conversationId)))
-      throw new ThreadError("Only a stopped or failed conversation can be restarted.");
-
-    await this.callbacks.snapshotChanged();
-    this.schedule(missionId);
-  }
-
-  // SAFETY: at boot, ready conversations start, those the stopped daemon interrupted included, and results that never reached their creator are delivered.
   async recover(): Promise<void> {
-    for (const missionId of await this.database.readyMissions()) this.schedule(missionId);
-
-    for (const threadId of new Set(
-      (await this.database.undeliveredConversations()).map(
-        (conversation) => conversation.creatorThreadId,
-      ),
-    ))
-      await this.deliver(threadId);
-
     for (const missionId of await this.database.pendingHandOffs()) await this.handOver(missionId);
     for (const threadId of await this.database.heldThreads()) this.release(threadId);
 
@@ -1298,7 +1114,6 @@ export class ThreadManager {
             context,
             false,
             new Map(),
-            threadId,
             { author: chefAuthor },
           );
 
@@ -1336,7 +1151,7 @@ export class ThreadManager {
     if (!missionId) return;
     const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
 
-    if (!mission?.ownerBotId || (await this.database.threadConversation(threadId))) return;
+    if (!mission?.ownerBotId) return;
     const events = status === "interrupted" ? [] : await this.prompts.replay(threadId);
     const detail =
       status === "interrupted"
@@ -1417,183 +1232,6 @@ export class ThreadManager {
       await this.callbacks.snapshotChanged();
   }
 
-  // SAFETY: one scheduler pass per Mission at a time; claims are atomic in the database, so a pass never starts a conversation twice.
-  private schedule(missionId: string): void {
-    const pass = (this.scheduling.get(missionId) ?? Promise.resolve())
-      .then(() => this.startReady(missionId))
-      .catch((cause: unknown) => this.callbacks.reportError(cause));
-
-    this.scheduling.set(missionId, pass);
-    void pass.then(() => {
-      if (this.scheduling.get(missionId) === pass) this.scheduling.delete(missionId);
-    });
-  }
-
-  private async startReady(missionId: string): Promise<void> {
-    while (!this.runs.closing) {
-      const conversation = await this.database.claimConversation(
-        missionId,
-        this.runs.workspaceFree(missionId),
-        maxRunningConversations,
-      );
-
-      if (!conversation || !(await this.startConversation(conversation))) return;
-    }
-  }
-
-  // SAFETY: a conversation runs in its own thread as its assignee, with the Mission's saved settings; a resumed conversation continues its saved engine session.
-  private async startConversation(conversation: AgentConversation): Promise<boolean> {
-    try {
-      const snapshot = await this.database.snapshot();
-      const scope = scopeOf(snapshot, conversation.missionId);
-
-      if (!scope) throw new ThreadError("This Mission no longer exists.");
-      const { mission, project } = scope;
-
-      if (!mission.agentAccountId)
-        throw new ThreadError("This Mission's agent account is unavailable.", "account");
-
-      if (
-        conversation.assignee.botId !== null &&
-        !snapshot.bots.some((bot) => bot.id === conversation.assignee.botId)
-      )
-        throw new ThreadError(`${conversation.assignee.name} no longer exists.`);
-
-      const agent = await this.accounts.resolve(mission.agentAccountId);
-      // SAFETY: resumed only when the conversation already started here (its brief, written by an agent, is in the thread); a message the user left before it started doesn't replace its brief.
-      const resumed = (await this.prompts.chatLog(conversation.threadId)).messages.some(
-        (message) => message.role === "user" && message.author.type !== "person",
-      );
-
-      await this.runs.claim(conversation.threadId, () =>
-        this.runs.reserve(
-          mission,
-          project,
-          agent,
-          resumed ? resumedBrief : conversationBrief(conversation),
-          {
-            mentions: [],
-            attachmentIds: [],
-            recipients: [participantOf(conversation.assignee)],
-          },
-          false,
-          new Map(),
-          conversation.threadId,
-          { conversation, author: authorOf(conversation.creator) },
-        ),
-      );
-
-      await this.callbacks.snapshotChanged();
-
-      return true;
-    } catch (cause) {
-      // SAFETY: the workspace or the conversation's thread is busy; the conversation waits, ready, until that run ends and schedules again.
-      if (cause instanceof WorkspaceBusyError || this.runs.busy(conversation.threadId)) {
-        await this.database.setConversationStatus(conversation.id, "ready");
-        await this.callbacks.snapshotChanged();
-
-        return false;
-      }
-
-      const message = cause instanceof Error ? cause.message : "The conversation couldn't start.";
-
-      await this.database.finishConversation(
-        conversation.id,
-        "failed",
-        `The conversation couldn't start: ${message}`,
-      );
-
-      await this.callbacks.snapshotChanged();
-      await this.deliver(conversation.creatorThreadId);
-
-      return true;
-    }
-  }
-
-  // SAFETY: results reach the creator's thread as one message, saved with their delivered mark, and start the creator's turn; a busy creator gets them grouped into its next turn, and a creator that no longer exists gets them without a turn.
-  private async deliver(threadId: string): Promise<void> {
-    if (this.runs.closing || this.runs.busy(threadId)) return;
-    const waiting: AgentConversation[] = [];
-
-    for (const conversation of await this.database.undeliveredConversations({
-      creatorThreadId: threadId,
-    }))
-      if (!(await this.held(conversation))) waiting.push(conversation);
-
-    const creator = waiting[0]?.creator;
-
-    if (!creator) return;
-
-    // SAFETY: one delivery carries one assignee's results, so its message is authored by that agent.
-    const assignee = waiting[0]!.assignee;
-    const conversations = waiting.filter(
-      (conversation) =>
-        sameAgent(conversation.creator, creator) && sameAgent(conversation.assignee, assignee),
-    );
-
-    const author = authorOf(assignee);
-    const snapshot = await this.database.snapshot();
-    const scope = scopeOf(snapshot, conversations[0]!.missionId);
-
-    if (!scope) return;
-    const { mission, project } = scope;
-
-    const prompt = resultsPrompt(conversations);
-    const ids = conversations.map((conversation) => conversation.id);
-    const present = creator.botId === null || snapshot.bots.some((bot) => bot.id === creator.botId);
-
-    try {
-      if (!present || !mission.agentAccountId) {
-        await this.runs.post(mission, threadId, prompt, ids, author);
-        await this.deliver(threadId);
-
-        return;
-      }
-
-      const agent = await this.accounts.resolve(mission.agentAccountId);
-      // SAFETY: results reaching a conversation's thread continue that conversation, with its access: a read conversation stays read-only.
-      const owner = (await this.database.threadConversation(threadId)) ?? undefined;
-
-      await this.runs.claim(threadId, () =>
-        this.runs.reserve(
-          mission,
-          project,
-          agent,
-          prompt,
-          {
-            mentions: [],
-            attachmentIds: [],
-            recipients: [participantOf(creator)],
-          },
-          false,
-          new Map(),
-          threadId,
-          { conversation: owner, delivers: ids, author },
-        ),
-      );
-
-      await this.callbacks.snapshotChanged();
-    } catch (cause) {
-      // SAFETY: another run took the thread or the workspace first; the results go once that run ends.
-      if (!(cause instanceof WorkspaceBusyError) && !this.runs.busy(threadId))
-        this.callbacks.reportError(cause);
-    }
-  }
-
-  async create(missionId: string): Promise<string> {
-    if (this.runs.closing) throw new ThreadError("The local service is shutting down.");
-    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
-
-    if (!mission) throw new ThreadError("This Mission no longer exists.");
-    if (!mission.harnessId)
-      throw new ThreadError(
-        "This historical Mission contains terminal Sessions, not an agent conversation. Start a new mission in its Project.",
-        "account",
-      );
-
-    return this.database.createThread(missionId);
-  }
-
   async target(missionId: string | null, threadId?: string): Promise<string> {
     const id = threadId ?? missionId;
 
@@ -1606,7 +1244,7 @@ export class ThreadManager {
       return id;
     }
 
-    if (id === null || (await this.database.threadMission(id)) !== missionId)
+    if (id !== missionId || (await this.database.threadMission(id)) !== missionId)
       throw new ThreadError("This conversation no longer belongs to the Mission.");
 
     return id;
@@ -1635,21 +1273,7 @@ export class ThreadManager {
   }
 
   // SAFETY: thread ids are unique across Missions, so a run is found by its thread alone.
-  // SAFETY: a conversation still waiting its turn has no run; stopping its thread stops the conversation.
   async cancel(threadId: string): Promise<void> {
-    if (!this.runs.busy(threadId)) {
-      const conversation = await this.database.threadConversation(threadId);
-
-      if (
-        conversation?.status === "ready" &&
-        (await this.database.stopConversation(conversation.missionId, conversation.id))
-      ) {
-        await this.callbacks.snapshotChanged();
-
-        return;
-      }
-    }
-
     return this.runs.cancel(threadId);
   }
 

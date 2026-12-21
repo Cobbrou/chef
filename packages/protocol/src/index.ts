@@ -17,7 +17,6 @@ import {
   PiPackageSource,
   ThreadEvent,
   ThreadId,
-  ThreadName,
   AgentAccount,
   AgentAccountLogin,
   AgentAccountProviders,
@@ -72,7 +71,6 @@ import {
   MissionActivity,
   WaitingApproval,
   AgentChatActivity,
-  AgentConversationSummary,
   MissionId,
   PullRequest,
   PullRequestMergeMethod,
@@ -113,7 +111,6 @@ export const Snapshot = Schema.Struct({
   activity: Schema.Array(MissionActivity),
   chatActivity: Schema.Array(AgentChatActivity),
   waitingApprovals: Schema.Array(WaitingApproval),
-  agentConversations: Schema.Array(AgentConversationSummary),
   lastProjectId: Schema.NullOr(ProjectId),
   lastMissionId: Schema.NullOr(MissionId),
   projectsDirectory: Schema.String,
@@ -320,12 +317,6 @@ export const SnapshotCommand = Schema.Union([
     missionIds: Schema.NonEmptyArray(MissionId),
   }),
   Schema.Struct({
-    type: Schema.Literal("rename-thread"),
-    missionId: MissionId,
-    threadId: ThreadId,
-    name: ThreadName,
-  }),
-  Schema.Struct({
     type: Schema.Literal("open-diff"),
     missionId: MissionId,
     repositoryId: UUID,
@@ -413,7 +404,6 @@ const ThreadPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLen
 export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
   attachmentIds: Schema.Array(UUID).check(Schema.isMaxLength(attachmentCountLimit)),
-  recipients: MessageContext.fields.recipients,
 });
 
 export type PromptContext = typeof PromptContext.Type;
@@ -494,7 +484,6 @@ export const ThreadCommand = Schema.Union([
     botId: BotId,
     before: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   }),
-  Schema.Struct({ type: Schema.Literal("create-thread"), missionId: UUID }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), ...RunTarget }),
   Schema.Struct({ type: Schema.Literal("rewind-thread"), ...ThreadTarget, messageId: UUID }),
   Schema.Struct({
@@ -504,11 +493,6 @@ export const ThreadCommand = Schema.Union([
     decision: Schema.Literals(["allow", "deny"]),
     answers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
     scope: Schema.optional(Schema.Literals(["once", "always"])),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("restart-conversation"),
-    missionId: UUID,
-    conversationId: UUID,
   }),
   Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: UUID }),
 ]);
@@ -1137,14 +1121,12 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "agent-change": "read",
   "list-mcp-servers": "read",
   "start-mission": "operate",
-  "create-thread": "operate",
   "send-message": "operate",
   "cancel-run": "operate",
   "send-agent-message": "operate",
   "agent-chat": "read",
   "rewind-thread": "operate",
   "respond-approval": "operate",
-  "restart-conversation": "operate",
   "stage-attachment": "operate",
   "refresh-mission": "operate",
   "rename-mission": "operate",
@@ -1153,7 +1135,6 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-mission-watch-pull-requests": "operate",
   "restore-archived-missions": "operate",
   "set-mission-read": "operate",
-  "rename-thread": "operate",
   "set-thread-read": "operate",
   "open-diff": "operate",
   "select-diff-file": "operate",
@@ -1310,12 +1291,6 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("mission-started"),
     snapshot: Snapshot,
-    missionId: UUID,
-    threadId: ThreadId,
-  }),
-  Schema.Struct({
-    id: Schema.String,
-    type: Schema.Literal("thread-created"),
     missionId: UUID,
     threadId: ThreadId,
   }),

@@ -17,22 +17,13 @@ import type {
   Mission,
   AgentChatActivity,
   MissionActivity,
-  AgentConversation,
   WaitingApproval,
 } from "@chef/domain";
-import {
-  agentMessageStopReason,
-  botAvailableIn,
-  defaultAgentName,
-  messageContext,
-  agentConversationDepthLimit,
-  nameList,
-} from "@chef/domain";
+import { agentMessageStopReason, defaultAgentName, messageContext } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import { botManager } from "../agents/agent-manager";
-import { sameName } from "../agents/agent-manager";
 import { Bots } from "../agents/bots";
 import { agentRules } from "../agents/learning";
 import { LiveSessions } from "../agents/live-sessions";
@@ -43,8 +34,6 @@ import {
   type AgentMissionRequest,
   type AgentTakeOverRequest,
   type AgentMissions,
-  type AgentConversationRequest,
-  type AgentConversations,
   refuse,
 } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
@@ -60,7 +49,7 @@ import {
   promptHeading,
   userHeading,
 } from "./agent-messages";
-import { AgentService, botReference, piReference, sameAgent } from "./agent-service";
+import { AgentService, botReference } from "./agent-service";
 import { type ApprovalAsk, ApprovalBroker } from "./approvals/approval-broker";
 import type { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
@@ -72,13 +61,6 @@ import { executeRun } from "./run-execution";
 
 const activeRunMessage =
   "This conversation already has an active run. Wait for it to finish or stop it first.";
-
-// SAFETY: an edit conversation found another run changing the workspace when it was about to start; it goes back to ready and starts once that run ends.
-export class WorkspaceBusyError extends ThreadError {
-  constructor() {
-    super("Another run is changing this Mission's workspace.");
-  }
-}
 
 export type MissionStarter =
   | { readonly type: "mission"; readonly mission: Mission }
@@ -105,15 +87,13 @@ export interface RunServiceDependencies {
     readonly after: number;
     report(run: LiveRun, approvalId: string, ask: ApprovalAsk): void;
   };
-  readonly conversationStarted?: (conversation: AgentConversation) => void;
   readonly startMission: (from: MissionStarter, request: AgentMissionRequest) => Promise<Mission>;
   readonly changeOwner: (caller: OwnerCaller, request: OwnerRequest) => Promise<string>;
   readonly deliverable?: (threadId: string) => void;
   readonly agentMessages?: AgentMessageDelivery;
 }
 
-const leaseOwner = (run: LiveRun): LiveRun =>
-  run.delegator ? leaseOwner(run.delegator) : run.parent?.conversation ? run.parent : run;
+const leaseOwner = (run: LiveRun): LiveRun => (run.delegator ? leaseOwner(run.delegator) : run);
 
 export class RunService {
   private readonly runs = new Map<string, LiveRun>();
@@ -134,7 +114,6 @@ export class RunService {
   private readonly sessions: LiveSessions;
   private readonly coalescing?: Coalescing;
   private readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
-  private readonly conversationStarted?: (conversation: AgentConversation) => void;
   private readonly startMission: RunServiceDependencies["startMission"];
   private readonly changeOwner: RunServiceDependencies["changeOwner"];
   private readonly deliverable?: (threadId: string) => void;
@@ -155,7 +134,6 @@ export class RunService {
     this.sessions = dependencies.sessions ?? new LiveSessions();
     this.coalescing = dependencies.coalescing;
     this.settled = dependencies.settled;
-    this.conversationStarted = dependencies.conversationStarted;
     this.startMission = dependencies.startMission;
     this.changeOwner = dependencies.changeOwner;
     this.deliverable = dependencies.deliverable;
@@ -177,7 +155,6 @@ export class RunService {
     this.agents = new AgentService({
       agentManager: this.agentManager,
       missions: (run) => this.missionsFor(run),
-      conversations: (run) => this.conversationsFor(run),
       database: this.database,
       sessions: this.sessions,
       coalescing: this.coalescing,
@@ -209,7 +186,6 @@ export class RunService {
       agents: this.agents,
       agentManager: this.agentManager,
       missions: (run) => this.missionsFor(run),
-      conversations: (run) => this.conversationsFor(run),
       messages: (run) => this.messagesFor(run),
       rules: (run, botId) =>
         agentRules({
@@ -228,10 +204,6 @@ export class RunService {
 
   get closing(): boolean {
     return this.stopping;
-  }
-
-  workspaceFree(missionId: string): boolean {
-    return !this.leases.has(missionId);
   }
 
   busy(threadId: string): boolean {
@@ -459,25 +431,22 @@ export class RunService {
     requested: ThreadRunContext,
     create: boolean,
     branches: ReadonlyMap<string, BranchChoice>,
-    threadId = mission.id,
     {
-      conversation,
-      delivers,
       author,
       releases,
       handsOff,
     }: {
-      conversation?: AgentConversation;
-      delivers?: ReadonlyArray<string>;
       author?: Author;
       releases?: string;
       handsOff?: boolean;
     } = {},
   ): Promise<void> {
+    const threadId = mission.id;
+
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
     if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
 
-    const owner = await this.answeringOwner(mission, requested);
+    const owner = await this.owner(mission);
     const reservation = Promise.withResolvers<void>();
     const run: MissionRun = {
       id: randomUUID(),
@@ -491,38 +460,17 @@ export class RunService {
       ended: false,
       status: "preparing",
       threadId,
-      conversation,
-      readOnly: conversation?.access === "read",
       agent: owner ? botReference(owner) : undefined,
       agentName: owner?.name,
     };
 
-    // SAFETY: an edit conversation takes the workspace lease before it starts, so it is never refused partway through; the lease goes with the run, or right away if it never starts.
-    if (conversation?.access === "edit") {
-      if (this.leases.has(mission.id)) throw new WorkspaceBusyError();
-      this.leases.set(mission.id, run);
-    }
-
     const events = await this.validate(mission, project, prompt, requested)
       .then((located) =>
         this.database
-          .beginThreadRun(
-            mission,
-            run.id,
-            prompt,
-            create,
-            requested,
-            threadId,
-            delivers,
-            author,
-            releases,
-            handsOff,
-          )
+          .beginThreadRun(mission, run.id, prompt, create, requested, author, releases, handsOff)
           .then((recorded) => ({ located, recorded })),
       )
       .catch((cause: unknown) => {
-        if (this.leases.get(mission.id) === run) this.leases.delete(mission.id);
-
         throw cause instanceof AttachmentUnavailableError
           ? new ThreadError(cause.message, cause.field)
           : cause;
@@ -621,15 +569,8 @@ export class RunService {
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
-  private async answeringOwner(mission: Mission, requested: ThreadRunContext): Promise<Bot | null> {
-    const recipients = requested.recipients ?? [];
-    const addressed =
-      recipients.length === 0 ||
-      (recipients.length === 1 &&
-        recipients[0]?.type === "bot" &&
-        recipients[0].botId === mission.ownerBotId);
-
-    if (mission.ownerBotId === null || !addressed) return null;
+  private async owner(mission: Mission): Promise<Bot | null> {
+    if (mission.ownerBotId === null) return null;
 
     const owner = await this.database.bot(mission.ownerBotId);
 
@@ -682,41 +623,6 @@ export class RunService {
       : { text: changed, isError: false };
   }
 
-  // SAFETY: posts a message in a thread with no agent turn, as a run that completes at once; `delivers` marks the conversation results it carries delivered in the same transaction.
-  async post(
-    mission: Mission,
-    threadId: string,
-    prompt: string,
-    delivers: ReadonlyArray<string>,
-    author: Author,
-  ) {
-    if (this.stopping) throw new ThreadError("The local service is shutting down.");
-
-    await this.claim(threadId, async () => {
-      const runId = randomUUID();
-      const events = await this.database.beginThreadRun(
-        mission,
-        runId,
-        prompt,
-        false,
-        { mentions: [], attachmentIds: [] },
-        threadId,
-        delivers,
-        author,
-      );
-
-      const ended = await this.database.appendThreadEvent({
-        missionId: mission.id,
-        runId,
-        type: "run-status",
-        status: "completed",
-        message: null,
-      });
-
-      for (const event of [...events, ended]) this.callbacks.publish(event, threadId);
-    });
-  }
-
   private async heading(author: Author | undefined, releases: string | undefined) {
     if (author?.type === "chef") return chefHeading;
 
@@ -731,7 +637,7 @@ export class RunService {
     const delivery = this.agentMessages;
     const botId = agent?.botId ?? null;
 
-    if (!delivery || !agent || botId === null || root.conversation || run.parent) return undefined;
+    if (!delivery || !agent || botId === null || run.parent) return undefined;
     if (root.mission && root.mission.ownerBotId !== botId) return undefined;
 
     const from = {
@@ -778,78 +684,6 @@ export class RunService {
     };
   }
 
-  private conversationsFor(run: LiveRun): AgentConversations {
-    return { create: (conversation) => this.createConversation(run, conversation) };
-  }
-
-  // SAFETY: the creator's run records the conversation and goes on; the conversation runs later, in a thread of its own, when the scheduler claims it.
-  private async createConversation(run: LiveRun, request: AgentConversationRequest) {
-    if (this.stopping) return refuse("The local service is shutting down.");
-    const mission = run.mission;
-
-    if (!mission) return refuse("Conversations start from a Mission's conversation.");
-    if (run.ended || run.controller.signal.aborted) return refuse("This run has stopped.");
-
-    if (request.access === "edit" && (run.readOnly || run.parent?.readOnly))
-      return refuse(
-        "This run is read-only, so it can only hand off read conversations. Create the conversation with access read, or report what should change instead.",
-      );
-
-    const creator = run.agent ?? piReference;
-    const chain = await this.database.threadConversation(run.threadId);
-    const above = chain ? [...chain.above, chain.creator] : [];
-
-    if (above.length >= agentConversationDepthLimit)
-      return refuse(
-        `Conversations nest at most ${agentConversationDepthLimit} deep, and this one is already that deep. Do the work yourself, or report back what remains.`,
-      );
-
-    const bots = (await this.database.bots()).filter((bot) =>
-      botAvailableIn(bot, mission.projectId),
-    );
-
-    const candidates = [piReference, ...bots.map(botReference)];
-    const assignee = candidates.find((agent) => sameName(agent.name, request.assignee));
-
-    if (!assignee)
-      return refuse(
-        `There is no agent named ${request.assignee} in this chat. Assign the conversation to one of: ${nameList(candidates.map((agent) => agent.name))}.`,
-      );
-
-    if (above.some((agent) => sameAgent(agent, assignee)))
-      return refuse(
-        `${assignee.name} is above you in this chain of conversations and can't be assigned one of its conversations. Assign it to another agent, or do it yourself.`,
-      );
-
-    const { conversation } = await this.serialize(run, async () => {
-      const created = await this.database.createConversation(
-        {
-          id: randomUUID(),
-          missionId: mission.id,
-          creatorThreadId: run.threadId,
-          creator,
-          assignee,
-          above,
-          title: request.title,
-          brief: request.brief,
-          access: request.access,
-        },
-        run.id,
-      );
-
-      this.callbacks.publish(created.event, run.threadId);
-
-      return created;
-    });
-
-    this.conversationStarted?.(conversation);
-
-    return {
-      text: `${JSON.stringify({ id: conversation.id, threadId: conversation.threadId, status: conversation.status })}\nThe conversation is saved and runs on its own; its result comes back to you in this conversation when it ends. Don't wait for it.`,
-      isError: false,
-    };
-  }
-
   private async endResponse(run: LiveRun, messageId: string, text: string) {
     const images = await this.attachments.keepEmbeddedImages(
       run.mission
@@ -891,10 +725,6 @@ export class RunService {
 
     if (after === before) return false;
 
-    // SAFETY: a conversation's status is saved before the snapshot that shows it; how it ends is saved by the settled hook.
-    if (root.conversation && (after === "running" || after === "awaiting-approval"))
-      await this.database.setConversationStatus(root.conversation.id, after);
-
     await this.callbacks.snapshotChanged();
 
     return true;
@@ -907,23 +737,16 @@ export class RunService {
     if (!run.mission) return null;
     const missionId = run.mission.id;
     const holder = this.leases.get(missionId);
-    // SAFETY: a conversation's assignee answers in a child run of the conversation's run, under the lease the conversation reserved; a sub-agent works under the lease of the run that started it.
     const owner = leaseOwner(run);
 
     if (holder === owner) return null;
-    if (holder === undefined && !owner.conversation && !run.ended && !owner.ended) {
+    if (holder === undefined && !run.ended && !owner.ended) {
       this.leases.set(missionId, owner);
 
       return null;
     }
 
-    const who = !holder
-      ? "Another run"
-      : holder.conversation
-        ? `${holder.conversation.assignee.name}, working on the conversation "${holder.conversation.title}",`
-        : `${holder.agentName ?? defaultAgentName} ${holder.threadId === run.threadId ? "in this conversation" : "in another conversation of this Mission"}`;
-
-    return `${who} is changing this Mission's workspace right now, and only one run may change it at a time. Wait until it finishes, or ask the user to stop it, then try again. You can still read files meanwhile.`;
+    return `${holder?.agentName ?? defaultAgentName} is changing this Mission's workspace right now, and only one run may change it at a time. Wait until it finishes, or ask the user to stop it, then try again. You can still read files meanwhile.`;
   }
 
   private exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T> {

@@ -25,7 +25,6 @@ import {
   type AgentAvatarId,
   type AgentReference,
   type Bot,
-  type AgentConversationSummary,
   type ThreadStatus,
   piAvatar,
 } from "@chef/domain";
@@ -80,12 +79,7 @@ import {
   type TraceToolKind,
 } from "../model/agent-trace";
 import { effortStepText } from "../model/effort-step";
-import type {
-  Delegation,
-  PrimaryActivity,
-  StartedMission,
-  StartedConversation,
-} from "../model/thread-projection";
+import type { Delegation, PrimaryActivity, StartedMission } from "../model/thread-projection";
 import { useRevealedText } from "../model/use-revealed-text";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
@@ -122,11 +116,9 @@ const waiting = <IconCircleDotted aria-hidden="true" className="size-3.5" />;
 const stopped = <IconExclamationTriangle aria-hidden="true" className="size-3.5" />;
 
 // SAFETY: work handed to another agent uses one set of words everywhere: "In progress" with a spinner or "Waiting" with a dotted circle while it runs, then how it ended.
-// SAFETY: "queued" is a conversation waiting its turn, told apart from one waiting for the user's approval.
-export type WorkState = ThreadStatus | "queued";
+export type WorkState = ThreadStatus;
 
 const workStatuses: Record<WorkState, { label: string; tone: string; icon: ReactNode }> = {
-  queued: { label: "Queued", tone: "text-muted-foreground", icon: waiting },
   preparing: { label: "In progress", tone: "text-primary", icon: working },
   running: { label: "In progress", tone: "text-primary", icon: working },
   "awaiting-approval": { label: "Waiting", tone: "text-muted-foreground", icon: waiting },
@@ -155,24 +147,6 @@ export function WorkStatus({ status }: { status: WorkState }) {
 
 // SAFETY: hand-off rows and Activity open the side panel through this; it takes the id of the item to show, or nothing for the whole list.
 export const ActivityLinkContext = createContext<(itemId?: string) => void>(() => undefined);
-
-// SAFETY: an agent conversation runs in a thread of its own; its rows switch the mission to that thread through this.
-export const OpenConversationContext = createContext<(threadId: string) => void>(() => undefined);
-
-// SAFETY: a conversation's status reads in the shared words: ready waits its turn.
-export function conversationWorkStatus(
-  conversation: Pick<AgentConversationSummary, "status">,
-): WorkState {
-  return Match.value(conversation.status).pipe(
-    Match.when("ready", (): WorkState => "queued"),
-    Match.when("running", (): WorkState => "running"),
-    Match.when("awaiting-approval", (): WorkState => "awaiting-approval"),
-    Match.when("done", (): WorkState => "completed"),
-    Match.when("failed", (): WorkState => "failed"),
-    Match.when("stopped", (): WorkState => "cancelled"),
-    Match.exhaustive,
-  );
-}
 
 // SAFETY: the live clock is its own leaf, so its one-second tick re-renders only the clock, never the opened steps.
 function LiveClock({ startedAt }: { startedAt: number }) {
@@ -587,15 +561,13 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
 
 export type HandOffItem =
   | { kind: "delegation"; delegation: Delegation }
-  | { kind: "mission"; entry: StartedMission }
-  | { kind: "conversation"; entry: StartedConversation };
+  | { kind: "mission"; entry: StartedMission };
 
 const handOffId = (item: HandOffItem) =>
   item.kind === "delegation" ? item.delegation.id : item.entry.id;
 
 function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
   const count = (kind: HandOffItem["kind"]) => items.filter((item) => item.kind === kind).length;
-  const conversations = count("conversation");
   const subagents = items.filter(
     (item) => item.kind === "delegation" && item.delegation.subagent,
   ).length;
@@ -604,7 +576,6 @@ function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
   const missions = count("mission");
 
   return [
-    conversations > 0 && plural(conversations, "conversation", "conversations"),
     subagents > 0 && plural(subagents, "sub-agent", "sub-agents"),
     delegations > 0 && plural(delegations, "delegated mission", "delegated missions"),
     missions > 0 && plural(missions, "started mission", "started missions"),
@@ -614,19 +585,9 @@ function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
 }
 
 // SAFETY: hand-offs show one line each, on the answer's indent, under a line that folds them and links to Activity, where each one is followed in full.
-export function HandOffs({
-  items,
-  agentLabel,
-  bots,
-}: {
-  items: ReadonlyArray<HandOffItem>;
-  agentLabel: string;
-  bots: Bots;
-}) {
+export function HandOffs({ items }: { items: ReadonlyArray<HandOffItem> }) {
   const openActivity = useContext(ActivityLinkContext);
-  const openConversation = useContext(OpenConversationContext);
   const { view } = useDesktopState();
-  const identify = useIdentify(agentLabel, bots);
   const [open, setOpen] = useState(true);
   const summary = `Started ${handOffSummary(items)}`;
 
@@ -661,32 +622,6 @@ export function HandOffs({
       <CollapsibleContent>
         <ul className="mt-2 space-y-1">
           {items.map((item) => {
-            if (item.kind === "conversation") {
-              const conversation =
-                view.status === "ready"
-                  ? view.snapshot.agentConversations.find(
-                      (saved) => saved.id === item.entry.conversationId,
-                    )
-                  : undefined;
-
-              const agent = identify(item.entry.assignee);
-
-              return (
-                <li key={handOffId(item)}>
-                  <button
-                    type="button"
-                    aria-label={`Open conversation ${item.entry.title}`}
-                    onClick={() => openConversation(item.entry.threadId)}
-                    className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <AgentAvatar avatar={agent.avatar} className="size-4 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{item.entry.title}</span>
-                    {conversation && <WorkStatus status={conversationWorkStatus(conversation)} />}
-                  </button>
-                </li>
-              );
-            }
-
             if (item.kind === "mission") {
               const started =
                 view.status === "ready"

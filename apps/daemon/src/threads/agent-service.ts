@@ -11,7 +11,6 @@ import {
   type Author,
   type EffortLevel,
   type Mission,
-  nameList,
   type Recipient,
   subagentAnswerLimit,
   subagentParallelLimit,
@@ -27,7 +26,6 @@ import {
   type AgentManager,
   type AgentMissions,
   type AgentRequest,
-  type AgentConversations,
   type AgentSubagents,
   type AgentSubagentTask,
   refuse,
@@ -43,7 +41,7 @@ import { makeEventProjector, type Coalescing, type EventBody } from "./event-pro
 import { type LiveRun, type MissionRun, runFailure } from "./live-run";
 import { type ChatLog, chatContext } from "./prompt-assembler";
 
-// SAFETY: a reply's run records the user's prompt as its mission, cut to this length.
+// SAFETY: a collaborator's run records the user's prompt as its mission, cut to this length.
 const childMissionLimit = 8000;
 
 export interface AgentStage {
@@ -56,7 +54,6 @@ export interface AgentStage {
   readonly prompt: string;
   readonly roster: ReadonlyArray<Bot>;
   readonly missions: ReadonlyArray<Mission>;
-  readonly addressed: ReadonlyArray<AgentReference>;
   readonly chat: () => Promise<ChatLog>;
 }
 
@@ -67,7 +64,6 @@ export interface AgentHost {
   readonly runTurn: typeof runEngineTurn;
   readonly agentManager?: AgentManager;
   missions(run: LiveRun): AgentMissions;
-  conversations(run: LiveRun): AgentConversations;
   closing(): boolean;
   permission(run: LiveRun, policy: ApprovalPolicy): AgentRequest["onApproval"];
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
@@ -146,22 +142,19 @@ export const colleagueLine =
 export const messagingLine = `Message another agent's chat with message_agent (with ask, its answer comes back to you), and post in a Mission's conversation with message_mission. ${colleagueLine}`;
 
 const handOffLine =
-  "Work for another agent goes to it as a conversation with start_conversation. Work that can ship as its own pull request goes to create_mission. Only your own messages answer the user.";
+  "Work another agent should own, and work that can ship as its own pull request, goes to a new Mission with create_mission, owned by the agent best suited to it. Only your own messages answer the user.";
 
 export function botInstructions(
   bot: Bot,
   roster: ReadonlyArray<Bot>,
   missions: ReadonlyArray<Mission>,
-  role: "owner" | "reply",
   memory = "",
 ): string {
   return [
-    role === "owner"
-      ? `You are ${bot.name}, ${bot.title}, the agent who owns this Chef mission: you answer every message in its conversation. ${bot.description}`
-      : `You are ${bot.name}, ${bot.title}, one of the agents in a Chef mission chat. ${bot.description}`,
+    `You are ${bot.name}, ${bot.title}, the agent who owns this Chef mission: you answer every message in its conversation. ${bot.description}`,
     agentRoster(bot, roster, missions),
     `Your messages appear in the chat under your name and answer the user directly. ${handOffLine}`,
-    role === "owner" ? messagingLine : colleagueLine,
+    messagingLine,
     memory,
     bot.instructions.trim() ? `Your instructions:\n${bot.instructions.trim()}` : "",
   ]
@@ -196,14 +189,6 @@ export function chatSection(chat: string, fresh: boolean): string {
   return chat
     ? `\n\n${fresh ? "The chat so far" : "Messages in this chat since you last replied"} (oldest first):\n${chat}`
     : "";
-}
-
-function addressedLine(self: AgentReference, addressed: ReadonlyArray<AgentReference>): string {
-  const others = addressed.filter((agent) => !sameAgent(agent, self)).map((agent) => agent.name);
-
-  return others.length
-    ? `The user addressed this message to you and to ${nameList(others)}, who answer it separately.`
-    : "The user addressed this message to you.";
 }
 
 export interface SubagentSetup {
@@ -265,65 +250,6 @@ const answerEvents: ReadonlySet<string> = new Set([
 
 export class AgentService {
   constructor(private readonly host: AgentHost) {}
-
-  async reply(root: MissionRun, bot: Bot, stage: AgentStage): Promise<void> {
-    const self = botReference(bot);
-    const child = await this.begin(root, stage, bot, { kind: "reply", agent: self });
-
-    if (!child) return;
-
-    const projector = makeEventProjector({
-      messageId: randomUUID(),
-      phase: "response",
-      replyLimit: Number.POSITIVE_INFINITY,
-      author: authorOf(self),
-      emit: (events) => attempt(() => this.host.emit(child.run, events)),
-      approve: (approval) => attempt(() => child.approve(approval)),
-      ready: (token) =>
-        attempt(() =>
-          this.host.database.setAgentSession(root.threadId, bot.id, token.value, stage.cwd),
-        ),
-      end: (id, text) => attempt(() => this.host.endResponse(child.run, id, text)),
-      coalescing: this.host.coalescing,
-    });
-
-    await this.drive(child, projector, async () => {
-      const session = await this.host.database.agentSession(root.threadId, bot.id);
-      const resume = session?.cwd === stage.cwd ? session.sessionId : null;
-      const chat = chatContext(await stage.chat(), participantOf(self), root.id, resume === null);
-
-      await this.host.runTurn(
-        {
-          ...this.launch(child.run, stage, bot),
-          conversations: this.host.conversations(child.run),
-          subagents: this.subagents(child.run, {
-            account: stage.account,
-            model: bot.model ?? stage.account.defaultModel,
-            effort: bot.effort ?? (bot.model ? null : stage.account.defaultEffort),
-            cwd: stage.cwd,
-            protectedDirectories: stage.protectedDirectories,
-            approvalScope: stage.approvalScope,
-            context: stage.context,
-            mcp: botMcpScope(bot),
-            skills: bot.skills,
-          }),
-          resume,
-          keep: {
-            sessions: this.host.sessions,
-            threadId: root.threadId,
-            missionId: root.mission.id,
-            agent: bot.id,
-          },
-          instructions: botInstructions(bot, stage.roster, stage.missions, "reply"),
-          messaging: true,
-          prompt: `${stage.context}${chatSection(chat, resume === null)}\n\n${addressedLine(self, stage.addressed)}${stage.attached.section}\n\nUser prompt:\n${stage.prompt}`,
-          userPrompt: stage.prompt,
-          images: stage.attached.images,
-        },
-        (session) => projector.run(session),
-      );
-    });
-  }
 
   async collaborate(root: MissionRun, bot: Bot, owner: Bot | null, stage: AgentStage) {
     const self = botReference(bot);

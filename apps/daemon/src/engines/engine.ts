@@ -21,7 +21,6 @@ import type {
   AgentManager,
   AgentMissions,
   AgentMessages,
-  AgentConversations,
   AgentRequest,
   AgentRules,
   AgentSubagents,
@@ -151,7 +150,6 @@ export interface OpenSessionInput {
   readonly skills?: BotSkills;
   readonly agentManager?: AgentManager;
   readonly missions?: AgentMissions;
-  readonly conversations?: AgentConversations;
   readonly messages?: AgentMessages;
   readonly subagents?: AgentSubagents;
   readonly rules?: AgentRules;

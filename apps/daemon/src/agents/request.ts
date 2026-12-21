@@ -6,7 +6,6 @@ import type {
   EffortDirection,
   EffortLevel,
   HarnessId,
-  AgentConversationAccess,
   RunUsage,
   ToolActivity,
 } from "@chef/domain";
@@ -114,18 +113,6 @@ export interface AgentMessages {
   toMission(request: AgentMessageRequest & { mission: string }): Promise<AgentToolReply>;
 }
 
-export interface AgentConversationRequest {
-  readonly title: string;
-  readonly brief: string;
-  readonly assignee: string;
-  readonly access: AgentConversationAccess;
-}
-
-// SAFETY: saves a conversation on behalf of the run that holds it and returns before the conversation runs; the conversation's result comes back to that run's thread as a new turn.
-export interface AgentConversations {
-  create(conversation: AgentConversationRequest): Promise<AgentToolReply>;
-}
-
 export interface AgentSubagentTask {
   readonly task: string;
   readonly readOnly: boolean;
@@ -189,7 +176,6 @@ export interface AgentRequest {
   skills?: BotSkills;
   agentManager?: AgentManager;
   missions?: AgentMissions;
-  conversations?: AgentConversations;
   messages?: AgentMessages;
   subagents?: AgentSubagents;
   rules?: AgentRules;

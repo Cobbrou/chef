@@ -403,7 +403,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         if (block.kind === "hand-offs")
           return (
             <div key={block.id} className="ps-8">
-              <HandOffs items={block.items} agentLabel={agentLabel} bots={bots} />
+              <HandOffs items={block.items} />
             </div>
           );
 
@@ -452,7 +452,6 @@ export const ChatTranscript = memo(function ChatTranscript({
               />
             ),
             "started-mission": () => null,
-            "started-conversation": () => null,
             "agent-message": (entry) => (
               <div key={entry.id} className="ps-8">
                 <AgentMessageRow entry={entry} bots={bots} />
@@ -721,10 +720,6 @@ function handOffItem(entry: ThreadProjection["entries"][number]): HandOffItem | 
     })),
     Match.when({ kind: "started-mission" }, (started): HandOffItem => ({
       kind: "mission",
-      entry: started,
-    })),
-    Match.when({ kind: "started-conversation" }, (started): HandOffItem => ({
-      kind: "conversation",
       entry: started,
     })),
     Match.orElse(() => null),

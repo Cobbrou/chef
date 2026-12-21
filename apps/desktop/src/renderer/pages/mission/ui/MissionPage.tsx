@@ -1,5 +1,4 @@
 import {
-  defaultAgentName,
   isMissionUnread,
   isThreadUnread,
   type Mission,
@@ -24,19 +23,14 @@ import { toast } from "sonner";
 
 import { useAccountModels } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
-import {
-  ActivityLinkContext,
-  OpenConversationContext,
-  useThread,
-  type ThreadState,
-} from "../../../widgets/chat-transcript";
+import { ActivityLinkContext, useThread, type ThreadState } from "../../../widgets/chat-transcript";
 import {
   useMissionThreadUsage,
   useMissionUsageTotal,
   type MissionThreadUsage,
 } from "../model/mission-thread-usage";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";
-import { missionConversations, MissionHeader } from "./MissionHeader";
+import { MissionHeader } from "./MissionHeader";
 import {
   ActivityPanel,
   ChangesPanel,
@@ -155,14 +149,7 @@ function MissionScreen({
     [snapshot, mission.id],
   );
 
-  const conversations = missionConversations(mission, snapshot?.threads ?? [], activity);
-  const [chosen, setChosen] = useState(
-    () => conversations.toSorted((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))[0]?.id,
-  );
-
-  const threadId = mission.harnessId
-    ? (conversations.find((conversation) => conversation.id === chosen) ?? conversations[0])?.id
-    : undefined;
+  const threadId = mission.harnessId ? mission.id : undefined;
 
   const [panel, setPanel] = useState<MissionPanel | null>(null);
   const [handOff, setHandOff] = useState<string | null>(null);
@@ -170,13 +157,7 @@ function MissionScreen({
   const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
   const changed = useChangedFileCount(mission, revision);
   const [entries, setEntries] = useState<ThreadState["entries"]>(noEntries);
-  const handOffs = missionActivity(
-    entries,
-    mission,
-    snapshot?.missions ?? [],
-    snapshot?.agentConversations ?? [],
-    threadId,
-  );
+  const handOffs = missionActivity(entries, mission, snapshot?.missions ?? []);
 
   useEffect(() => {
     void refreshMissionWorkspaces(mission.id, false)?.catch(() => undefined);
@@ -194,9 +175,6 @@ function MissionScreen({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <MissionHeader
         mission={mission}
-        conversations={conversations}
-        conversationId={threadId ?? null}
-        onConversationChange={setChosen}
         details={
           <>
             {mission.workspaces.length > 0 && (
@@ -209,83 +187,70 @@ function MissionScreen({
           </>
         }
       />
-      <OpenConversationContext value={setChosen}>
-        <div className="flex min-h-0 min-w-0 flex-1">
-          <ActivityLinkContext value={openActivity}>
-            {threadId ? (
-              <ConversationPane
-                key={threadId}
-                mission={mission}
-                project={project}
-                threadId={threadId}
-                usage={usage}
-                onEntries={setEntries}
-              />
-            ) : (
-              <Empty className="min-w-0 flex-1">
-                <EmptyHeader>
-                  <EmptyTitle>No conversation</EmptyTitle>
-                  <EmptyDescription>
-                    This mission only holds terminal Sessions. Open its Terminal or Changes on the
-                    right.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            )}
-          </ActivityLinkContext>
-          {conversations
-            .filter((conversation) => mission.harnessId && conversation.id !== threadId)
-            .map((conversation) => (
-              <ThreadUsage
-                key={conversation.id}
-                missionId={mission.id}
-                threadId={conversation.id}
-                usage={usage}
-              />
-            ))}
-          {panel === "activity" && (
-            <ActivityPanel
-              activity={handOffs}
-              selected={handOff}
-              agentLabel={defaultAgentName}
-              bots={snapshot?.bots ?? []}
-              onSelect={setHandOff}
-              onClose={() => setPanel(null)}
-            />
-          )}
-          {panel === "changes" && (
-            <ChangesPanel
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <ActivityLinkContext value={openActivity}>
+          {threadId ? (
+            <ConversationPane
+              key={threadId}
               mission={mission}
               project={project}
-              sessions={sessions}
-              count={changed}
-              revision={revision}
               threadId={threadId}
-              onPromptSent={() => setPanel(null)}
-              onClose={() => setPanel(null)}
+              usage={usage}
+              onEntries={setEntries}
             />
+          ) : (
+            <Empty className="min-w-0 flex-1">
+              <EmptyHeader>
+                <EmptyTitle>No conversation</EmptyTitle>
+                <EmptyDescription>
+                  This mission only holds terminal Sessions. Open its Terminal or Changes on the
+                  right.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           )}
-          {panel === "terminal" && (
-            <TerminalPanel
-              mission={mission}
-              project={project}
-              sessions={sessions}
-              onClose={() => setPanel(null)}
-            />
-          )}
-          <MissionRail
-            panel={panel}
-            counts={{
-              activity: handOffs.delegations.length + handOffs.startedMissions.length,
-              changes: changed,
-            }}
-            onPanelChange={(next) => {
-              setPanel(next);
-              setHandOff(null);
-            }}
+        </ActivityLinkContext>
+        {panel === "activity" && (
+          <ActivityPanel
+            activity={handOffs}
+            selected={handOff}
+            bots={snapshot?.bots ?? []}
+            onSelect={setHandOff}
+            onClose={() => setPanel(null)}
           />
-        </div>
-      </OpenConversationContext>
+        )}
+        {panel === "changes" && (
+          <ChangesPanel
+            mission={mission}
+            project={project}
+            sessions={sessions}
+            count={changed}
+            revision={revision}
+            threadId={threadId}
+            onPromptSent={() => setPanel(null)}
+            onClose={() => setPanel(null)}
+          />
+        )}
+        {panel === "terminal" && (
+          <TerminalPanel
+            mission={mission}
+            project={project}
+            sessions={sessions}
+            onClose={() => setPanel(null)}
+          />
+        )}
+        <MissionRail
+          panel={panel}
+          counts={{
+            activity: handOffs.delegations.length + handOffs.startedMissions.length,
+            changes: changed,
+          }}
+          onPanelChange={(next) => {
+            setPanel(next);
+            setHandOff(null);
+          }}
+        />
+      </div>
     </div>
   );
 }
@@ -345,27 +310,6 @@ function MissionCost({ mission, usage }: { mission: Mission; usage: MissionThrea
       error={total.error}
     />
   );
-}
-
-// SAFETY: the Mission's cost counts every conversation, so the ones not shown still load their history to report it.
-function ThreadUsage({
-  missionId,
-  threadId,
-  usage,
-}: {
-  missionId: string;
-  threadId: string;
-  usage: MissionThreadUsage;
-}) {
-  const { events, loading, error } = useThread(missionId, threadId);
-
-  useEffect(() => {
-    usage.report(threadId, { events, loading, error });
-  }, [usage, threadId, events, loading, error]);
-
-  useEffect(() => () => usage.forget(threadId), [usage, threadId]);
-
-  return null;
 }
 
 function ConversationPane({
