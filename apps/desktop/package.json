@@ -15,6 +15,7 @@
   "dependencies": {
     "@central-icons-react/round-filled-radius-3-stroke-2": "^1.2.1",
     "@central-icons-react/round-outlined-radius-3-stroke-2": "^1.2.1",
+    "@chef/client-runtime": "workspace:*",
     "@chef/domain": "workspace:*",
     "@chef/protocol": "workspace:*",
     "@chef/ui": "workspace:*",
@@ -44,7 +45,6 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
-    "@chef/client-runtime": "workspace:*",
     "@chef/daemon": "workspace:*",
     "@electron/packager": "^20.3.0",
     "@happy-dom/global-registrator": "^21.0.4",

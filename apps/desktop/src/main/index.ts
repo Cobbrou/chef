@@ -12,16 +12,35 @@ import {
   decodeResponse,
   isPush,
   protocolVersion,
+  type Push,
   type Reply,
   type Request,
   type Snapshot,
 } from "@chef/protocol";
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  Notification,
+  safeStorage,
+  shell,
+} from "electron";
 import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
 import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
 import { requestTimeout } from "./request-timeout";
+import {
+  type AddServerRequest,
+  decodeAddServer,
+  decodeEnabled,
+  decodeServerId,
+  localServerId,
+  type ServerInfo,
+  Servers,
+} from "./servers";
 
 const pending = new Map<
   string,
@@ -76,12 +95,64 @@ function connectionState(): ConnectionState {
   };
 }
 
-function publishConnectionState(): void {
+function broadcast(
+  channel: string,
+  payload: ConnectionState | ReadonlyArray<ServerInfo> | { serverId: string; push: Push },
+): void {
   for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.webContents.isDestroyed()) {
-      window.webContents.send("chef:connection-changed", connectionState());
-    }
+    if (!window.webContents.isDestroyed()) window.webContents.send(channel, payload);
   }
+}
+
+function publishConnectionState(): void {
+  broadcast("chef:connection-changed", connectionState());
+  publishServers();
+}
+
+function localServer(): ServerInfo {
+  const state = connectionState();
+
+  return {
+    id: localServerId,
+    name: "This computer",
+    address: null,
+    enabled: true,
+    status: state.connected
+      ? "connected"
+      : incompatible !== null
+        ? "incompatible"
+        : connecting
+          ? "connecting"
+          : "offline",
+    detail: state.connected ? null : incompatible,
+    daemonVersion: environment?.daemonVersion ?? null,
+    protocolVersion: environment?.protocolVersion ?? null,
+    outdated: state.daemonOutdated,
+  };
+}
+
+const tokenVault = {
+  available: () =>
+    safeStorage.isEncryptionAvailable() &&
+    (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
+  seal: (token: string) => safeStorage.encryptString(token).toString("base64"),
+  open: (sealed: string) => safeStorage.decryptString(Buffer.from(sealed, "base64")),
+};
+
+let servers: Servers | undefined;
+
+function serverList(): ReadonlyArray<ServerInfo> {
+  return [localServer(), ...(servers?.list() ?? [])];
+}
+
+function publishServers(): void {
+  broadcast("chef:servers-changed", serverList());
+}
+
+function remoteServers(): Servers {
+  if (!servers) throw new Error("Chef is still starting. Try again in a moment.");
+
+  return servers;
 }
 
 let forwardedRevision = 0;
@@ -502,6 +573,46 @@ ipcMain.handle("chef:command", (_event, command: typeof Command.Encoded) =>
   requestDaemon(decodeCommand(command)),
 );
 
+ipcMain.handle(
+  "chef:server-command",
+  (_event, serverId: string, command: typeof Command.Encoded) => {
+    const id = decodeServerId(serverId);
+    const decoded = decodeCommand(command);
+
+    return id === localServerId ? requestDaemon(decoded) : remoteServers().request(id, decoded);
+  },
+);
+
+ipcMain.handle("chef:servers", () => serverList());
+
+ipcMain.handle("chef:add-server", (_event, input: typeof AddServerRequest.Encoded) =>
+  remoteServers().add(decodeAddServer(input)),
+);
+
+ipcMain.handle("chef:rename-server", (_event, id: string, name: string) =>
+  remoteServers().rename(decodeServerId(id), decodeServerId(name)),
+);
+
+ipcMain.handle("chef:remove-server", (_event, id: string) =>
+  remoteServers().remove(decodeServerId(id)),
+);
+
+ipcMain.handle("chef:set-server-enabled", (_event, id: string, enabled: boolean) =>
+  remoteServers().setEnabled(decodeServerId(id), decodeEnabled(enabled)),
+);
+
+ipcMain.handle("chef:retry-server", async (_event, id: string) => {
+  const serverId = decodeServerId(id);
+
+  if (serverId !== localServerId) {
+    remoteServers().retry(serverId);
+
+    return;
+  }
+
+  await ensureConnected().catch(() => undefined);
+});
+
 let lastChosenParent: string | undefined;
 
 ipcMain.handle("chef:connection-state", () => connectionState());
@@ -615,6 +726,18 @@ void app.whenReady().then(async () => {
     );
   }
 
+  servers = new Servers({
+    file: path.join(app.getPath("userData"), "servers.json"),
+    appVersion: app.getVersion(),
+    vault: tokenVault,
+    changed: publishServers,
+    pushed: (serverId, push) => broadcast("chef:server-push", { serverId, push }),
+  });
+
+  await servers
+    .load()
+    .catch((error: Error) => console.warn("Could not read the list of servers:", error.message));
+
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -622,3 +745,5 @@ void app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => app.quit());
+
+app.on("will-quit", () => servers?.stopAll());
