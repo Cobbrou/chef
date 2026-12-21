@@ -179,6 +179,22 @@ test("the chain of thought shows only the action in progress while the agent wor
         "Tell the user what is stocked.",
       );
 
+      const liveToggle = live.locator('[data-slot="agent-trace-trigger"]');
+
+      await expect(liveToggle).toHaveAttribute("aria-expanded", "false");
+
+      await liveToggle.click();
+
+      await expect(liveToggle).toHaveAttribute("aria-expanded", "true");
+      await expect(current.nth(1)).toBeVisible();
+      await expect(current.last()).toContainText("Thinking");
+
+      await liveToggle.click();
+
+      await expect(liveToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(current).toHaveCount(1);
+      await expect(current).toContainText("Thinking");
+
       await expect(live).toContainText(/\d+\.\ds/);
       await expect(trace.getByRole("button", { name: /^Worked for / })).toHaveCount(0);
 
