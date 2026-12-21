@@ -51,7 +51,6 @@ import { unsupportedEngineOption, type RequestedEngineOptions } from "../engines
 import { EngineRegistry } from "../engines/registry";
 import { makeGenerate } from "../generation/generation";
 import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
-import type { MissionOwners } from "../missions/owners";
 import { type AgentChat, agentChatDirectory } from "./agent-chat-run";
 import { AgentMessenger } from "./agent-messages";
 import { authorOf, botReference } from "./agent-service";
@@ -161,7 +160,6 @@ export class ThreadManager {
   private readonly prompts: PromptAssembler;
   private readonly messenger: AgentMessenger;
   private readonly releasing = new Map<string, Promise<void>>();
-  private readonly owners: Pick<MissionOwners, "record"> | undefined;
   private readonly reports: MissionReports;
   private readonly reporting = new Set<Promise<void>>();
 
@@ -173,11 +171,9 @@ export class ThreadManager {
     options: {
       readonly coalescing?: Coalescing;
       readonly sessions?: LiveSessions;
-      readonly owners?: Pick<MissionOwners, "record">;
       readonly reportTiming?: ReportTiming;
     } = {},
   ) {
-    this.owners = options.owners;
     this.reports = new MissionReports(
       database,
       (botId) => void this.reportsDue(botId),
@@ -221,12 +217,10 @@ export class ThreadManager {
     command: StartMissionCommand,
     {
       parentMissionId = null,
-      createdBy = null,
       author,
       startedFrom = null,
     }: {
       parentMissionId?: string | null;
-      createdBy?: string | null;
       author?: Author;
       startedFrom?: MissionOrigin | null;
     } = {},
@@ -272,7 +266,6 @@ export class ThreadManager {
       lastReadAt: createdAt,
       archivedAt: null,
       parentMissionId,
-      createdBy,
       ownerBotId,
       startedFrom,
     };
@@ -309,8 +302,6 @@ export class ThreadManager {
         branch,
         AbortSignal.timeout(10000),
       );
-
-    this.owners?.record(mission.id, createdBy);
 
     if (startedFrom === null) await this.messenger.userSpoke(author, ownerBotId);
 
@@ -399,7 +390,6 @@ export class ThreadManager {
       },
       {
         parentMissionId: parent && subMission ? parent.id : null,
-        createdBy: parent?.createdBy ?? null,
         startedFrom:
           from.type === "mission"
             ? { type: "mission", missionId: from.mission.id }

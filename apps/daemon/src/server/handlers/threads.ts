@@ -1,6 +1,5 @@
 import { Effect, Match } from "effect";
 
-import { authorOf } from "../../remote/access";
 import { attempt } from "../../shared/errors";
 import { commandsOf, sent, type CommandOf, type Handler } from "../exchange";
 
@@ -21,12 +20,10 @@ export const isThreadCommand = commandsOf(types);
 
 export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
   { store, threads, broadcast, readSnapshot },
-  { id, send, connection },
+  { id, send },
   command,
 ) =>
   Effect.gen(function* () {
-    const author = authorOf(connection);
-
     if (command.type === "stage-attachment") {
       const attachment = yield* attempt(() => threads.stageAttachment(command));
       send({ id, type: "attachment-staged", attachment });
@@ -62,16 +59,14 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
     }
 
     if (command.type === "send-agent-message") {
-      const sentTo = yield* attempt(() => threads.sendToAgent(command, author));
+      const sentTo = yield* attempt(() => threads.sendToAgent(command));
       send({ id, type: "agent-message-sent", botId: command.botId, ...sentTo });
 
       return sent;
     }
 
     if (command.type === "start-mission") {
-      const mission = yield* attempt(() =>
-        threads.start(command, { author, createdBy: connection.user?.id ?? null }),
-      );
+      const mission = yield* attempt(() => threads.start(command));
 
       const { draftId } = command;
 
@@ -93,9 +88,7 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
     }
 
     const delivery = yield* Match.value(command).pipe(
-      Match.when({ type: "send-message" }, (message) =>
-        attempt(() => threads.send(message, author)),
-      ),
+      Match.when({ type: "send-message" }, (message) => attempt(() => threads.send(message))),
       Match.when({ type: "cancel-run" }, (run) =>
         attempt(async () => threads.cancel(await threads.target(run.missionId, run.threadId))),
       ),

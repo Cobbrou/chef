@@ -19,14 +19,12 @@ import {
 } from "@chef/protocol";
 import { Option, Schema } from "effect";
 
-import { type ConnectionAccess, granted, type RemoteIdentity, roleScopes } from "./access";
+import { type ConnectionAccess, granted, type RemoteIdentity } from "./access";
 import { digest } from "./auth-config";
 import type { Authentication, Refusal } from "./gate";
 
 const retiredOfferMs = 10 * 60_000;
 const seenThrottleMs = 60_000;
-
-export const tokenIdleLimitMs = 30 * 24 * 60 * 60_000;
 
 export const shortCodeAttempts = 5;
 
@@ -48,7 +46,6 @@ type OfferEntry = {
   readonly offer: PairingOffer;
   readonly secretDigest: Buffer;
   readonly codeDigest: Buffer;
-  readonly userId: string | null;
   status: OfferStatus;
   failures: number;
   timer: ReturnType<typeof setTimeout> | null;
@@ -70,7 +67,6 @@ export type DeviceStore = Pick<
   | "renameDevice"
   | "revokeDevice"
   | "markDeviceSeen"
-  | "userById"
 >;
 
 type PairingRefusal = Extract<ErrorCode, `pairing-${string}`>;
@@ -207,7 +203,6 @@ export class DeviceRegistry {
       offer,
       secretDigest: digest(secret),
       codeDigest: digest(shortCode),
-      userId: delegator.user?.id ?? null,
       status: "pending",
       failures: 0,
       timer: null,
@@ -263,21 +258,7 @@ export class DeviceRegistry {
     if (!device) return { kind: "refused", code: "token-refused" };
     if (device.revokedAt !== null) return { kind: "refused", code: "revoked" };
 
-    if (Date.now() - Date.parse(device.lastSeenAt ?? device.createdAt) > tokenIdleLimitMs)
-      return { kind: "refused", code: "token-expired" };
-
-    const user = device.userId === null ? null : await this.store.userById(device.userId);
-
-    if (device.userId !== null && user === null) return { kind: "refused", code: "revoked" };
-
-    const scopes = storedScopes(device.scopes);
-
-    return {
-      kind: "device",
-      deviceId: device.id,
-      user,
-      scopes: user ? scopes.filter((scope) => roleScopes(user.role).includes(scope)) : scopes,
-    };
+    return { kind: "device", deviceId: device.id, scopes: storedScopes(device.scopes) };
   }
 
   async stillValid(identity: RemoteIdentity): Promise<boolean> {
@@ -291,14 +272,8 @@ export class DeviceRegistry {
       return entry?.status === "pending";
     }
 
-    if (identity.kind === "guest") return true;
-
-    const live = (await this.store.devices()).some(
+    return (await this.store.devices()).some(
       (device) => device.id === identity.deviceId && device.revokedAt === null,
-    );
-
-    return (
-      live && (identity.user === null || (await this.store.userById(identity.user.id)) !== null)
     );
   }
 
@@ -329,50 +304,32 @@ export class DeviceRegistry {
 
     if (entry.timer) clearTimeout(entry.timer);
 
-    const issued = await this.issue({
-      ...input,
-      deviceName: offer.deviceName ?? input.deviceName,
-      scopes,
-      userId: entry.userId,
-    }).catch((cause: unknown) => {
-      entry.status = "pending";
-      this.arm(entry);
-
-      throw cause;
-    });
-
-    this.finish(entry, { status: "consumed", offer, device: issued.device });
-
-    return issued;
-  }
-
-  async issue(input: {
-    readonly deviceName: string;
-    readonly scopes: ReadonlyArray<CommandScope>;
-    readonly clientKind: ClientKind | null;
-    readonly platform: DevicePlatform | undefined;
-    readonly ip: string | null;
-    readonly userId: string | null;
-  }): Promise<{ device: Device; token: string }> {
     const token = deviceTokenPrefix + randomBytes(32).toString("base64url");
     const now = new Date().toISOString();
     const stored: StoredDevice = {
       id: randomUUID(),
-      name: input.deviceName.trim(),
-      scopes: uniqueScopes(input.scopes),
+      name: offer.deviceName ?? input.deviceName.trim(),
+      scopes,
       clientKind: input.clientKind,
       platform: input.platform ? encodePlatform(input.platform) : null,
       createdAt: now,
       lastSeenAt: now,
       lastSeenIp: input.ip,
       revokedAt: null,
-      userId: input.userId,
     };
 
-    await this.store.createDevice(stored, digest(token).toString("hex"));
+    await this.store.createDevice(stored, digest(token).toString("hex")).catch((cause: unknown) => {
+      entry.status = "pending";
+      this.arm(entry);
+
+      throw cause;
+    });
+
+    const device = this.project(stored, new Set());
+    this.finish(entry, { status: "consumed", offer, device });
     this.events.devicesChanged();
 
-    return { device: this.project(stored, new Set()), token };
+    return { device, token };
   }
 
   async devices(): Promise<ReadonlyArray<Device>> {
@@ -388,11 +345,10 @@ export class DeviceRegistry {
     this.events.devicesChanged();
   }
 
-  async revoke(deviceId: string, revoked: () => void = () => undefined): Promise<void> {
+  async revoke(deviceId: string): Promise<void> {
     if (!(await this.store.revokeDevice(deviceId)))
       throw new RemoteAccessError("This device is no longer paired.", "device-unknown");
 
-    revoked();
     this.events.deviceRevoked(deviceId);
     this.events.devicesChanged();
   }
@@ -453,7 +409,6 @@ export class DeviceRegistry {
       lastSeenAt: device.lastSeenAt,
       lastSeenIp: device.lastSeenIp,
       online: connected.has(device.id),
-      userId: device.userId,
     };
   }
 

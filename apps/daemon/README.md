@@ -54,7 +54,6 @@ chef-daemon serve
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `chef-daemon serve`             | Runs the daemon in the foreground.                                                                                                           |
 | `chef-daemon status [--json]`   | Asks the running daemon for its `hello` reply over the local socket: version, environment, listener.                                         |
-| `chef-daemon setup-code`        | Prints the one-time setup code again, while the instance has no account yet. See [Accounts](#accounts).                                      |
 | `chef-daemon doctor`            | Checks that a non-interactive login shell finds `git`, `gh` and the agent tools, checks the outbound network, and prints the resolved paths. |
 | `chef-daemon install-service`   | Runs the daemon at login or boot. See [Run it as a service](#run-it-as-a-service).                                                           |
 | `chef-daemon uninstall-service` | Stops and removes that service. Keeps the data and the environment file.                                                                     |
@@ -67,7 +66,7 @@ chef-daemon serve
 | `--projects-dir <path>` | `CHEF_PROJECTS_DIR`  | `~/.chef/projects`     |
 | `--listen <host:port>`  | `CHEF_DAEMON_TCP`    | off: local socket only |
 
-`--env-file <path>` loads `KEY=value` lines before the flags are read; its values win over the inherited environment. `status` and `setup-code` take `--data-dir` to find the socket, `<data-dir>/daemon.sock`.
+`--env-file <path>` loads `KEY=value` lines before the flags are read; its values win over the inherited environment. `status` takes `--data-dir` to find the socket, `<data-dir>/daemon.sock`.
 
 Without `--listen` or `CHEF_DAEMON_TCP`, the daemon only answers on its Unix socket, which only your user can open. Remote access is off until you turn it on.
 
@@ -157,7 +156,9 @@ The daemon speaks plain HTTP and WebSocket and never terminates TLS. Keep it on 
 
 **Exposing the daemon's port directly to the internet is not supported.** Don't listen on `0.0.0.0` on a host with a public address, and don't forward the port from your router.
 
-Remote clients sign in with an account (see [Accounts](#accounts)). Scripts can still use a static token instead, set in `daemon.env`, at least 32 characters, for example from `openssl rand -hex 32`:
+A server has one owner, who pairs devices with it. The daemon knows devices, not people: it has no accounts, sign-in or roles. Pair a device with a short code or a secret link from the Devices settings of a Chef client that already reaches the daemon. Each paired device gets its own token with the scopes it was granted, `read`, `operate`, `git`, `terminal` or `admin`, and you can revoke it at any time. Every paired device sees every mission on the server.
+
+Scripts can use a static token instead, set in `daemon.env`, at least 32 characters, for example from `openssl rand -hex 32`:
 
 ```bash
 CHEF_DAEMON_TCP=127.0.0.1:7420
@@ -219,18 +220,6 @@ server {
 
 Then set `CHEF_DAEMON_ALLOWED_ORIGINS=https://chef.example.com`.
 
-## Accounts
-
-People sign in to a self-hosted daemon with an email and a password. Each sign-in gives that device its own token, which you can revoke.
-
-- **First account.** While the instance has no account, the daemon prints a one-time setup code when it starts. `chef-daemon setup-code` prints it again. Whoever signs up with it becomes the admin, and the code stops working.
-- **More people.** After that, sign-up needs an invite. An admin invites an email with a role, `admin` or `member`, and hands the invite secret to that person. `CHEF_SIGN_UP=open` lets anyone who reaches the daemon sign up as a member; an invited email still signs up with its invite.
-- **Roles.** Admins hold every scope and manage users, model providers, agents, MCP servers, skills and Pi packages. Members hold every scope except `admin`. Projects, agents, skills and MCP servers are shared; each person sees only the missions they started.
-- **Rules.** One account per email. An instance always keeps an admin, and admins can't remove themselves. A removed user can't sign in again, and their connections close at once.
-- **Signing out.** Signing out revokes the device's token. A token unused for 30 days stops working.
-
-The desktop app's own local daemon has no accounts: its Unix socket keeps full access and sees every mission.
-
 ## Configuration
 
 Set these in the environment, or in `~/.config/chef/daemon.env` for the service and in the `env_file` for Docker.
@@ -242,7 +231,6 @@ Set these in the environment, or in `~/.config/chef/daemon.env` for the service 
 | `CHEF_DAEMON_TCP`             | `host:port` of the HTTP and WebSocket listener for remote clients. Off by default.                           |
 | `CHEF_DAEMON_TOKEN`           | Static bearer token for remote clients, at least 32 characters.                                              |
 | `CHEF_DAEMON_TOKEN_SCOPES`    | Comma-separated scopes of that token: `read`, `operate`, `git`, `terminal`, `admin`. Default `read,operate`. |
-| `CHEF_SIGN_UP`                | `open` lets anyone who reaches the daemon create a member account. Default `invite`.                         |
 | `CHEF_DAEMON_ALLOWED_ORIGINS` | Comma-separated browser origins allowed besides the daemon's own.                                            |
 
 ## Build the artifacts

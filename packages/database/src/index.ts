@@ -47,11 +47,8 @@ import {
   type AgentMessageStop,
   agentMessageLimits,
   MissionWorkspace,
-  User,
-  UserInvite,
-  type UserRole,
 } from "@chef/domain";
-import { Cause, Effect, Exit, ManagedRuntime, Match, Option, Schema, Struct } from "effect";
+import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
 import { SqlClient, SqlError, type Statement } from "effect/sql";
 
 import * as SqliteClient from "./sqlite-client";
@@ -318,22 +315,7 @@ export type StoredDevice = {
   readonly lastSeenAt: string | null;
   readonly lastSeenIp: string | null;
   readonly revokedAt: string | null;
-  readonly userId: string | null;
 };
-
-export type UserAdmission =
-  | { readonly kind: "setup" }
-  | { readonly kind: "invite"; readonly secretHash: string }
-  | { readonly kind: "open" };
-
-export type UserCreation =
-  | { readonly kind: "created"; readonly user: User }
-  | {
-      readonly kind: "refused";
-      readonly reason: "setup-done" | "invite-unknown" | "invite-required" | "email-taken";
-    };
-
-export type UserChange = "changed" | "unknown" | "last-admin";
 
 export type StoredRemoteListener = {
   readonly enabled: boolean;
@@ -502,10 +484,7 @@ export interface Database {
   // SAFETY: "unchanged" means the row exists and already had that read state, so callers publish nothing.
   setMissionRead(missionId: string, read: boolean): Promise<ReadMark>;
   setThreadRead(threadId: string, read: boolean): Promise<ReadMark>;
-  createDraft(
-    draft: DraftContent & { projectId: string; createdBy: string | null },
-  ): Promise<string | null>;
-  draftCreator(draftId: string): Promise<{ readonly createdBy: string | null } | null>;
+  createDraft(draft: DraftContent & { projectId: string }): Promise<string | null>;
   updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
   deleteDraft(draftId: string): Promise<boolean>;
   markDraftLaunched(draftId: string, missionId: string): Promise<boolean>;
@@ -646,28 +625,6 @@ export interface Database {
     deviceId: string,
     seen: { readonly at: string; readonly ip: string | null; readonly unseenSince: string },
   ): Promise<boolean>;
-  users(): Promise<ReadonlyArray<User>>;
-  hasUsers(): Promise<boolean>;
-  userById(userId: string): Promise<User | null>;
-  userCredentials(email: string): Promise<{ user: User; passwordHash: string } | null>;
-  createUser(
-    user: Omit<User, "role">,
-    passwordHash: string,
-    admission: UserAdmission,
-  ): Promise<UserCreation>;
-  setUserRole(
-    userId: string,
-    role: UserRole,
-    roleScopes: ReadonlyArray<string>,
-  ): Promise<UserChange>;
-  removeUser(userId: string): Promise<UserChange>;
-  userInvites(): Promise<ReadonlyArray<UserInvite>>;
-  createUserInvite(invite: UserInvite, secretHash: string): Promise<"created" | "email-taken">;
-  revokeUserInvite(inviteId: string): Promise<boolean>;
-  missionCreators(
-    missionIds?: ReadonlyArray<string>,
-  ): Promise<ReadonlyArray<{ readonly id: string; readonly createdBy: string | null }>>;
-  sessionMission(sessionId: string): Promise<string | null>;
   remoteListener(): Promise<StoredRemoteListener | null>;
   setRemoteListener(listener: StoredRemoteListener): Promise<void>;
   bots(): Promise<ReadonlyArray<Bot>>;
@@ -818,11 +775,10 @@ type DeviceRow = {
   lastSeenAt: string | null;
   lastSeenIp: string | null;
   revokedAt: string | null;
-  userId: string | null;
 };
 
 const deviceColumns = `id, name, scopes, client_kind AS clientKind, platform, created_at AS createdAt,
-  last_seen_at AS lastSeenAt, last_seen_ip AS lastSeenIp, revoked_at AS revokedAt, user_id AS userId`;
+  last_seen_at AS lastSeenAt, last_seen_ip AS lastSeenIp, revoked_at AS revokedAt`;
 
 const StoredDeviceScopes = Schema.fromJsonString(Schema.Array(Schema.String));
 
@@ -834,8 +790,6 @@ const StoredHeldMessage = Schema.Struct({
   ...HeldMessage.fields,
   context: Schema.fromJsonString(HeldMessage.fields.context),
 });
-
-const userColumns = "id, email, name, role, created_at AS createdAt";
 
 const agentMessageColumns = `id, kind, sender_bot_id AS senderBotId, sender_name AS senderName, peer,
   origin_thread_id AS originThreadId, target_thread_id AS targetThreadId, exchange_id AS exchangeId,
@@ -851,8 +805,6 @@ const storedAgentMessage = ({ ask, ...row }: AgentMessageRow): StoredAgentMessag
 const reportColumns = `mission_reports.id, mission_reports.mission_id AS missionId,
   missions.name AS missionName, mission_reports.bot_id AS botId, mission_reports.kind,
   mission_reports.detail, mission_reports.created_at AS createdAt`;
-
-const decodeUsers = Schema.decodeUnknownSync(Schema.Array(User));
 
 type AgentChangeRow = {
   id: string;
@@ -2354,45 +2306,48 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`CREATE INDEX IF NOT EXISTS mission_reports_undelivered
               ON mission_reports (bot_id) WHERE delivered_at IS NULL`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS users (
-              id TEXT PRIMARY KEY,
-              email TEXT NOT NULL,
-              name TEXT NOT NULL,
-              password_hash TEXT NOT NULL,
-              role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
-              created_at TEXT NOT NULL,
-              removed_at TEXT
-            )`;
+            yield* sql`DROP TABLE IF EXISTS user_invites`;
 
-            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS users_active_email
-              ON users (lower(email)) WHERE removed_at IS NULL`;
+            for (const table of ["missions", "drafts"] as const) {
+              const present = (yield* sql<{
+                name: string;
+              }>`SELECT name FROM pragma_table_info(${table})`).map((column) => column.name);
 
-            yield* sql`CREATE TABLE IF NOT EXISTS user_invites (
-              id TEXT PRIMARY KEY,
-              email TEXT NOT NULL,
-              role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
-              secret_hash TEXT NOT NULL UNIQUE,
-              created_at TEXT NOT NULL
-            )`;
-
-            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS user_invites_email ON user_invites (lower(email))`;
+              if (present.includes("created_by"))
+                yield* sql.unsafe(`ALTER TABLE ${table} DROP COLUMN created_by`);
+            }
 
             const deviceTableColumns = (yield* sql<{
               name: string;
             }>`PRAGMA table_info(devices)`).map((column) => column.name);
 
-            if (!deviceTableColumns.includes("user_id"))
-              yield* sql`ALTER TABLE devices ADD COLUMN user_id TEXT REFERENCES users(id)`;
+            if (deviceTableColumns.includes("user_id")) {
+              yield* sql`DROP TABLE IF EXISTS devices_migrate`;
+              yield* sql`CREATE TABLE devices_migrate (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                scopes TEXT NOT NULL,
+                client_kind TEXT,
+                platform TEXT,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                last_seen_at TEXT,
+                last_seen_ip TEXT,
+                revoked_at TEXT
+              )`;
 
-            if (!missionColumns.includes("created_by"))
-              yield* sql`ALTER TABLE missions ADD COLUMN created_by TEXT`;
+              yield* sql`INSERT INTO devices_migrate
+                (id, name, scopes, client_kind, platform, token_hash, created_at, last_seen_at,
+                  last_seen_ip, revoked_at)
+                SELECT id, name, scopes, client_kind, platform, token_hash, created_at, last_seen_at,
+                  last_seen_ip, revoked_at
+                FROM devices`;
 
-            const draftColumns = (yield* sql<{
-              name: string;
-            }>`PRAGMA table_info(drafts)`).map((column) => column.name);
+              yield* sql`DROP TABLE devices`;
+              yield* sql`ALTER TABLE devices_migrate RENAME TO devices`;
+            }
 
-            if (!draftColumns.includes("created_by"))
-              yield* sql`ALTER TABLE drafts ADD COLUMN created_by TEXT`;
+            yield* sql`DROP TABLE IF EXISTS users`;
 
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
@@ -2455,15 +2410,6 @@ export async function openDatabase(filename: string): Promise<Database> {
         (id, mission_id, created_at, last_activity_at, last_read_at)
       SELECT id, id, ${new Date().toISOString()}, last_activity_at, last_read_at FROM missions
       WHERE id = ${missionId} AND harness_id IS NOT NULL`;
-    });
-
-  const otherAdmin = (userId: string) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const rows = yield* sql`SELECT id FROM users
-        WHERE role = 'admin' AND removed_at IS NULL AND id != ${userId} LIMIT 1`;
-
-      return rows.length > 0;
     });
 
   const threadOwner = (threadId: string) =>
@@ -2859,7 +2805,6 @@ export async function openDatabase(filename: string): Promise<Database> {
             lastReadAt: string | null;
             archivedAt: string | null;
             parentMissionId: string | null;
-            createdBy: string | null;
             ownerBotId: string | null;
             startedFromMissionId: string | null;
             startedFromBotId: string | null;
@@ -2870,7 +2815,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               approval_mode AS approvalMode, approval_yolo AS approvalYolo,
               last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt,
-              parent_mission_id AS parentMissionId, created_by AS createdBy,
+              parent_mission_id AS parentMissionId,
               owner_bot_id AS ownerBotId, started_from_mission_id AS startedFromMissionId,
               started_from_bot_id AS startedFromBotId, watch_pull_requests AS watchPullRequests
             FROM missions ORDER BY name, id`;
@@ -2918,11 +2863,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             updatedAt: string;
             launchedMissionId: string | null;
             launchedAt: string | null;
-            createdBy: string | null;
           }>`SELECT id, project_id AS projectId, title, body,
               created_at AS createdAt, updated_at AS updatedAt,
-              launched_mission_id AS launchedMissionId, launched_at AS launchedAt,
-              created_by AS createdBy
+              launched_mission_id AS launchedMissionId, launched_at AS launchedAt
             FROM drafts ORDER BY created_at DESC, id`;
 
           const [brigade] = yield* sql<{
@@ -3748,23 +3691,12 @@ export async function openDatabase(filename: string): Promise<Database> {
           const id = randomUUID();
           const now = new Date().toISOString();
           const rows = yield* sql`INSERT INTO drafts
-            (id, project_id, title, body, created_at, updated_at, created_by)
-            SELECT ${id}, id, ${draft.title}, ${draft.body}, ${now}, ${now}, ${input.createdBy}
+            (id, project_id, title, body, created_at, updated_at)
+            SELECT ${id}, id, ${draft.title}, ${draft.body}, ${now}, ${now}
             FROM projects WHERE id = ${input.projectId} AND archived_at IS NULL
             RETURNING id`;
 
           return rows.length === 0 ? null : id;
-        }),
-      ),
-    draftCreator: (draftId) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const [row] = yield* sql<{
-            createdBy: string | null;
-          }>`SELECT created_by AS createdBy FROM drafts WHERE id = ${draftId}`;
-
-          return row ?? null;
         }),
       ),
     updateDraft: (draftId, input) =>
@@ -3828,12 +3760,12 @@ export async function openDatabase(filename: string): Promise<Database> {
                   yield* sql`INSERT INTO missions
                 (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
                   approval_yolo, layout_json, last_activity_at, last_read_at, archived_at, parent_mission_id,
-                  created_by, owner_bot_id, started_from_mission_id, started_from_bot_id)
+                  owner_bot_id, started_from_mission_id, started_from_bot_id)
               VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
                 ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0},
                 ${yolo ? "auto" : mission.approvalMode}, ${yolo ? 1 : 0},
                 ${legacyLayoutJson}, ${mission.lastActivityAt}, ${mission.lastReadAt},
-                ${mission.archivedAt}, ${mission.parentMissionId}, ${mission.createdBy ?? null},
+                ${mission.archivedAt}, ${mission.parentMissionId},
                 (SELECT id FROM bots WHERE id = ${mission.ownerBotId} AND archived_at IS NULL),
                 ${mission.startedFrom?.type === "mission" ? mission.startedFrom.missionId : null},
                 ${mission.startedFrom?.type === "agent-chat" ? mission.startedFrom.botId : null})`;
@@ -5401,10 +5333,10 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`INSERT INTO devices
-            (id, name, scopes, client_kind, platform, token_hash, created_at, last_seen_at, last_seen_ip, user_id)
+            (id, name, scopes, client_kind, platform, token_hash, created_at, last_seen_at, last_seen_ip)
             VALUES (${device.id}, ${device.name.trim()}, ${JSON.stringify(device.scopes)},
               ${device.clientKind}, ${device.platform}, ${tokenHash}, ${device.createdAt},
-              ${device.lastSeenAt}, ${device.lastSeenIp}, ${device.userId})`;
+              ${device.lastSeenAt}, ${device.lastSeenIp})`;
         }),
       ),
     renameDevice: (deviceId, name) =>
@@ -5439,233 +5371,6 @@ export async function openDatabase(filename: string): Promise<Database> {
             RETURNING id`;
 
           return rows.length > 0;
-        }),
-      ),
-    users: () =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`SELECT ${sql.unsafe(userColumns)} FROM users
-            WHERE removed_at IS NULL ORDER BY created_at, id`;
-
-          return decodeUsers(rows);
-        }),
-      ),
-    hasUsers: () =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`SELECT id FROM users WHERE removed_at IS NULL LIMIT 1`;
-
-          return rows.length > 0;
-        }),
-      ),
-    userById: (userId) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`SELECT ${sql.unsafe(userColumns)} FROM users
-            WHERE id = ${userId} AND removed_at IS NULL`;
-
-          return decodeUsers(rows)[0] ?? null;
-        }),
-      ),
-    userCredentials: (email) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const [row] = yield* sql<{
-            passwordHash: string;
-          }>`SELECT ${sql.unsafe(userColumns)}, password_hash AS passwordHash FROM users
-            WHERE lower(email) = lower(${email.trim()}) AND removed_at IS NULL`;
-
-          return row ? { user: decodeUsers([row])[0]!, passwordHash: row.passwordHash } : null;
-        }),
-      ),
-    createUser: (input, passwordHash, admission) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const email = input.email.trim();
-              const refused = (reason: Extract<UserCreation, { kind: "refused" }>["reason"]) =>
-                ({ kind: "refused", reason }) as const;
-
-              const [anyone] = yield* sql`SELECT id FROM users WHERE removed_at IS NULL LIMIT 1`;
-
-              if (admission.kind === "setup" && anyone) return refused("setup-done");
-              if (admission.kind !== "setup" && !anyone) return refused("invite-required");
-
-              const [taken] = yield* sql`SELECT id FROM users
-                WHERE lower(email) = lower(${email}) AND removed_at IS NULL`;
-
-              if (taken) return refused("email-taken");
-
-              const [invite] = yield* sql<{ id: string; role: string; secretHash: string }>`
-                SELECT id, role, secret_hash AS secretHash FROM user_invites
-                WHERE lower(email) = lower(${email})`;
-
-              if (admission.kind === "invite" && invite?.secretHash !== admission.secretHash)
-                return refused("invite-unknown");
-
-              if (admission.kind === "open") {
-                const [removed] = yield* sql`SELECT id FROM users
-                  WHERE lower(email) = lower(${email}) AND removed_at IS NOT NULL LIMIT 1`;
-
-                if (invite || removed) return refused("invite-required");
-              }
-
-              const role = Match.value(admission.kind).pipe(
-                Match.when("setup", () => "admin"),
-                Match.when("open", () => "member"),
-                Match.orElse(() => invite?.role),
-              );
-
-              const user = Schema.decodeUnknownSync(User)({ ...input, email, role });
-
-              if (invite) yield* sql`DELETE FROM user_invites WHERE id = ${invite.id}`;
-
-              yield* sql`INSERT INTO users (id, email, name, password_hash, role, created_at)
-                VALUES (${user.id}, ${user.email}, ${user.name.trim()}, ${passwordHash}, ${user.role},
-                  ${user.createdAt})`;
-
-              return { kind: "created", user } as const;
-            }),
-          );
-        }),
-      ),
-    setUserRole: (userId, role, roleScopes) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const [user] = yield* sql<{ role: string }>`SELECT role FROM users
-                WHERE id = ${userId} AND removed_at IS NULL`;
-
-              if (!user) return "unknown" as const;
-              if (user.role === role) return "changed" as const;
-              if (user.role === "admin" && !(yield* otherAdmin(userId)))
-                return "last-admin" as const;
-
-              yield* sql`UPDATE users SET role = ${role} WHERE id = ${userId}`;
-
-              const devices = yield* sql<DeviceRow>`SELECT ${sql.unsafe(deviceColumns)} FROM devices
-                WHERE user_id = ${userId} AND revoked_at IS NULL`;
-
-              for (const device of devices.map(storedDevice)) {
-                const scopes =
-                  role === "admin"
-                    ? roleScopes
-                    : device.scopes.filter((scope) => roleScopes.includes(scope));
-
-                yield* sql`UPDATE devices SET scopes = ${JSON.stringify(scopes)} WHERE id = ${device.id}`;
-              }
-
-              return "changed" as const;
-            }),
-          );
-        }),
-      ),
-    removeUser: (userId) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const [user] = yield* sql<{ role: string }>`SELECT role FROM users
-                WHERE id = ${userId} AND removed_at IS NULL`;
-
-              if (!user) return "unknown" as const;
-              if (user.role === "admin" && !(yield* otherAdmin(userId)))
-                return "last-admin" as const;
-
-              const now = new Date().toISOString();
-
-              yield* sql`UPDATE users SET removed_at = ${now} WHERE id = ${userId}`;
-              yield* sql`UPDATE devices SET revoked_at = ${now}
-                WHERE user_id = ${userId} AND revoked_at IS NULL`;
-
-              return "changed" as const;
-            }),
-          );
-        }),
-      ),
-    userInvites: () =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`SELECT id, email, role, created_at AS createdAt FROM user_invites
-            ORDER BY created_at, id`;
-
-          return Schema.decodeUnknownSync(Schema.Array(UserInvite))(rows);
-        }),
-      ),
-    createUserInvite: (input, secretHash) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const invite = Schema.decodeUnknownSync(UserInvite)({
-            ...input,
-            email: input.email.trim(),
-          });
-
-          const sql = yield* SqlClient.SqlClient;
-
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const [taken] = yield* sql`SELECT id FROM users
-                WHERE lower(email) = lower(${invite.email}) AND removed_at IS NULL`;
-
-              if (taken) return "email-taken" as const;
-
-              yield* sql`DELETE FROM user_invites WHERE lower(email) = lower(${invite.email})`;
-              yield* sql`INSERT INTO user_invites (id, email, role, secret_hash, created_at)
-                VALUES (${invite.id}, ${invite.email}, ${invite.role}, ${secretHash}, ${invite.createdAt})`;
-
-              return "created" as const;
-            }),
-          );
-        }),
-      ),
-    revokeUserInvite: (inviteId) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`DELETE FROM user_invites WHERE id = ${inviteId} RETURNING id`;
-
-          return rows.length > 0;
-        }),
-      ),
-    missionCreators: (missionIds) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          if (missionIds?.length === 0) return [];
-
-          return missionIds === undefined
-            ? yield* sql<{
-                id: string;
-                createdBy: string | null;
-              }>`SELECT id, created_by AS createdBy FROM missions`
-            : yield* sql<{ id: string; createdBy: string | null }>`
-                SELECT id, created_by AS createdBy FROM missions WHERE id IN ${sql.in(missionIds)}`;
-        }),
-      ),
-    sessionMission: (sessionId) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const [row] = yield* sql<{ missionId: string }>`
-            SELECT mission_id AS missionId FROM sessions WHERE id = ${sessionId}
-            UNION ALL SELECT mission_id AS missionId FROM diff_sessions WHERE id = ${sessionId}
-            LIMIT 1`;
-
-          return row?.missionId ?? null;
         }),
       ),
     remoteListener: () =>
