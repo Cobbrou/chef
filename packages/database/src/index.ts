@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import {
   AgentAccount,
   AgentAccountSettings,
+  AgentChange,
   ApprovalRule,
   Bot,
   ThreadEvent,
@@ -203,6 +204,7 @@ export type MissionOwnerChange = {
   readonly author: Author;
   readonly note: string | null;
   readonly handOff: boolean;
+  readonly settings?: Pick<Mission, "model" | "effort"> & { readonly effortAuto: boolean };
 };
 
 export type RecordedEvent = { readonly threadId: string; readonly event: ThreadEvent };
@@ -662,8 +664,25 @@ export interface Database {
   reorderBots(botIds: ReadonlyArray<string>): Promise<boolean>;
   setDefaultBotId(botId: string | null): Promise<boolean>;
   seedBots(bots: ReadonlyArray<Omit<Bot, "position">>): Promise<boolean>;
+  recordAgentChanges(input: AgentChangesInput): Promise<ReadonlyArray<ThreadEvent> | null>;
+  agentChange(changeId: string): Promise<AgentChange | null>;
+  undoneAgentChanges(botId: string): Promise<ReadonlyArray<AgentChange>>;
+  undoAgentChange(
+    changeId: string,
+    instructions: InstructionsChange | null,
+  ): Promise<RecordedEvent | null>;
   close(): Promise<void>;
 }
+
+export type InstructionsChange = { readonly before: string; readonly after: string };
+
+export type AgentChangesInput = {
+  readonly runId: string;
+  readonly changes: ReadonlyArray<Omit<AgentChange, "createdAt" | "undoneAt">>;
+  readonly instructions: (InstructionsChange & { readonly botId: string }) | null;
+};
+
+export const undoneAgentChangeLimit = 20;
 
 export type ChildRunParticipation = Pick<
   Extract<ThreadEvent, { type: "run-started" }>,
@@ -818,8 +837,37 @@ const reportColumns = `mission_reports.id, mission_reports.mission_id AS mission
 
 const decodeUsers = Schema.decodeUnknownSync(Schema.Array(User));
 
+type AgentChangeRow = {
+  id: string;
+  botId: string;
+  kind: string;
+  created: number;
+  target: string | null;
+  summary: string;
+  before: string | null;
+  after: string | null;
+  createdAt: string;
+  undoneAt: string | null;
+};
+
+const agentChangeColumns = `id, bot_id AS botId, kind, created, target, summary, before, after,
+  created_at AS createdAt, undone_at AS undoneAt`;
+
+const decodeAgentChange = Schema.decodeUnknownSync(AgentChange);
+
+const agentChangeOf = (row: AgentChangeRow): AgentChange =>
+  decodeAgentChange({ ...row, created: row.created === 1 });
+
+export class AgentChangeConflict extends Error {
+  override readonly name = "AgentChangeConflict";
+
+  constructor() {
+    super("The instructions changed since this rule was saved.");
+  }
+}
+
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 25;
+export const schemaVersion = 26;
 
 export const agentChatPageRuns = 20;
 
@@ -2037,6 +2085,28 @@ export async function openDatabase(filename: string): Promise<Database> {
               )`;
 
               yield* sql`PRAGMA user_version = 25`;
+            }
+
+            if ((named?.user_version ?? 0) < 26) {
+              yield* sql`CREATE TABLE IF NOT EXISTS agent_changes (
+                id TEXT PRIMARY KEY,
+                bot_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('rule', 'memory', 'skill')),
+                created INTEGER NOT NULL CHECK (created IN (0, 1)),
+                target TEXT,
+                summary TEXT NOT NULL,
+                before TEXT,
+                after TEXT,
+                created_at TEXT NOT NULL,
+                undone_at TEXT
+              )`;
+
+              yield* sql`CREATE INDEX IF NOT EXISTS agent_changes_bot
+                ON agent_changes (bot_id, undone_at)`;
+
+              yield* sql`PRAGMA user_version = 26`;
             }
 
             const existing = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
@@ -4195,6 +4265,11 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`UPDATE missions SET owner_bot_id = ${change.to}, handoff_json = ${handOff}
                 WHERE id = ${change.missionId}`;
 
+              if (change.settings)
+                yield* sql`UPDATE missions SET model = ${change.settings.model},
+                  effort = ${change.settings.effort}, effort_auto = ${change.settings.effortAuto ? 1 : 0}
+                  WHERE id = ${change.missionId}`;
+
               yield* ensurePrimaryThread(change.missionId);
 
               const chats = [];
@@ -5609,6 +5684,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM agent_message_resets WHERE bot_id = ${botId}`;
 
               yield* sql`DELETE FROM mission_reports WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM agent_changes WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM thread_events WHERE thread_id = ${chatThreadId}`;
               yield* sql`DELETE FROM thread_runs WHERE thread_id = ${chatThreadId}`;
               yield* sql`DELETE FROM attachments WHERE thread_id = ${chatThreadId} AND mission_id IS NULL`;
@@ -5722,6 +5798,116 @@ export async function openDatabase(filename: string): Promise<Database> {
                 ON CONFLICT(singleton) DO UPDATE SET seeded = 1`;
 
               return seed;
+            }),
+          );
+        }),
+      ),
+    recordAgentChanges: ({ runId, changes, instructions }) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [run] = yield* sql<{ threadId: string }>`SELECT thread_id AS threadId
+                FROM thread_runs WHERE id = ${runId} AND mission_id IS NULL`;
+
+              if (!run) return yield* Effect.fail(new Error("The agent's chat run is gone"));
+
+              if (instructions) {
+                const updated = yield* sql`UPDATE bots SET instructions = ${instructions.after}
+                  WHERE id = ${instructions.botId} AND instructions = ${instructions.before}
+                    AND archived_at IS NULL
+                  RETURNING id`;
+
+                if (updated.length === 0) return null;
+              }
+
+              const createdAt = new Date().toISOString();
+              const events: ThreadEvent[] = [];
+
+              for (const input of changes) {
+                const change = decodeAgentChange({ ...input, createdAt, undoneAt: null });
+
+                yield* sql`INSERT INTO agent_changes (id, bot_id, thread_id, run_id, kind, created,
+                    target, summary, before, after, created_at)
+                  VALUES (${change.id}, ${change.botId}, ${run.threadId}, ${runId}, ${change.kind},
+                    ${change.created ? 1 : 0}, ${change.target}, ${change.summary}, ${change.before},
+                    ${change.after}, ${createdAt})`;
+
+                events.push(
+                  yield* insertThreadEvent({
+                    missionId: null,
+                    runId,
+                    type: "agent-learned",
+                    changeId: change.id,
+                    kind: change.kind,
+                    created: change.created,
+                    target: change.target,
+                    summary: change.summary,
+                  }),
+                );
+              }
+
+              return events;
+            }),
+          );
+        }),
+      ),
+    agentChange: (changeId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<AgentChangeRow>`SELECT ${sql.unsafe(agentChangeColumns)}
+            FROM agent_changes WHERE id = ${changeId}`;
+
+          return row ? agentChangeOf(row) : null;
+        }),
+      ),
+    undoneAgentChanges: (botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<AgentChangeRow>`SELECT ${sql.unsafe(agentChangeColumns)}
+            FROM agent_changes WHERE bot_id = ${botId} AND undone_at IS NOT NULL
+            ORDER BY undone_at DESC LIMIT ${undoneAgentChangeLimit}`;
+
+          return rows.map(agentChangeOf);
+        }),
+      ),
+    undoAgentChange: (changeId, instructions) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [change] = yield* sql<{ botId: string; threadId: string }>`
+                UPDATE agent_changes SET undone_at = ${new Date().toISOString()}
+                WHERE id = ${changeId} AND undone_at IS NULL
+                RETURNING bot_id AS botId, thread_id AS threadId`;
+
+              if (!change) return null;
+
+              if (instructions) {
+                const updated = yield* sql`UPDATE bots SET instructions = ${instructions.after}
+                  WHERE id = ${change.botId} AND instructions = ${instructions.before}
+                  RETURNING id`;
+
+                if (updated.length === 0) return yield* Effect.fail(new AgentChangeConflict());
+              }
+
+              const runId = randomUUID();
+
+              yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status)
+                VALUES (${runId}, NULL, ${change.threadId}, 'completed')`;
+
+              const event = yield* writeThreadEvent(
+                { type: "agent-change-undone", missionId: null, runId, changeId },
+                change.threadId,
+              );
+
+              return { threadId: change.threadId, event };
             }),
           );
         }),

@@ -3,6 +3,7 @@ import { Effect, Match } from "effect";
 
 import { changed, type Exchange, type Outcome } from "./exchange";
 import { agentAccountCommand, isAgentAccountCommand } from "./handlers/agent-accounts";
+import { agentLearningCommand, isAgentLearningCommand } from "./handlers/agent-learning";
 import { botCommand, isBotCommand } from "./handlers/bots";
 import { draftCommand, isDraftCommand } from "./handlers/drafts";
 import { forgeCommand, isForgeCommand } from "./handlers/forge";
@@ -39,6 +40,7 @@ export function route(
   if (isGenerationCommand(command)) return generationCommand(services, exchange, command);
   if (isMcpServerCommand(command)) return mcpServerCommand(services, exchange, command);
   if (isBotCommand(command)) return botCommand(services, exchange, command);
+  if (isAgentLearningCommand(command)) return agentLearningCommand(services, exchange, command);
   if (isThreadCommand(command)) return threadCommand(services, exchange, command);
   if (isTerminalCommand(command)) return terminalCommand(services, exchange, command);
   if (isMissionCommand(command)) return missionCommand(services, exchange, command);

@@ -22,6 +22,10 @@ import {
   AgentAccountLogin,
   AgentAccountProviders,
   AgentAccountStatus,
+  AgentChange,
+  AgentMemoryFile,
+  AgentMemoryName,
+  agentMemoryFileLimit,
   Bot,
   BotId,
   McpExposure,
@@ -162,6 +166,25 @@ export const BotCommand = Schema.Union([
 ]);
 
 export type BotCommand = typeof BotCommand.Type;
+
+export const AgentLearningCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("agent-memory"), botId: BotId }),
+  Schema.Struct({
+    type: Schema.Literal("save-agent-memory"),
+    botId: BotId,
+    name: AgentMemoryName,
+    content: Schema.String.check(Schema.isMaxLength(agentMemoryFileLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("delete-agent-memory"),
+    botId: BotId,
+    name: AgentMemoryName,
+  }),
+  Schema.Struct({ type: Schema.Literal("agent-change"), changeId: UUID }),
+  Schema.Struct({ type: Schema.Literal("undo-agent-change"), changeId: UUID }),
+]);
+
+export type AgentLearningCommand = typeof AgentLearningCommand.Type;
 
 const McpSecretValue = Schema.NullOr(Schema.String.check(Schema.isMaxLength(16_384)));
 
@@ -964,6 +987,7 @@ export const Command = Schema.Union([
   PiExtensionCommand,
   CreateProjectCommand,
   BotCommand,
+  AgentLearningCommand,
   McpServerCommand,
   ThreadCommand,
   AgentAccountLoginCommand,
@@ -1102,6 +1126,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   activity: "read",
   spending: "read",
   "list-bots": "read",
+  "agent-memory": "read",
+  "agent-change": "read",
   "list-mcp-servers": "read",
   "start-mission": "operate",
   "create-thread": "operate",
@@ -1160,6 +1186,9 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "delete-bot": "admin",
   "reorder-bots": "admin",
   "set-default-bot": "admin",
+  "save-agent-memory": "admin",
+  "delete-agent-memory": "admin",
+  "undo-agent-change": "admin",
   "create-mcp-server": "admin",
   "update-mcp-server": "admin",
   "remove-mcp-server": "admin",
@@ -1415,6 +1444,17 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("skills"),
     skills: Schema.Array(Skill),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("agent-memory"),
+    botId: BotId,
+    files: Schema.Array(AgentMemoryFile),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("agent-change"),
+    change: AgentChange,
   }),
   Schema.Struct({
     id: Schema.String,

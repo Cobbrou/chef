@@ -32,12 +32,16 @@ import {
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import { autoEffortLabel, effortLabels } from "../../../entities/agent-model";
+import { useAccountModels } from "../../../features/select-model";
 import { missionOwner, OwnerIcon } from "../../../features/select-owner";
 import { desktop, useDesktopState } from "../../../shared/api";
+import { useEnvironmentStore } from "../../../shared/model";
 import { RenameDialog } from "../../../shared/ui/rename-dialog";
 import { WorkStatus } from "../../../widgets/chat-transcript";
+import { missionRunSettings } from "../model/run-settings";
 
 export type Conversation = Pick<Thread, "id" | "lastActivityAt" | "lastReadAt"> & {
   name: string;
@@ -72,7 +76,7 @@ export function missionConversations(
   }));
 }
 
-// SAFETY: the header is one line on every mission screen: the conversation shown, which is also the menu to switch conversations or start one, then the mission's owner. Branch, workspaces and cost sit behind "⋯".
+// SAFETY: the header is one line on every mission screen: the conversation shown, which is also the menu to switch conversations or start one, then the model and effort the mission runs with, then the mission's owner. Branch, workspaces and cost sit behind "⋯".
 export function MissionHeader({
   mission,
   conversations,
@@ -99,6 +103,7 @@ export function MissionHeader({
           />
         )}
       </div>
+      <MissionRunModel mission={mission} />
       <MissionOwnerLink mission={mission} />
       <Popover>
         <PopoverTrigger
@@ -127,6 +132,43 @@ export function MissionHeader({
         </PopoverContent>
       </Popover>
     </header>
+  );
+}
+
+function MissionRunModel({ mission }: { mission: Mission }) {
+  const { view } = useDesktopState();
+  const loadAccountModels = useEnvironmentStore((state) => state.loadAccountModels);
+  const catalog = useAccountModels(mission.agentAccountId);
+
+  useEffect(() => {
+    if (mission.agentAccountId) loadAccountModels(mission.agentAccountId);
+  }, [mission.agentAccountId, loadAccountModels]);
+
+  if (view.status !== "ready" || !mission.agentAccountId) return null;
+
+  const owner = missionOwner(mission, view.snapshot.bots);
+  const { model, effort } = missionRunSettings(mission, owner, catalog.default);
+  const entry = catalog.all.find((item) => item.id === model);
+  const name = entry?.name ?? model ?? "Default model";
+  const noEffort = catalog.loaded && entry !== undefined && entry.effortLevels.length === 0;
+  const level =
+    noEffort || effort === null ? null : effort === "auto" ? autoEffortLabel : effortLabels[effort];
+
+  const effortText = noEffort ? null : (level ?? "Default");
+
+  return (
+    <p
+      className="flex max-w-56 min-w-0 shrink items-center gap-1 px-2 text-sm text-muted-foreground"
+      aria-label={`Model: ${name}${effortText === null ? "" : `, effort: ${effortText}`}`}
+    >
+      <span className="truncate">{name}</span>
+      {effortText !== null && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="shrink-0">{effortText}</span>
+        </>
+      )}
+    </p>
   );
 }
 

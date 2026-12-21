@@ -47,7 +47,7 @@ function scalar(head: string, continuation: readonly string[]): string {
   return folded.replace(/\s+#.*$/, "").trim();
 }
 
-function parseFrontmatter(text: string): Map<string, string> {
+export function parseFrontmatter(text: string): Map<string, string> {
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
   const fields = new Map<string, string>();
 

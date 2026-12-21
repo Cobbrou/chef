@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { basename, delimiter, join } from "node:path";
+import { basename, delimiter, join, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { type BotSkills, botUsesSkill, type EffortLevel, isClassifierModelApi } from "@chef/domain";
@@ -80,6 +80,7 @@ export interface PiSessionRequest {
   readonly appendSystemPrompt?: string;
   readonly mcp?: McpScope;
   readonly skills?: BotSkills;
+  readonly agentSkills?: string;
   readonly extensions?: boolean;
   readonly dialog?: PiDialogHandler;
   readonly notify?: (level: "info" | "warning" | "error", text: string) => void;
@@ -120,10 +121,14 @@ const explain = (cause: unknown) => (cause instanceof Error ? cause.message : St
 
 // SAFETY: a bot loads only the skills it may use; Pi lists every loaded skill in the system prompt and reads it on demand, so a skill filtered out here never reaches the model.
 const scopeSkills =
-  (scope: BotSkills) =>
+  (scope: BotSkills, own: string | undefined) =>
   (loaded: LoadSkillsResult): LoadSkillsResult => ({
     ...loaded,
-    skills: loaded.skills.filter((skill) => botUsesSkill(scope, skill.name)),
+    skills: loaded.skills.filter(
+      (skill) =>
+        (own !== undefined && skill.filePath.startsWith(`${own}${sep}`)) ||
+        botUsesSkill(scope, skill.name),
+    ),
   });
 
 // SAFETY: every model request of a session (turns, compaction, summaries, cache warming) goes through the runtime's streamSimple, so the stall watchdog wraps it here instead of replacing the agent's stream function, whose identity Pi uses to resolve OAuth for summaries.
@@ -255,8 +260,12 @@ export class PiAccountRuntime {
       additionalExtensionPaths: [anthropicAuthExtensionPath],
       noExtensions: !request.extensions,
       noSkills: true,
-      additionalSkillPaths: [builtinSkillsDir, skillsDir],
-      skillsOverride: request.skills && scopeSkills(request.skills),
+      additionalSkillPaths: [
+        builtinSkillsDir,
+        skillsDir,
+        ...(request.agentSkills ? [request.agentSkills] : []),
+      ],
+      skillsOverride: request.skills && scopeSkills(request.skills, request.agentSkills),
       noPromptTemplates: true,
       noThemes: true,
       systemPromptOverride:

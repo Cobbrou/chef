@@ -1,4 +1,5 @@
 import {
+  type AgentChange,
   type AgentMessageStop,
   type AgentMessageTarget,
   type AgentReference,
@@ -148,6 +149,15 @@ export type SentAgentMessage = {
   createdAt: string;
 };
 
+export type AgentLearned = {
+  kind: "agent-learned";
+  id: string;
+  runId: string;
+  changeId: string;
+  change: Pick<AgentChange, "kind" | "created" | "target" | "summary">;
+  undone: boolean;
+};
+
 export type ThreadTasks = {
   kind: "tasks";
   id: string;
@@ -168,6 +178,7 @@ export type ThreadProjection = {
     | StartedMission
     | StartedConversation
     | SentAgentMessage
+    | AgentLearned
     | ThreadTasks
   >;
   approvals: Approval[];
@@ -818,6 +829,26 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           text: event.text ?? null,
           createdAt: event.createdAt,
         });
+        break;
+      case "agent-learned":
+        entries.push({
+          kind: "agent-learned",
+          id: `${event.runId}:learned:${event.changeId}`,
+          runId: event.runId,
+          changeId: event.changeId,
+          change: {
+            kind: event.kind,
+            created: event.created,
+            target: event.target,
+            summary: event.summary,
+          },
+          undone: false,
+        });
+        break;
+      case "agent-change-undone":
+        for (const entry of entries)
+          if (entry.kind === "agent-learned" && entry.changeId === event.changeId)
+            entry.undone = true;
         break;
       case "conversation-started":
         entries.push({

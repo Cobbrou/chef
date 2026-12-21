@@ -16,10 +16,17 @@ import {
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
+import {
+  agentSkillNames,
+  agentSkillsFolder,
+  memoryNames,
+  missionLearning,
+} from "../agents/learning";
 import type { McpScope } from "../engines/pi/mcp";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
+import { agentChatDirectory } from "./agent-chat-run";
 import {
   agentManagerFor,
   type AgentStage,
@@ -281,8 +288,21 @@ export async function executeRun(
 
         // SAFETY: read when the run starts, so a changed setting applies from the next prompt on.
         const interfaces = generativeUi(threadGenerativeUi(await host.database.threadSettings()));
+        const ownerFolder =
+          owner === null
+            ? null
+            : await realpath(agentChatDirectory(host.dataDirectory, owner.id)).catch(() => null);
+
+        const memory = ownerFolder
+          ? missionLearning(
+              ownerFolder,
+              await memoryNames(ownerFolder),
+              await agentSkillNames(ownerFolder),
+            )
+          : "";
+
         const instructions = [
-          owner === null ? undefined : botInstructions(owner, roster, missions, "owner"),
+          owner === null ? undefined : botInstructions(owner, roster, missions, "owner", memory),
           interfaces?.instructions,
         ]
           .filter(Boolean)
@@ -306,7 +326,8 @@ export async function executeRun(
             protectedDirectories,
             mcp,
             skills,
-            agentManager: agentManagerFor(skills, host.agentManager),
+            agentManager: agentManagerFor(skills, host.agentManager, owner?.id ?? null),
+            agentSkills: ownerFolder ? agentSkillsFolder(ownerFolder) : undefined,
             missions: host.missions(run),
             conversations: host.conversations(run),
             messages: host.messages(run),
