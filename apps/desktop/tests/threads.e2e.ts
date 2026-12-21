@@ -2573,7 +2573,10 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     const edit = activity.getByRole("listitem").filter({ hasText: "Editing main.ts" });
 
-    await expect(activity).toContainText("5 actions");
+    await expect(activity.getByRole("img", { name: /^Actions: / })).toHaveAccessibleName(
+      "Actions: commands, file edits, file reads",
+    );
+
     await expect(activity.getByRole("listitem")).toHaveCount(1);
 
     await desktop.screenshot(proof("primary-tools-live.png"));
@@ -2596,7 +2599,10 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     ]) {
       await desktop.resize(viewport.width, viewport.height, viewport.zoom);
 
-      await expect(activity).toContainText("5 actions");
+      await expect(activity.getByRole("img", { name: /^Actions: / })).toHaveAccessibleName(
+        "Actions: commands, file edits, file reads",
+      );
+
       await expect
         .poll(() =>
           activity.evaluate((element) => ({

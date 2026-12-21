@@ -157,7 +157,7 @@ test("the chain of thought shows only the action in progress while the agent wor
       await pi.server.waiting("cot");
 
       await expect(live).toBeVisible();
-      await expect(live).toContainText(/^\d+ actions/);
+      await expect(live.getByRole("status")).toContainText(/^\S[^…]*…/);
 
       const kinds = live.getByRole("img", { name: /^Actions: / });
 

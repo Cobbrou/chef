@@ -30,6 +30,7 @@ import {
   type ThreadStatus,
   piAvatar,
 } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AgentTrace,
   AgentTraceContent,
@@ -78,6 +79,7 @@ import {
   type TraceKind,
   type TraceStep,
 } from "../model/agent-trace";
+import { cookingPhrase } from "../model/cooking-phrases";
 import { effortStepText } from "../model/effort-step";
 import type { Delegation, PrimaryActivity, StartedMission } from "../model/thread-projection";
 import { useRevealedText } from "../model/use-revealed-text";
@@ -314,9 +316,9 @@ function LiveElapsed({ startedAt }: { startedAt: number }) {
   }, []);
 
   return (
-    <span aria-hidden="true" className="tabular-nums">
+    <AgentTraceDetail aria-hidden="true">
       {elapsed(Math.max(0, (now - startedAt) / 1000))}
-    </span>
+    </AgentTraceDetail>
   );
 }
 
@@ -461,17 +463,7 @@ function LiveTrace({ view, agent }: { view: AgentTraceView; agent: AgentIdentity
 
   return (
     <div data-slot="agent-trace-live" className="min-w-0 space-y-1.5 text-sm">
-      <p className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
-        <span>{view.finished === 0 ? "Working" : plural(view.finished, "action", "actions")}</span>
-        <TraceKinds kinds={view.kinds} />
-      </p>
-      {current && (
-        <AgentTraceSteps key={current.id}>
-          <CurrentStep step={current} />
-        </AgentTraceSteps>
-      )}
-      {view.thinking && <ThinkingPreview text={view.thinking} />}
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
         <AgentTraceStatus>
           <AgentTraceSwap value={view.outcome}>
             {view.outcome === "waiting" ? (
@@ -480,7 +472,14 @@ function LiveTrace({ view, agent }: { view: AgentTraceView; agent: AgentIdentity
               </AgentTraceOutcome>
             ) : (
               <>
-                <Spinner aria-hidden="true" role={undefined} className="size-3" />
+                <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+                <span
+                  key={view.steps.length}
+                  aria-hidden="true"
+                  className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
+                >
+                  <ThinkingShimmer>{cookingPhrase(view.steps.length)}</ThinkingShimmer>
+                </span>
                 <span className="sr-only">
                   {`${agent.name} working${current ? `: ${current.title}` : ""}`}
                 </span>
@@ -489,7 +488,14 @@ function LiveTrace({ view, agent }: { view: AgentTraceView; agent: AgentIdentity
           </AgentTraceSwap>
         </AgentTraceStatus>
         <LiveElapsed startedAt={view.startedAt} />
+        <TraceKinds kinds={view.kinds} />
       </div>
+      {current && (
+        <AgentTraceSteps key={current.id}>
+          <CurrentStep step={current} />
+        </AgentTraceSteps>
+      )}
+      {view.thinking && <ThinkingPreview text={view.thinking} />}
     </div>
   );
 }
