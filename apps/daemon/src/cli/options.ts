@@ -7,6 +7,7 @@ import { parseListenAddress } from "../remote/auth-config";
 export const commands = [
   "serve",
   "status",
+  "pair",
   "doctor",
   "install-service",
   "uninstall-service",
@@ -14,11 +15,12 @@ export const commands = [
 
 export type Command = (typeof commands)[number];
 
-type Flag = "data-dir" | "projects-dir" | "listen" | "env-file" | "json";
+type Flag = "data-dir" | "projects-dir" | "listen" | "env-file" | "json" | "url";
 
 const accepted: { readonly [Name in Command]: ReadonlyArray<Flag> } = {
   serve: ["data-dir", "projects-dir", "listen", "env-file"],
   status: ["data-dir", "json"],
+  pair: ["data-dir", "url", "json"],
   doctor: ["data-dir", "projects-dir", "listen", "env-file"],
   "install-service": ["data-dir", "projects-dir", "listen"],
   "uninstall-service": [],
@@ -29,6 +31,7 @@ export const usage = `Usage: chef-daemon [command] [options]
 Commands:
   serve               Run the daemon in the foreground, logging to stdout (default)
   status [--json]     Print the running daemon's hello reply over its local socket
+  pair [--json]       Print a pairing code and link that add this server to a Chef app
   doctor              Check git, gh, agent tooling and the network; print resolved paths
   install-service     Run the daemon at login or boot (systemd user unit or launchd agent)
   uninstall-service   Stop and remove that service
@@ -38,7 +41,8 @@ Options:
   --projects-dir <path>  Projects directory (overrides CHEF_PROJECTS_DIR, default ~/.chef/projects)
   --listen <host:port>   TCP listener for remote clients (overrides CHEF_DAEMON_TCP)
   --env-file <path>      Load KEY=value lines before resolving, overriding the inherited environment
-  --json                 Machine-readable output (status)
+  --url <url>            Address Chef apps reach this server at, put in the pairing link (pair)
+  --json                 Machine-readable output (status, pair)
   -h, --help             Show this help
 `;
 
@@ -53,6 +57,7 @@ export type CliArguments = {
   readonly listen: string | undefined;
   readonly envFile: string | undefined;
   readonly json: boolean;
+  readonly url: string | undefined;
 };
 
 const isCommand = (value: string): value is Command => commands.some((name) => name === value);
@@ -70,6 +75,7 @@ export function parseCli(argv: ReadonlyArray<string>): CliArguments {
           listen: { type: "string" },
           "env-file": { type: "string" },
           json: { type: "boolean" },
+          url: { type: "string" },
           help: { type: "boolean", short: "h" },
         },
       });
@@ -89,12 +95,13 @@ export function parseCli(argv: ReadonlyArray<string>): CliArguments {
       listen: undefined,
       envFile: undefined,
       json: false,
+      url: undefined,
     };
 
   if (!isCommand(name)) throw new UsageError(`Unknown command "${name}".`);
   if (rest.length > 0) throw new UsageError(`Unexpected argument "${rest[0]}".`);
 
-  for (const flag of ["data-dir", "projects-dir", "listen", "env-file", "json"] as const)
+  for (const flag of ["data-dir", "projects-dir", "listen", "env-file", "json", "url"] as const)
     if (values[flag] !== undefined && !accepted[name].includes(flag))
       throw new UsageError(`${name} doesn't take --${flag}.`);
 
@@ -105,6 +112,7 @@ export function parseCli(argv: ReadonlyArray<string>): CliArguments {
     listen: values.listen,
     envFile: values["env-file"],
     json: values.json ?? false,
+    url: values.url,
   };
 }
 
