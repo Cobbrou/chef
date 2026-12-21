@@ -84,18 +84,37 @@ test("an agent messages another agent's chat and asks for an answer: both chats 
       timeout: 30_000,
     });
 
-    const sent = transcript.locator('[data-slot="agent-message-sent"]');
+    const sentLine = transcript.getByRole("button", {
+      name: "Lead asked Reviewer",
+      exact: true,
+    });
+
     const stopped = transcript.locator('[data-slot="agent-message-stopped"]');
 
-    await expect(sent).toHaveText("Messaged Reviewer and asked for an answer");
+    await expect(sentLine).toHaveAttribute("aria-expanded", "false");
     await expect(stopped).toHaveText(
       "Chef stopped Lead messaging Reviewer: the same message was already sent in this exchange. A message from you starts fresh.",
     );
 
-    const answer = transcript.getByRole("article", { name: "Reviewer message", exact: true });
+    const answerLine = transcript.getByRole("button", {
+      name: "Reviewer messaged Lead",
+      exact: true,
+    });
 
-    await expect(answer).toContainText("Message from Reviewer");
+    await expect(answerLine).toHaveAttribute("aria-expanded", "false");
+
+    await answerLine.click();
+
+    const answer = transcript.getByRole("list", { name: "Reviewer messaged Lead", exact: true });
+
     await expect(answer).toContainText("The hinge is safe: both screws are tight.");
+
+    await sentLine.click();
+
+    const sent = transcript.getByRole("list", { name: "Lead asked Reviewer", exact: true });
+
+    await expect(sent).toContainText(question);
+    await expect(sent).toContainText("Asked for an answer.");
 
     await window.waitForFunction(() =>
       document.getAnimations().every((animation) => animation.playState !== "running"),
@@ -107,11 +126,21 @@ test("an agent messages another agent's chat and asks for an answer: both chats 
 
     await expect(window).toHaveURL(new RegExp(`#/agents/${reviewer.id}`));
 
-    const received = window
-      .getByRole("log", { name: "Messages", exact: true })
-      .getByRole("article", { name: "Lead message", exact: true });
+    const receiverLog = window.getByRole("log", { name: "Messages", exact: true });
+    const receivedLine = receiverLog.getByRole("button", {
+      name: "Lead messaged Reviewer",
+      exact: true,
+    });
 
-    await expect(received).toContainText("Message from Lead");
+    await expect(receivedLine).toHaveAttribute("aria-expanded", "false");
+
+    await receivedLine.click();
+
+    const received = receiverLog.getByRole("list", {
+      name: "Lead messaged Reviewer",
+      exact: true,
+    });
+
     await expect(received).toContainText(question);
     await expect(
       window.getByRole("article", { name: "Reviewer message", exact: true }).last(),
@@ -191,10 +220,19 @@ test("an agent the user mentions in a mission it doesn't own answers read-only a
     }, started.missionId);
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
-    const collaborator = transcript.getByRole("article", { name: "Dev message", exact: true });
+    const collaboratorLine = transcript.getByRole("button", {
+      name: "Message from Dev",
+      exact: true,
+    });
 
-    await expect(collaborator).toContainText("Message from Dev", { timeout: 30_000 });
-    await expect(collaborator).toContainText("The shelves are level.");
+    await expect(collaboratorLine).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
+
+    await collaboratorLine.click();
+
+    await expect(
+      transcript.getByRole("list", { name: "Message from Dev", exact: true }),
+    ).toContainText("The shelves are level.");
+
     await expect(
       transcript.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Thanks, Dev. The shelves are fine.", { timeout: 30_000 });

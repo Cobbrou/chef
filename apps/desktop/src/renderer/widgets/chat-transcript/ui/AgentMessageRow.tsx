@@ -1,5 +1,4 @@
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { IconPaperPlaneTopRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperPlaneTopRight";
 import { agentMessageStopReason, type AgentReference, type Bot } from "@chef/domain";
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { Link } from "@tanstack/react-router";
@@ -57,28 +56,17 @@ export function AgentMessageRow({ entry, bots }: { entry: SentAgentMessage; bots
       <MissionLink missionId={entry.target.missionId} />
     );
 
-  if (entry.stopped)
-    return (
-      <Marker role="status" data-slot="agent-message-stopped">
-        <MarkerIcon>
-          <IconExclamationTriangle />
-        </MarkerIcon>
-        <MarkerContent>
-          Chef stopped {entry.sender.name}{" "}
-          {entry.target.type === "agent" ? "messaging" : "posting in"} {target}:{" "}
-          {agentMessageStopReason(entry.stopped)}. A message from you starts fresh.
-        </MarkerContent>
-      </Marker>
-    );
+  if (!entry.stopped) return null;
 
   return (
-    <Marker data-slot="agent-message-sent">
+    <Marker role="status" data-slot="agent-message-stopped">
       <MarkerIcon>
-        <IconPaperPlaneTopRight />
+        <IconExclamationTriangle />
       </MarkerIcon>
       <MarkerContent>
-        {entry.target.type === "agent" ? "Messaged" : "Posted in"} {target}
-        {entry.ask ? " and asked for an answer" : ""}
+        Chef stopped {entry.sender.name}{" "}
+        {entry.target.type === "agent" ? "messaging" : "posting in"} {target}:{" "}
+        {agentMessageStopReason(entry.stopped)}. A message from you starts fresh.
       </MarkerContent>
     </Marker>
   );

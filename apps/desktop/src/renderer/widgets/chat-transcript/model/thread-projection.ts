@@ -116,6 +116,7 @@ export type OwnerChange = {
   from: OwnerReference | null;
   to: OwnerReference | null;
   note: string | null;
+  createdAt: string;
 };
 
 export type StartedMission = {
@@ -144,6 +145,8 @@ export type SentAgentMessage = {
   target: AgentMessageTarget;
   ask: boolean;
   stopped: AgentMessageStop | null;
+  text: string | null;
+  createdAt: string;
 };
 
 export type AgentLearned = {
@@ -803,6 +806,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           from: event.from,
           to: event.to,
           note: event.note ?? null,
+          createdAt: event.createdAt,
         });
         break;
       case "mission-started":
@@ -822,6 +826,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           target: event.target,
           ask: event.ask,
           stopped: event.stopped ?? null,
+          text: event.text ?? null,
+          createdAt: event.createdAt,
         });
         break;
       case "agent-learned":

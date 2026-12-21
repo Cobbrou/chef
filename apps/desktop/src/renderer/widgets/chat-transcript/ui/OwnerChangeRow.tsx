@@ -8,7 +8,7 @@ import { memo, type ReactNode } from "react";
 import { useDesktopState } from "../../../shared/api";
 import type { OwnerChange } from "../model/thread-projection";
 
-function ownerChangeParts(change: OwnerChange): { lead: string; trail: string } {
+export function ownerChangeParts(change: OwnerChange): { lead: string; trail: string } {
   const who = Match.value(change.author).pipe(
     Match.discriminatorsExhaustive("type")({
       person: (person) => person.name ?? "You",

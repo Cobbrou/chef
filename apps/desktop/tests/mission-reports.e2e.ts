@@ -106,9 +106,15 @@ test("a mission owned by an agent waits on the user in the agent's chat, where i
       .toBe("completed");
 
     const transcript = chat.getByRole("log", { name: "Messages", exact: true });
+    const reported = transcript.getByRole("button", { name: /^Chef reported on / });
+
+    await expect(reported).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
+
+    await reported.click();
+
     const report = transcript.getByRole("region", { name: "A mission reported", exact: true });
 
-    await expect(report).toBeVisible({ timeout: 30_000 });
+    await expect(report).toBeVisible();
     await expect(report.getByRole("link", { name: /./ })).toHaveCount(1);
     await expect(report).toContainText("Done");
 
