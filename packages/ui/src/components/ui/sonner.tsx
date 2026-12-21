@@ -4,7 +4,7 @@ import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-st
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo"
 import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX"
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle"
-import { SpinningLoader } from "./spinner"
+import { Spinner } from "./spinner"
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
@@ -27,7 +27,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           <IconCircleX className="size-4" />
         ),
         loading: (
-          <SpinningLoader className="size-4" />
+          <Spinner aria-hidden="true" role={undefined} className="size-4" />
         ),
       }}
       style={

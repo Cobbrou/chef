@@ -1,7 +1,6 @@
 import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
@@ -116,10 +115,7 @@ function DraftRow({
             {improving && (
               <span className="flex shrink-0 self-center text-muted-foreground">
                 <span className="sr-only">AI working</span>
-                <span aria-hidden="true" className="flex motion-reduce:hidden">
-                  <Spinner className="size-3.5" />
-                </span>
-                <IconLoader aria-hidden="true" className="hidden size-3.5 motion-reduce:block" />
+                <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
               </span>
             )}
             <time

@@ -8,7 +8,7 @@ import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-st
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo"
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle"
 import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX"
-import { SpinningLoader } from "./spinner"
+import { Spinner } from "./spinner"
 
 const toast = ToastPrimitive.createToastManager()
 
@@ -164,7 +164,7 @@ function ToastIcon({ type }: { type: string | undefined }) {
 
   if (type === "loading") {
     icon = (
-      <SpinningLoader aria-hidden="true" />
+      <Spinner aria-hidden="true" role={undefined} />
     )
   }
 
