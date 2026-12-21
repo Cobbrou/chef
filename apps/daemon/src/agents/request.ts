@@ -71,7 +71,12 @@ export interface AgentManager {
   remove(agent: string): Promise<AgentToolReply>;
 }
 
-export interface AgentMissionRequest {
+export interface AgentModelRequest {
+  readonly model?: string;
+  readonly effort?: EffortLevel | "auto";
+}
+
+export interface AgentMissionRequest extends AgentModelRequest {
   readonly prompt: string;
   readonly projectId?: string | null;
   readonly subMission: boolean;
@@ -79,7 +84,7 @@ export interface AgentMissionRequest {
 }
 
 // SAFETY: starts a Mission on behalf of the run that holds it, in a Mission or an agent chat; a sub-mission takes that run's Mission as its parent. projectId undefined keeps the starting Mission's Project and null starts it without one; owner undefined keeps the default owner and null starts it with no agent.
-export interface AgentHandOffRequest {
+export interface AgentHandOffRequest extends AgentModelRequest {
   readonly mission?: string;
   readonly agent: string;
   readonly note: string;

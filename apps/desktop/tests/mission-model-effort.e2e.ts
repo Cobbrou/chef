@@ -1,0 +1,110 @@
+import { expect, test } from "@playwright/test";
+
+import { choosePi, piFixtureModel, withPiDesktop } from "./pi-fixture";
+import { firstUserText, messageText, type PiTurn, submit } from "./pi-model-server";
+
+const quick = { id: "fixture-haiku", name: "Fixture Haiku", reasoning: true };
+
+test("a mission an agent starts with create_mission on another model and effort runs on them, and each mission header shows the model and effort it runs with", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(
+    async (desktop, pi) => {
+      const parentPrompt = "fixture:pick-a-model";
+      const childPrompt = "fixture:quick-chore";
+
+      pi.server.generate("title", (sent) =>
+        firstUserText(sent).includes(childPrompt)
+          ? submit({ title: "Quick chore", type: "chore", branch: "quick-chore" })
+          : submit({ title: "Pick a model", type: "feat", branch: "pick-a-model" }),
+      );
+
+      const parent = pi.server.script(parentPrompt, (_sent, step): PiTurn =>
+        step === 0
+          ? {
+              toolCall: {
+                name: "create_mission",
+                arguments: { prompt: childPrompt, model: "fixture/fixture-missing" },
+              },
+            }
+          : step === 1
+            ? {
+                toolCall: {
+                  name: "create_mission",
+                  arguments: {
+                    prompt: childPrompt,
+                    subMission: true,
+                    model: `fixture/${quick.id}`,
+                    effort: "high",
+                  },
+                },
+              }
+            : { text: "Started the quick chore." },
+      );
+
+      const child = pi.server.script(childPrompt, () => ({ text: "Chore done." }));
+
+      const { window } = await pi.launch();
+
+      await window.emulateMedia({ reducedMotion: "reduce" });
+      const created = await window.evaluate(() =>
+        globalThis.window.chef.request({ type: "create-project", name: "Chores", sources: [] }),
+      );
+
+      if (created.type !== "project-created") throw new Error("Expected a real Project");
+
+      await window.getByRole("link", { name: "New mission", exact: true }).click();
+      const form = window.getByRole("form", { name: "New mission", exact: true });
+
+      await choosePi(window, form);
+      await form.getByLabel("Prompt", { exact: true }).fill(parentPrompt);
+      await form.getByRole("button", { name: "Start mission", exact: true }).click();
+
+      await expect(
+        window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      ).toContainText("Started the quick chore.", { timeout: 20_000 });
+
+      const header = window
+        .locator("header")
+        .filter({ has: window.getByRole("heading", { level: 1 }) });
+
+      await expect(
+        header.getByLabel(`Model: ${piFixtureModel.name}, effort: Default`, { exact: true }),
+      ).toBeVisible();
+
+      const refusal = parent.requests[1]?.messages
+        .filter((message) => message.role === "tool")
+        .map(messageText)
+        .join("\n");
+
+      expect(refusal).toMatch(/fixture\/fixture-missing isn't available/);
+      expect(refusal).toContain(`fixture/${quick.id}`);
+
+      const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
+
+      await sidebar
+        .getByRole("list", { name: "Missions started by Pick a model", exact: true })
+        .getByRole("link", { name: /^Quick chore/ })
+        .click();
+
+      await expect(window.getByRole("heading", { name: "Quick chore", exact: true })).toBeVisible();
+      await expect(
+        window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      ).toContainText("Chore done.", { timeout: 20_000 });
+
+      await expect(
+        header.getByLabel(`Model: ${quick.name}, effort: High`, { exact: true }),
+      ).toBeVisible();
+
+      expect(child.requests.map((sent) => [sent.model, sent.reasoningEffort])).toEqual([
+        [quick.id, "high"],
+      ]);
+
+      await window.waitForFunction(() =>
+        document.getAnimations().every((animation) => animation.playState !== "running"),
+      );
+
+      await desktop.screenshot(test.info().outputPath("mission-header-model-effort.png"));
+    },
+    { models: [piFixtureModel, quick] },
+  );
+});
