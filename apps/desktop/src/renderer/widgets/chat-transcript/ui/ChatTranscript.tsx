@@ -41,6 +41,7 @@ import type {
   ThreadProjection,
   ThreadInterface,
 } from "../model/thread-projection";
+import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
 import {
   type AgentIdentity,
@@ -442,6 +443,11 @@ export const ChatTranscript = memo(function ChatTranscript({
             "agent-message": (entry) => (
               <div key={entry.id} className="ps-8">
                 <AgentMessageRow entry={entry} bots={bots} />
+              </div>
+            ),
+            "agent-learned": (learned) => (
+              <div key={learned.id} className="ps-8">
+                <AgentLearnedRow entry={learned} />
               </div>
             ),
             tasks: (tasks) => <TaskList key={tasks.id} entry={tasks} />,

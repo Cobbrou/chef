@@ -71,8 +71,16 @@ export interface AgentHost {
   collaborated(root: MissionRun, bot: Bot, answer: string): Promise<void>;
 }
 
-export const agentManagerFor = (skills: BotSkills, manager: AgentManager | undefined) =>
-  botUsesSkill(skills, manageAgentsSkillName) ? manager : undefined;
+export const agentManagerFor = (
+  skills: BotSkills,
+  manager: AgentManager | undefined,
+  self: string | null,
+): AgentManager | undefined =>
+  manager && botUsesSkill(skills, manageAgentsSkillName)
+    ? self === null
+      ? manager
+      : { ...manager, update: (agent, patch) => manager.update(agent, patch, self) }
+    : undefined;
 
 export const piReference: AgentReference = { botId: null, name: defaultAgentName };
 
@@ -137,6 +145,7 @@ export function botInstructions(
   roster: ReadonlyArray<Bot>,
   missions: ReadonlyArray<Mission>,
   role: "owner" | "reply",
+  memory = "",
 ): string {
   return [
     role === "owner"
@@ -145,6 +154,7 @@ export function botInstructions(
     agentRoster(bot, roster, missions),
     `Your messages appear in the chat under your name and answer the user directly. ${handOffLine}`,
     role === "owner" ? messagingLine : colleagueLine,
+    memory,
     bot.instructions.trim() ? `Your instructions:\n${bot.instructions.trim()}` : "",
   ]
     .filter(Boolean)
@@ -328,7 +338,7 @@ export class AgentService {
       signal: run.controller.signal,
       mcp,
       skills,
-      agentManager: agentManagerFor(skills, this.host.agentManager),
+      agentManager: agentManagerFor(skills, this.host.agentManager, bot.id),
       missions: this.host.missions(run),
     };
   }

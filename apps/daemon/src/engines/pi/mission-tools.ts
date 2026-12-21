@@ -1,4 +1,11 @@
-import { AgentConversation, HandOffNote, handOffNoteLimit, ProjectId } from "@chef/domain";
+import {
+  AgentConversation,
+  EffortLevel,
+  HandOffNote,
+  handOffNoteLimit,
+  ModelId,
+  ProjectId,
+} from "@chef/domain";
 import { SendMessageCommand, StartMissionCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
@@ -7,8 +14,28 @@ import { runPromise } from "../../shared/errors";
 import type { PiTool } from "./sdk";
 import { answer } from "./tool-reply";
 
+const efforts = [...EffortLevel.literals, "auto"] as const;
+
+const modelFields = {
+  model: Schema.optionalKey(ModelId),
+  effort: Schema.optionalKey(Schema.Literals(efforts)),
+};
+
+const modelParameters = (fallback: string) => ({
+  model: {
+    type: "string",
+    description: `Optional. The model the Mission runs on, as provider/model, from the models available on its agent account. Leave it out ${fallback}.`,
+  },
+  effort: {
+    type: "string",
+    enum: [...efforts],
+    description: `Optional. The reasoning effort the Mission runs at, one its model supports, or auto to let Chef pick it each turn. Leave it out ${fallback}; with model alone, the Mission runs at that model's default effort.`,
+  },
+});
+
 const decodeCreate = Schema.decodeUnknownEffect(
   Schema.Struct({
+    ...modelFields,
     prompt: StartMissionCommand.fields.prompt,
     projectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
     subMission: Schema.optionalKey(Schema.Boolean),
@@ -21,7 +48,7 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
   name: "create_mission",
   label: "Start mission",
   description:
-    "Start a new Chef Mission that works on its own, in a worktree, owned by an agent who answers in it. Started from a Mission, it takes this Mission's agent account, model, effort and approval mode, and its owner by default; started from your agent chat, it is yours by default and takes its owner agent's settings, then the account defaults. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. It reports to its owner agent's chat when a turn ends with the work done, when it fails and when it waits on the user, and to your chat too when it ends if you started it for another agent; a Mission with no agent reports to no one. Use it to split independent work, like one Mission per repository or per bug, or to hand work to another agent by making it the owner. From a Mission it is a Mission of its own unless you set subMission to list it under this one; to delegate work that reports back to you, use start_conversation instead.",
+    "Start a new Chef Mission that works on its own, in a worktree, owned by an agent who answers in it. Started from a Mission, it takes this Mission's agent account, model, effort and approval mode, and its owner by default; started from your agent chat, it is yours by default and takes its owner agent's model and effort, then the account defaults. Pass model or effort to run it on a cheaper model for mechanical work, or a stronger model or higher effort for hard work; the owner keeps its instructions, skills and MCP servers. A model or effort the agent account doesn't offer starts nothing and returns what is available. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. It reports to its owner agent's chat when a turn ends with the work done, when it fails and when it waits on the user, and to your chat too when it ends if you started it for another agent; a Mission with no agent reports to no one. Use it to split independent work, like one Mission per repository or per bug, or to hand work to another agent by making it the owner. From a Mission it is a Mission of its own unless you set subMission to list it under this one; to delegate work that reports back to you, use start_conversation instead.",
   promptSnippet: "Start a new Chef Mission for independent work.",
   parameters: {
     type: "object",
@@ -43,6 +70,9 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
         description:
           "The agent who owns the new Mission and answers in it, by name. Leave it out for the default: you in your agent chat, this Mission's owner in a Mission. null starts it with no agent.",
       },
+      ...modelParameters(
+        "to keep the default: this Mission's, then the owner agent's, then the account's",
+      ),
       subMission: {
         type: "boolean",
         description:
@@ -60,6 +90,7 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
 
 const decodeHandOff = Schema.decodeUnknownEffect(
   Schema.Struct({
+    ...modelFields,
     mission: Schema.optionalKey(Schema.String),
     agent: Schema.String,
     note: HandOffNote,
@@ -84,7 +115,7 @@ export const ownerTools = (missions: AgentMissions): PiTool[] => [
     name: "hand_off_mission",
     label: "Hand off mission",
     description:
-      "Hand a Mission you own to another agent, who becomes its owner, answers in its conversation and continues the work in the same workspaces. Only the Mission's current owner can hand it off. The new owner gets a turn with your note once the Mission's current run ends, so your current turn finishes first: after handing off, stop working on the Mission and end your turn with a short summary.",
+      "Hand a Mission you own to another agent, who becomes its owner, answers in its conversation and continues the work in the same workspaces. Only the Mission's current owner can hand it off. The new owner gets a turn with your note once the Mission's current run ends, so your current turn finishes first: after handing off, stop working on the Mission and end your turn with a short summary. Pass model or effort to switch the Mission to them for the new owner's runs; a model or effort the Mission's agent account doesn't offer changes nothing and returns what is available.",
     promptSnippet: "Hand a Mission you own to another agent.",
     parameters: {
       type: "object",
@@ -96,6 +127,7 @@ export const ownerTools = (missions: AgentMissions): PiTool[] => [
         note: noteParameter(
           "Where the work stands and what is left to do, for the new owner. It is shown in the Mission's conversation.",
         ),
+        ...modelParameters("to keep the Mission's, then the new owner's, then the account's"),
       },
     },
     execute: (_toolCallId, params) =>

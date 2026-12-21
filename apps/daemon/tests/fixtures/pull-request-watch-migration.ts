@@ -33,24 +33,24 @@ const exercise = (filename: string) =>
     await (await openDatabase(filename)).close();
     assert.equal(inspect(filename).version, schemaVersion);
 
-    const version25 = new Sqlite(filename);
+    const version26 = new Sqlite(filename);
 
-    version25.exec(`
+    version26.exec(`
       ALTER TABLE missions DROP COLUMN watch_pull_requests;
       DROP TABLE pull_request_watches;
       DROP TABLE pull_request_events;
       DROP TABLE pull_request_wake_ups;
-      PRAGMA user_version = 25;
+      PRAGMA user_version = 26;
     `);
 
-    version25
+    version26
       .prepare(
         `INSERT INTO missions (id, name, mode, harness_id, approval_mode, last_activity_at)
           VALUES (?, 'Shelves', 'checkout', 'pi', 'auto', '2026-12-01T09:00:00.000Z')`,
       )
       .run(missionId);
 
-    version25.close();
+    version26.close();
 
     const reopened = await openDatabase(filename);
     const snapshot = await reopened.snapshot();

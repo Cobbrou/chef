@@ -109,6 +109,8 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         missions: input.missions !== undefined,
         conversations: input.conversations !== undefined,
         messages: input.messages !== undefined,
+        rules: input.rules !== undefined,
+        agentSkills: input.agentSkills ?? null,
         systemPrompt: input.systemPrompt ?? null,
         instructions: input.instructions ?? null,
         interfaces: input.interfaces

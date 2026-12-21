@@ -1,4 +1,5 @@
 import {
+  agentRuleLimit,
   Bot,
   BotApprovalMode,
   botDescriptionLimit,
@@ -9,7 +10,7 @@ import {
 } from "@chef/domain";
 import { Effect, Schema } from "effect";
 
-import type { AgentManager } from "../../agents/request";
+import type { AgentManager, AgentRules } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import type { PiTool } from "./sdk";
 import { answer } from "./tool-reply";
@@ -38,6 +39,10 @@ const decodeUpdate = Schema.decodeUnknownEffect(
 );
 
 const decodeDelete = Schema.decodeUnknownEffect(Schema.Struct({ agent: Schema.String }));
+
+const decodeRule = Schema.decodeUnknownEffect(Schema.Struct({ rule: Schema.String }));
+
+export const addRuleToolName = "add_rule";
 
 const stringArray = { type: "array", items: { type: "string" } };
 
@@ -192,3 +197,26 @@ export const agentTools = (manager: AgentManager): PiTool[] => [
       ),
   },
 ];
+
+export const ruleTool = (rules: AgentRules): PiTool => ({
+  name: addRuleToolName,
+  label: "Add rule",
+  description:
+    "Add a standing rule to your own instructions, when the user corrects you or tells you how to work from now on. It only adds: it never removes or rewrites the instructions the user wrote. The user sees the rule in your chat and can undo it.",
+  promptSnippet: "Add a standing rule to your instructions.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["rule"],
+    properties: {
+      rule: {
+        type: "string",
+        maxLength: agentRuleLimit,
+        description:
+          "The rule in one short imperative sentence, like Run the e2e tests before reporting a task done. The rule, not the story: no dates, pull request numbers or mission names.",
+      },
+    },
+  },
+  execute: (_toolCallId, params) =>
+    runPromise(Effect.flatMap(decodeRule(params), ({ rule }) => answer(rules.add(rule)))),
+});

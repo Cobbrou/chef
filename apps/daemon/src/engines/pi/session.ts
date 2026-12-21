@@ -30,7 +30,7 @@ import {
   type TurnInput,
 } from "../engine";
 import { EngineOptionUnsupported } from "../options";
-import { agentTools } from "./agent-tools";
+import { agentTools, ruleTool } from "./agent-tools";
 import {
   chefExtension,
   effortTool,
@@ -296,6 +296,7 @@ export const openPiSession = (
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(extensions ? [tasksTool(updateTasks)] : []),
       ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
+      ...(input.rules && extensions ? [ruleTool(input.rules)] : []),
       ...(input.missions && extensions
         ? [missionTool(input.missions), ...ownerTools(input.missions)]
         : []),
@@ -335,6 +336,7 @@ export const openPiSession = (
               .join("\n\n") || undefined,
           mcp: input.mcp,
           skills: input.skills,
+          agentSkills: input.agentSkills,
           extensions,
           dialog,
           notify: (level, text) =>
