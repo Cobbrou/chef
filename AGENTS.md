@@ -42,6 +42,10 @@ When an agent repeats a mistake, give the rule an enforcer here (architecture, t
 
 ## Agent skills
 
+### Motion and interaction
+
+Before building or animating UI in `packages/ui` or `apps/desktop`, read the vendored Fluid Functionalism skill at [`.agents/skills/fluid-functionalism/SKILL.md`](.agents/skills/fluid-functionalism/SKILL.md), starting with its "In Chef" section, and [`references/custom-motion.md`](.agents/skills/fluid-functionalism/references/custom-motion.md) before writing any animation by hand.
+
 ### Issue tracker
 
 Issues and specs live in GitHub Issues for `suiramdev/chef`. Before reading or publishing tickets, read [`.github/triage/issue-tracker.md`](.github/triage/issue-tracker.md).
