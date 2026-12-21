@@ -13,7 +13,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@chef/ui/components/sheet";
-import { SpinningLoader } from "@chef/ui/components/spinner";
+import { Spinner } from "@chef/ui/components/spinner";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { toast } from "sonner";
@@ -397,7 +397,7 @@ function ProjectForm({
           </p>
         )}
         <Button type="submit" disabled={busy || unchanged} size="lg" className="w-full">
-          {busy && <SpinningLoader aria-hidden="true" />}
+          {busy && <Spinner aria-hidden="true" role={undefined} />}
           {submitLabel}
         </Button>
         {busy && (

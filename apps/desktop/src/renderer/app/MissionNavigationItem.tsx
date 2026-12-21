@@ -2,13 +2,9 @@ import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconEmail2Check } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail2Check";
 import { IconEmail2Unread } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail2Unread";
-import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
-  botAvatar,
   isMissionUnread,
   type PullRequest,
   type Mission,
@@ -28,6 +24,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
+import { DotMatrixStatus, type DotMatrixStatusState } from "@chef/ui/components/dot-matrix-status";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,6 +37,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@chef/ui/components/hover-card";
 import { Kbd } from "@chef/ui/components/kbd";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@chef/ui/components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
@@ -55,7 +53,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-import { missionStatus, MissionStatusIcon } from "../entities/mission";
+import { missionStatus } from "../entities/mission";
 import { ArchiveMissionDialog, useArchiveMission } from "../features/archive-mission";
 import { DeleteMissionDialog } from "../features/delete-mission";
 import { RenameMissionDialog } from "../features/rename-mission";
@@ -70,24 +68,10 @@ import {
   workspacesKey,
   type ClickShortcut,
 } from "../shared/model";
-import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
-import { MissionTodos } from "./MissionTodos";
+import { MissionHoverCard } from "./MissionHoverCard";
+import { pullRequestLook, pullRequestStates } from "./pull-request-state";
 
 type ActivityStatus = MissionActivity["status"];
-
-const pullRequestStates: Record<
-  PullRequest["state"],
-  { label: string; color: string; Icon: typeof IconPullRequest }
-> = {
-  open: { label: "Open", color: "text-diff-added-foreground", Icon: IconPullRequest },
-  draft: { label: "Draft", color: "text-sidebar-foreground/50", Icon: IconPullRequest },
-  merged: { label: "Merged", color: "text-sidebar-primary", Icon: IconMerged },
-  closed: {
-    label: "Closed",
-    color: "text-diff-removed-foreground",
-    Icon: IconPullRequestClosedSimple,
-  },
-};
 
 type FoundPullRequest = PullRequest & { provider: WorkspacePullRequest["provider"] };
 
@@ -114,7 +98,7 @@ const foundPullRequests = (
 
 function PullRequestIcon({ pullRequest }: { pullRequest: FoundPullRequest | undefined }) {
   if (!pullRequest) return null;
-  const { color, Icon } = pullRequestStates[pullRequest.state];
+  const { color, Icon } = pullRequestLook(pullRequest);
 
   return <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${color}`} />;
 }
@@ -187,7 +171,7 @@ function MissionMenuItems({
   ));
 }
 
-// SAFETY: a row shows only the Mission's owner, status, title and first change request; its tooltip and accessible description spell them out, with the reason it needs attention.
+// SAFETY: a row shows only the Mission's status glyph, title and first change request; its hover card and accessible description spell out the owner, repositories and the reason it needs attention.
 export function MissionNavigationItem({
   mission,
   activity,
@@ -197,7 +181,7 @@ export function MissionNavigationItem({
   mission: Mission;
   activity: ActivityStatus | undefined;
   current: boolean;
-  // SAFETY: a list mixing Missions of several Projects names each one's Project in its tooltip.
+  // SAFETY: a list mixing Missions of several Projects names each one's Project in its accessible description.
   projectLabel?: string;
 }) {
   const { setOpenMobile } = useSidebar();
@@ -226,6 +210,15 @@ export function MissionNavigationItem({
       : unread && !current && !activity
         ? "Finished since you last looked"
         : undefined;
+
+  const glyph: DotMatrixStatusState =
+    activity === "awaiting-approval"
+      ? "attention"
+      : activity
+        ? "busy"
+        : attention
+          ? "unread"
+          : "idle";
 
   const [pullRequest] = pullRequests;
   const pullRequestLabel = pullRequest
@@ -271,13 +264,13 @@ export function MissionNavigationItem({
       data-menu-open={dropdownOpen || contextMenuOpen ? "" : undefined}
     >
       <ContextMenu onOpenChange={setContextMenuOpen}>
-        <Tooltip>
+        <HoverCard>
           <SidebarMenuButton
             size="sm"
             isActive={current}
             aria-describedby={descriptionId}
             render={
-              <TooltipTrigger
+              <HoverCardTrigger
                 delay={1000}
                 render={
                   <ContextMenuTrigger
@@ -295,16 +288,14 @@ export function MissionNavigationItem({
               />
             }
           >
-            {owner && <AgentAvatarBadge avatar={botAvatar(owner)} className="size-4" />}
-            <MissionStatusIcon status={status} />
-            {attention && (
-              <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
-                <span className="size-1.5 rounded-full bg-sidebar-primary" />
-              </span>
-            )}
+            <DotMatrixStatus state={glyph} />
             <span
               className={
-                attention ? "min-w-0 flex-1 truncate font-semibold" : "min-w-0 flex-1 truncate"
+                attention
+                  ? "min-w-0 flex-1 truncate font-medium"
+                  : current
+                    ? "min-w-0 flex-1 truncate"
+                    : "min-w-0 flex-1 truncate text-sidebar-foreground/60"
               }
             >
               {mission.name}
@@ -316,14 +307,15 @@ export function MissionNavigationItem({
               <PullRequestIcon pullRequest={pullRequest} />
             </span>
           </SidebarMenuButton>
-          <TooltipContent side="right" align="start" sideOffset={12}>
-            <MissionTodos
+          <HoverCardContent side="right" align="start" sideOffset={12} className="w-72">
+            <MissionHoverCard
               mission={mission}
-              summary={[projectLabel, ownedBy, status, attention].filter(Boolean).join(" · ")}
+              state={glyph}
+              owner={owner}
               pullRequests={workspacePullRequests}
             />
-          </TooltipContent>
-        </Tooltip>
+          </HoverCardContent>
+        </HoverCard>
         <ContextMenuContent>
           <MissionMenuItems
             actions={editing}

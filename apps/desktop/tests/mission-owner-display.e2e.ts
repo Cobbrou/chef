@@ -59,7 +59,7 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
 
     const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
     const row = sidebar.locator(`a[href$="/missions/${missionId}"]`);
-    const rowAvatar = row.locator('[data-slot="agent-avatar"]');
+    const card = window.locator('[data-slot="hover-card-content"]');
     const header = window
       .locator("header")
       .filter({ has: window.getByRole("heading", { level: 1, name: longName }) });
@@ -68,16 +68,14 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
 
     await expect(row).toHaveAccessibleName(`${longName}, owned by Dev`);
     await expect(row).toHaveAccessibleDescription(/Owned by Dev/);
-    await expect(rowAvatar).toBeVisible();
+    await expect(row.locator('[data-slot="agent-avatar"]')).toHaveCount(0);
     await expect(owner).toBeVisible();
     await expect(owner).toContainText("Dev");
 
-    const [rowBox, avatarBox] = await Promise.all([row.boundingBox(), rowAvatar.boundingBox()]);
+    const rowBox = await row.boundingBox();
 
-    if (!rowBox || !avatarBox) throw new Error("Expected the row laid out");
+    if (!rowBox) throw new Error("Expected the row laid out");
 
-    expect(avatarBox.y).toBeGreaterThanOrEqual(rowBox.y);
-    expect(avatarBox.y + avatarBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height);
     expect(rowBox.height, "a long mission name keeps the row on one line").toBeLessThanOrEqual(32);
 
     await settled(window);
@@ -85,9 +83,10 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
 
     await row.hover();
 
-    await expect(window.getByText(/^Owned by Dev · /)).toBeVisible();
+    await expect(card.locator('[data-slot="agent-avatar"]')).toBeVisible();
+    await expect(card.getByText("Dev", { exact: true })).toBeVisible();
 
-    await desktop.screenshot(test.info().outputPath("mission-owner-row-tooltip.png"));
+    await desktop.screenshot(test.info().outputPath("mission-owner-row-hover-card.png"));
     await window.mouse.move(0, 0);
 
     await owner.click();
@@ -134,7 +133,14 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
     await request(window, { type: "archive-bot", botId: dev.id, archived: true });
 
     await expect(row).toHaveAccessibleName(longName);
-    await expect(rowAvatar).toHaveCount(0);
+
+    await row.hover();
+
+    await expect(card).toBeVisible();
+    await expect(card.locator('[data-slot="agent-avatar"]')).toHaveCount(0);
+
+    await window.mouse.move(0, 0);
+
     await expect(header.getByRole("link", { name: /^Owner: / })).toHaveCount(0);
     await expect(header.getByText("No agent", { exact: true })).toBeVisible();
 
