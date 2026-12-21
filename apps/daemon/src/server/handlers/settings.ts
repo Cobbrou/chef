@@ -8,7 +8,7 @@ const types = ["rename-machine", "set-rephrase-settings", "set-thread-settings"]
 export const isSettingCommand = commandsOf(types);
 
 export const settingCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { store },
+  { store, pullRequestWatcher },
   _exchange,
   command,
 ) =>
@@ -19,6 +19,7 @@ export const settingCommand: Handler<CommandOf<(typeof types)[number]>> = (
       yield* attempt(() => store.setRephraseSettings(command.settings));
     } else {
       yield* attempt(() => store.setThreadSettings(command.settings));
+      pullRequestWatcher.poke();
     }
 
     return changed;

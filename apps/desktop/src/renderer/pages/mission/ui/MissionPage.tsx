@@ -45,6 +45,7 @@ import {
   TerminalPanel,
   type MissionPanel,
 } from "./MissionPanels";
+import { MissionPullRequestWatch } from "./MissionPullRequestWatch";
 import { MissionThread } from "./MissionThread";
 import { MissionUsage } from "./MissionUsage";
 
@@ -200,6 +201,9 @@ function MissionScreen({
           <>
             {mission.workspaces.length > 0 && (
               <MissionWorkspaces mission={mission} project={project} />
+            )}
+            {mission.workspaces.length > 0 && mission.harnessId && (
+              <MissionPullRequestWatch mission={mission} project={project} />
             )}
             {mission.harnessId && <MissionCost mission={mission} usage={usage} />}
           </>

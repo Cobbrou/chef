@@ -8,6 +8,7 @@ import { gitProcess } from "../shared/processes";
 import { execute } from "./cli-tools";
 import { graphql, failureKind } from "./github/graphql";
 import { headQuery, HeadPullRequests, allChecks, pullRequestMetadata } from "./github/lookup";
+import { watchGitHub, type WatchedPullRequest } from "./github/watch";
 import { glabSubfolders, readGlabHosts } from "./gitlab/hosts";
 import { gitlabLookup } from "./gitlab/merge-requests";
 import {
@@ -271,6 +272,37 @@ export function missionPullRequests(
         );
       },
       { concurrency: "unbounded" },
+    ),
+  );
+}
+
+export type WorkspaceWatch =
+  | WatchedPullRequest
+  | { readonly status: "unsupported"; readonly message: string };
+
+export function watchWorkspace(
+  workspace: Mission["workspaces"][number],
+  repository: Repository | undefined,
+  signal: AbortSignal,
+): Promise<WorkspaceWatch> {
+  return runPromise(
+    resolveWorkspace(workspace, repository, signal).pipe(
+      Effect.flatMap((resolved): Effect.Effect<WorkspaceWatch> => {
+        if (resolved.kind === "stopped")
+          return Effect.succeed(
+            resolved.result.status === "unavailable"
+              ? { status: "unavailable", message: resolved.result.message, rateLimited: false }
+              : { status: "none" },
+          );
+
+        if (resolved.head.forge !== "github")
+          return Effect.succeed({
+            status: "unsupported",
+            message: "Chef watches GitHub pull requests only for now.",
+          });
+
+        return watchGitHub(resolved.head);
+      }),
     ),
   );
 }

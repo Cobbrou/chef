@@ -342,6 +342,7 @@ export const ThreadSettings = Schema.Struct({
   approvalMode: Schema.optional(ApprovalMode),
   // SAFETY: settings saved before generative UI existed decode without it; absent means "when-asked".
   generativeUi: Schema.optional(GenerativeUiMode),
+  watchPullRequests: Schema.optional(Schema.Boolean),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
@@ -357,6 +358,10 @@ export function threadApprovalMode(settings: ThreadSettings): ApprovalMode {
 
 export function threadGenerativeUi(settings: ThreadSettings): GenerativeUiMode {
   return settings.generativeUi ?? "when-asked";
+}
+
+export function threadWatchPullRequests(settings: ThreadSettings): boolean {
+  return settings.watchPullRequests ?? false;
 }
 
 // SAFETY: an interface is an OpenUI Lang program the agent showed through Chef's show_ui tool; the daemon validates it and enforces these limits before it reaches a thread.
@@ -540,9 +545,21 @@ export const Mission = Schema.Struct({
   createdBy: Schema.optional(Schema.NullOr(UserId)),
   ownerBotId: Schema.NullOr(BotId),
   startedFrom: Schema.NullOr(MissionOrigin),
+  watchPullRequests: Schema.optional(Schema.NullOr(Schema.Boolean)),
 });
 
 export type Mission = typeof Mission.Type;
+
+export function missionWatchesPullRequests(
+  mission: Pick<Mission, "watchPullRequests" | "archivedAt" | "harnessId">,
+  settings: ThreadSettings,
+): boolean {
+  return (
+    mission.archivedAt === null &&
+    mission.harnessId !== null &&
+    (mission.watchPullRequests ?? threadWatchPullRequests(settings))
+  );
+}
 
 export const defaultMissionName = "New mission";
 
@@ -651,6 +668,75 @@ export const WorkspacePullRequest = Schema.Struct({
 });
 
 export type WorkspacePullRequest = typeof WorkspacePullRequest.Type;
+
+export const pullRequestWatchIntervalMs = 2 * 60 * 1000;
+
+export const pullRequestWakeUpLimit = 5;
+
+export const pullRequestWakeUpBatch = 20;
+
+export const PullRequestWakeUp = Schema.Struct({
+  wakeUpId: UUID,
+  repository: Schema.String,
+  number: Schema.Int,
+  url: Schema.String,
+  checks: Schema.Array(Schema.String),
+  changesRequested: Schema.Boolean,
+  comments: Schema.Int,
+  conflict: Schema.NullOr(Schema.String),
+});
+
+export type PullRequestWakeUp = typeof PullRequestWakeUp.Type;
+
+const quantity = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+export function pullRequestWakeUpParts(
+  wakeUp: Omit<PullRequestWakeUp, "wakeUpId">,
+): ReadonlyArray<string> {
+  const reference = `#${wakeUp.number}`;
+
+  return [
+    ...(wakeUp.checks.length
+      ? [
+          `CI failed on ${reference}: ${wakeUp.checks.slice(0, 3).join(", ")}${wakeUp.checks.length > 3 ? ` and ${wakeUp.checks.length - 3} more` : ""}`,
+        ]
+      : []),
+    ...(wakeUp.changesRequested
+      ? [`Changes requested on ${reference}`]
+      : wakeUp.comments > 0
+        ? [`${quantity(wakeUp.comments, "new review comment")} on ${reference}`]
+        : []),
+    ...(wakeUp.conflict === null ? [] : [`${reference} conflicts with ${wakeUp.conflict}`]),
+  ];
+}
+
+export const pullRequestWakeUpSummary = (wakeUp: Omit<PullRequestWakeUp, "wakeUpId">): string =>
+  pullRequestWakeUpParts(wakeUp).join("; ");
+
+export const PullRequestWatchStatus = Schema.Literals([
+  "waiting",
+  "watching",
+  "paused",
+  "ended",
+  "unavailable",
+  "unsupported",
+]);
+
+export type PullRequestWatchStatus = typeof PullRequestWatchStatus.Type;
+
+export const PullRequestWatch = Schema.Struct({
+  missionId: MissionId,
+  repositoryId: UUID,
+  status: PullRequestWatchStatus,
+  message: Schema.NullOr(Schema.String),
+  pullRequest: Schema.NullOr(Schema.Struct({ number: Schema.Int, url: Schema.String })),
+  wakeUps: Schema.Int,
+  lastWakeUp: Schema.NullOr(
+    Schema.Struct({ id: UUID, summary: Schema.String, createdAt: Schema.String }),
+  ),
+});
+
+export type PullRequestWatch = typeof PullRequestWatch.Type;
 
 export const ForgeItemRelation = Schema.Literals(["review-requested", "assigned", "authored"]);
 
@@ -1191,12 +1277,15 @@ export const MessageContext = Schema.Struct({
   reports: Schema.optional(
     Schema.Array(ReportedMission).check(Schema.isMaxLength(missionReportLimit)),
   ),
+  pullRequests: Schema.optional(
+    Schema.Array(PullRequestWakeUp).check(Schema.isMaxLength(pullRequestWakeUpBatch)),
+  ),
 });
 
 export type MessageContext = typeof MessageContext.Type;
 
 export function messageContext(
-  requested: Pick<MessageContext, "mentions" | "recipients" | "reports">,
+  requested: Pick<MessageContext, "mentions" | "recipients" | "reports" | "pullRequests">,
   attachments: MessageContext["attachments"],
 ): MessageContext {
   const context = { mentions: requested.mentions, attachments };
@@ -1204,7 +1293,13 @@ export function messageContext(
     ? { ...context, recipients: requested.recipients }
     : context;
 
-  return requested.reports?.length ? { ...addressed, reports: requested.reports } : addressed;
+  const reported = requested.reports?.length
+    ? { ...addressed, reports: requested.reports }
+    : addressed;
+
+  return requested.pullRequests?.length
+    ? { ...reported, pullRequests: requested.pullRequests }
+    : reported;
 }
 
 export const HeldMessage = Schema.Struct({

@@ -18,6 +18,7 @@ const types = [
   "rename-mission",
   "set-mission-archived",
   "hand-off-mission",
+  "set-mission-watch-pull-requests",
   "set-mission-read",
   "set-thread-read",
   "rename-thread",
@@ -26,7 +27,16 @@ const types = [
 export const isMissionCommand = commandsOf(types);
 
 export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { store, threads, terminals, deletion, refreshMission, readSnapshot, snapshotChanged },
+  {
+    store,
+    threads,
+    terminals,
+    deletion,
+    refreshMission,
+    readSnapshot,
+    snapshotChanged,
+    pullRequestWatcher,
+  },
   { id, send, connection },
   command,
 ) =>
@@ -127,6 +137,7 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
       yield* deleteIdleArchivedMissions(snapshot, (mission) => requested.has(mission.id));
     } else if (command.type === "restore-archived-missions") {
       yield* attempt(() => store.restoreArchivedMissions(command.missionIds));
+      pullRequestWatcher.poke();
     } else if (command.type === "hand-off-mission") {
       yield* attempt(() => threads.handOff(command, authorOf(connection)));
     } else {
@@ -135,7 +146,14 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
           attempt(() => store.renameMission(missionId, name)),
         ),
         Match.when({ type: "set-mission-archived" }, ({ missionId, archived }) =>
-          attempt(() => store.setMissionArchived(missionId, archived)),
+          attempt(() => store.setMissionArchived(missionId, archived)).pipe(
+            Effect.tap(() => Effect.sync(() => pullRequestWatcher.poke())),
+          ),
+        ),
+        Match.when({ type: "set-mission-watch-pull-requests" }, ({ missionId, watch }) =>
+          attempt(() => store.setMissionWatchPullRequests(missionId, watch)).pipe(
+            Effect.tap(() => Effect.sync(() => pullRequestWatcher.poke())),
+          ),
         ),
         Match.when({ type: "rename-thread" }, ({ missionId, threadId, name }) =>
           attempt(async () => store.renameThread(await threads.target(missionId, threadId), name)),
