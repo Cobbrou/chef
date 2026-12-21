@@ -179,7 +179,7 @@ export function connectTerminal(
     } else {
       consumer.state("disconnected");
     }
-  });
+  }, session.id);
 
   void pump();
 

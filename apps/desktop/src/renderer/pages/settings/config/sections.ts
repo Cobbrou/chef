@@ -9,6 +9,7 @@ import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconKeyboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconKeyboard";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
+import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 
@@ -40,6 +41,7 @@ export const settingsGroups = [
         icon: IconKeyboard,
         submenu: null,
       },
+      { to: "/settings/servers", label: "Servers", icon: IconServer, submenu: null },
       { to: "/settings/devices", label: "Devices", icon: IconDevices, submenu: null },
     ],
   },

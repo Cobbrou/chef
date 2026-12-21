@@ -36,6 +36,7 @@ import {
   type ThreadMessage,
   type ThreadState,
 } from "../../../widgets/chat-transcript";
+import { ServerOffline } from "./ServerOffline";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -409,6 +410,7 @@ export function MissionThread({
       </div>
       <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
         <div className="mx-auto w-full max-w-3xl">
+          <ServerOffline />
           {stopError && !connectionLost && (
             <Alert variant="destructive" className="mb-2">
               <AlertTitle>Unable to stop the agent</AlertTitle>

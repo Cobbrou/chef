@@ -45,7 +45,7 @@ test("the active tab follows navigation while a page streams urgent updates", as
   const Streaming = await streamingPage();
 
   function Root() {
-    usePageTabsSync({ status: "loading" });
+    usePageTabsSync({ status: "loading" }, []);
     const opened = usePageTabsStore((state) => state.activeId !== null);
 
     return (

@@ -43,10 +43,12 @@ import {
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
+  ServersSettings,
   SourceControlSettings,
 } from "../pages/settings";
-import { useDesktopState, type DesktopView } from "../shared/api";
+import { serverOf, useDesktopState, type DesktopView, type ServerView } from "../shared/api";
 import { AgentAvatar } from "../shared/ui/agent-avatar";
+import { RemoteMissionPage } from "./RemoteMissionPage";
 import type { PageMatch } from "./router";
 
 export function pageKey(match: PageMatch) {
@@ -65,7 +67,13 @@ export function renderPage(match: PageMatch) {
     case "/":
       return <HomePage initialProjectId={match.search.projectId} />;
     case "/missions/$missionId":
-      return <MissionPage missionId={match.paramsError ? "" : match.params.missionId} />;
+      return match.paramsError ? (
+        <MissionPage missionId="" />
+      ) : (
+        <RemoteMissionPage missionId={match.params.missionId}>
+          <MissionPage missionId={match.params.missionId} />
+        </RemoteMissionPage>
+      );
     case "/agents/$agentId":
       return <AgentPage agentId={match.paramsError ? "" : match.params.agentId} />;
     case "/pull-requests":
@@ -96,6 +104,8 @@ export function renderPage(match: PageMatch) {
       return <NotificationsSettings />;
     case "/settings/devices":
       return <DevicesSettings />;
+    case "/settings/servers":
+      return <ServersSettings />;
     case "/settings/agents":
       return <AgentsSettings />;
     case "/settings/agents/new":
@@ -129,14 +139,20 @@ export function renderPage(match: PageMatch) {
   }
 }
 
-export function pageTitle(match: PageMatch, view: DesktopView) {
+export function pageTitle(
+  match: PageMatch,
+  view: DesktopView,
+  servers: ReadonlyArray<ServerView> = [],
+) {
   if (match.routeId === "/") return "New mission";
-  if (match.routeId === "/missions/$missionId")
-    return (
-      (view.status === "ready" &&
-        view.snapshot.missions.find((mission) => mission.id === match.params.missionId)?.name) ||
-      "Mission"
-    );
+  if (match.routeId === "/missions/$missionId") {
+    const missionId = match.params.missionId;
+    const snapshot =
+      servers.find((server) => server.info.id === serverOf(missionId))?.snapshot ??
+      (view.status === "ready" ? view.snapshot : null);
+
+    return snapshot?.missions.find((mission) => mission.id === missionId)?.name || "Mission";
+  }
 
   if (match.routeId === "/agents/$agentId")
     return (

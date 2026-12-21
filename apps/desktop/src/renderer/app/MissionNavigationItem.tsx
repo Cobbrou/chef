@@ -191,7 +191,8 @@ export function MissionNavigationItem({
   const [dialog, setDialog] = useState<"rename" | "archive" | "delete" | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
-  const { view } = useDesktopState();
+  const { view, server } = useDesktopState();
+  const offline = server !== null && server.status !== "connected";
   const { keybinds } = useKeybinds();
   const { archive } = useArchiveMission(mission);
   const archiveClick = modifierClick(
@@ -225,7 +226,15 @@ export function MissionNavigationItem({
     ? `${forgeCopy(pullRequest.provider).Request} ${pullRequestStates[pullRequest.state].label.toLowerCase()}`
     : "No pull request";
 
-  const description = [projectLabel, mission.name, ownedBy, status, pullRequestLabel, attention]
+  const description = [
+    projectLabel,
+    mission.name,
+    server && (offline ? `${server.name} is offline` : `On ${server.name}`),
+    ownedBy,
+    status,
+    pullRequestLabel,
+    attention,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -288,18 +297,38 @@ export function MissionNavigationItem({
               />
             }
           >
-            <DotMatrixStatus state={glyph} />
+            {offline ? (
+              <span className="flex shrink-0 opacity-50">
+                <DotMatrixStatus state={glyph} />
+              </span>
+            ) : (
+              <DotMatrixStatus state={glyph} />
+            )}
             <span
               className={
-                attention
-                  ? "min-w-0 flex-1 truncate font-medium"
-                  : current
-                    ? "min-w-0 flex-1 truncate"
-                    : "min-w-0 flex-1 truncate text-sidebar-foreground/60"
+                offline
+                  ? "min-w-0 flex-1 truncate text-sidebar-foreground/40"
+                  : attention
+                    ? "min-w-0 flex-1 truncate font-medium"
+                    : current
+                      ? "min-w-0 flex-1 truncate"
+                      : "min-w-0 flex-1 truncate text-sidebar-foreground/60"
               }
             >
               {mission.name}
             </span>
+            {server && (
+              <span
+                aria-hidden="true"
+                className={
+                  offline
+                    ? "max-w-20 shrink-0 truncate text-xs text-sidebar-foreground/40"
+                    : "max-w-20 shrink-0 truncate text-xs text-sidebar-foreground/60"
+                }
+              >
+                {server.name}
+              </span>
+            )}
             <span
               aria-hidden="true"
               className="flex shrink-0 items-center justify-end gap-1.5 group-focus-within/mission-row:invisible group-focus-within/mission-row:w-10 group-hover/mission-row:invisible group-hover/mission-row:w-10 group-data-menu-open/mission-row:invisible group-data-menu-open/mission-row:w-10"

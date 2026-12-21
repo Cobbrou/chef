@@ -17,4 +17,5 @@ export { NotificationsSettings } from "./ui/NotificationsSettings";
 export { ProjectSettings } from "./ui/ProjectSettings";
 export { ProjectsSettings } from "./ui/ProjectsSettings";
 export { RephraseSettings } from "./ui/RephraseSettings";
+export { ServersSettings } from "./ui/ServersSettings";
 export { SettingsNavigation } from "./ui/SettingsNavigation";
