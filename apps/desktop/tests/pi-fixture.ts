@@ -98,12 +98,14 @@ export async function writeFixtureModels(
   server: PiModelServer,
   dataDirectory: string,
   models: readonly PiModelDefinition[] = [piFixtureModel],
+  classifier = false,
 ): Promise<void> {
   await server.writeModelsJson(dataDirectory, {
     provider: piFixtureProvider,
     name: piFixtureProviderName,
     apiKey: "sk-fixture",
     models,
+    classifier,
   });
 }
 
@@ -209,6 +211,7 @@ export function withPiDesktop(
     symlinkDataDirectory?: boolean;
     requireApiKey?: string;
     models?: readonly PiModelDefinition[];
+    classifier?: boolean;
   } = {},
 ): Promise<void> {
   const models = options.models ?? [piFixtureModel];
@@ -218,7 +221,7 @@ export function withPiDesktop(
   return startPiFixtureServer({ requireApiKey: options.requireApiKey }).then((server) =>
     withDesktop(
       async (desktop) => {
-        await writeFixtureModels(server, desktop.dataDirectory, models);
+        await writeFixtureModels(server, desktop.dataDirectory, models, options.classifier);
         await run(desktop, {
           server,
           model,

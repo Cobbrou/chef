@@ -256,9 +256,40 @@ describe("Pi record mapper", () => {
           toolName: "grep",
           status: "running",
           operation: { pattern: "x" },
+          input: JSON.stringify({ pattern: "x", parentToolCallId: "outer" }, null, 2),
         },
       },
     ]);
+  });
+
+  test("a finished tool carries what the agent sent it and the text it returned", () => {
+    const { events } = replay([
+      toolStart("toolu_9", "bash", { command: "echo hi" }),
+      {
+        type: "tool_execution_end",
+        toolCallId: "toolu_9",
+        toolName: "bash",
+        result: {
+          content: [
+            { type: "text", text: "hi" },
+            { type: "image", data: "", mimeType: "image/png" },
+            { type: "text", text: "done" },
+          ],
+        },
+        isError: false,
+      },
+    ]);
+
+    const finished = events.at(-1);
+
+    expect(finished?.type === "tool.updated" && finished.activity).toEqual({
+      callId: "toolu_9",
+      toolName: "bash",
+      status: "completed",
+      operation: { command: "echo hi" },
+      input: JSON.stringify({ command: "echo hi" }, null, 2),
+      output: "hi\ndone",
+    });
   });
 
   test("a tool the user stopped stays unresolved, while one that finished keeps its result", () => {

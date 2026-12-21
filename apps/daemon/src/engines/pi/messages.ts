@@ -1,4 +1,10 @@
-import type { ContextUsage, RunUsage, ToolActivity, ToolOperation } from "@chef/domain";
+import {
+  type ContextUsage,
+  type RunUsage,
+  type ToolActivity,
+  type ToolOperation,
+  toolPayloadLimit,
+} from "@chef/domain";
 import { Data, Option, Schema } from "effect";
 
 import type { EngineEvent, ToolKind } from "../engine";
@@ -61,7 +67,20 @@ const ToolExecutionEnd = Schema.Struct({
   toolCallId: Schema.String,
   toolName: Schema.String,
   isError: Schema.Boolean,
+  result: Schema.optional(Schema.Unknown),
 });
+
+const ToolResultContent = Schema.Struct({
+  content: Schema.Array(Schema.Unknown),
+});
+
+type ToolResult = typeof ToolResultContent.Type;
+
+const ToolArguments = Schema.Record(Schema.String, Schema.Unknown);
+
+type ToolArguments = typeof ToolArguments.Type;
+
+const TextContent = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
 
 const AgentSettled = Schema.Struct({ aborted: Schema.Boolean });
 
@@ -113,6 +132,9 @@ const decode = {
   retryStart: Schema.decodeUnknownOption(RetryStart),
   retryEnd: Schema.decodeUnknownOption(RetryEnd),
   toolArguments: Schema.decodeUnknownOption(PiToolArguments),
+  toolResult: Schema.decodeUnknownOption(ToolResultContent),
+  toolInput: Schema.decodeUnknownOption(ToolArguments),
+  textContent: Schema.decodeUnknownOption(TextContent),
 };
 
 const noticeLimit = 2048;
@@ -156,6 +178,22 @@ export function piToolOperation(toolName: string, input: PiToolArguments): ToolO
     operation.pattern = clip(input.pattern, 512);
 
   return operation;
+}
+
+export const piToolInput = (args: ToolArguments): string =>
+  clip(JSON.stringify(args, null, 2), toolPayloadLimit);
+
+export function piToolOutput({ content }: ToolResult): string {
+  const text = content
+    .flatMap((part) =>
+      Option.match(decode.textContent(part), {
+        onNone: () => [],
+        onSome: ({ text }) => [text],
+      }),
+    )
+    .join("\n");
+
+  return clip(text, toolPayloadLimit);
 }
 
 export type PiTurnOutcome = Data.TaggedEnum<{
@@ -316,6 +354,7 @@ const handlers: Readonly<Record<string, (step: Step, record: PiRecord) => void>>
         onNone: () => ({}),
         onSome: (input) => piToolOperation(tool.toolName, input),
       }),
+      input: Option.getOrUndefined(Option.map(decode.toolInput(tool.args), piToolInput)),
     });
   },
   tool_execution_end: (step, record) => {
@@ -326,6 +365,10 @@ const handlers: Readonly<Record<string, (step: Step, record: PiRecord) => void>>
         callId: tool.toolCallId,
         toolName: tool.toolName,
         status: tool.isError ? "failed" : "completed",
+        output: Option.match(decode.toolResult(tool.result), {
+          onNone: () => "",
+          onSome: piToolOutput,
+        }),
       });
   },
   auto_retry_start: (step, record) => {

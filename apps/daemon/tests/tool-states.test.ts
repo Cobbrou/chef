@@ -70,6 +70,12 @@ describe("tool state machine", () => {
       next: activity("running", "ls -la"),
     },
     {
+      name: "running → completed keeps the input and adds the output",
+      previous: { ...activity("running", "ls"), input: '{"command":"ls"}' },
+      update: { ...update("completed"), output: "README.md" },
+      next: { ...activity("completed", "ls"), input: '{"command":"ls"}', output: "README.md" },
+    },
+    {
       name: "running → running unchanged is dropped",
       previous: activity("running", "ls"),
       update: update("running"),

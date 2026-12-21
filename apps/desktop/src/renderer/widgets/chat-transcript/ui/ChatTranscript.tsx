@@ -424,16 +424,20 @@ export const ChatTranscript = memo(function ChatTranscript({
         const switched = switches.get(entry.id);
         const rendered = Match.value(entry).pipe(
           Match.discriminatorsExhaustive("kind")({
-            activity: (activity) =>
-              activity.steps.length > 0 ? (
+            activity: (activity) => {
+              if (activity.steps.length === 0) return null;
+              const answered = activityAnsweredBy(activity, answererAt(index));
+
+              return (
                 <PrimaryRunTrace
                   key={activity.id}
-                  activity={activityAnsweredBy(activity, answererAt(index))}
+                  activity={answered}
                   agentLabel={agentLabel}
                   bots={bots}
-                  previous={thread.entries[index - 1]?.id ?? null}
+                  indent={answered.agent && answered.agent.botId !== null ? "avatar" : "bubble"}
                 />
-              ) : null,
+              );
+            },
             delegation: () => null,
             interface: (entry) => (
               <TranscriptInterface

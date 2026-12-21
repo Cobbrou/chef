@@ -83,7 +83,11 @@ export type PrimaryActivity = {
   settled: boolean;
   agent: AgentReference | null;
   tools: Array<
-    { -readonly [Key in keyof ToolActivity]: ToolActivity[Key] } & {
+    {
+      -readonly [Key in Exclude<keyof ToolActivity, "input" | "output">]: ToolActivity[Key];
+    } & {
+      input: string | undefined;
+      output: string | undefined;
       awaitingApproval: boolean;
       startedAt: string;
       endedAt: string | null;
@@ -207,7 +211,11 @@ function turnsThatSent(entries: ThreadProjection["entries"]): {
     else if (turn) {
       turn.last = entry;
 
-      if (entry.kind === "activity" && entry.tools.length > 0) turn.workedSinceSent = true;
+      if (
+        entry.kind === "activity" &&
+        entry.tools.some((tool) => !presentationToolNames.has(tool.toolName))
+      )
+        turn.workedSinceSent = true;
     }
   }
 
@@ -232,8 +240,7 @@ function foldWorkIntoOneActivityPerRun(
 
   const sending = turnsThatSent(entries);
   const folded = new Map<string, PrimaryActivity>();
-  const lastSent = new Map<string, ThreadMessage>();
-  const anchors = new Map<PrimaryActivity, ThreadMessage>();
+  const sentBefore = new Map<string, ActivityStep[]>();
   const result: ThreadProjection["entries"] = [];
 
   for (const entry of entries) {
@@ -252,13 +259,12 @@ function foldWorkIntoOneActivityPerRun(
         : undefined;
 
     if (!part) {
-      if (entry.kind === "message" && entry.sent) {
-        lastSent.set(entry.turn, entry);
+      if (entry.kind === "message" && entry.sent && turnsThatWorked.has(entry.turn)) {
+        const step: ActivityStep = { kind: "sent", id: `${entry.id}:sent`, text: entry.text };
         const working = folded.get(`${entry.turn}:activity`);
 
-        // SAFETY: a message sent once work has begun is marked in the chain of thought where it went out; an acknowledgement before any work has nothing to mark.
-        if (working && working.steps.length > 0)
-          working.steps.push({ kind: "sent", id: `${entry.id}:sent`, text: entry.text });
+        if (working) working.steps.push(step);
+        else sentBefore.set(entry.turn, [...(sentBefore.get(entry.turn) ?? []), step]);
       }
 
       result.push(entry);
@@ -284,7 +290,7 @@ function foldWorkIntoOneActivityPerRun(
               ? { botId: part.author.botId, name: part.author.name }
               : null,
         tools: [],
-        steps: [],
+        steps: [...(sentBefore.get(part.turn) ?? [])],
         startedAt: part.kind === "activity" ? part.startedAt : part.createdAt,
         updatedAt: part.kind === "activity" ? part.updatedAt : part.createdAt,
         endedAt: part.kind === "activity" ? part.endedAt : null,
@@ -294,11 +300,6 @@ function foldWorkIntoOneActivityPerRun(
 
       result.push(activity);
     }
-
-    const working = part.kind === "activity" && part.steps.length > 0;
-    const sentBefore = lastSent.get(part.turn);
-
-    if (working && sentBefore) anchors.set(activity, sentBefore);
 
     if (part.kind === "message") {
       activity.steps.push({ kind: "narration", id: part.id, text: part.text });
@@ -315,10 +316,17 @@ function foldWorkIntoOneActivityPerRun(
     activity.steps.push(...part.steps);
   }
 
-  // SAFETY: a sent message never splits the chain of thought: the turn keeps one fold, placed below the last message sent while work was still going on, so only the final output stays below it.
-  for (const [activity, anchor] of anchors) {
+  // SAFETY: a turn keeps one chain of thought, right under the message it answers: every message the agent sends in that turn follows it, never comes before it.
+  for (const activity of folded.values()) {
+    const first = result.findIndex(
+      (entry) =>
+        entry === activity ||
+        (entry.kind === "message" && entry.role === "assistant" && entry.turn === activity.turn),
+    );
+
+    if (result[first] === activity) continue;
     result.splice(result.indexOf(activity), 1);
-    result.splice(result.indexOf(anchor) + 1, 0, activity);
+    result.splice(first, 0, activity);
   }
 
   return result;
@@ -464,10 +472,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
     switch (event.type) {
       case "tool-activity": {
-        // SAFETY: Chef's presentation tools are not work; what they show arrives as its own interface or tasks event.
-        if (presentationToolNames.has(event.toolName)) break;
-
         if (delegation) {
+          if (presentationToolNames.has(event.toolName)) break;
           const { callId, toolName, status, operation } = event;
 
           if (delegation.latestTool?.callId === callId)
@@ -492,6 +498,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         if (tool) {
           tool.status = event.status;
           tool.operation = event.operation;
+          tool.input = event.input;
+          tool.output = event.output;
 
           if (done) tool.endedAt ??= event.createdAt;
         } else {
@@ -500,6 +508,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
             toolName: event.toolName,
             status: event.status,
             operation: event.operation,
+            input: event.input,
+            output: event.output,
             awaitingApproval: false,
             startedAt: event.createdAt,
             endedAt: done ? event.createdAt : null,

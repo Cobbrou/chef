@@ -277,7 +277,7 @@ describe("thread Run outcome projection", () => {
       return { events, append, message, send, tool, shape };
     };
 
-    test("messages sent mid-thought sit above the one chain of thought that folds all the turn's work and marks where each went out, and the final message stays below it", () => {
+    test("one chain of thought folds all the turn's work above every message the agent sends, and marks where each went out", () => {
       const { append, message, send, tool, shape } = sending();
 
       message("run", "log", "Let me acknowledge first.");
@@ -291,8 +291,6 @@ describe("thread Run outcome projection", () => {
       append("run", { type: "message-delta", messageId: "log", text: "I sent the summary." });
 
       expect(shape()).toEqual([
-        "sent:On it: reading the router.",
-        "sent:Found the bug in the matcher.",
         [
           "narration:Let me acknowledge first.",
           "sent:On it: reading the router.",
@@ -304,6 +302,8 @@ describe("thread Run outcome projection", () => {
           "sent:Fixed: the matcher now trims slashes.",
           "narration:I sent the summary.",
         ],
+        "sent:On it: reading the router.",
+        "sent:Found the bug in the matcher.",
         "sent:Fixed: the matcher now trims slashes.",
       ]);
 
@@ -325,13 +325,13 @@ describe("thread Run outcome projection", () => {
       append("run", { type: "run-status", status: "completed", message: null });
 
       expect(shape()).toEqual([
+        ["sent:On it.", "read-a"],
         "sent:On it.",
-        ["read-a"],
         "reply:The matcher drops trailing slashes.",
       ]);
     });
 
-    test("sending a message mid-thought keeps the chain of thought live, below the message once more work follows it", () => {
+    test("sending a message mid-thought keeps the chain of thought live, above the message also once more work follows it", () => {
       const { events, append, send, tool, shape } = sending();
       const fold = () => projectThread(events).entries.find((entry) => entry.kind === "activity");
 
@@ -351,7 +351,6 @@ describe("thread Run outcome projection", () => {
       send("result", "Fixed.");
 
       expect(shape()).toEqual([
-        "sent:Found the matcher.",
         [
           "thinking:Read the router first.",
           "read-a",
@@ -360,6 +359,7 @@ describe("thread Run outcome projection", () => {
           "read-b",
           "sent:Fixed.",
         ],
+        "sent:Found the matcher.",
         "sent:Fixed.",
       ]);
 

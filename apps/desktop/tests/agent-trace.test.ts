@@ -57,10 +57,10 @@ function run() {
 }
 
 describe("Agent Trace steps", () => {
-  test("a finished Run reads as ordered, typed steps: a thought, grouped reads, an edit and a failed command, summed up with how long the agent worked", () => {
+  test("a finished Run lists every action as its own row, each read included, with a title and a one-line summary, and names each kind of action once", () => {
     const { append, tool, trace } = run();
 
-    append(1, { type: "thinking-delta", text: "Find where the matcher " });
+    append(1, { type: "thinking-delta", text: "Find where the matcher\n" });
     append(4, { type: "thinking-delta", text: "drops slashes." });
     tool(5, "read-a", "read", "running", { path: "/repo/src/router.ts" });
     tool(5, "read-a", "read", "completed", { path: "/repo/src/router.ts" });
@@ -76,99 +76,86 @@ describe("Agent Trace steps", () => {
 
     expect(view.outcome).toBe("completed");
     expect(view.current).toBeNull();
-    expect(view.steps.map((step) => step.kind)).toEqual([
-      "thought",
-      "reads",
-      "tool",
-      "tool",
-      "tool",
+    expect(view.steps.map((step) => [step.title, step.summary])).toEqual([
+      ["Thought", "Find where the matcher drops slashes."],
+      ["Read router.ts", "/repo/src/router.ts"],
+      ["Read matcher.ts", "/repo/src/matcher.ts"],
+      ["Edited matcher.ts", "/repo/src/matcher.ts"],
+      ["Ran a command", "bun test matcher"],
+      ["Searched the code", "trailingSlash"],
     ]);
 
-    expect(view.steps[0]).toMatchObject({
-      kind: "thought",
-      text: "Find where the matcher drops slashes.",
-      status: "complete",
-      duration: 3,
-    });
-
-    expect(view.steps[1]).toMatchObject({
-      kind: "reads",
-      paths: ["/repo/src/router.ts", "/repo/src/matcher.ts"],
-    });
-
-    expect(view.steps.slice(2)).toEqual([
-      expect.objectContaining({
-        tool: "edit",
-        title: "Edited matcher.ts",
-        status: "complete",
-        path: "/repo/src/matcher.ts",
-        duration: 2,
-      }),
-      expect.objectContaining({
-        tool: "command",
-        title: "Ran a command",
-        status: "failed",
-        command: "bun test matcher",
-        duration: 2,
-      }),
-      expect.objectContaining({
-        tool: "search",
-        title: "Searched the code",
-        pattern: "trailingSlash",
-      }),
-    ]);
-
-    expect(view.summary).toEqual({
-      commands: 1,
-      reads: 2,
-      edits: 1,
-      searches: 1,
-      others: 0,
-      thought: 3,
-    });
-
+    expect(view.steps[0]).toMatchObject({ kind: "thought", status: "complete", duration: 3 });
+    expect(view.steps[4]).toMatchObject({ tool: "command", status: "failed", duration: 2 });
+    expect(view.finished).toBe(6);
+    expect(view.kinds).toEqual(["thought", "read", "edit", "command", "search"]);
     expect(formatDuration((view.endedAt! - view.startedAt) / 1000)).toBe("1m 12s");
   });
 
-  test("when a second read lands, the first read's row becomes the group, keeping its key so its entrance does not replay", () => {
-    const { tool, trace } = run();
+  test("a tool carries what the agent sent it and what came back, and a message to another agent names its recipient and text", () => {
+    const { append, trace } = run();
 
-    tool(1, "read-a", "read", "completed", { path: "/repo/a.ts" });
+    append(1, {
+      type: "tool-activity",
+      callId: "cmd",
+      toolName: "bash",
+      status: "completed",
+      operation: { command: "ls" },
+      input: '{"command":"ls"}',
+      output: "README.md",
+    });
 
-    const single = trace();
+    append(2, {
+      type: "tool-activity",
+      callId: "ask",
+      toolName: "message_agent",
+      status: "completed",
+      operation: {},
+      input: JSON.stringify({ agent: "Orbit", message: "Can you review\nthe matcher?" }),
+      output: "Sent.",
+    });
 
-    expect(single.steps).toEqual([expect.objectContaining({ kind: "tool", id: "read-a" })]);
+    append(3, {
+      type: "tool-activity",
+      callId: "tasks",
+      toolName: "update_tasks",
+      status: "completed",
+      operation: {},
+      input: '{"tasks":[]}',
+    });
 
-    tool(2, "read-b", "read", "completed", { path: "/repo/b.ts" });
+    append(4, { type: "run-status", status: "completed", message: null });
 
-    const grouped = trace();
-
-    expect(grouped.steps).toEqual([
-      expect.objectContaining({ kind: "reads", paths: ["/repo/a.ts", "/repo/b.ts"] }),
+    expect(trace().steps).toEqual([
+      expect.objectContaining({
+        title: "Ran a command",
+        input: '{"command":"ls"}',
+        output: "README.md",
+      }),
+      expect.objectContaining({
+        tool: "message",
+        title: "Messaged Orbit",
+        summary: "Can you review the matcher?",
+        recipient: "Orbit",
+        message: "Can you review\nthe matcher?",
+      }),
+      expect.objectContaining({ tool: "plan", title: "Updated the plan", output: null }),
     ]);
-
-    expect(grouped.steps[0]!.id).toBe(single.steps[0]!.id);
   });
 
-  test("a failed edit or read is not counted as a file edited or read", () => {
+  test("a failed edit keeps the wording of the attempt", () => {
     const { append, tool, trace } = run();
 
-    tool(1, "read-a", "read", "completed", { path: "/repo/a.ts" });
-    tool(2, "read-b", "read", "failed", { path: "/repo/missing.ts" });
     tool(3, "edit-a", "edit", "failed", { path: "/repo/a.ts" });
-    tool(4, "edit-b", "edit", "completed", { path: "/repo/b.ts" });
     append(5, { type: "run-status", status: "completed", message: null });
 
-    const view = trace();
-
-    expect(view.summary).toMatchObject({ reads: 1, edits: 1 });
-    expect(view.steps).toContainEqual(
+    expect(trace().steps).toEqual([
       expect.objectContaining({ tool: "edit", status: "failed", title: "Editing a.ts" }),
-    );
+    ]);
   });
 
-  test("while the agent works, the running step is active and names the status line; an approval wait turns the trace to waiting", () => {
-    const { tool, trace } = run();
+  test("while the agent works, the latest action is the current one, replaced by each new action, and only finished actions are counted; an approval wait turns the trace to waiting", () => {
+    const { append, tool, trace } = run();
 
     tool(1, "read", "read", "completed", { path: "/repo/a.ts" });
     tool(2, "cmd", "bash", "running", { command: "git push" });
@@ -177,18 +164,32 @@ describe("Agent Trace steps", () => {
 
     expect(working.outcome).toBe("working");
     expect(working.endedAt).toBeNull();
-    expect(working.current).toBe("Running a command");
-    expect(working.steps.at(-1)).toMatchObject({ status: "active", title: "Running a command" });
-    expect(working.steps[0]).toMatchObject({ kind: "tool", title: "Read a.ts" });
+    expect(working.current).toMatchObject({
+      id: "cmd",
+      status: "active",
+      title: "Running a command",
+      summary: "git push",
+    });
 
-    const { append, tool: toolB, trace: traceB } = run();
+    expect(working.finished).toBe(1);
+    expect(working.kinds).toEqual(["read"]);
+
+    tool(3, "cmd", "bash", "completed", { command: "git push" });
+    append(4, { type: "thinking-delta", text: "Pushed." });
+
+    const thinking = trace();
+
+    expect(thinking.current).toMatchObject({ kind: "thought", title: "Thinking" });
+    expect(thinking.thinking).toBe("Pushed.");
+    expect(thinking.finished).toBe(2);
+    expect(thinking.kinds).toEqual(["read", "command"]);
+
+    const { append: appendB, tool: toolB, trace: traceB } = run();
 
     toolB(1, "cmd", "bash", "pending", { command: "git push" });
-    append(2, { type: "run-status", status: "awaiting-approval", message: null });
+    appendB(2, { type: "run-status", status: "awaiting-approval", message: null });
 
-    const waiting = traceB();
-
-    expect(waiting.outcome).toBe("waiting");
+    expect(traceB().outcome).toBe("waiting");
   });
 
   test("a stopped Run marks the step it cut short and says it stopped", () => {
@@ -207,10 +208,18 @@ describe("Agent Trace steps", () => {
     expect(formatDuration((view.endedAt! - view.startedAt) / 1000)).toBe("9s");
   });
 
-  test("a message sent once work has begun is a step where it went out, and a Run with no tools only thought", () => {
+  test("a message sent to you and an effort change are actions of their own, with their summaries", () => {
     const { append, trace } = run();
 
     append(1, { type: "thinking-delta", text: "Plan the reply." });
+    append(1, {
+      type: "effort-changed",
+      effort: "high",
+      previous: "medium",
+      reason: "agent",
+      note: "Hard bug",
+    });
+
     append(2, { type: "message-start", messageId: "sent", role: "assistant", sent: true });
     append(2, { type: "message-delta", messageId: "sent", text: "On it." });
     append(2, { type: "message-end", messageId: "sent" });
@@ -218,8 +227,13 @@ describe("Agent Trace steps", () => {
 
     const view = trace();
 
-    expect(view.steps.map((step) => step.kind)).toEqual(["thought", "sent"]);
-    expect(view.thoughtOnly).toBe(true);
+    expect(view.steps.map((step) => [step.kind, step.title, step.summary])).toEqual([
+      ["thought", "Thought", "Plan the reply."],
+      ["effort", "Changed effort", "Medium → High"],
+      ["sent", "Sent you a message", "On it."],
+    ]);
+
+    expect(view.kinds).toEqual(["thought", "effort", "sent"]);
   });
 
   test("durations and the live clock read the way people say them", () => {
