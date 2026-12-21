@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -118,6 +118,22 @@ export class AttachmentService {
     };
 
     return this.storeAttachment(attachment, bytes);
+  }
+
+  async copyAttachments(
+    copies: ReadonlyArray<{ readonly from: string; readonly to: string }>,
+  ): Promise<void> {
+    const directory = join(this.dataDirectory, "attachments");
+
+    await Promise.allSettled(
+      copies.map(({ from, to }) =>
+        cp(join(directory, from), join(directory, to), {
+          recursive: true,
+          errorOnExist: true,
+          force: false,
+        }),
+      ),
+    );
   }
 
   private storeAttachment(

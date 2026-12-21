@@ -289,6 +289,14 @@ export const desktop = {
     if (response.type !== "thread-ack")
       throw new Error("Unexpected response from the local service");
   },
+  forkMission: async (missionId: string, threadId: string, messageId: string) => {
+    const response = await send({ type: "fork-mission", missionId, threadId, messageId });
+
+    if (response.type !== "mission-started")
+      throw new Error("Unexpected response from the local service");
+
+    return response;
+  },
   respondApproval: async (
     command: Extract<Command, { type: "respond-approval" }>,
   ): Promise<void> => {
