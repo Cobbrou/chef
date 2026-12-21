@@ -252,10 +252,10 @@ function AgentTraceSteps({ className, ...props }: React.ComponentProps<"ol">) {
 
 const nodeTone: Record<AgentTraceStepStatus, string> = {
   complete: "text-muted-foreground",
-  active: "text-foreground before:bg-foreground/8",
+  active: "text-foreground",
   pending: "text-muted-foreground/45",
-  waiting: "text-diff-modified-foreground before:bg-diff-modified-foreground/12",
-  failed: "text-destructive before:bg-destructive/10",
+  waiting: "text-diff-modified-foreground",
+  failed: "text-destructive",
 }
 
 const titleTone: Record<AgentTraceStepStatus, string> = {
@@ -356,8 +356,8 @@ function AgentTraceStep({
         aria-hidden="true"
         data-slot="agent-trace-node"
         className={cn(
-          "relative grid size-5 place-items-center before:absolute before:inset-0 before:rounded-full [&_svg]:relative [&_svg]:size-3.5",
-          avatar != null ? "before:hidden" : nodeTone[status],
+          "relative grid size-5 place-items-center [&_svg]:size-3.5",
+          avatar != null ? undefined : nodeTone[status],
         )}
       >
         {avatar != null ? (
@@ -393,6 +393,34 @@ function AgentTraceStep({
         )}
       </div>
     </li>
+  )
+}
+
+const liveStepMotion =
+  "transition-[opacity,filter,translate] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] starting:opacity-0 motion-safe:starting:translate-y-1 motion-safe:starting:blur-[2px]"
+
+/** The step in progress under the status line. Each new step fades in over the last; the part folds away when the Run ends. */
+function AgentTraceLive({
+  open,
+  stepKey,
+  className,
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof CollapsibleContent>, "children"> & {
+  open: boolean
+  stepKey: React.Key
+  children?: React.ReactNode
+}) {
+  const [initialKey] = React.useState(stepKey)
+
+  return (
+    <Collapsible open={open}>
+      <CollapsibleContent data-slot="agent-trace-live-step" className={cn(panelMotion, className)} {...props}>
+        <div key={stepKey} className={cn("space-y-1.5 pt-1.5", stepKey !== initialKey && liveStepMotion)}>
+          {children}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -435,11 +463,17 @@ function AgentTraceCodes({ className, ...props }: React.ComponentProps<"div">) {
 
 /** The icons of the kinds of work a Run did, each kind once, on the status line. */
 function AgentTraceKinds({ className, ...props }: React.ComponentProps<"span">) {
+  const [ready, setReady] = React.useState(false)
+
+  React.useEffect(() => setReady(true), [])
+
   return (
     <span
       data-slot="agent-trace-kinds"
+      data-ready={ready || undefined}
       className={cn(
         "inline-flex min-w-0 flex-wrap items-center gap-1.5 text-muted-foreground/80 [&_svg]:size-3.5 [&_svg]:shrink-0",
+        "*:inline-flex *:transition-[opacity,scale] *:duration-200 *:ease-[cubic-bezier(0.23,1,0.32,1)] data-ready:*:starting:opacity-0 data-ready:motion-safe:*:starting:scale-90",
         className,
       )}
       {...props}
@@ -552,6 +586,7 @@ export {
   AgentTraceDetails,
   AgentTraceField,
   AgentTraceKinds,
+  AgentTraceLive,
   AgentTraceMessage,
   AgentTraceOutput,
   AgentTraceOutcome,
