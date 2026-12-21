@@ -10,6 +10,7 @@ import type {
 import {
   type AgentMessageStop,
   type AgentMessageTarget,
+  agentMessageTextLimit,
   type Author,
   type Bot,
   botAvailableIn,
@@ -25,8 +26,6 @@ import { colleagueLine } from "./agent-service";
 import { encodeHeldRequest } from "./held-request";
 import type { MissionRun, ThreadCallbacks } from "./live-run";
 import type { PromptAssembler } from "./prompt-assembler";
-
-const messageTextLimit = 16_000;
 
 export const userHeading = "User prompt:";
 
@@ -44,6 +43,7 @@ export type AgentMessageResult =
       readonly type: "delivered";
       readonly target: AgentMessageTarget;
       readonly targetName: string;
+      readonly text: string;
       readonly stop: AgentMessageStop | null;
     };
 
@@ -73,8 +73,8 @@ type Destination =
   | { readonly type: "mission"; readonly mission: Mission; readonly threadId: string };
 
 const cut = (text: string) =>
-  text.length > messageTextLimit
-    ? `${text.slice(0, messageTextLimit - 20)}\n\n(Message cut short.)`
+  text.length > agentMessageTextLimit
+    ? `${text.slice(0, agentMessageTextLimit - 20)}\n\n(Message cut short.)`
     : text;
 
 export function promptHeading(message: StoredAgentMessage | null): string {
@@ -134,6 +134,7 @@ export class AgentMessenger implements AgentMessageDelivery {
       type: "delivered",
       target: { type: "agent", botId: target.id, name: target.name },
       targetName: target.name,
+      text: cut(message),
       stop,
     };
   }
@@ -191,6 +192,7 @@ export class AgentMessenger implements AgentMessageDelivery {
       type: "delivered",
       target: { type: "mission", missionId: mission.id },
       targetName: mission.name,
+      text: cut(message),
       stop,
     };
   }

@@ -34,6 +34,7 @@ import { Fragment, memo, useState, type ReactNode, type RefObject } from "react"
 import type { EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
+import { transcriptBlocks } from "../model/agent-exchange";
 import { rewindBlocker } from "../model/rewind";
 import type {
   ThreadMessage,
@@ -41,6 +42,7 @@ import type {
   ThreadProjection,
   ThreadInterface,
 } from "../model/thread-projection";
+import { AgentExchangeBlock } from "./AgentExchangeBlock";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
 import {
@@ -55,7 +57,6 @@ import { ApprovalRequest } from "./ApprovalRequest";
 import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
-import { MissionReports } from "./MissionReports";
 import { OwnerChangeRow } from "./OwnerChangeRow";
 import { PullRequestWakeUpRow } from "./PullRequestWakeUpRow";
 import { TaskList } from "./TaskList";
@@ -398,11 +399,23 @@ export const ChatTranscript = memo(function ChatTranscript({
       }}
     >
       {start}
-      {handOffBlocks(thread.entries).map((block) => {
-        if (block.handOffs)
+      {transcriptBlocks(thread.entries, handOffItem).map((block) => {
+        if (block.kind === "hand-offs")
           return (
-            <div key={block.handOffs.id} className="ps-8">
-              <HandOffs items={block.handOffs.items} agentLabel={agentLabel} bots={bots} />
+            <div key={block.id} className="ps-8">
+              <HandOffs items={block.items} agentLabel={agentLabel} bots={bots} />
+            </div>
+          );
+
+        if (block.kind === "exchange")
+          return (
+            <div key={block.exchange.id} className="ps-8">
+              <AgentExchangeBlock
+                exchange={block.exchange}
+                recipient={answererAt(block.index)}
+                missionId={missionId}
+                bots={bots}
+              />
             </div>
           );
 
@@ -453,9 +466,6 @@ export const ChatTranscript = memo(function ChatTranscript({
             tasks: (tasks) => <TaskList key={tasks.id} entry={tasks} />,
             message: (message) => {
               const live = active && !message.complete;
-
-              if (message.author.type === "chef" && message.context?.reports?.length)
-                return <MissionReports key={message.id} reports={message.context.reports} />;
 
               if (message.author.type === "chef" && message.context?.pullRequests?.length)
                 return (
@@ -703,38 +713,22 @@ function InterlocutorDivider({ agent }: { agent: AgentIdentity }) {
   );
 }
 
-type TranscriptBlock =
-  | { entry: ThreadProjection["entries"][number]; index: number; handOffs?: undefined }
-  | { entry?: undefined; index: number; handOffs: { id: string; items: HandOffItem[] } };
-
-function handOffBlocks(entries: ThreadProjection["entries"]): TranscriptBlock[] {
-  const blocks: TranscriptBlock[] = [];
-
-  entries.forEach((entry, index) => {
-    const item: HandOffItem | null = Match.value(entry).pipe(
-      Match.when({ kind: "delegation" }, (delegation): HandOffItem => ({
-        kind: "delegation",
-        delegation,
-      })),
-      Match.when({ kind: "started-mission" }, (started): HandOffItem => ({
-        kind: "mission",
-        entry: started,
-      })),
-      Match.when({ kind: "started-conversation" }, (started): HandOffItem => ({
-        kind: "conversation",
-        entry: started,
-      })),
-      Match.orElse(() => null),
-    );
-
-    if (!item) return void blocks.push({ entry, index });
-    const last = blocks.at(-1);
-
-    if (last?.handOffs) last.handOffs.items.push(item);
-    else blocks.push({ index, handOffs: { id: `hand-offs-${entry.id}`, items: [item] } });
-  });
-
-  return blocks;
+function handOffItem(entry: ThreadProjection["entries"][number]): HandOffItem | null {
+  return Match.value(entry).pipe(
+    Match.when({ kind: "delegation" }, (delegation): HandOffItem => ({
+      kind: "delegation",
+      delegation,
+    })),
+    Match.when({ kind: "started-mission" }, (started): HandOffItem => ({
+      kind: "mission",
+      entry: started,
+    })),
+    Match.when({ kind: "started-conversation" }, (started): HandOffItem => ({
+      kind: "conversation",
+      entry: started,
+    })),
+    Match.orElse(() => null),
+  );
 }
 
 function steeredInto(

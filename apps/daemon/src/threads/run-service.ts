@@ -749,11 +749,11 @@ export class RunService {
 
       if (result.type === "refused") return refuse(result.text);
 
-      const { target, targetName, stop } = result;
+      const { target, targetName, text, stop } = result;
 
       const sent = { type: "agent-message" as const, sender: agent, target, ask };
 
-      await this.emit(run, [stop ? { ...sent, stopped: stop } : sent]);
+      await this.emit(run, [stop ? { ...sent, stopped: stop } : { ...sent, text }]);
 
       if (stop)
         return refuse(
