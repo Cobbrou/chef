@@ -339,15 +339,6 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await sidebarMission.hover();
 
-          const todos = window.getByRole("list", { name: "To do" }).getByRole("listitem");
-
-          await expect(todos).toHaveCount(3);
-          await expect(todos.first()).toHaveText(/^Fix e2e\s*engine$/);
-          await expect(todos.filter({ hasText: /^Commit 1 file\s*engine$/ })).toHaveCount(1);
-          await expect(todos.filter({ hasText: /^Commit and publish 1 file\s*web$/ })).toHaveCount(
-            1,
-          );
-
           const repositories = window.getByRole("list", { name: "Repositories", exact: true });
 
           await expect(repositories.getByRole("listitem")).toHaveCount(2);
@@ -356,6 +347,11 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           ).toHaveAttribute("href", "https://github.com/octo/engine/pull/12");
 
           await expect(repositories.getByRole("link")).toHaveCount(1);
+          await expect(
+            repositories.getByRole("listitem").filter({ hasText: /^web/ }),
+          ).toContainText("no PR yet");
+
+          await expect(window.getByRole("list", { name: "To do" })).toHaveCount(0);
 
           await desktop.screenshot(
             path.join(test.info().outputDir, "sidebar-mission-hover-card.png"),

@@ -181,7 +181,7 @@ export function MissionNavigationItem({
   mission: Mission;
   activity: ActivityStatus | undefined;
   current: boolean;
-  // SAFETY: a list mixing Missions of several Projects names each one's Project in its hover card.
+  // SAFETY: a list mixing Missions of several Projects names each one's Project in its accessible description.
   projectLabel?: string;
 }) {
   const { setOpenMobile } = useSidebar();
@@ -311,9 +311,7 @@ export function MissionNavigationItem({
             <MissionHoverCard
               mission={mission}
               state={glyph}
-              status={attention ?? status}
               owner={owner}
-              projectLabel={projectLabel}
               pullRequests={workspacePullRequests}
             />
           </HoverCardContent>
