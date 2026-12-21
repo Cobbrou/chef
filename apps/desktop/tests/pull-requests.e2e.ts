@@ -348,9 +348,18 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             1,
           );
 
-          await expect(window.getByText("#12 review required · Chef worktrees")).toBeVisible();
+          const repositories = window.getByRole("list", { name: "Repositories", exact: true });
 
-          await desktop.screenshot(path.join(test.info().outputDir, "sidebar-mission-todos.png"));
+          await expect(repositories.getByRole("listitem")).toHaveCount(2);
+          await expect(
+            repositories.getByRole("link", { name: /^engine\s*#12 open/ }),
+          ).toHaveAttribute("href", "https://github.com/octo/engine/pull/12");
+
+          await expect(repositories.getByRole("link")).toHaveCount(1);
+
+          await desktop.screenshot(
+            path.join(test.info().outputDir, "sidebar-mission-hover-card.png"),
+          );
 
           const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
           const sort = sidebar.getByRole("button", { name: /^Sort missions: / });

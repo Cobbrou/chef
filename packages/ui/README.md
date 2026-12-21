@@ -88,6 +88,8 @@ Chaque composant de `src/components/ui` est exporté sous `@chef/ui/components/<
 
 Adaptations locales au-delà du remplacement des icônes : `Tabs` et `ToggleGroup` transmettent `orientation` à Base UI pour que la navigation aux flèches suive l'orientation verticale ; `ComboboxInput` accepte `triggerLabel` et `clearLabel`, `ComboboxChip` accepte `removeLabel`, pour nommer leurs boutons à icône (valeurs par défaut en anglais) ; `Spinner` reste annoncé (`role="status"`) malgré le `aria-hidden` par défaut des icônes Central.
 
+`@chef/ui/components/dot-matrix-status` exporte `DotMatrixStatus`, un état en grille de points 3×3 bâti sur les loaders Dot Matrix : `idle` (grille pâle et fixe), `busy` (spirale animée, figée sous mouvement réduit), `unread` (grille pleine et vive) et `attention` (anneau de huit points dans `sidebar-primary`). Avec `label`, il devient une image nommée (`role="img"`) ; sans, il est décoratif (`aria-hidden`) et n'est jamais une région live, pour qu'une liste de lignes ne parle pas à chaque changement. La story **Dot Matrix Status / States** vérifie les quatre états.
+
 Les sources générées et `components.json` appartiennent au package. Storybook consomme les exports publics, sans alias de résolution spécial ni tokens dupliqués. Les compositions métier de Chef restent dans le renderer, pas dans les primitives.
 
 ### Inline Select

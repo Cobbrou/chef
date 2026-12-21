@@ -4957,7 +4957,7 @@ test("sidebar Mission rows keep hover actions clear of their title and hide a co
 
     await desktop.screenshot(test.info().outputPath("mission-rows.png"));
 
-    const tooltip = window.getByText("Completed · Finished since you last looked", { exact: true });
+    const card = window.locator('[data-slot="hover-card-content"]');
 
     await row.hover();
     const archive = window.getByRole("button", { name: `Archive ${long}`, exact: true });
@@ -4965,7 +4965,7 @@ test("sidebar Mission rows keep hover actions clear of their title and hide a co
 
     await expect(archive).toBeVisible();
     await expect(more).toBeVisible();
-    await expect(tooltip).toBeHidden();
+    await expect(card).toBeHidden();
 
     const titleBox = (await title.boundingBox())!;
     const archiveBox = (await archive.boundingBox())!;
@@ -4974,9 +4974,11 @@ test("sidebar Mission rows keep hover actions clear of their title and hide a co
 
     expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(archiveBox.x);
 
-    await expect(tooltip).toBeVisible();
+    await expect(card).toBeVisible();
+    await expect(card.getByText("Finished since you last looked", { exact: true })).toBeVisible();
+    await expect(card.getByText(long, { exact: true })).toBeVisible();
 
-    await desktop.screenshot(test.info().outputPath("mission-row-tooltip.png"));
+    await desktop.screenshot(test.info().outputPath("mission-row-hover-card.png"));
 
     const product = sidebar.getByRole("button", { name: "Product", exact: true });
     const count = product.getByText("2", { exact: true });
