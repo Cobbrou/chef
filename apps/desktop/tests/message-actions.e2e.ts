@@ -68,13 +68,21 @@ test("message actions copy, quote, time and rewind prompts and responses", async
 
     await expect(chips).toHaveCount(0);
 
-    const latestRewind = responses
-      .last()
-      .getByRole("button", { name: /^Rewind to here\. Nothing follows this response/ });
+    const more = (message: typeof responses) =>
+      message.getByRole("button", { name: "More actions", exact: true }).click();
 
-    await expect(latestRewind).toHaveAttribute("aria-disabled", "true");
+    const rewindItem = window.getByRole("menuitem", { name: /^Rewind to here/ });
 
-    await prompts.last().getByRole("button", { name: "Rewind to here", exact: true }).click();
+    await more(responses.last());
+
+    await expect(rewindItem).toHaveAttribute("aria-disabled", "true");
+
+    await window.keyboard.press("Escape");
+
+    await expect(rewindItem).toHaveCount(0);
+
+    await more(prompts.last());
+    await rewindItem.click();
 
     const confirm = window.getByRole("alertdialog", { name: "Rewind the conversation?" });
 

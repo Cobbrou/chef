@@ -535,6 +535,7 @@ export const steeringGuidance = `## Messages while you work
 The user, other agents and Chef can send you messages while you work. Each one reaches you between your steps, wherever you are in the task. When one arrives, decide what it asks for:
 - If it changes, corrects or adds to the work at hand, adjust your current work to it right away.
 - If it describes a different task, finish your current work first, then do that task.
+Acknowledge each message from the user right away with a short ${messageToolName} call, without final, that says what you'll do with it: adjust the current work now, or take it on after the current task. Then keep working in the same turn. A message that asks for nothing, like "ok" or "thanks", needs no acknowledgement.
 Never drop a message: act on each one, now or next.`;
 
 export const resultInstruction = `Deliver your final result by calling the ${resultToolName} tool once, with arguments that match its schema. Chef reads only that call and discards any other reply. Calling ${resultToolName} is how you return the structured result, even when you are told not to use tools.`;

@@ -7,6 +7,7 @@ import { Option, Schema } from "effect";
 import { execute } from "../forge/cli-tools";
 import { hasErrorCode } from "../shared/errors";
 import { builtinSkills, installBuiltinSkills, isBuiltinSkill } from "./builtin";
+import { projectSkills, skillEnabled, type SkillStates, userSkills } from "./discovery";
 import { type LocatedSkill, locateSkillsIn } from "./locate";
 
 export class SkillError extends Error {
@@ -84,14 +85,66 @@ export async function installedSkills(location: SkillLocation): Promise<Installe
     description,
     source: { type: "chef" },
     directory: join(location.builtinDirectory, name),
+    enabled: true,
   }));
 
   return [
     ...builtins,
     ...skills
       .filter((skill) => !isBuiltinSkill(skill.name))
-      .map((skill) => ({ ...skill, source: sourceOf(skill, lock) })),
-  ].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+      .map((skill) => ({ ...skill, source: sourceOf(skill, lock), enabled: true })),
+  ].sort(byName);
+}
+
+const byName = (left: InstalledSkill, right: InstalledSkill) =>
+  left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
+
+export interface CatalogProject {
+  readonly id: string;
+  readonly name: string;
+  readonly checkouts: readonly string[];
+}
+
+export interface CatalogDiscovery {
+  readonly home: string | null;
+  readonly states: SkillStates;
+  readonly projects: readonly CatalogProject[];
+}
+
+const noDiscovery: CatalogDiscovery = { home: null, states: new Map(), projects: [] };
+
+async function discoveredSkills(discovery: CatalogDiscovery): Promise<InstalledSkill[]> {
+  const [user, projects] = await Promise.all([
+    discovery.home === null ? Promise.resolve([]) : userSkills(discovery.home),
+    Promise.all(
+      discovery.projects.map(async (project) =>
+        (
+          await Promise.all(
+            project.checkouts.map((checkout) => projectSkills(checkout, discovery.home)),
+          )
+        )
+          .flat()
+          .map((skill): InstalledSkill => ({
+            name: skill.name,
+            description: skill.description,
+            source: { type: "project", projectId: project.id, projectName: project.name },
+            directory: skill.key,
+            enabled: skillEnabled(discovery.states, skill),
+          })),
+      ),
+    ),
+  ]);
+
+  return [
+    ...projects.flat(),
+    ...user.map((skill): InstalledSkill => ({
+      name: skill.name,
+      description: skill.description,
+      source: { type: "user" },
+      directory: skill.key,
+      enabled: skillEnabled(discovery.states, skill),
+    })),
+  ].sort(byName);
 }
 
 function skillsCliStatus(): Promise<SkillCatalog["skillsCli"]> {
@@ -106,8 +159,23 @@ function skillsCliStatus(): Promise<SkillCatalog["skillsCli"]> {
   );
 }
 
-export async function skillCatalog(location: SkillLocation): Promise<SkillCatalog> {
-  const [skills, skillsCli] = await Promise.all([installedSkills(location), skillsCliStatus()]);
+export async function skillCatalog(
+  location: SkillLocation,
+  discovery: CatalogDiscovery = noDiscovery,
+): Promise<SkillCatalog> {
+  const [installed, discovered, skillsCli] = await Promise.all([
+    installedSkills(location),
+    discoveredSkills(discovery),
+    skillsCliStatus(),
+  ]);
+
+  const skills = [
+    ...installed.map((skill) => ({
+      ...skill,
+      enabled: skillEnabled(discovery.states, { key: skill.directory }),
+    })),
+    ...discovered,
+  ];
 
   return { directory: location.directory, skills, skillsCli };
 }

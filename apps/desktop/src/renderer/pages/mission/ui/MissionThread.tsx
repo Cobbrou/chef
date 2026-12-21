@@ -8,6 +8,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
+import { useNavigate } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -89,6 +90,7 @@ export function MissionThread({
   stopError?: string;
 }) {
   const { view, connectionLost } = useDesktopState();
+  const navigate = useNavigate();
   const account =
     view.status === "ready"
       ? view.snapshot.agentAccounts.find((item) => item.id === mission.agentAccountId)
@@ -230,6 +232,30 @@ export function MissionThread({
     [missionId, threadId, repositories],
   );
 
+  const fork = useCallback(
+    (message: ThreadMessage) =>
+      Effect.runPromise(
+        Effect.tryPromise({
+          try: () => desktop.forkMission(missionId, threadId, message.messageId),
+          catch: (failure) => failure,
+        }).pipe(
+          Effect.flatMap((forked) =>
+            Effect.tryPromise({
+              try: () =>
+                navigate({ to: "/missions/$missionId", params: { missionId: forked.missionId } }),
+              catch: (failure) => failure,
+            }),
+          ),
+          Effect.catch((failure) =>
+            Effect.sync(() => {
+              toast.error(userMessage(failure));
+            }),
+          ),
+        ),
+      ),
+    [missionId, threadId, navigate],
+  );
+
   useEffect(() => {
     setSelection({
       model: mission.model,
@@ -360,6 +386,7 @@ export function MissionThread({
           rootAgent={rootAgent}
           onReply={reply}
           onRewind={rewind}
+          onFork={fork}
           onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}

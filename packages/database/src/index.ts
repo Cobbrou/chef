@@ -365,6 +365,17 @@ export class BotNameTakenError extends Error {
 
 export class ThreadRewindError extends Error {}
 
+export class ThreadForkError extends Error {}
+
+export type ThreadFork = {
+  readonly threadId: string;
+  readonly messageId: string;
+  readonly mission: Mission;
+  readonly cwd: string | null;
+};
+
+export type ForkedAttachment = { readonly from: string; readonly to: string };
+
 export class ReportDeliveredError extends Error {
   override readonly name = "ReportDeliveredError";
 
@@ -443,6 +454,8 @@ export interface Database {
   deleteMcpOAuthCredential(serverName: string): Promise<void>;
   piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
   setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
+  skillStates(): Promise<ReadonlyMap<string, boolean>>;
+  setSkillEnabled(directory: string, enabled: boolean): Promise<void>;
   piPackages(): Promise<ReadonlyArray<string>>;
   addPiPackage(source: string, replacing: ReadonlyArray<string>): Promise<void>;
   removePiPackage(source: string): Promise<void>;
@@ -590,6 +603,7 @@ export interface Database {
   setThreadSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
   setRunCheckpoint(runId: string, sessionId: string, checkpoint: string): Promise<void>;
   rewindThread(threadId: string, messageId: string): Promise<ThreadRewound>;
+  forkThread(fork: ThreadFork): Promise<ReadonlyArray<ForkedAttachment>>;
   interruptThreadRuns(): Promise<void>;
   createTerminalSession(session: TerminalSession): Promise<void>;
   openDiffSession(missionId: string, repositoryId: string): Promise<DiffSession>;
@@ -1480,6 +1494,12 @@ export async function openDatabase(filename: string): Promise<Database> {
               // SAFETY: idempotent and outside user_version, like devices, so extension toggles never compete for a version number with another branch. A missing row means enabled; only explicit toggles are stored.
               yield* sql`CREATE TABLE IF NOT EXISTS pi_extensions (
           path TEXT PRIMARY KEY,
+          enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+          updated_at TEXT NOT NULL
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS skill_states (
+          directory TEXT PRIMARY KEY,
           enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
           updated_at TEXT NOT NULL
         )`;
@@ -2423,6 +2443,103 @@ export async function openDatabase(filename: string): Promise<Database> {
       return row?.missionId ?? null;
     });
 
+  const threadCut = (threadId: string, messageId: string, action: "rewind" | "fork") =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const refuse = (message: string) =>
+        Effect.fail(
+          action === "rewind" ? new ThreadRewindError(message) : new ThreadForkError(message),
+        );
+
+      const missionId = yield* threadOwner(threadId);
+
+      if (missionId === null) return yield* Effect.fail(new Error("Thread no longer exists"));
+
+      yield* ensurePrimaryThread(missionId);
+
+      const [busy] = yield* sql`SELECT 1 FROM thread_runs
+        WHERE thread_id = ${threadId} AND parent_run_id IS NULL
+          AND status IN ('preparing', 'running', 'awaiting-approval')`;
+
+      if (busy)
+        return yield* refuse(
+          action === "rewind"
+            ? "Stop the agent before rewinding this chat."
+            : "Stop the agent before forking this chat.",
+        );
+
+      const runs = yield* sql<{
+        id: string;
+        parentRunId: string | null;
+        status: string;
+        stored: string | null;
+        checkpointSession: string | null;
+        checkpoint: string | null;
+      }>`SELECT id, parent_run_id AS parentRunId, status, checkpoint AS stored,
+          json_extract(checkpoint, '$.sessionId') AS checkpointSession,
+          json_extract(checkpoint, '$.at') AS checkpoint
+        FROM thread_runs WHERE thread_id = ${threadId}`;
+
+      const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
+        WHERE thread_id = ${threadId} ORDER BY sequence`;
+
+      const events = withoutRewoundRuns(
+        rows.map((row) => Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(row.event)),
+      );
+
+      const byId = new Map(runs.map((run) => [run.id, run]));
+      const roots = [
+        ...new Set(
+          events.flatMap((event) =>
+            byId.get(event.runId)?.parentRunId === null ? [event.runId] : [],
+          ),
+        ),
+      ];
+
+      const target = events.find(
+        (event) =>
+          event.type === "message-start" &&
+          event.messageId === messageId &&
+          roots.includes(event.runId),
+      );
+
+      if (target?.type !== "message-start")
+        return yield* refuse("This message is no longer part of the thread.");
+
+      if (action === "fork" && target.role !== "assistant")
+        return yield* refuse("Fork from one of the agent's responses.");
+
+      const cut = roots.indexOf(target.runId) + (target.role === "user" ? 0 : 1);
+
+      if (action === "rewind" && cut === roots.length)
+        return yield* refuse("Nothing follows this message to rewind.");
+
+      const engaged = new Set(
+        events.flatMap((event) =>
+          event.type === "run-usage" && event.phase === "response" ? [event.runId] : [],
+        ),
+      );
+
+      let resume: { sessionId: string; at: string } | null = null;
+
+      for (const runId of roots.slice(0, cut).reverse()) {
+        const run = byId.get(runId);
+
+        if (run?.checkpointSession && run.checkpoint) {
+          resume = { sessionId: run.checkpointSession, at: run.checkpoint };
+
+          break;
+        }
+
+        if (engaged.has(runId))
+          return yield* refuse(
+            `Chef saved no ${action === "rewind" ? "rewind point" : "checkpoint"} for this part of the thread, so it can't ${action} here.`,
+          );
+      }
+
+      return { missionId, runs, events, roots, cut, resume };
+    });
+
   const threadRow = (threadId: string) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -3294,6 +3411,26 @@ export async function openDatabase(filename: string): Promise<Database> {
           yield* sql`INSERT INTO pi_extensions (path, enabled, updated_at)
             VALUES (${path}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
             ON CONFLICT(path) DO UPDATE SET enabled = excluded.enabled,
+              updated_at = excluded.updated_at`;
+        }),
+      ),
+    skillStates: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ directory: string; enabled: number }>`SELECT directory, enabled
+            FROM skill_states`;
+
+          return new Map(rows.map(({ directory, enabled }) => [directory, enabled !== 0]));
+        }),
+      ),
+    setSkillEnabled: (directory, enabled) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO skill_states (directory, enabled, updated_at)
+            VALUES (${directory}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
+            ON CONFLICT(directory) DO UPDATE SET enabled = excluded.enabled,
               updated_at = excluded.updated_at`;
         }),
       ),
@@ -4744,94 +4881,13 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             return yield* sql.withTransaction(
               Effect.gen(function* () {
-                const missionId = yield* threadOwner(threadId);
-
-                if (missionId === null)
-                  return yield* Effect.fail(new Error("Thread no longer exists"));
-
-                yield* ensurePrimaryThread(missionId);
-
-                const [busy] = yield* sql`SELECT 1 FROM thread_runs
-                  WHERE thread_id = ${threadId} AND parent_run_id IS NULL
-                    AND status IN ('preparing', 'running', 'awaiting-approval')`;
-
-                if (busy)
-                  return yield* Effect.fail(
-                    new ThreadRewindError("Stop the agent before rewinding this chat."),
-                  );
-
-                const runs = yield* sql<{
-                  id: string;
-                  parentRunId: string | null;
-                  checkpointSession: string | null;
-                  checkpoint: string | null;
-                }>`SELECT id, parent_run_id AS parentRunId,
-                    json_extract(checkpoint, '$.sessionId') AS checkpointSession,
-                    json_extract(checkpoint, '$.at') AS checkpoint
-                  FROM thread_runs WHERE thread_id = ${threadId}`;
-
-                const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
-                  WHERE thread_id = ${threadId} ORDER BY sequence`;
-
-                const events = withoutRewoundRuns(
-                  rows.map((row) =>
-                    Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(row.event),
-                  ),
+                const { missionId, runs, roots, cut, resume } = yield* threadCut(
+                  threadId,
+                  messageId,
+                  "rewind",
                 );
 
-                const byId = new Map(runs.map((run) => [run.id, run]));
-                const roots = [
-                  ...new Set(
-                    events.flatMap((event) =>
-                      byId.get(event.runId)?.parentRunId === null ? [event.runId] : [],
-                    ),
-                  ),
-                ];
-
-                const target = events.find(
-                  (event) =>
-                    event.type === "message-start" &&
-                    event.messageId === messageId &&
-                    roots.includes(event.runId),
-                );
-
-                if (target?.type !== "message-start")
-                  return yield* Effect.fail(
-                    new ThreadRewindError("This message is no longer part of the thread."),
-                  );
-
-                const cut = roots.indexOf(target.runId) + (target.role === "user" ? 0 : 1);
                 const dropped = new Set(roots.slice(cut));
-
-                if (dropped.size === 0)
-                  return yield* Effect.fail(
-                    new ThreadRewindError("Nothing follows this message to rewind."),
-                  );
-
-                const engaged = new Set(
-                  events.flatMap((event) =>
-                    event.type === "run-usage" && event.phase === "response" ? [event.runId] : [],
-                  ),
-                );
-
-                let resume: { sessionId: string; at: string } | null = null;
-
-                for (const runId of roots.slice(0, cut).reverse()) {
-                  const run = byId.get(runId);
-
-                  if (run?.checkpointSession && run.checkpoint) {
-                    resume = { sessionId: run.checkpointSession, at: run.checkpoint };
-
-                    break;
-                  }
-
-                  if (engaged.has(runId))
-                    return yield* Effect.fail(
-                      new ThreadRewindError(
-                        "Chef saved no rewind point for this part of the thread, so it can't rewind here.",
-                      ),
-                    );
-                }
 
                 if (resume)
                   yield* sql`UPDATE threads SET resume_token = json_set(resume_token,
@@ -4873,6 +4929,116 @@ export async function openDatabase(filename: string): Promise<Database> {
         .then(
           Exit.match({
             onSuccess: (event) => event,
+            onFailure: (cause) => Promise.reject(Cause.squash(cause)),
+          }),
+        ),
+    forkThread: ({ threadId, messageId, mission: input, cwd }) =>
+      runtime
+        .runPromiseExit(
+          Effect.gen(function* () {
+            const fork = Schema.decodeUnknownSync(Mission)(input);
+            const yolo = fork.approvalMode === "yolo";
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const { missionId, runs, events, roots, cut, resume } = yield* threadCut(
+                  threadId,
+                  messageId,
+                  "fork",
+                );
+
+                const kept = new Set(roots.slice(0, cut));
+
+                for (let grown = true; grown;) {
+                  grown = false;
+
+                  for (const run of runs)
+                    if (!kept.has(run.id) && run.parentRunId && kept.has(run.parentRunId)) {
+                      kept.add(run.id);
+                      grown = true;
+                    }
+                }
+
+                const copied = events.filter((event) => kept.has(event.runId));
+                const written = copied.map((event) => JSON.stringify(event));
+                const attachments = yield* sql<{
+                  id: string;
+                  name: string;
+                  mediaType: string;
+                  size: number;
+                }>`SELECT id, name, media_type AS mediaType, size FROM attachments
+                  WHERE mission_id = ${missionId}`;
+
+                const forked = attachments
+                  .filter((attachment) => written.some((text) => text.includes(attachment.id)))
+                  .map((attachment) => ({ ...attachment, to: randomUUID() }));
+
+                const renamed = new Map([
+                  ...[...kept].map((id) => [id, randomUUID()] as const),
+                  ...forked.map((attachment) => [attachment.id, attachment.to] as const),
+                ]);
+
+                const now = new Date().toISOString();
+
+                yield* sql`INSERT INTO missions
+                  (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
+                    approval_yolo, layout_json, last_activity_at, last_read_at, archived_at, parent_mission_id,
+                    owner_bot_id, started_from_mission_id, started_from_bot_id)
+                  VALUES (${fork.id}, ${fork.projectId}, ${fork.name}, ${fork.mode}, ${fork.harnessId},
+                    ${fork.agentAccountId}, ${fork.model}, ${fork.effort}, ${fork.effortAuto ? 1 : 0},
+                    ${yolo ? "auto" : fork.approvalMode}, ${yolo ? 1 : 0},
+                    ${legacyLayoutJson}, ${fork.lastActivityAt}, ${fork.lastReadAt},
+                    NULL, ${fork.parentMissionId},
+                    (SELECT id FROM bots WHERE id = ${fork.ownerBotId} AND archived_at IS NULL),
+                    NULL, NULL)`;
+
+                yield* saveWorkspaces(fork);
+                yield* ensurePrimaryThread(fork.id);
+
+                if (resume)
+                  yield* sql`UPDATE threads SET resume_token = json_object(
+                      'engine', ${fork.harnessId}, 'value', ${resume.sessionId},
+                      'cwd', ${cwd}, 'resumeAt', ${resume.at}
+                    ) WHERE id = ${fork.id}`;
+
+                for (const id of kept) {
+                  const run = runs.find((item) => item.id === id);
+
+                  if (!run) continue;
+
+                  yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status, parent_run_id, checkpoint)
+                    VALUES (${renamed.get(id) ?? null}, ${fork.id}, ${fork.id}, ${run.status},
+                      ${run.parentRunId === null ? null : (renamed.get(run.parentRunId) ?? null)},
+                      ${run.stored})`;
+                }
+
+                for (const attachment of forked)
+                  yield* sql`INSERT INTO attachments (id, mission_id, thread_id, name, media_type, size, created_at)
+                    VALUES (${attachment.to}, ${fork.id}, NULL, ${attachment.name}, ${attachment.mediaType},
+                      ${attachment.size}, ${now})`;
+
+                for (const [index, text] of written.entries()) {
+                  const event = Schema.decodeUnknownSync(ThreadEvent)({
+                    ...JSON.parse(
+                      [...renamed].reduce((moved, [from, to]) => moved.replaceAll(from, to), text),
+                    ),
+                    missionId: fork.id,
+                    sequence: index + 1,
+                  });
+
+                  yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
+                    VALUES (${fork.id}, ${fork.id}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+                }
+
+                return forked.map((attachment) => ({ from: attachment.id, to: attachment.to }));
+              }),
+            );
+          }),
+        )
+        .then(
+          Exit.match({
+            onSuccess: (forked) => forked,
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),

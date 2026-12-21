@@ -28,6 +28,7 @@ import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
 import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
+import { daemonHome } from "../skills/context";
 import { TerminalManager } from "../terminals/terminal-manager";
 import { ThreadManager } from "../threads/thread-manager";
 import { openConnections } from "./connections";
@@ -138,6 +139,7 @@ export const serve = (
         secrets,
         mcp: mcpServers,
         extensions: piExtensions,
+        skills: { home: daemonHome(), states: () => store.skillStates() },
       }),
     );
 

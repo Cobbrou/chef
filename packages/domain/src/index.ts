@@ -1094,6 +1094,12 @@ export const SkillSource = Schema.Union([
   Schema.Struct({ type: Schema.Literal("chef") }),
   Schema.Struct({ type: Schema.Literal("local") }),
   Schema.Struct({ type: Schema.Literal("skills.sh"), origin: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("user") }),
+  Schema.Struct({
+    type: Schema.Literal("project"),
+    projectId: Schema.String,
+    projectName: Schema.String,
+  }),
 ]);
 
 export type SkillSource = typeof SkillSource.Type;
@@ -1102,6 +1108,7 @@ export const InstalledSkill = Schema.Struct({
   ...Skill.fields,
   source: SkillSource,
   directory: Schema.String,
+  enabled: Schema.Boolean,
 });
 
 export type InstalledSkill = typeof InstalledSkill.Type;

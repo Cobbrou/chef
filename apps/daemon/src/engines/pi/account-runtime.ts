@@ -14,7 +14,7 @@ import type {
 import { Result, Schema } from "effect";
 import { log } from "evlog";
 
-import { installBuiltinSkills } from "../../skills/builtin";
+import { activeSkills, discoverSkills } from "../../skills/discovery";
 import { modelsWithAssumedWindow } from "./context-windows";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
@@ -237,11 +237,17 @@ export class PiAccountRuntime {
   async createSession(request: PiSessionRequest): Promise<PiSessionOpen> {
     const sdk = await loadPiSdk();
     const modelRuntime = await this.models();
-    const { agentDir, sessionDir, skillsDir, builtinSkillsDir } = this.runtime.paths;
+    const { agentDir, sessionDir } = this.runtime.paths;
 
     await mkdir(agentDir, { recursive: true, mode: 0o700 });
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
-    await installBuiltinSkills(builtinSkillsDir);
+
+    const [discovered, skillStates] = await Promise.all([
+      discoverSkills(this.runtime.skills, [request.cwd]),
+      this.runtime.skillStates(),
+    ]);
+
+    const skills = activeSkills(discovered, skillStates);
 
     const mcp =
       request.mcp && this.runtime.mcp ? await this.runtime.mcp.session(request.mcp) : undefined;
@@ -251,7 +257,7 @@ export class PiAccountRuntime {
         ? await piMcpExtensions(sdk, mcp, request.environment)
         : [];
 
-    // SAFETY: project trust stays off, so no workspace .pi extension, setting, skill, prompt, theme or SYSTEM.md ever loads; when the caller opts into extensions, Pi's own discovery loads what the user dropped into Chef's agent directory (files, folder indexes, package.json manifests), plus the packages Chef installed and recorded in its database, minus Chef's disabled entries injected as Pi's native "-path" overrides, which filter them before any code runs. The only skills are the ones that ship with Chef and the ones Chef installed in its own skills directory, passed as explicit paths (noSkills only drops discovered paths); built-ins come first, so on a name clash Pi keeps the built-in.
+    // SAFETY: project trust stays off, so no workspace .pi extension, setting, skill, prompt, theme or SYSTEM.md ever loads; when the caller opts into extensions, Pi's own discovery loads what the user dropped into Chef's agent directory (files, folder indexes, package.json manifests), plus the packages Chef installed and recorded in its database, minus Chef's disabled entries injected as Pi's native "-path" overrides, which filter them before any code runs. Chef discovers the skills itself and passes each skill folder as an explicit path (noSkills only drops Pi's own discovery): the ones that ship with Chef, the project's .agents/skills and .claude/skills from the working directory up to the repository root, the ones Chef installed, then the user's ~/.agents/skills, ~/.claude/skills and ~/.pi/agent/skills, minus the ones the user turned off; the first skill of each name wins, and the agent's own skills come last.
     const extensionSettings =
       request.extensions && this.runtime.extensions
         ? await this.runtime.extensions.sessionSettings()
@@ -268,8 +274,7 @@ export class PiAccountRuntime {
       noExtensions: !request.extensions,
       noSkills: true,
       additionalSkillPaths: [
-        builtinSkillsDir,
-        skillsDir,
+        ...skills.map((skill) => skill.directory),
         ...(request.agentSkills ? [request.agentSkills] : []),
       ],
       skillsOverride: request.skills && scopeSkills(request.skills, request.agentSkills),

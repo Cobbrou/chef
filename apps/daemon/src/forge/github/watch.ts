@@ -3,7 +3,15 @@ import { Effect, Match, Schema } from "effect";
 
 import { httpsUrl } from "../remote";
 import { commandFailure, failureKind, graphql } from "./graphql";
-import { allChecks, PullRequestNode, pullRequestFragment, pullRequestMetadata } from "./lookup";
+import {
+  allChecks,
+  DeletedHeadFields,
+  deletedHeadPullRequest,
+  deletedHeadQuery,
+  PullRequestNode,
+  pullRequestFragment,
+  pullRequestMetadata,
+} from "./lookup";
 
 const Author = Schema.NullOr(Schema.Struct({ login: Schema.String }));
 
@@ -56,6 +64,13 @@ const WatchedPullRequests = Schema.fromJsonString(
   }),
 );
 
+const watchedFragment = `fragment watched on PullRequest {
+  ...pullRequest
+  reviews(last: 50) { nodes { id state body url submittedAt viewerDidAuthor author { login } } }
+  reviewThreads(last: 50) { nodes { isResolved path comments(last: 20) { nodes { id body url createdAt viewerDidAuthor author { login } } } } }
+}
+${pullRequestFragment}`;
+
 const watchQuery = `query($owner: String!, $name: String!, $ref: String!) {
   repository(owner: $owner, name: $name) {
     nameWithOwner
@@ -65,12 +80,11 @@ const watchQuery = `query($owner: String!, $name: String!, $ref: String!) {
     }
   }
 }
-fragment watched on PullRequest {
-  ...pullRequest
-  reviews(last: 50) { nodes { id state body url submittedAt viewerDidAuthor author { login } } }
-  reviewThreads(last: 50) { nodes { isResolved path comments(last: 20) { nodes { id body url createdAt viewerDidAuthor author { login } } } } }
-}
-${pullRequestFragment}`;
+${watchedFragment}`;
+
+const DeletedHeadWatchedNode = Schema.Struct({ ...WatchedNode.fields, ...DeletedHeadFields });
+
+const deletedHeadWatchQuery = deletedHeadQuery("...watched", watchedFragment);
 
 export interface ReviewNote {
   readonly key: string;
@@ -183,9 +197,13 @@ export function watchGitHub(head: {
     `ref=${head.ref}`,
   ]).pipe(
     Effect.flatMap((stdout) => Schema.decodeUnknownEffect(WatchedPullRequests)(stdout)),
-    Effect.flatMap(({ data }) => {
-      const found = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
-
+    Effect.flatMap(({ data }) =>
+      (data.repository.ref
+        ? Effect.succeed(data.repository.ref.open.nodes[0] ?? data.repository.ref.latest.nodes[0])
+        : deletedHeadPullRequest(head.hostname, head, deletedHeadWatchQuery, DeletedHeadWatchedNode)
+      ).pipe(Effect.map((found: typeof WatchedNode.Type | undefined) => ({ data, found }))),
+    ),
+    Effect.flatMap(({ data, found }) => {
       if (!found) return Effect.succeed<WatchedPullRequest>({ status: "none" });
 
       return allChecks(head.hostname, found).pipe(

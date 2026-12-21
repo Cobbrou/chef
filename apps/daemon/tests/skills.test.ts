@@ -137,24 +137,28 @@ test("skills.sh skills install for Pi into Chef's skills directory, never the ho
       description: "Installed from acme/kitchen-skills",
       source: { type: "skills.sh", origin: "acme/kitchen-skills" },
       directory: path.join(skillsDirectory, "knife-work"),
+      enabled: true,
     },
     {
       name: "manage-agents",
       description: expect.stringContaining("Create, edit or delete Chef agents"),
       source: { type: "chef" },
       directory: path.join(dataDirectory, "builtin-skills", "manage-agents"),
+      enabled: true,
     },
     {
       name: "plating",
       description: "Garnish last",
       source: { type: "local" },
       directory: path.join(skillsDirectory, "plating"),
+      enabled: true,
     },
     {
       name: "recipes",
       description: "Installed from acme/recipes",
       source: { type: "skills.sh", origin: "acme/recipes" },
       directory: path.join(skillsDirectory, "recipes"),
+      enabled: true,
     },
   ]);
 
@@ -226,6 +230,7 @@ test("the manage-agents skill ships with Chef: listed, mentionable, and never ed
       description: expect.stringContaining("Create, edit or delete Chef agents"),
       source: { type: "chef" },
       directory: builtin,
+      enabled: true,
     },
   ]);
 

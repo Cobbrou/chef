@@ -96,7 +96,7 @@ test("A message sent while the agent works steers its running turn, with no queu
       window.getByRole("article", { name: "You message", exact: true }).last(),
     ).toContainText("Use pnpm instead");
 
-    await expect(window.getByText("Steered into Chef's reply")).toBeVisible();
+    await expect(window.getByText(/Steered into/)).toHaveCount(0);
     await expect(window.getByRole("region", { name: /queued|waiting/ })).toHaveCount(0);
     await expect(stop).toBeEnabled();
 
@@ -141,6 +141,12 @@ test("steering a working agent keeps its turn and its one chain of thought live:
     const after = pi.server.script(
       "Use pnpm instead",
       steps(
+        {
+          toolCall: {
+            name: "send_message",
+            arguments: { text: "Switching to pnpm now." },
+          },
+        },
         { toolCall: { name: "bash", arguments: { command: "echo pnpm" } } },
         { text: "Switched to pnpm." },
       ),
@@ -177,6 +183,12 @@ test("steering a working agent keeps its turn and its one chain of thought live:
     pi.server.release("mid");
 
     await expect(
+      window.getByRole("article", { name: "Pi message", exact: true }).filter({
+        hasText: "Switching to pnpm now.",
+      }),
+    ).toBeVisible({ timeout: 30_000 });
+
+    await expect(
       window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Switched to pnpm.", { timeout: 30_000 });
 
@@ -189,13 +201,15 @@ test("steering a working agent keeps its turn and its one chain of thought live:
         const text = child.textContent ?? "";
 
         if (text.includes("Use pnpm instead")) return ["steer"];
+        if (text.includes("Switching to pnpm now.")) return ["ack"];
         if (text.includes("Switched to pnpm.")) return ["reply"];
 
         return [];
       }),
     );
 
-    expect(order.slice(-3)).toEqual(["trace", "steer", "reply"]);
+    expect(order.slice(-4)).toEqual(["trace", "steer", "ack", "reply"]);
+    await expect(log.getByText(/Steered into/)).toHaveCount(0);
 
     await worked.click();
 
