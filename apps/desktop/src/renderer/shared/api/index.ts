@@ -63,6 +63,7 @@ import {
   type Reply,
   type RequestField,
   type SkillCommand,
+  type SkillListScope,
   type SnapshotCommand,
   type TerminalCommand,
   type TerminalReplay,
@@ -298,6 +299,14 @@ export const desktop = {
     if (response.type !== "thread-ack")
       throw new Error("Unexpected response from the local service");
   },
+  forkMission: async (missionId: string, threadId: string, messageId: string) => {
+    const response = await send({ type: "fork-mission", missionId, threadId, messageId });
+
+    if (response.type !== "mission-started")
+      throw new Error("Unexpected response from the local service");
+
+    return response;
+  },
   respondApproval: async (
     command: Extract<Command, { type: "respond-approval" }>,
   ): Promise<void> => {
@@ -521,9 +530,9 @@ export const desktop = {
     return response.files;
   },
   // SAFETY: a maxAge reuses a listing read within that many milliseconds, or one still in flight; changing skills through Chef drops it.
-  listSkills: (maxAge = 0): Promise<ReadonlyArray<Skill>> =>
-    skillListing.read("skills", maxAge, async () => {
-      const response = await send({ type: "list-skills" });
+  listSkills: (maxAge = 0, scope?: SkillListScope): Promise<ReadonlyArray<Skill>> =>
+    skillListing.read(`skills:${JSON.stringify(scope ?? null)}`, maxAge, async () => {
+      const response = await send({ type: "list-skills", scope });
 
       if (response.type !== "skills") throw new Error("Unexpected response from the local service");
       return response.skills;

@@ -2,12 +2,13 @@ import type { Database } from "@chef/database";
 import { mentionedRepositoryId, type Mission, type Project } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 
-import { skillDirectories, skillLocation } from "../skills/catalog";
-import { locateSkills, type LocatedSkill } from "../skills/locate";
+import { skillLocation } from "../skills/catalog";
+import { availableSkills, missionSkillDirectories } from "../skills/context";
+import type { LocatedSkill } from "../skills/locate";
 import { ThreadError } from "./errors";
 
 export async function validatePrompt(
-  database: Pick<Database, "snapshot">,
+  database: Pick<Database, "snapshot" | "skillStates">,
   dataDirectory: string,
   mission: Mission | null,
   project: Project | null,
@@ -106,9 +107,13 @@ export async function validatePrompt(
 
   const available = new Map(
     skillNames.length > 0
-      ? (await locateSkills(await skillDirectories(skillLocation(dataDirectory)))).map(
-          (skill) => [skill.name, skill] as const,
-        )
+      ? (
+          await availableSkills(
+            database,
+            skillLocation(dataDirectory),
+            missionSkillDirectories(project, mission),
+          )
+        ).map((skill) => [skill.name, skill] as const)
       : [],
   );
 

@@ -14,38 +14,6 @@ export const Machine = Schema.Struct({
 
 export type Machine = typeof Machine.Type;
 
-export const UserId = UUID;
-
-export const UserRole = Schema.Literals(["admin", "member"]);
-
-export type UserRole = typeof UserRole.Type;
-
-export const UserEmail = Schema.String.check(
-  Schema.isPattern(/^[^\s@]+@[^\s@]+$/),
-  Schema.isMaxLength(254),
-);
-
-export const UserName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(64));
-
-export const User = Schema.Struct({
-  id: UserId,
-  email: UserEmail,
-  name: UserName,
-  role: UserRole,
-  createdAt: Schema.String,
-});
-
-export type User = typeof User.Type;
-
-export const UserInvite = Schema.Struct({
-  id: UUID,
-  email: UserEmail,
-  role: UserRole,
-  createdAt: Schema.String,
-});
-
-export type UserInvite = typeof UserInvite.Type;
-
 export const ProjectId = UUID;
 export const ProjectName = Schema.String.check(Schema.isPattern(/\S/));
 export const ForgeProvider = Schema.Literals(["github", "gitlab", "gitea", "forgejo"]);
@@ -550,7 +518,6 @@ export const Mission = Schema.Struct({
   archivedAt: Schema.NullOr(Schema.String),
   // SAFETY: the Mission whose agent started this one with create_mission; null for a Mission the user started, or once its parent is deleted.
   parentMissionId: Schema.NullOr(MissionId),
-  createdBy: Schema.optional(Schema.NullOr(UserId)),
   ownerBotId: Schema.NullOr(BotId),
   startedFrom: Schema.NullOr(MissionOrigin),
   watchPullRequests: Schema.optional(Schema.NullOr(Schema.Boolean)),
@@ -1128,6 +1095,12 @@ export const SkillSource = Schema.Union([
   Schema.Struct({ type: Schema.Literal("local") }),
   Schema.Struct({ type: Schema.Literal("skills.sh"), origin: Schema.String }),
   Schema.Struct({ type: Schema.Literal("marketplace"), entry: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("user") }),
+  Schema.Struct({
+    type: Schema.Literal("project"),
+    projectId: Schema.String,
+    projectName: Schema.String,
+  }),
 ]);
 
 export type SkillSource = typeof SkillSource.Type;
@@ -1136,6 +1109,7 @@ export const InstalledSkill = Schema.Struct({
   ...Skill.fields,
   source: SkillSource,
   directory: Schema.String,
+  enabled: Schema.Boolean,
 });
 
 export type InstalledSkill = typeof InstalledSkill.Type;
@@ -1321,7 +1295,6 @@ export const Draft = Schema.Struct({
   updatedAt: Schema.String,
   launchedMissionId: Schema.NullOr(MissionId),
   launchedAt: Schema.NullOr(Schema.String),
-  createdBy: Schema.optional(Schema.NullOr(UserId)),
 });
 
 export type Draft = typeof Draft.Type;

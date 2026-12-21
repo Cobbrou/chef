@@ -81,42 +81,55 @@ test("a Mission creates its branch's GitHub pull request through the real gh, pu
     requests.push(graphql);
     const reply = graphql.query.includes("createPullRequest")
       ? mutation()
-      : graphql.query.includes("node(id")
-        ? { status: 502, body: { message: "Bad gateway" } }
-        : graphql.query.includes("ref(qualifiedName")
-          ? {
-              status: 200,
-              body: {
-                data: {
-                  repository: {
-                    nameWithOwner: "ada/engine",
-                    defaultBranchRef: { name: defaultBranch ?? "main" },
-                    parent: defaultBranch
-                      ? null
-                      : { nameWithOwner: "octo/engine", defaultBranchRef: { name: "trunk" } },
-                    ref: null,
-                  },
+      : graphql.query.includes("pullRequests(headRefName")
+        ? {
+            status: 200,
+            body: {
+              data: {
+                repository: {
+                  nameWithOwner: "ada/engine",
+                  pullRequests: { nodes: [] },
+                  parent: defaultBranch ? null : { pullRequests: { nodes: [] } },
                 },
               },
-            }
-          : {
-              status: 200,
-              body: {
-                data: {
-                  repository: {
-                    id: "R_ada",
-                    defaultBranchRef: { name: defaultBranch ?? "main" },
-                    parent: defaultBranch
-                      ? null
-                      : {
-                          id: "R_octo",
-                          nameWithOwner: "octo/engine",
-                          defaultBranchRef: { name: "trunk" },
-                        },
+            },
+          }
+        : graphql.query.includes("node(id")
+          ? { status: 502, body: { message: "Bad gateway" } }
+          : graphql.query.includes("ref(qualifiedName")
+            ? {
+                status: 200,
+                body: {
+                  data: {
+                    repository: {
+                      nameWithOwner: "ada/engine",
+                      defaultBranchRef: { name: defaultBranch ?? "main" },
+                      parent: defaultBranch
+                        ? null
+                        : { nameWithOwner: "octo/engine", defaultBranchRef: { name: "trunk" } },
+                      ref: null,
+                    },
                   },
                 },
-              },
-            };
+              }
+            : {
+                status: 200,
+                body: {
+                  data: {
+                    repository: {
+                      id: "R_ada",
+                      defaultBranchRef: { name: defaultBranch ?? "main" },
+                      parent: defaultBranch
+                        ? null
+                        : {
+                            id: "R_octo",
+                            nameWithOwner: "octo/engine",
+                            defaultBranchRef: { name: "trunk" },
+                          },
+                    },
+                  },
+                },
+              };
 
     response.statusCode = reply.status;
     response.end(JSON.stringify(reply.body));

@@ -57,17 +57,20 @@ const withEnvironment = (
     ),
   );
 
-test("a Pi session sees exactly the skills Chef installed, not workspace or home skills", () =>
+test("a Pi session loads Chef's, the project's and the user's skills, minus the ones turned off, and nothing from .pi", () =>
   runPromise(
     Effect.acquireUseRelease(
       attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-pi-skills-")))),
       (directory) =>
         attempt(async () => {
-          const cwd = path.join(directory, "workspace");
+          const repository = path.join(directory, "workspace");
+          const cwd = path.join(repository, "src");
           const home = path.join(directory, "home");
           const dataDirectory = path.join(directory, "data");
           const location = skillLocation(dataDirectory);
 
+          await mkdir(path.join(repository, ".git"), { recursive: true });
+          await mkdir(cwd, { recursive: true });
           await mkdir(dataDirectory, { mode: 0o700 });
 
           await createSkill(location, {
@@ -76,18 +79,29 @@ test("a Pi session sees exactly the skills Chef installed, not workspace or home
             content: "Count every jar.",
           });
 
-          const decoys = {
-            "workspace-pi": path.join(cwd, ".pi", "skills"),
-            "workspace-agents": path.join(cwd, ".agents", "skills"),
-            "home-pi": path.join(home, ".pi", "agent", "skills"),
-            "home-agents": path.join(home, ".agents", "skills"),
-            "chef-agent": path.join(dataDirectory, "pi", "agent", "skills"),
-          };
-
-          for (const [name, skills] of Object.entries(decoys)) {
+          const write = async (skills: string, name: string) => {
             await mkdir(path.join(skills, name), { recursive: true });
             await writeFile(path.join(skills, name, "SKILL.md"), decoy(name));
-          }
+          };
+
+          const loaded = {
+            "workspace-agents": path.join(repository, ".agents", "skills"),
+            "workspace-claude": path.join(repository, ".claude", "skills"),
+            "nested-agents": path.join(cwd, ".agents", "skills"),
+            "home-agents": path.join(home, ".agents", "skills"),
+            "home-claude": path.join(home, ".claude", "skills"),
+            "home-pi": path.join(home, ".pi", "agent", "skills"),
+          };
+
+          const ignored = {
+            "workspace-pi": path.join(repository, ".pi", "skills"),
+            "above-repository": path.join(directory, ".agents", "skills"),
+            "chef-agent": path.join(dataDirectory, "pi", "agent", "skills"),
+            "turned-off": path.join(home, ".agents", "skills"),
+          };
+
+          for (const [name, skills] of [...Object.entries(loaded), ...Object.entries(ignored)])
+            await write(skills, name);
 
           const faux = fauxProvider({ provider: "faux", models: [{ id: "m1", name: "Faux" }] });
           const seen: Message[][] = [];
@@ -108,9 +122,13 @@ test("a Pi session sees exactly the skills Chef installed, not workspace or home
               hasSealedSecrets: async () => false,
             }),
             nativeProviders: [faux.provider],
+            skills: {
+              home,
+              states: async () =>
+                new Map([[path.join(home, ".agents", "skills", "turned-off"), false]]),
+            },
           });
 
-          // SAFETY: Pi resolves ~/.agents through HOME and ~/.pi through PI_CODING_AGENT_DIR, so both point at the fake home that holds the decoys.
           const exit = await withEnvironment(
             { HOME: home, PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent") },
             () =>
@@ -151,15 +169,30 @@ test("a Pi session sees exactly the skills Chef installed, not workspace or home
             ].join("\n"),
           );
 
-          for (const name of Object.keys(decoys))
+          for (const [name, skills] of Object.entries(loaded))
+            expect(system).toContain(`<location>${path.join(skills, name, "SKILL.md")}</location>`);
+
+          for (const name of Object.keys(ignored))
             expect(system).not.toContain(`${name.toUpperCase()}-SKILL`);
+
+          const order = [
+            "manage-agents",
+            "nested-agents",
+            "workspace-agents",
+            "larder",
+            "home-agents",
+          ];
+
+          expect(order.map((name) => system.indexOf(`<name>${name}</name>`))).toEqual(
+            order.map((name) => system.indexOf(`<name>${name}</name>`)).toSorted((a, b) => a - b),
+          );
         }),
       (directory) =>
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
     ),
   ));
 
-test("a session loads only the skills its scope allows, built-ins included", () =>
+test("a session loads only the skills its scope allows, built-in and project skills included", () =>
   runPromise(
     Effect.acquireUseRelease(
       attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-pi-skill-scope-")))),
@@ -169,7 +202,12 @@ test("a session loads only the skills its scope allows, built-ins included", () 
           const dataDirectory = path.join(directory, "data");
           const location = skillLocation(dataDirectory);
 
-          await mkdir(cwd, { recursive: true });
+          await mkdir(path.join(cwd, ".agents", "skills", "pantry"), { recursive: true });
+          await writeFile(
+            path.join(cwd, ".agents", "skills", "pantry", "SKILL.md"),
+            decoy("pantry"),
+          );
+
           await mkdir(dataDirectory, { mode: 0o700 });
 
           for (const name of ["larder", "plating"])
@@ -208,7 +246,7 @@ test("a session loads only the skills its scope allows, built-ins included", () 
             undefined,
             { type: "all" },
             { type: "none" },
-            { type: "selected", names: ["plating", "gone"] },
+            { type: "selected", names: ["plating", "pantry", "gone"] },
             { type: "selected", names: ["manage-agents"] },
           ];
 
@@ -238,16 +276,16 @@ test("a session loads only the skills its scope allows, built-ins included", () 
           }
 
           const loaded = systems.map((system) =>
-            ["manage-agents", "LARDER-SKILL", "PLATING-SKILL"].filter((marker) =>
+            ["manage-agents", "PANTRY-SKILL", "LARDER-SKILL", "PLATING-SKILL"].filter((marker) =>
               system.includes(marker),
             ),
           );
 
           expect(loaded).toEqual([
-            ["manage-agents", "LARDER-SKILL", "PLATING-SKILL"],
-            ["manage-agents", "LARDER-SKILL", "PLATING-SKILL"],
+            ["manage-agents", "PANTRY-SKILL", "LARDER-SKILL", "PLATING-SKILL"],
+            ["manage-agents", "PANTRY-SKILL", "LARDER-SKILL", "PLATING-SKILL"],
             [],
-            ["PLATING-SKILL"],
+            ["PANTRY-SKILL", "PLATING-SKILL"],
             ["manage-agents"],
           ]);
 

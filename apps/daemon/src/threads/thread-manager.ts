@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { AgentChangeConflict, type Database, type ThreadRunContext } from "@chef/database";
+import {
+  AgentChangeConflict,
+  type Database,
+  ThreadForkError,
+  type ThreadRunContext,
+} from "@chef/database";
 import {
   type AgentChange,
   type AgentMemoryFile,
@@ -51,7 +56,7 @@ import { unsupportedEngineOption, type RequestedEngineOptions } from "../engines
 import { EngineRegistry } from "../engines/registry";
 import { makeGenerate } from "../generation/generation";
 import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
-import type { MissionOwners } from "../missions/owners";
+import { forkWorkspaces } from "../missions/fork";
 import { type AgentChat, agentChatDirectory } from "./agent-chat-run";
 import { AgentMessenger } from "./agent-messages";
 import { authorOf, botReference } from "./agent-service";
@@ -161,7 +166,6 @@ export class ThreadManager {
   private readonly prompts: PromptAssembler;
   private readonly messenger: AgentMessenger;
   private readonly releasing = new Map<string, Promise<void>>();
-  private readonly owners: Pick<MissionOwners, "record"> | undefined;
   private readonly reports: MissionReports;
   private readonly reporting = new Set<Promise<void>>();
 
@@ -173,11 +177,9 @@ export class ThreadManager {
     options: {
       readonly coalescing?: Coalescing;
       readonly sessions?: LiveSessions;
-      readonly owners?: Pick<MissionOwners, "record">;
       readonly reportTiming?: ReportTiming;
     } = {},
   ) {
-    this.owners = options.owners;
     this.reports = new MissionReports(
       database,
       (botId) => void this.reportsDue(botId),
@@ -221,12 +223,10 @@ export class ThreadManager {
     command: StartMissionCommand,
     {
       parentMissionId = null,
-      createdBy = null,
       author,
       startedFrom = null,
     }: {
       parentMissionId?: string | null;
-      createdBy?: string | null;
       author?: Author;
       startedFrom?: MissionOrigin | null;
     } = {},
@@ -272,7 +272,6 @@ export class ThreadManager {
       lastReadAt: createdAt,
       archivedAt: null,
       parentMissionId,
-      createdBy,
       ownerBotId,
       startedFrom,
     };
@@ -309,8 +308,6 @@ export class ThreadManager {
         branch,
         AbortSignal.timeout(10000),
       );
-
-    this.owners?.record(mission.id, createdBy);
 
     if (startedFrom === null) await this.messenger.userSpoke(author, ownerBotId);
 
@@ -399,7 +396,6 @@ export class ThreadManager {
       },
       {
         parentMissionId: parent && subMission ? parent.id : null,
-        createdBy: parent?.createdBy ?? null,
         startedFrom:
           from.type === "mission"
             ? { type: "mission", missionId: from.mission.id }
@@ -1285,6 +1281,81 @@ export class ThreadManager {
       throw new ThreadError("This Mission's harness doesn't support rewinding.");
 
     await this.runs.rewind(threadId, messageId);
+  }
+
+  async fork(missionId: string, threadId: string, messageId: string): Promise<Mission> {
+    if (this.runs.closing) throw new ThreadError("The local service is shutting down.");
+    const snapshot = await this.database.snapshot();
+    const source = snapshot.missions.find((item) => item.id === missionId);
+
+    if (!source) throw new ThreadError("This Mission no longer exists.");
+    if (!source.harnessId || !EngineRegistry.find(source.harnessId)?.capabilities.session.rewind)
+      throw new ThreadError("This Mission's harness doesn't support forking.");
+
+    const project =
+      source.projectId === null
+        ? null
+        : snapshot.projects.find((item) => item.id === source.projectId);
+
+    if (project === undefined) throw new ThreadError("This Project no longer exists.", "project");
+
+    const createdAt = new Date().toISOString();
+    const fork: Mission = {
+      id: randomUUID(),
+      projectId: source.projectId,
+      name: source.name === defaultMissionName ? defaultMissionName : `Fork of ${source.name}`,
+      mode: "worktree",
+      harnessId: source.harnessId,
+      agentAccountId: source.agentAccountId,
+      model: source.model,
+      effort: source.effort,
+      effortAuto: source.effortAuto ?? false,
+      approvalMode: source.approvalMode,
+      workspaces: [],
+      lastActivityAt: createdAt,
+      lastReadAt: createdAt,
+      archivedAt: null,
+      parentMissionId: null,
+      ownerBotId: source.ownerBotId,
+      startedFrom: null,
+    };
+
+    const forked = await this.runs.claim(threadId, async () => {
+      const session = await this.database.threadSession(threadId);
+      const sessionWorkspace = source.workspaces.find(
+        (workspace) => workspace.workspacePath === session?.cwd,
+      );
+
+      let attachments: ReadonlyArray<{ from: string; to: string }> = [];
+
+      await forkWorkspaces(
+        project?.repositories ?? [],
+        source.workspaces,
+        join(this.dataDirectory, "worktrees", fork.id),
+        async (workspaces) => {
+          attachments = await this.database
+            .forkThread({
+              threadId,
+              messageId,
+              mission: { ...fork, workspaces },
+              cwd:
+                workspaces.find(
+                  (workspace) => workspace.repositoryId === sessionWorkspace?.repositoryId,
+                )?.workspacePath ?? null,
+            })
+            .catch((cause: unknown) => {
+              throw cause instanceof ThreadForkError ? new ThreadError(cause.message) : cause;
+            });
+        },
+        AbortSignal.timeout(120_000),
+      );
+
+      return attachments;
+    });
+
+    await this.attachments.copyAttachments(forked);
+
+    return fork;
   }
 
   async respond(

@@ -1,8 +1,15 @@
 import { Effect, Exit, Match } from "effect";
 
+import { RepositoryError } from "../../projects/repositories";
 import { attempt } from "../../shared/errors";
-import { skillCatalog, skillDirectories, skillLocation } from "../../skills/catalog";
+import { SkillError, skillCatalog, skillLocation } from "../../skills/catalog";
 import { installSkills, removeSkill, updateSkills } from "../../skills/cli";
+import {
+  availableSkills,
+  catalogDiscovery,
+  missionSkillDirectories,
+  skillSummaries,
+} from "../../skills/context";
 import {
   addSkillFolder,
   createSkill,
@@ -10,7 +17,6 @@ import {
   readSkillDocument,
   updateSkill,
 } from "../../skills/documents";
-import { listSkills } from "../../skills/locate";
 import { commandsOf, sent, type CommandOf, type Handler } from "../exchange";
 
 const types = [
@@ -23,6 +29,7 @@ const types = [
   "add-skill-folder",
   "update-skills",
   "remove-skill",
+  "set-skill-enabled",
   "pi-extension-catalog",
   "set-pi-extension-enabled",
   "install-pi-package",
@@ -35,7 +42,7 @@ const types = [
 export const isSkillCommand = commandsOf(types);
 
 export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { dataDir, piExtensions, refreshSessions, shutdown },
+  { dataDir, store, piExtensions, refreshSessions, shutdown },
   { id, send },
   command,
 ) =>
@@ -49,7 +56,8 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
       command.type === "install-skill" ||
       command.type === "add-skill-folder" ||
       command.type === "update-skills" ||
-      command.type === "remove-skill"
+      command.type === "remove-skill" ||
+      command.type === "set-skill-enabled"
     ) {
       const location = skillLocation(dataDir);
       const signal = shutdown;
@@ -67,7 +75,21 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
         command.type === "update-skills" ||
         command.type === "remove-skill";
 
-      if (command.type !== "skill-catalog")
+      if (command.type === "set-skill-enabled") {
+        const current = yield* attempt(async () =>
+          skillCatalog(location, await catalogDiscovery(store)),
+        );
+
+        if (!current.skills.some((skill) => skill.directory === command.directory))
+          return yield* Effect.fail(
+            new SkillError(
+              "No skill lives in this folder anymore. Refresh the list and try again.",
+            ),
+          );
+
+        yield* attempt(() => store.setSkillEnabled(command.directory, command.enabled));
+        refreshSessions();
+      } else if (command.type !== "skill-catalog")
         yield* attempt(() =>
           Match.value(command).pipe(
             Match.when({ type: "create-skill" }, (input) => createSkill(location, input)),
@@ -91,7 +113,9 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
           ),
         );
 
-      const catalog = yield* attempt(() => skillCatalog(location));
+      const catalog = yield* attempt(async () =>
+        skillCatalog(location, await catalogDiscovery(store)),
+      );
 
       send({ id, type: "skill-catalog", catalog });
 
@@ -128,8 +152,30 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
       return sent;
     }
 
+    const scope = command.scope;
+    const snapshot = scope === undefined ? null : yield* attempt(() => store.snapshot());
+    const project =
+      scope?.type === "project"
+        ? snapshot?.projects.find((item) => item.id === scope.projectId)
+        : undefined;
+
+    if (scope?.type === "project" && !project)
+      return yield* Effect.fail(new RepositoryError("This project no longer exists."));
+
+    const mission =
+      scope?.type === "project" && scope.missionId !== null
+        ? (snapshot?.missions.find(
+            (item) => item.id === scope.missionId && item.projectId === scope.projectId,
+          ) ?? null)
+        : null;
+
+    const cwds =
+      scope?.type === "all-projects"
+        ? (snapshot?.projects ?? []).flatMap((item) => missionSkillDirectories(item, null))
+        : missionSkillDirectories(project ?? null, mission);
+
     const skills = yield* attempt(async () =>
-      listSkills(await skillDirectories(skillLocation(dataDir))),
+      skillSummaries(await availableSkills(store, skillLocation(dataDir), cwds)),
     );
 
     send({ id, type: "skills", skills });

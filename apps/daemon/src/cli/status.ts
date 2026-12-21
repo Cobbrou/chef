@@ -23,12 +23,7 @@ export class DaemonUnreachable extends Error {
   override readonly name = "DaemonUnreachable";
 }
 
-type LocalRequest = (command: Command | HelloCommand) => Promise<Response>;
-
-function withLocalDaemon<A>(
-  socketPath: string,
-  use: (request: LocalRequest) => Promise<A>,
-): Promise<A> {
+async function requestStatus(socketPath: string): Promise<DaemonStatus> {
   const socket = new WebSocket("ws://localhost/", {
     createConnection: () => createConnection(socketPath),
   });
@@ -55,7 +50,7 @@ function withLocalDaemon<A>(
     closed.reject(new DaemonUnreachable("The Chef daemon closed the connection")),
   );
 
-  const request: LocalRequest = (command) => {
+  const request = (command: Command | HelloCommand): Promise<Response> => {
     const id = `status-${pending.size + 1}`;
     const reply = Promise.withResolvers<Response>();
     pending.set(id, reply);
@@ -69,21 +64,9 @@ function withLocalDaemon<A>(
     timeoutMs,
   );
 
-  const exchange = async (): Promise<A> => {
+  const exchange = async (): Promise<DaemonStatus> => {
     await Promise.race([new Promise((resolve) => socket.once("open", resolve)), closed.promise]);
 
-    return use(request);
-  };
-
-  return exchange().finally(() => {
-    clearTimeout(timer);
-    socket.removeAllListeners("close");
-    socket.terminate();
-  });
-}
-
-function requestStatus(socketPath: string): Promise<DaemonStatus> {
-  return withLocalDaemon(socketPath, async (request) => {
     const hello = await request({
       type: "hello",
       protocolVersion,
@@ -103,30 +86,12 @@ function requestStatus(socketPath: string): Promise<DaemonStatus> {
     const { id: _id, type: _type, ...environment } = hello;
 
     return { ...environment, listener: listener.listener };
-  });
-}
+  };
 
-export function printSetupCode(socketPath: string): Promise<number> {
-  return withLocalDaemon(socketPath, async (request) => {
-    const reply = await request({ type: "setup-code" });
-
-    if (reply.type !== "setup-code")
-      throw new DaemonUnreachable(`The Chef daemon refused setup-code: ${JSON.stringify(reply)}`);
-
-    if (reply.code === null) {
-      console.error("This instance is already set up. Sign in with an admin account instead.");
-
-      return 1;
-    }
-
-    console.log(reply.code);
-
-    return 0;
-  }).catch((cause: unknown) => {
-    if (!(cause instanceof DaemonUnreachable)) throw cause;
-    console.error(cause.message);
-
-    return 1;
+  return exchange().finally(() => {
+    clearTimeout(timer);
+    socket.removeAllListeners("close");
+    socket.terminate();
   });
 }
 

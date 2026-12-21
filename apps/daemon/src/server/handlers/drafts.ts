@@ -10,7 +10,7 @@ export const isDraftCommand = commandsOf(types);
 
 export const draftCommand: Handler<CommandOf<(typeof types)[number]>> = (
   { store, draftAssistant },
-  { connection },
+  _exchange,
   command,
 ) =>
   Effect.gen(function* () {
@@ -18,9 +18,7 @@ export const draftCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
     if (command.type === "create-draft") {
       const { type: _, projectId, ...draft } = command;
-      const created = yield* attempt(() =>
-        store.createDraft({ ...draft, projectId, createdBy: connection.user?.id ?? null }),
-      );
+      const created = yield* attempt(() => store.createDraft({ ...draft, projectId }));
 
       if (!created)
         return yield* Effect.fail(

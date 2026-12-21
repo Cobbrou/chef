@@ -24,7 +24,6 @@ import { Marketplace } from "../marketplace/marketplace";
 import { marketplaceDirectory, readMarketplace } from "../marketplace/source";
 import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
-import { MissionOwners } from "../missions/owners";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
 import { RepositoryError } from "../projects/repositories";
@@ -32,6 +31,7 @@ import { remoteAuthConfig } from "../remote/auth-config";
 import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
 import { skillLocation } from "../skills/catalog";
+import { daemonHome } from "../skills/context";
 import { TerminalManager } from "../terminals/terminal-manager";
 import { ThreadManager } from "../threads/thread-manager";
 import { openConnections } from "./connections";
@@ -72,11 +72,8 @@ export const serve = (
       ),
     );
 
-    const owners = new MissionOwners();
-    yield* attempt(() => owners.load(database));
-
     const server = createServer();
-    const connections = openConnections(server, owners);
+    const connections = openConnections(server);
     const { sockets, broadcast } = connections;
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
@@ -90,7 +87,6 @@ export const serve = (
 
     const remote = openRemoteEndpoint(store, remoteAuth, connections);
     const { registry, listener } = remote;
-    const setupCode = yield* attempt(() => remote.users.start());
 
     const closeConnections = Effect.gen(function* () {
       for (const client of sockets.clients) client.terminate();
@@ -99,7 +95,7 @@ export const serve = (
     });
 
     const terminals = new TerminalManager(store, {
-      publish: (event, missionId) => broadcast({ type: "terminal-event", event }, missionId),
+      publish: (event) => broadcast({ type: "terminal-event", event }),
       snapshotChanged: () => snapshots.changed(),
       reportError: (cause) => reportError("terminal_failed", cause),
     });
@@ -167,6 +163,7 @@ export const serve = (
         secrets,
         mcp: mcpServers,
         extensions: piExtensions,
+        skills: { home: daemonHome(), states: () => store.skillStates() },
       }),
     );
 
@@ -183,12 +180,11 @@ export const serve = (
       dataDir,
       accounts,
       {
-        publish: (event, threadId) =>
-          broadcast({ type: "thread-event", threadId, event }, event.missionId ?? undefined),
+        publish: (event, threadId) => broadcast({ type: "thread-event", threadId, event }),
         snapshotChanged: () => snapshots.changed(),
         reportError: (cause) => reportError("thread_failed", cause),
       },
-      { sessions, owners },
+      { sessions },
     );
 
     yield* attempt(() => threads.sweepAttachments());
@@ -322,11 +318,6 @@ export const serve = (
       });
 
     log.info({ action: "Chef daemon ready" });
-
-    if (setupCode !== null)
-      process.stdout.write(
-        `Chef setup code: ${setupCode}\nCreate the first account (the admin) with it. Show it again with: chef-daemon setup-code\n`,
-      );
 
     // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.
     yield* attempt(() => threads.recover()).pipe(

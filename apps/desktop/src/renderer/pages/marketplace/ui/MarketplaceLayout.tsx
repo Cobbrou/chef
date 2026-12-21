@@ -137,12 +137,14 @@ export function EntryAction({
 
 export function EntrySection({
   title,
+  description,
   count,
   action,
   layout = "grid",
   children,
 }: {
   title: string;
+  description?: string;
   count?: number;
   action?: ReactNode;
   layout?: "grid" | "list";
@@ -161,6 +163,7 @@ export function EntrySection({
         )}
         {action && <div className="ml-auto flex items-center gap-1">{action}</div>}
       </div>
+      {description && <p className="-mt-2 mb-3 text-xs text-muted-foreground">{description}</p>}
       <ul
         aria-labelledby={id}
         className={

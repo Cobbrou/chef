@@ -21,7 +21,7 @@ import { CommandError } from "../../../shared/ui/command-error";
 import { packIcon, skillIcon } from "../config/icons";
 import { matches, outdated, type SkillEntry, skillEntries, skillsInstall } from "../lib/entries";
 import { entryKey, installSkills } from "../model/actions";
-import { useMarketplaceStore } from "../model/store";
+import { ready, useMarketplaceStore } from "../model/store";
 import {
   BackLabel,
   DetailPage,
@@ -32,6 +32,7 @@ import {
 } from "./MarketplaceLayout";
 import { MissingEntry } from "./MissingEntry";
 import { InstalledEntryMenu, SkillsUpdate } from "./SkillsSection";
+import { SkillSwitch } from "./SkillSwitch";
 
 export function MarketplaceSkillDetails({ name }: { name: string }) {
   return (
@@ -142,6 +143,10 @@ function Details({ catalog, entry }: { catalog: MarketplaceCatalog; entry: Skill
 const previewed = 8;
 
 function PackSkills({ pack }: { pack: MarketplacePack }) {
+  const installed = ready(useMarketplaceStore((state) => state.skills))?.skills.filter(
+    ({ source }) => source.type === "marketplace" && source.entry === pack.slug,
+  );
+
   const [label, setLabel] = useState<string>(pack.sections[0]?.label ?? "");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -201,15 +206,21 @@ function PackSkills({ pack }: { pack: MarketplacePack }) {
           count={found.length}
           layout="list"
         >
-          {shown.map((skill) => (
-            <EntryRow
-              key={skill.name}
-              layout="list"
-              media={<EntryIcon icon={skillIcon()} />}
-              name={`/${skill.name}`}
-              description={skill.description}
-            />
-          ))}
+          {shown.map((skill) => {
+            const copy = installed?.find((item) => item.name === skill.name);
+
+            return (
+              <EntryRow
+                key={skill.name}
+                layout="list"
+                media={<EntryIcon icon={skillIcon()} />}
+                name={`/${skill.name}`}
+                description={skill.description}
+              >
+                {copy && <SkillSwitch skill={copy} />}
+              </EntryRow>
+            );
+          })}
         </EntrySection>
       )}
       {shown.length < found.length && (

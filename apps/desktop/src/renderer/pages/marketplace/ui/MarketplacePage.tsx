@@ -84,6 +84,14 @@ export function MarketplacePage({
   const tab = search.view ?? "browse";
   const typed = query.trim();
 
+  useEffect(() => {
+    const store = useMarketplaceStore.getState();
+
+    if (section === "skills") store.refreshSkills();
+
+    if (section === "plugins") store.refreshPlugins();
+  }, [section, tab]);
+
   return (
     <div className="mx-auto w-full max-w-4xl px-6 pt-10 pb-16 sm:pt-12">
       <h1 className="text-xl font-semibold tracking-tight">{title}</h1>

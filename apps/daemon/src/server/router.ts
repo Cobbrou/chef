@@ -19,7 +19,6 @@ import { isSettingCommand, settingCommand } from "./handlers/settings";
 import { isSkillCommand, skillCommand } from "./handlers/skills";
 import { isTerminalCommand, terminalCommand } from "./handlers/terminals";
 import { isThreadCommand, threadCommand } from "./handlers/threads";
-import { isUserCommand, userCommand } from "./handlers/users";
 import { isWorkspaceCommand, workspaceCommand } from "./handlers/workspaces";
 import type { Services } from "./services";
 
@@ -30,7 +29,6 @@ export function route(
 ): Effect.Effect<Outcome, unknown> {
   if (command.type === "pair-device") return pairDevice(services, exchange, command);
   if (isRemoteAccessCommand(command)) return remoteAccessCommand(services, exchange, command);
-  if (isUserCommand(command)) return userCommand(services, exchange, command);
   if (isForgeCommand(command)) return forgeCommand(services, exchange, command);
   if (isAgentAccountCommand(command)) return agentAccountCommand(services, exchange, command);
   if (isPullRequestCommand(command)) return pullRequestCommand(services, exchange, command);

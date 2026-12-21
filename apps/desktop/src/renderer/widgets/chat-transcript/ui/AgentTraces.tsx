@@ -42,6 +42,7 @@ import {
   AgentTraceDetails,
   AgentTraceField,
   AgentTraceKinds,
+  AgentTraceLive,
   AgentTraceOutcome,
   AgentTraceOutput,
   AgentTraceStatus,
@@ -210,7 +211,7 @@ function ThinkingPreview({ text }: { text: string }) {
         data-open={open || undefined}
         data-instant={instant || undefined}
         className={
-          "min-w-0 flex-1 self-start overflow-hidden [height:calc-size(auto,min(size,2.5rem))] data-open:h-auto motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out data-instant:transition-none" +
+          "min-w-0 flex-1 self-start overflow-hidden [height:calc-size(auto,min(size,2.5rem))] data-open:h-auto motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out-strong data-instant:transition-none" +
           (overflowing && !open ? " mask-b-from-50%" : "")
         }
         onClick={() => {
@@ -241,7 +242,7 @@ function ThinkingPreview({ text }: { text: string }) {
           <IconChevronDownSmall
             aria-hidden="true"
             data-open={open || undefined}
-            className="motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out data-open:rotate-180"
+            className="motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out-strong data-open:rotate-180"
           />
         </Button>
       ) : null}
@@ -320,9 +321,7 @@ function TraceKinds({ kinds }: { kinds: ReadonlyArray<TraceKind> }) {
       aria-label={`Actions: ${kinds.map((kind) => kindNames[kind]).join(", ")}`}
     >
       {shown.map((kind) => (
-        <span key={kind} className="contents">
-          {kindIcons[kind]}
-        </span>
+        <span key={kind}>{kindIcons[kind]}</span>
       ))}
       {hidden.length > 0 ? (
         <span
@@ -536,11 +535,11 @@ function TraceStepItem({ step }: { step: TraceStep }) {
   );
 }
 
-function CurrentStep({ step }: { step: TraceStep }) {
+function CurrentStep({ step, live }: { step: TraceStep; live: boolean }) {
   return (
     <AgentTraceStep
       icon={stepIcon(step)}
-      status={step.status === "complete" ? "active" : step.status}
+      status={live ? (step.status === "complete" ? "active" : step.status) : "complete"}
       title={step.title}
       summary={step.kind === "thought" ? undefined : (step.summary ?? undefined)}
       meta={stepMeta(step)}
@@ -574,45 +573,32 @@ function FinishedLabel({ view }: { view: AgentTraceView }) {
   );
 }
 
-function LiveTrace({ view, agent }: { view: AgentTraceView; agent: AgentIdentity }) {
-  const current = view.current;
-
+function LiveStatus({ view, agent }: { view: AgentTraceView; agent: AgentIdentity }) {
   return (
-    <div data-slot="agent-trace-live" className="min-w-0 space-y-1.5 text-sm">
-      <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
-        <AgentTraceStatus>
-          <AgentTraceSwap value={view.outcome}>
-            {view.outcome === "waiting" ? (
-              <AgentTraceOutcome tone="waiting" icon={<IconShieldCheck aria-hidden="true" />}>
-                Waiting for your approval
-              </AgentTraceOutcome>
-            ) : (
-              <>
-                <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
-                <span
-                  key={view.steps.length}
-                  aria-hidden="true"
-                  className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
-                >
-                  <ThinkingShimmer>{cookingPhrase(view.steps.length)}</ThinkingShimmer>
-                </span>
-                <span className="sr-only">
-                  {`${agent.name} working${current ? `: ${current.title}` : ""}`}
-                </span>
-              </>
-            )}
-          </AgentTraceSwap>
-        </AgentTraceStatus>
-        <LiveElapsed startedAt={view.startedAt} />
-        <TraceKinds kinds={view.kinds} />
-      </div>
-      {current && (
-        <AgentTraceSteps key={current.id}>
-          <CurrentStep step={current} />
-        </AgentTraceSteps>
-      )}
-      {view.thinking && <ThinkingPreview text={view.thinking} />}
-    </div>
+    <>
+      <AgentTraceStatus>
+        {view.outcome === "waiting" ? (
+          <AgentTraceOutcome tone="waiting" icon={<IconShieldCheck aria-hidden="true" />}>
+            Waiting for your approval
+          </AgentTraceOutcome>
+        ) : (
+          <>
+            <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+            <span
+              key={view.steps.length}
+              aria-hidden="true"
+              className="inline-flex transition duration-200 ease-out-strong starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
+            >
+              <ThinkingShimmer>{cookingPhrase(view.steps.length)}</ThinkingShimmer>
+            </span>
+            <span className="sr-only">
+              {`${agent.name} working${view.current ? `: ${view.current.title}` : ""}`}
+            </span>
+          </>
+        )}
+      </AgentTraceStatus>
+      <LiveElapsed startedAt={view.startedAt} />
+    </>
   );
 }
 
@@ -635,6 +621,13 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
   const agent = identify(activity.agent ?? { botId: null, name: agentLabel });
   const view = useMemo(() => agentTrace(activity), [activity]);
   const active = view.outcome === "working" || view.outcome === "waiting";
+  const [open, setOpen] = useState(false);
+  const [held, hold] = useState({ current: view.current, thinking: view.thinking });
+
+  if (view.current && (view.current !== held.current || view.thinking !== held.thinking))
+    hold({ current: view.current, thinking: view.thinking });
+
+  const steps = active ? view.steps.filter((step) => step.id !== view.current?.id) : view.steps;
 
   return (
     <section
@@ -644,25 +637,33 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
       aria-busy={active}
       className={`offscreen-entry min-w-0 ${indents[indent]}`}
     >
-      {active ? (
-        <LiveTrace view={view} agent={agent} />
-      ) : (
-        <AgentTrace>
+      <div data-slot={active ? "agent-trace-live" : undefined} className="min-w-0">
+        <AgentTrace open={open} onOpenChange={setOpen}>
           <AgentTraceTrigger>
             <AgentTraceSwap value={view.outcome}>
-              <FinishedLabel view={view} />
+              {active ? <LiveStatus view={view} agent={agent} /> : <FinishedLabel view={view} />}
               <TraceKinds kinds={view.kinds} />
             </AgentTraceSwap>
           </AgentTraceTrigger>
-          <AgentTraceContent>
-            <AgentTraceSteps>
-              {view.steps.map((step) => (
-                <TraceStepItem key={step.id} step={step} />
-              ))}
-            </AgentTraceSteps>
-          </AgentTraceContent>
+          {steps.length > 0 && (
+            <AgentTraceContent>
+              <AgentTraceSteps>
+                {steps.map((step) => (
+                  <TraceStepItem key={step.id} step={step} />
+                ))}
+              </AgentTraceSteps>
+            </AgentTraceContent>
+          )}
+          {held.current && (
+            <AgentTraceLive open={active} stepKey={held.current.id}>
+              <AgentTraceSteps>
+                <CurrentStep step={held.current} live={active} />
+              </AgentTraceSteps>
+              {held.thinking && <ThinkingPreview text={held.thinking} />}
+            </AgentTraceLive>
+          )}
         </AgentTrace>
-      )}
+      </div>
     </section>
   );
 });

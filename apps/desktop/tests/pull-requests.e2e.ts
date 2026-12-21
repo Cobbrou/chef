@@ -17,6 +17,7 @@ const Variables = Schema.Struct({
   owner: Schema.optional(Schema.String),
   name: Schema.optional(Schema.String),
   ref: Schema.optional(Schema.String),
+  branch: Schema.optional(Schema.String),
   id: Schema.optional(Schema.String),
   after: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
@@ -453,10 +454,51 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           git(workspace.workspacePath, "config", `branch.${branch}.merge`, "refs/heads/main");
           git(workspace.workspacePath, "config", "push.default", "current");
-          respond = () => ({
+          const deletedHead = (nodes: unknown[]) => ({
             status: 200,
-            body: { data: { repository: { ...forkFields, ref: null } } },
+            body: {
+              data: {
+                repository: {
+                  nameWithOwner: "ada/engine",
+                  pullRequests: { nodes: [] },
+                  parent: { pullRequests: { nodes } },
+                },
+              },
+            },
           });
+
+          const branchPullRequest = (number: number, owner: string, createdAt: string) => ({
+            ...pullRequest(number, "MERGED", [], null),
+            headRefName: branch,
+            createdAt,
+            headRepository: { nameWithOwner: `${owner}/engine` },
+          });
+
+          respond = (variables) =>
+            variables.branch
+              ? deletedHead([
+                  branchPullRequest(16, "grace", "2025-03-01T00:00:00Z"),
+                  branchPullRequest(15, "ada", "2025-02-01T00:00:00Z"),
+                  branchPullRequest(14, "ada", "2025-01-01T00:00:00Z"),
+                ])
+              : { status: 200, body: { data: { repository: { ...forkFields, ref: null } } } };
+
+          await refresh.click();
+
+          await expect(
+            section.getByRole("link", { name: "#15 Fixture change 15", exact: true }),
+          ).toHaveAttribute("href", "https://github.com/octo/engine/pull/15");
+
+          await expect(section.getByText("Merged", { exact: true })).toBeVisible();
+          expect(lookups.slice(-2)).toEqual([
+            { owner: "ada", name: "engine", ref: `refs/heads/${branch}` },
+            { owner: "ada", name: "engine", branch },
+          ]);
+
+          respond = (variables) =>
+            variables.branch
+              ? deletedHead([branchPullRequest(16, "grace", "2025-03-01T00:00:00Z")])
+              : { status: 200, body: { data: { repository: { ...forkFields, ref: null } } } };
 
           await refresh.click();
 
@@ -475,11 +517,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await expect(sort).toHaveAccessibleName("Sort missions: by project");
           await expect(link).toHaveCount(0);
-          expect(lookups.at(-1)).toEqual({
-            owner: "ada",
-            name: "engine",
-            ref: `refs/heads/${branch}`,
-          });
+          expect(lookups.at(-1)).toEqual({ owner: "ada", name: "engine", branch });
 
           respond = () => ({
             status: 200,

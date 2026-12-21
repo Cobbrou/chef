@@ -66,6 +66,7 @@ const reserveWorktree = (missionDirectory: string, folder: string) =>
 
 export type WorktreeSource =
   | { kind: "new"; branch: string; base: string | null }
+  | { kind: "commit"; branch: string; commit: string }
   | { kind: "existing"; branch: string };
 
 export function withWorktree(
@@ -85,7 +86,9 @@ export function withWorktree(
       if (!branch || branch.startsWith("-") || branch === "HEAD")
         return yield* Effect.fail(
           new RepositoryError(
-            source.kind === "new" ? "Enter a valid new Git branch name." : "Choose a Git branch.",
+            source.kind === "existing"
+              ? "Choose a Git branch."
+              : "Enter a valid new Git branch name.",
             "branch",
           ),
         );
@@ -145,7 +148,11 @@ export function withWorktree(
       const head =
         existing?.head ??
         (yield* (
-          base === null ? resolve("HEAD") : latestBase(repository.repositoryPath, base, signal)
+          source.kind === "commit"
+            ? resolve(source.commit)
+            : base === null
+              ? resolve("HEAD")
+              : latestBase(repository.repositoryPath, base, signal)
         ).pipe(
           Effect.mapError(
             () =>

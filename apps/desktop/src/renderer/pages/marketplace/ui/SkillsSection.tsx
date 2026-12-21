@@ -45,6 +45,7 @@ import { RemoveEntryDialog } from "./RemoveEntryDialog";
 import { RemoveSkillDialog } from "./RemoveSkillDialog";
 import { SkillEditorDialog } from "./SkillEditorDialog";
 import { SkillEntryRow } from "./SkillEntryRow";
+import { SkillSwitch } from "./SkillSwitch";
 import { useEntryUpdate } from "./UpdateEntryDialog";
 
 const ownSkills = (skills: ReadonlyArray<InstalledSkill>) =>
@@ -244,7 +245,10 @@ function InstalledList({
   const own = ownSkills(skills.skills).filter(found);
   const builtin = skills.skills.filter((skill) => skill.source.type === "chef" && found(skill));
 
-  if (query && installs.length + own.length + builtin.length === 0)
+  const project = skills.skills.filter((skill) => skill.source.type === "project" && found(skill));
+  const user = skills.skills.filter((skill) => skill.source.type === "user" && found(skill));
+
+  if (query && installs.length + own.length + builtin.length + project.length + user.length === 0)
     return <NothingFound query={query} />;
 
   return (
@@ -291,6 +295,28 @@ function InstalledList({
           ))}
         </EntrySection>
       )}
+      {project.length > 0 && (
+        <EntrySection
+          title="From your projects"
+          description="Found in .agents/skills and .claude/skills of each project’s repositories. Only that project’s missions load them."
+          layout="list"
+        >
+          {project.map((skill) => (
+            <FoundSkill key={skill.directory} skill={skill} />
+          ))}
+        </EntrySection>
+      )}
+      {user.length > 0 && (
+        <EntrySection
+          title="From your home folder"
+          description="Found in ~/.agents/skills, ~/.claude/skills and ~/.pi/agent/skills on the computer running Chef. Every project loads them, unless another skill has the same name."
+          layout="list"
+        >
+          {user.map((skill) => (
+            <FoundSkill key={skill.directory} skill={skill} />
+          ))}
+        </EntrySection>
+      )}
       {builtin.length > 0 && (
         <EntrySection title="Built into Chef" layout="list">
           {builtin.map((skill) => (
@@ -301,11 +327,38 @@ function InstalledList({
               name={skill.name}
               badges={<Badge variant="secondary">Built-in</Badge>}
               description={skill.description}
-            />
+            >
+              <SkillSwitch skill={skill} />
+            </EntryRow>
           ))}
         </EntrySection>
       )}
     </>
+  );
+}
+
+function FoundSkill({ skill }: { skill: InstalledSkill }) {
+  return (
+    <EntryRow
+      layout="list"
+      media={<EntryIcon icon={IconFolderOpen} />}
+      name={skill.name}
+      badges={
+        skill.source.type === "project" && (
+          <Badge variant="secondary" className="max-w-56">
+            <span className="truncate">{skill.source.projectName}</span>
+          </Badge>
+        )
+      }
+      description={
+        <>
+          {skill.description || "No description"}
+          <span className="block truncate font-mono">{skill.directory}</span>
+        </>
+      }
+    >
+      <SkillSwitch skill={skill} />
+    </EntryRow>
   );
 }
 
@@ -402,6 +455,7 @@ function InstalledEntry({
       }
     >
       <InstalledEntryMenu install={install} />
+      {install.kind === "skill" && own && <SkillSwitch skill={own} />}
     </EntryRow>
   );
 }
@@ -559,6 +613,7 @@ function OwnSkill({ skill, cliMissing }: { skill: InstalledSkill; cliMissing: bo
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <SkillSwitch skill={skill} />
       {editing && (
         <SkillEditorDialog change={changeSkills} skill={skill} onClose={() => setEditing(false)} />
       )}

@@ -18,3 +18,14 @@ export function rewindBlocker(
     ? "Nothing follows this response to rewind"
     : null;
 }
+
+export function forkBlocker(
+  account: EngineAccount | undefined,
+  thread: { active: boolean; connected: boolean },
+): string | null {
+  if (!engineSupports(account, "session.rewind")) return "This harness doesn't support forking";
+  if (thread.active) return "Wait for the agent to finish or stop it to fork";
+  if (!thread.connected) return "Reconnect to the local service to fork";
+
+  return null;
+}

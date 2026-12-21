@@ -1,4 +1,3 @@
-import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
@@ -35,7 +34,7 @@ import type { EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { transcriptBlocks } from "../model/agent-exchange";
-import { rewindBlocker } from "../model/rewind";
+import { forkBlocker, rewindBlocker } from "../model/rewind";
 import type {
   ThreadMessage,
   ThreadNotice,
@@ -196,9 +195,10 @@ const TranscriptMessage = memo(function TranscriptMessage({
   streaming,
   repositories,
   rewindBlocked,
-  steeredInto,
+  forkBlocked,
   onReply,
   onRewind,
+  onFork,
 }: {
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
   message: ThreadMessage;
@@ -212,9 +212,10 @@ const TranscriptMessage = memo(function TranscriptMessage({
   streaming: boolean;
   repositories: Project["repositories"];
   rewindBlocked: string | null;
-  steeredInto: string;
+  forkBlocked: string | null;
   onReply(message: ThreadMessage): void;
   onRewind: ((message: ThreadMessage) => Promise<boolean>) | undefined;
+  onFork: ((message: ThreadMessage) => Promise<void>) | undefined;
 }) {
   return (
     <Message
@@ -259,12 +260,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
       actions={
         message.role === "assistant" && live ? null : (
           <>
-            {message.steered && (
-              <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                <IconArrowCornerDownRight aria-hidden="true" className="size-3.5" />
-                {`Steered into ${steeredInto}'s reply`}
-              </p>
-            )}
             <MessageActions
               text={message.text}
               createdAt={message.createdAt}
@@ -277,6 +272,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       disabledReason: rewindBlocked,
                       onRewind: () => onRewind(message),
                     }
+                  : undefined
+              }
+              fork={
+                onFork && message.role === "assistant" && !message.agentReply
+                  ? { disabledReason: forkBlocked, onFork: () => onFork(message) }
                   : undefined
               }
             />
@@ -332,6 +332,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   bots,
   onReply,
   onRewind,
+  onFork,
   onPrompt,
   onFollowChange,
   viewportRef,
@@ -350,6 +351,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   account: EngineAccount | undefined;
   onReply(message: ThreadMessage): void;
   onRewind?: (message: ThreadMessage) => Promise<boolean>;
+  onFork?: (message: ThreadMessage) => Promise<void>;
   onPrompt(prompt: string): void;
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
@@ -501,7 +503,6 @@ export const ChatTranscript = memo(function ChatTranscript({
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={repositories}
-                  steeredInto={steeredInto(thread.entries, index, rootAgent?.name ?? "the agent")}
                   rewindBlocked={rewindBlocker(
                     account,
                     {
@@ -511,8 +512,10 @@ export const ChatTranscript = memo(function ChatTranscript({
                     },
                     message,
                   )}
+                  forkBlocked={forkBlocker(account, { active, connected: !connectionLost })}
                   onReply={onReply}
                   onRewind={onRewind}
+                  onFork={onFork}
                 />
               );
             },
@@ -728,22 +731,4 @@ function handOffItem(entry: ThreadProjection["entries"][number]): HandOffItem | 
     })),
     Match.orElse(() => null),
   );
-}
-
-function steeredInto(
-  entries: ThreadProjection["entries"],
-  index: number,
-  chefLabel: string,
-): string {
-  const message = entries[index];
-
-  if (message?.kind !== "message" || !message.steered) return chefLabel;
-  const reply = entries
-    .slice(0, index)
-    .findLast(
-      (entry): entry is ThreadMessage =>
-        entry.kind === "message" && entry.role === "assistant" && entry.turn === message.turn,
-    );
-
-  return reply?.author.type === "bot" ? reply.author.name : chefLabel;
 }
