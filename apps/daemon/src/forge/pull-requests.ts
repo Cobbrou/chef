@@ -7,7 +7,17 @@ import { attempt, runPromise } from "../shared/errors";
 import { gitProcess } from "../shared/processes";
 import { execute } from "./cli-tools";
 import { graphql, failureKind } from "./github/graphql";
-import { headQuery, HeadPullRequests, allChecks, pullRequestMetadata } from "./github/lookup";
+import {
+  allChecks,
+  DeletedHeadFields,
+  deletedHeadPullRequest,
+  deletedHeadQuery,
+  headQuery,
+  HeadPullRequests,
+  PullRequestNode,
+  pullRequestFragment,
+  pullRequestMetadata,
+} from "./github/lookup";
 import { watchGitHub, type WatchedPullRequest } from "./github/watch";
 import { glabSubfolders, readGlabHosts } from "./gitlab/hosts";
 import { gitlabLookup } from "./gitlab/merge-requests";
@@ -90,6 +100,10 @@ function branchHead(
   });
 }
 
+const DeletedHeadNode = Schema.Struct({ ...PullRequestNode.fields, ...DeletedHeadFields });
+
+const deletedHeadLookup = deletedHeadQuery("...pullRequest", pullRequestFragment);
+
 function lookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
   if (head.forge === "gitlab") return gitlabLookup(head, baseBranch);
   const repository = `${head.owner}/${head.name}`;
@@ -101,9 +115,13 @@ function lookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
     `ref=${head.ref}`,
   ]).pipe(
     Effect.flatMap((stdout) => Schema.decodeUnknownEffect(HeadPullRequests)(stdout)),
-    Effect.flatMap(({ data }) => {
-      const found = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
-
+    Effect.flatMap(({ data }) =>
+      (data.repository.ref
+        ? Effect.succeed(data.repository.ref.open.nodes[0] ?? data.repository.ref.latest.nodes[0])
+        : deletedHeadPullRequest(head.hostname, head, deletedHeadLookup, DeletedHeadNode)
+      ).pipe(Effect.map((found: typeof PullRequestNode.Type | undefined) => ({ data, found }))),
+    ),
+    Effect.flatMap(({ data, found }) => {
       if (found)
         return allChecks(head.hostname, found).pipe(
           Effect.flatMap((checks) => pullRequestMetadata(found, checks)),
