@@ -180,7 +180,9 @@ describe("thread Run outcome projection", () => {
                   ? `${step.callId}:${entry.tools.find((item) => item.callId === step.callId)?.status}`
                   : step.kind === "effort"
                     ? `effort:${step.effort}`
-                    : `${step.kind}:${step.text}`,
+                    : step.kind === "entry"
+                      ? `entry:${step.entry.kind}`
+                      : `${step.kind}:${step.text}`,
               ),
             }
           : entry.kind === "message"
@@ -265,7 +267,9 @@ describe("thread Run outcome projection", () => {
                   ? step.callId
                   : step.kind === "effort"
                     ? `effort:${step.effort}`
-                    : `${step.kind}:${step.text}`,
+                    : step.kind === "entry"
+                      ? `entry:${step.entry.kind}`
+                      : `${step.kind}:${step.text}`,
               )
             : entry.kind === "message"
               ? `${entry.sent ? "sent" : "reply"}:${entry.text}`
@@ -277,7 +281,7 @@ describe("thread Run outcome projection", () => {
       return { events, append, message, send, tool, shape };
     };
 
-    test("messages sent mid-thought sit above the one chain of thought that folds all the turn's work and marks where each went out, and the final message stays below it", () => {
+    test("one chain of thought folds all the turn's work above every message the agent sends, and marks where each went out", () => {
       const { append, message, send, tool, shape } = sending();
 
       message("run", "log", "Let me acknowledge first.");
@@ -291,8 +295,6 @@ describe("thread Run outcome projection", () => {
       append("run", { type: "message-delta", messageId: "log", text: "I sent the summary." });
 
       expect(shape()).toEqual([
-        "sent:On it: reading the router.",
-        "sent:Found the bug in the matcher.",
         [
           "narration:Let me acknowledge first.",
           "sent:On it: reading the router.",
@@ -304,6 +306,8 @@ describe("thread Run outcome projection", () => {
           "sent:Fixed: the matcher now trims slashes.",
           "narration:I sent the summary.",
         ],
+        "sent:On it: reading the router.",
+        "sent:Found the bug in the matcher.",
         "sent:Fixed: the matcher now trims slashes.",
       ]);
 
@@ -325,13 +329,13 @@ describe("thread Run outcome projection", () => {
       append("run", { type: "run-status", status: "completed", message: null });
 
       expect(shape()).toEqual([
+        ["sent:On it.", "read-a"],
         "sent:On it.",
-        ["read-a"],
         "reply:The matcher drops trailing slashes.",
       ]);
     });
 
-    test("sending a message mid-thought keeps the chain of thought live, below the message once more work follows it", () => {
+    test("sending a message mid-thought keeps the chain of thought live, above the message also once more work follows it", () => {
       const { events, append, send, tool, shape } = sending();
       const fold = () => projectThread(events).entries.find((entry) => entry.kind === "activity");
 
@@ -351,7 +355,6 @@ describe("thread Run outcome projection", () => {
       send("result", "Fixed.");
 
       expect(shape()).toEqual([
-        "sent:Found the matcher.",
         [
           "thinking:Read the router first.",
           "read-a",
@@ -360,6 +363,7 @@ describe("thread Run outcome projection", () => {
           "read-b",
           "sent:Fixed.",
         ],
+        "sent:Found the matcher.",
         "sent:Fixed.",
       ]);
 
@@ -416,7 +420,7 @@ describe("thread Run outcome projection", () => {
     });
   });
 
-  test("a message steered into a running Run starts a new turn, so later work and replies follow it", () => {
+  test("a message steered into a running Run keeps its turn and its one chain of thought, which marks where the guidance arrived and goes on working", () => {
     const { events, append, message } = history();
     const tool = (callId: string) =>
       append("run", {
@@ -439,7 +443,15 @@ describe("thread Run outcome projection", () => {
     message("run", "first", "Using npm.");
     append("run", { type: "message-end", messageId: "first" });
     user("steer", "Use pnpm instead.");
+
+    const folds = () => projectThread(events).entries.filter((entry) => entry.kind === "activity");
+
+    expect(folds()).toEqual([expect.objectContaining({ settled: false, status: "running" })]);
+
     tool("read-b");
+
+    expect(folds()).toEqual([expect.objectContaining({ settled: false, status: "running" })]);
+
     message("run", "second", "Switched to pnpm.");
     append("run", { type: "message-end", messageId: "second" });
     append("run", { type: "run-status", status: "completed", message: null });
@@ -448,7 +460,13 @@ describe("thread Run outcome projection", () => {
       projectThread(events).entries.map((entry) =>
         entry.kind === "activity"
           ? entry.steps.map((step) =>
-              step.kind === "tool" ? step.callId : step.kind === "effort" ? step.effort : step.text,
+              step.kind === "tool"
+                ? step.callId
+                : step.kind === "effort"
+                  ? step.effort
+                  : step.kind === "entry"
+                    ? step.entry.kind
+                    : step.text,
             )
           : entry.kind === "message"
             ? `${entry.role}:${entry.text}`
@@ -456,10 +474,8 @@ describe("thread Run outcome projection", () => {
       ),
     ).toEqual([
       "user:Install the dependencies.",
-      ["read-a"],
-      "assistant:Using npm.",
+      ["read-a", "Using npm.", "Use pnpm instead.", "read-b"],
       "user:Use pnpm instead.",
-      ["read-b"],
       "assistant:Switched to pnpm.",
     ]);
   });
@@ -580,6 +596,55 @@ describe("thread Run outcome projection", () => {
 
     expect(working.entries.filter((entry) => entry.kind === "activity")).toEqual([
       expect.objectContaining({ runId: "parent", tools: [] }),
+    ]);
+  });
+});
+
+describe("intermediate output of a turn", () => {
+  test("hand-offs and notes fold into the turn's chain of thought, while errors and messages stay in the chat", () => {
+    const { events, append } = history();
+
+    append("run", { type: "message-start", messageId: "prompt", role: "user" });
+    append("run", { type: "message-delta", messageId: "prompt", text: "Fix the hinge" });
+    append("run", { type: "run-status", status: "running", message: null });
+    append("run", { type: "notice", level: "info", text: "pi-lint: watching files" });
+    append("child", {
+      type: "run-started",
+      parentRunId: "run",
+      mission: "Inspect the hinge",
+      tools: ["Read"],
+      kind: "subagent",
+    });
+
+    append("run", {
+      type: "tool-activity",
+      callId: "spawn",
+      toolName: "run_subagents",
+      status: "running",
+      operation: {},
+    });
+
+    append("run", {
+      type: "mission-started",
+      startedMissionId: "00000000-0000-4000-8000-000000000001",
+    });
+
+    append("run", { type: "notice", level: "error", text: "The provider failed once." });
+    append("run", { type: "message-start", messageId: "done", role: "assistant", sent: true });
+    append("run", { type: "message-delta", messageId: "done", text: "The hinge is fixed." });
+    append("run", { type: "message-end", messageId: "done" });
+
+    expect(
+      projectThread(events).entries.map((entry) =>
+        entry.kind === "activity"
+          ? entry.steps.map((step) => (step.kind === "entry" ? `${step.entry.kind}` : step.kind))
+          : entry.kind,
+      ),
+    ).toEqual([
+      "message",
+      ["notice", "delegation", "tool", "started-mission", "sent"],
+      "notice",
+      "message",
     ]);
   });
 });

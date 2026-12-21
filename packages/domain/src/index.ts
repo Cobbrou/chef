@@ -1055,11 +1055,17 @@ export const ToolOperation = Schema.Struct({
 
 export type ToolOperation = typeof ToolOperation.Type;
 
+export const toolPayloadLimit = 8_000;
+
+const ToolPayload = Schema.String.check(Schema.isMaxLength(toolPayloadLimit));
+
 export const ToolActivity = Schema.Struct({
   callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
   toolName: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
   status: Schema.Literals(["pending", "running", "completed", "failed"]),
   operation: ToolOperation,
+  input: Schema.optional(ToolPayload),
+  output: Schema.optional(ToolPayload),
 });
 
 export type ToolActivity = typeof ToolActivity.Type;

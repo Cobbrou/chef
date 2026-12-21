@@ -156,7 +156,14 @@ export function missionActivity(
   missions: ReadonlyArray<Mission>,
 ): ActivityState {
   return {
-    delegations: entries.flatMap((entry) => (entry.kind === "delegation" ? [entry] : [])),
+    delegations: entries.flatMap((entry): Delegation[] => {
+      if (entry.kind === "delegation") return [entry];
+      if (entry.kind !== "activity") return [];
+
+      return entry.steps.flatMap((step) =>
+        step.kind === "entry" && step.entry.kind === "delegation" ? [step.entry] : [],
+      );
+    }),
     startedMissions: missions.filter(
       (item) => item.startedFrom?.type === "mission" && item.startedFrom.missionId === mission.id,
     ),

@@ -10,7 +10,7 @@ const thought = [
   "Then check the spice rack and note anything running low.",
 ].join("\n");
 
-test("the live thinking preview types out its thought, folds to two lines on the chain of thought's grid and opens from its toggle", async () => {
+test("the live thinking preview types out its thought under the action in progress, folds to two lines on the chain of thought's grid and opens from its toggle", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -47,8 +47,6 @@ test("the live thinking preview types out its thought, folds to two lines on the
     const folded = (await text.locator("..").boundingBox())!;
 
     expect(folded.height).toBeLessThanOrEqual(41);
-
-    await trace.locator('[data-slot="agent-trace-trigger"]').click();
 
     const titles = trace.locator('[data-slot="agent-trace-step"]').first();
 

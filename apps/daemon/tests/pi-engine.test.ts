@@ -549,11 +549,17 @@ describe("Pi engine session", () => {
       const file = Option.getOrThrow(resumeToken).value;
       const id = sessionId(first.events)!;
       const usages = await savedUsage(file);
-      const bash = (status: ToolActivity["status"], operation: ToolOperation): EngineEvent => ({
+      const bash = (
+        status: ToolActivity["status"],
+        operation: ToolOperation,
+        payload: Pick<ToolActivity, "input" | "output"> = {},
+      ): EngineEvent => ({
         type: "tool.updated",
         kind: "execute",
-        activity: { callId: "call-1", toolName: "bash", status, operation },
+        activity: { callId: "call-1", toolName: "bash", status, operation, ...payload },
       });
+
+      const input = JSON.stringify({ command: "echo stocked" }, null, 2);
 
       const measured: EngineEvent = {
         type: "context.measured",
@@ -571,7 +577,7 @@ describe("Pi engine session", () => {
         { type: "message.delta", text: "Checking the shelves." },
         bash("pending", {}),
         measured,
-        bash("running", { command: "echo stocked" }),
+        bash("running", { command: "echo stocked" }, { input }),
         {
           type: "approval.requested",
           requestId: "1",
@@ -583,7 +589,7 @@ describe("Pi engine session", () => {
             signal: expect.any(AbortSignal),
           },
         },
-        bash("completed", { command: "echo stocked" }),
+        bash("completed", { command: "echo stocked" }, { input, output: "stocked\n" }),
         { type: "message.delta", text: "\n\n" },
         { type: "message.delta", text: "Done." },
         measured,

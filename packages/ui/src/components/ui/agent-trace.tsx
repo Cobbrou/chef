@@ -275,6 +275,8 @@ type AgentTraceStepProps = Omit<React.ComponentProps<"li">, "title"> & {
   title: React.ReactNode
   /** Duration, count or result, set beside the title. */
   meta?: React.ReactNode
+  /** A one-line gist in monospace after the title, cut off with an ellipsis; hidden while the step is open. */
+  summary?: React.ReactNode
   /** Folds the step's details behind its title, like a group of file reads. */
   collapsible?: boolean
   defaultOpen?: boolean
@@ -286,6 +288,7 @@ function AgentTraceStep({
   status = "complete",
   title,
   meta,
+  summary,
   collapsible = false,
   defaultOpen = false,
   className,
@@ -306,12 +309,24 @@ function AgentTraceStep({
       title
     )
 
-  const heading = (
-    <span key={status} className={cn("flex min-w-0 flex-wrap items-baseline gap-x-2", swapped && swapMotion)}>
-      <span className={cn("min-w-0 font-medium wrap-anywhere", titleTone[status])}>{label}</span>
-      {meta != null ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{meta}</span> : null}
-    </span>
-  )
+  const heading =
+    summary != null ? (
+      <span key={status} className={cn("flex min-w-0 flex-1 items-baseline gap-x-2", swapped && swapMotion)}>
+        <span className={cn("max-w-full shrink-0 truncate font-medium", titleTone[status])}>{label}</span>
+        <span
+          data-slot="agent-trace-step-summary"
+          className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground group-data-panel-open/step-trigger:hidden"
+        >
+          {summary}
+        </span>
+        {meta != null ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{meta}</span> : null}
+      </span>
+    ) : (
+      <span key={status} className={cn("flex min-w-0 flex-wrap items-baseline gap-x-2", swapped && swapMotion)}>
+        <span className={cn("min-w-0 font-medium wrap-anywhere", titleTone[status])}>{label}</span>
+        {meta != null ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{meta}</span> : null}
+      </span>
+    )
 
   const body =
     children != null ? (
@@ -354,7 +369,12 @@ function AgentTraceStep({
       <div className="min-w-0">
         {collapsible && children != null ? (
           <Collapsible defaultOpen={defaultOpen}>
-            <CollapsibleTrigger className="group/step-trigger flex min-h-5 max-w-full cursor-pointer flex-wrap items-baseline gap-x-2 rounded-sm text-left leading-5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+            <CollapsibleTrigger
+              className={cn(
+                "group/step-trigger flex min-h-5 max-w-full cursor-pointer items-baseline gap-x-2 rounded-sm text-left leading-5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                summary != null ? "w-full" : "flex-wrap",
+              )}
+            >
               {heading}
               <IconChevronRightSmall
                 aria-hidden="true"
@@ -365,7 +385,9 @@ function AgentTraceStep({
           </Collapsible>
         ) : (
           <>
-            <div className="flex min-h-5 flex-wrap items-baseline gap-x-2 leading-5">{heading}</div>
+            <div className={cn("flex min-h-5 items-baseline gap-x-2 leading-5", summary == null && "flex-wrap")}>
+              {heading}
+            </div>
             {body}
           </>
         )}
@@ -409,6 +431,60 @@ function AgentTraceCode({
 
 function AgentTraceCodes({ className, ...props }: React.ComponentProps<"div">) {
   return <div data-slot="agent-trace-codes" className={cn("flex flex-wrap gap-1", className)} {...props} />
+}
+
+/** The icons of the kinds of work a Run did, each kind once, on the status line. */
+function AgentTraceKinds({ className, ...props }: React.ComponentProps<"span">) {
+  return (
+    <span
+      data-slot="agent-trace-kinds"
+      className={cn(
+        "inline-flex min-w-0 flex-wrap items-center gap-1.5 text-muted-foreground/80 [&_svg]:size-3.5 [&_svg]:shrink-0",
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+/** The details of an opened step: what the agent sent and what came back, one field after another. */
+function AgentTraceDetails({ className, ...props }: React.ComponentProps<"dl">) {
+  return (
+    <dl
+      data-slot="agent-trace-details"
+      className={cn("min-w-0 space-y-2 rounded-lg border border-border/70 bg-muted/40 p-2.5", className)}
+      {...props}
+    />
+  )
+}
+
+function AgentTraceField({
+  label,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"div"> & { label: React.ReactNode }) {
+  return (
+    <div data-slot="agent-trace-field" className={cn("min-w-0 space-y-1", className)} {...props}>
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 leading-5 text-foreground/90 wrap-anywhere">{children}</dd>
+    </div>
+  )
+}
+
+/** Raw text from a tool — its input, a command, its output — set in monospace and scrolled past a few lines. */
+function AgentTraceOutput({ className, ...props }: React.ComponentProps<"pre">) {
+  return (
+    <pre
+      data-slot="agent-trace-output"
+      tabIndex={0}
+      className={cn(
+        "max-h-60 min-w-0 overflow-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs leading-5 whitespace-pre-wrap text-muted-foreground wrap-anywhere outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
 /** An exchange between two agents, inside the step that contacted the other agent. */
@@ -473,7 +549,11 @@ export {
   AgentTraceContent,
   AgentTraceConversation,
   AgentTraceDetail,
+  AgentTraceDetails,
+  AgentTraceField,
+  AgentTraceKinds,
   AgentTraceMessage,
+  AgentTraceOutput,
   AgentTraceOutcome,
   AgentTraceStatus,
   AgentTraceStep,

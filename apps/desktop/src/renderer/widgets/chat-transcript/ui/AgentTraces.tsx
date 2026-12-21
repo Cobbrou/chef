@@ -1,10 +1,13 @@
 import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
+import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
+import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
 import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
 import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
+import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
 import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { IconFileEdit } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileEdit";
@@ -13,10 +16,13 @@ import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-str
 import { IconGauge } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGauge";
 import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
 import { IconHammer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHammer";
+import { IconLayoutDashboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLayoutDashboard";
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
 import { IconPeople } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPeople";
+import { IconRocket } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRocket";
+import { IconSend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSend";
 import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { IconStopCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStopCircle";
@@ -28,15 +34,16 @@ import {
   type ThreadStatus,
   piAvatar,
 } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AgentTrace,
-  AgentTraceChip,
-  AgentTraceChips,
-  AgentTraceCode,
-  AgentTraceCodes,
   AgentTraceContent,
   AgentTraceDetail,
+  AgentTraceDetails,
+  AgentTraceField,
+  AgentTraceKinds,
   AgentTraceOutcome,
+  AgentTraceOutput,
   AgentTraceStatus,
   AgentTraceStep,
   AgentTraceSteps,
@@ -59,13 +66,12 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
 
+import { effortLabels } from "../../../entities/agent-model";
 import { StartedMissionRow } from "../../../entities/mission";
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
@@ -74,13 +80,21 @@ import {
   agentTrace,
   formatDuration,
   type AgentTraceView,
+  kindOf,
+  type TraceKind,
   type TraceStep,
-  type TraceSummary,
-  type TraceToolKind,
 } from "../model/agent-trace";
+import { cookingPhrase } from "../model/cooking-phrases";
 import { effortStepText } from "../model/effort-step";
-import type { Delegation, PrimaryActivity, StartedMission } from "../model/thread-projection";
+import type {
+  Delegation,
+  FoldedEntry,
+  PrimaryActivity,
+  StartedMission,
+} from "../model/thread-projection";
 import { useRevealedText } from "../model/use-revealed-text";
+import { AgentLearnedRow } from "./AgentLearnedRow";
+import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 
@@ -235,49 +249,16 @@ function ThinkingPreview({ text }: { text: string }) {
   );
 }
 
-// SAFETY: while the agent works, a viewport scrolled to its end follows the steps as they grow in; scrolling up stops following until the reader comes back to the end. The steps mount only while the trace is open, so the viewport and list arrive through callback refs.
-function useFollowTail(active: boolean) {
-  const [node, viewport] = useState<HTMLDivElement | null>(null);
-  const [list, content] = useState<HTMLOListElement | null>(null);
-  const following = useRef(true);
-  const [scrollable, setScrollable] = useState(false);
-
-  useEffect(() => {
-    if (!node || !list) return;
-
-    let lastTop = node.scrollTop;
-
-    // SAFETY: content growing under a followed viewport also fires scroll events away from the end, so only a scroll upward stops following; reaching the end resumes it.
-    const onScroll = () => {
-      if (node.scrollHeight - node.clientHeight - node.scrollTop <= 4) following.current = true;
-      else if (node.scrollTop < lastTop - 1) following.current = false;
-
-      lastTop = node.scrollTop;
-    };
-
-    const observer = new ResizeObserver(() => {
-      setScrollable(node.scrollHeight - node.clientHeight > 1);
-
-      if (active && following.current) {
-        node.scrollTop = node.scrollHeight;
-        lastTop = node.scrollTop;
-      }
-    });
-
-    node.addEventListener("scroll", onScroll, { passive: true });
-    observer.observe(list);
-    observer.observe(node);
-
-    return () => {
-      node.removeEventListener("scroll", onScroll);
-      observer.disconnect();
-    };
-  }, [node, list, active]);
-
-  return { viewport, content, scrollable };
-}
-
-const toolIcons: Record<TraceToolKind, ReactNode> = {
+const kindIcons: Record<TraceKind, ReactNode> = {
+  thought: <IconThinkingBubble />,
+  narration: <IconNoteText />,
+  effort: <IconGauge />,
+  sent: <IconBubbleText />,
+  steered: <IconArrowCornerDownRight />,
+  mission: <IconRocket />,
+  learned: <IconBrain />,
+  notice: <IconCircleInfo />,
+  stopped: <IconExclamationTriangle />,
   command: <IconConsole />,
   read: <IconFileText />,
   edit: <IconPencilLine />,
@@ -288,143 +269,282 @@ const toolIcons: Record<TraceToolKind, ReactNode> = {
   plan: <IconChecklist />,
   skill: <IconSparklesTwo />,
   agent: <IconPeople />,
+  message: <IconSend />,
+  interface: <IconLayoutDashboard />,
   delegate: <IconAgents />,
   subagent: <IconAgents />,
   tool: <IconHammer />,
 };
 
+const kindNames: Record<TraceKind, string> = {
+  thought: "thinking",
+  narration: "notes",
+  effort: "effort changes",
+  sent: "messages to you",
+  steered: "your steering",
+  mission: "started missions",
+  learned: "things learned",
+  notice: "notes",
+  stopped: "stopped messages",
+  command: "commands",
+  read: "file reads",
+  edit: "file edits",
+  write: "new files",
+  search: "searches",
+  list: "file listings",
+  web: "web requests",
+  plan: "plan updates",
+  skill: "skills",
+  agent: "questions to agents",
+  message: "messages to agents",
+  interface: "interfaces",
+  delegate: "delegations",
+  subagent: "sub-agents",
+  tool: "tool calls",
+};
+
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-// SAFETY: a finished turn folds into "Worked for …" and these chips: thinking time, commands and files edited. The agents it asked show as hand-off rows below, not as chips.
-function TraceChips({ summary }: { summary: TraceSummary }) {
-  const chips = [
-    summary.thought !== null && (
-      <AgentTraceChip key="thought" icon={<IconThinkingBubble />}>
-        {`Thought for ${formatDuration(summary.thought)}`}
-      </AgentTraceChip>
-    ),
-    summary.commands > 0 && (
-      <AgentTraceChip key="commands" icon={<IconConsole />}>
-        {plural(summary.commands, "command", "commands")}
-      </AgentTraceChip>
-    ),
-    summary.edits > 0 && (
-      <AgentTraceChip key="edits" icon={<IconPencilLine />}>
-        {plural(summary.edits, "file edited", "files edited")}
-      </AgentTraceChip>
-    ),
-  ].filter(Boolean);
+const stepIcon = (step: TraceStep) =>
+  step.status === "waiting" ? <IconShieldCheck /> : kindIcons[kindOf(step)];
 
-  return chips.length > 0 ? <AgentTraceChips>{chips}</AgentTraceChips> : null;
+const shownKinds = 5;
+
+function TraceKinds({ kinds }: { kinds: ReadonlyArray<TraceKind> }) {
+  const shown = kinds.length > shownKinds ? kinds.slice(0, shownKinds - 1) : kinds;
+  const hidden = kinds.slice(shown.length);
+
+  return kinds.length > 0 ? (
+    <AgentTraceKinds
+      role="img"
+      aria-label={`Actions: ${kinds.map((kind) => kindNames[kind]).join(", ")}`}
+    >
+      {shown.map((kind) => (
+        <span key={kind} className="contents">
+          {kindIcons[kind]}
+        </span>
+      ))}
+      {hidden.length > 0 ? (
+        <span
+          title={hidden.map((kind) => kindNames[kind]).join(", ")}
+          className="text-xs tabular-nums"
+        >{`+${hidden.length}`}</span>
+      ) : null}
+    </AgentTraceKinds>
+  ) : null;
 }
 
-function StepCodes({ step }: { step: Extract<TraceStep, { kind: "tool" }> }) {
-  const codes = [
-    step.command && (
-      <AgentTraceCode key="command" icon={<IconConsole />}>
-        {step.command}
-      </AgentTraceCode>
-    ),
-    step.pattern && (
-      <AgentTraceCode key="pattern" icon={<IconMagnifyingGlass />}>
-        {step.pattern}
-      </AgentTraceCode>
-    ),
-    step.path && <AgentTraceCode key="path">{step.path}</AgentTraceCode>,
-  ].filter(Boolean);
+const elapsed = (duration: number) =>
+  duration < 60 ? `${(Math.floor(duration * 10) / 10).toFixed(1)}s` : formatDuration(duration);
 
-  return codes.length > 0 ? <AgentTraceCodes>{codes}</AgentTraceCodes> : null;
+function LiveElapsed({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 100);
+
+    return () => clearInterval(tick);
+  }, []);
+
+  return (
+    <AgentTraceDetail aria-hidden="true">
+      {elapsed(Math.max(0, (now - startedAt) / 1000))}
+    </AgentTraceDetail>
+  );
+}
+
+function stepMeta(step: TraceStep): ReactNode {
+  if (step.kind === "tool") return toolMeta(step);
+  if (step.kind !== "entry" || step.entry.kind !== "delegation") return undefined;
+  const delegation = step.entry;
+
+  return isActive(delegation.status)
+    ? delegationStep(delegation)
+    : (delegationTook(delegation) ?? workStatusLabel(delegation.status));
 }
 
 function toolMeta(step: Extract<TraceStep, { kind: "tool" }>): ReactNode {
-  const duration = step.duration === null ? null : formatDuration(step.duration);
+  if (step.status === "failed") return "Failed";
 
-  if (step.status === "failed") return duration ? `Failed · ${duration}` : "Failed";
-  if (step.note) return step.note;
-
-  return duration;
+  return step.note ?? undefined;
 }
 
-function ThoughtText({ text, streaming }: { text: string; streaming: boolean }) {
-  return <AgentTraceThought>{useRevealedText(text, streaming)}</AgentTraceThought>;
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+function toolOutput(step: Extract<TraceStep, { kind: "tool" }>): string {
+  if (step.output) return step.output;
+  if (step.status === "complete") return `(${capitalized(step.toolName)} completed with no output)`;
+  if (step.status === "failed") return `(${capitalized(step.toolName)} failed with no output)`;
+
+  return step.note ?? "No output yet";
 }
 
-function TraceStepItem({ step }: { step: TraceStep }) {
+function MessageRecipient({ tool }: { tool: Extract<TraceStep, { kind: "tool" }> }) {
+  const { view } = useDesktopState();
+  const bots = view.status === "ready" ? view.snapshot.bots : [];
+  const bot =
+    tool.toolName.toLowerCase() === "message_agent"
+      ? bots.find((candidate) => candidate.name === tool.recipient)
+      : undefined;
+
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-2">
+      {bot ? (
+        <AgentLink agent={{ botId: bot.id, name: bot.name }} bots={bots} />
+      ) : (
+        (tool.recipient ?? "Unknown")
+      )}
+      {tool.ask ? (
+        <span className="text-xs text-muted-foreground">Asked for an answer.</span>
+      ) : null}
+    </span>
+  );
+}
+
+function FoldedEntryDetails({ entry }: { entry: FoldedEntry }) {
+  const openActivity = useContext(ActivityLinkContext);
+  const { view } = useDesktopState();
+  const bots = view.status === "ready" ? view.snapshot.bots : [];
+
+  return Match.value(entry).pipe(
+    Match.discriminatorsExhaustive("kind")({
+      delegation: (delegation) => (
+        <div className="space-y-2">
+          <DelegatedRunSteps delegation={delegation} />
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            onClick={() => openActivity(delegation.id)}
+          >
+            Open in Activity
+            <IconArrowRight aria-hidden="true" data-icon="inline-end" />
+          </Button>
+        </div>
+      ),
+      "started-mission": (started) => <HandOffRow item={{ kind: "mission", entry: started }} />,
+      "agent-message": (sent) => <AgentMessageRow entry={sent} bots={bots} />,
+      "agent-learned": (learned) => <AgentLearnedRow entry={learned} />,
+      notice: (notice) => <AgentTraceThought>{notice.text}</AgentTraceThought>,
+    }),
+  );
+}
+
+function StepDetails({ step }: { step: TraceStep }) {
   return Match.value(step).pipe(
     Match.discriminatorsExhaustive("kind")({
       thought: (thought) => (
-        <AgentTraceStep
-          icon={<IconThinkingBubble />}
-          status={thought.status}
-          title={
-            thought.status === "active" || thought.duration === null
-              ? "Thinking"
-              : `Thought for ${formatDuration(thought.duration)}`
-          }
-          collapsible={thought.text.trim() !== ""}
-        >
-          {thought.text.trim() ? (
-            <ThoughtText text={thought.text.trim()} streaming={thought.status === "active"} />
-          ) : null}
-        </AgentTraceStep>
+        <AgentTraceThought>{thought.text.trim() || "No thought text was kept."}</AgentTraceThought>
       ),
       narration: (narration) => (
-        <AgentTraceStep
-          icon={<IconNoteText />}
-          status={narration.status}
-          title={narration.status === "active" ? "Writing notes" : "Notes"}
-        >
-          <div className="min-w-0 text-muted-foreground">
-            <ResponseMarkdown
-              text={narration.text}
-              streaming={narration.status === "active"}
-              animated={false}
-            />
-          </div>
-        </AgentTraceStep>
+        <div className="min-w-0 text-muted-foreground">
+          <ResponseMarkdown text={narration.text} streaming={false} animated={false} />
+        </div>
       ),
-      effort: (effort) => (
-        <AgentTraceStep icon={<IconGauge />} title="Effort">
-          <AgentTraceThought>{effortStepText(effort.change)}</AgentTraceThought>
-        </AgentTraceStep>
+      effort: ({ change }) => (
+        <AgentTraceDetails>
+          <AgentTraceField label="New level">{effortLabels[change.effort]}</AgentTraceField>
+          <AgentTraceField label="Previous level">
+            {change.previous === null ? "None" : effortLabels[change.previous]}
+          </AgentTraceField>
+          <AgentTraceField label="Why">{effortStepText(change)}</AgentTraceField>
+        </AgentTraceDetails>
       ),
-      sent: () => <AgentTraceStep icon={<IconBubbleText />} title="Sent you a message" />,
-      // SAFETY: a command reads as the command itself, written out in monospace, as in the opened work summary of the template.
+      entry: ({ entry }) => <FoldedEntryDetails entry={entry} />,
+      steered: (steered) => (
+        <AgentTraceDetails>
+          <AgentTraceField label="From">You</AgentTraceField>
+          <AgentTraceField label="Message">
+            <span className="whitespace-pre-wrap">{steered.text}</span>
+          </AgentTraceField>
+        </AgentTraceDetails>
+      ),
+      sent: (sent) => (
+        <AgentTraceDetails>
+          <AgentTraceField label="To">You</AgentTraceField>
+          <AgentTraceField label="Message">
+            <span className="whitespace-pre-wrap">{sent.text}</span>
+          </AgentTraceField>
+        </AgentTraceDetails>
+      ),
       tool: (tool) =>
-        tool.tool === "command" && tool.command ? (
-          <AgentTraceStep
-            icon={tool.status === "waiting" ? <IconShieldCheck /> : toolIcons.command}
-            status={tool.status}
-            title={<span className="font-mono text-xs">{tool.command}</span>}
-            meta={toolMeta(tool)}
-          />
+        tool.tool === "message" ? (
+          <AgentTraceDetails>
+            <AgentTraceField label="To">
+              <MessageRecipient tool={tool} />
+            </AgentTraceField>
+            <AgentTraceField label="Message">
+              <span className="whitespace-pre-wrap">{tool.message ?? ""}</span>
+            </AgentTraceField>
+            {tool.output ? (
+              <AgentTraceField label={tool.status === "failed" ? "Error" : "Result"}>
+                <AgentTraceOutput>{tool.output}</AgentTraceOutput>
+              </AgentTraceField>
+            ) : null}
+          </AgentTraceDetails>
+        ) : tool.tool === "command" && tool.command ? (
+          <AgentTraceDetails>
+            <AgentTraceField label="Command">
+              <AgentTraceOutput>{tool.command}</AgentTraceOutput>
+            </AgentTraceField>
+            <AgentTraceField label="Output">
+              <AgentTraceOutput>{toolOutput(tool)}</AgentTraceOutput>
+            </AgentTraceField>
+          </AgentTraceDetails>
         ) : (
-          <AgentTraceStep
-            icon={tool.status === "waiting" ? <IconShieldCheck /> : toolIcons[tool.tool]}
-            status={tool.status}
-            title={tool.title}
-            meta={toolMeta(tool)}
-          >
-            <StepCodes step={tool} />
-          </AgentTraceStep>
+          <AgentTraceDetails>
+            <AgentTraceField label="Tool">
+              <span className="font-mono text-xs">{tool.toolName}</span>
+            </AgentTraceField>
+            <AgentTraceField label="Input">
+              <AgentTraceOutput>{tool.input ?? "(No input)"}</AgentTraceOutput>
+            </AgentTraceField>
+            <AgentTraceField label="Output">
+              <AgentTraceOutput>{toolOutput(tool)}</AgentTraceOutput>
+            </AgentTraceField>
+          </AgentTraceDetails>
         ),
-      reads: (reads) => (
-        <AgentTraceStep
-          icon={<IconFolderOpen />}
-          title={`Explored ${reads.paths.length} files`}
-          meta={reads.duration === null ? undefined : formatDuration(reads.duration)}
-          collapsible
-        >
-          <AgentTraceCodes className="flex-col items-start">
-            {reads.paths.map((path, index) => (
-              <AgentTraceCode key={index} icon={<IconFileText />}>
-                {path}
-              </AgentTraceCode>
-            ))}
-          </AgentTraceCodes>
-        </AgentTraceStep>
-      ),
     }),
+  );
+}
+
+function useStepSummary(step: TraceStep): string | null {
+  const { view } = useDesktopState();
+
+  if (step.kind !== "entry" || step.entry.kind !== "started-mission" || view.status !== "ready")
+    return step.summary;
+
+  const missionId = step.entry.missionId;
+
+  return view.snapshot.missions.find((mission) => mission.id === missionId)?.name ?? null;
+}
+
+function TraceStepItem({ step }: { step: TraceStep }) {
+  const summary = useStepSummary(step);
+
+  return (
+    <AgentTraceStep
+      icon={stepIcon(step)}
+      status={step.status}
+      title={step.title}
+      summary={summary ?? undefined}
+      meta={stepMeta(step)}
+      collapsible
+    >
+      <StepDetails step={step} />
+    </AgentTraceStep>
+  );
+}
+
+function CurrentStep({ step }: { step: TraceStep }) {
+  return (
+    <AgentTraceStep
+      icon={stepIcon(step)}
+      status={step.status === "complete" ? "active" : step.status}
+      title={step.title}
+      summary={step.kind === "thought" ? undefined : (step.summary ?? undefined)}
+      meta={stepMeta(step)}
+    />
   );
 }
 
@@ -434,127 +554,115 @@ const cutShort = {
   stopped: { tone: "stopped", Icon: IconStopCircle, verb: "Stopped" },
 } as const;
 
-// SAFETY: while the agent works the line shows one spinner, the current step and its time; a finished turn reads "Worked for …" with its chips.
-function TraceSummaryLine({ view, agent }: { view: AgentTraceView; agent: AgentIdentity }) {
+function FinishedLabel({ view }: { view: AgentTraceView }) {
   const took = formatDuration(
     view.endedAt === null ? 0 : Math.max(0, (view.endedAt - view.startedAt) / 1000),
   );
 
-  const live = view.outcome === "working" || view.outcome === "waiting";
+  return Match.value(view.outcome).pipe(
+    Match.whenOr("failed", "interrupted", "stopped", (outcome) => {
+      const { tone, Icon, verb } = cutShort[outcome];
 
-  // SAFETY: working and waiting share one persistent live region whose content swaps inside it, so moving to an approval wait is announced instead of lost with a remounted region.
-  return (
-    <AgentTraceSwap value={live ? "live" : view.outcome}>
-      {Match.value(view.outcome).pipe(
-        Match.whenOr("working", "waiting", (outcome) => (
-          <>
-            <AgentTraceStatus>
-              <AgentTraceSwap value={outcome}>
-                {outcome === "working" ? (
-                  <>
-                    <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
-                    <span className="text-foreground">{view.current ?? "Working"}</span>
-                    <span className="sr-only">{agent.name} working</span>
-                  </>
-                ) : (
-                  <AgentTraceOutcome tone="waiting" icon={<IconShieldCheck aria-hidden="true" />}>
-                    Waiting for your approval
-                  </AgentTraceOutcome>
-                )}
-              </AgentTraceSwap>
-            </AgentTraceStatus>
-            <LiveClock startedAt={view.startedAt} />
-          </>
-        )),
-        Match.whenOr("failed", "interrupted", "stopped", (outcome) => {
-          const { tone, Icon, verb } = cutShort[outcome];
-
-          return (
-            <>
-              <AgentTraceOutcome
-                tone={tone}
-                icon={<Icon aria-hidden="true" />}
-              >{`${verb} after ${took}`}</AgentTraceOutcome>
-              <TraceChips summary={view.summary} />
-            </>
-          );
-        }),
-        Match.orElse(() => (
-          <>
-            <span>{`${view.thoughtOnly ? "Thought" : "Worked"} for ${took}`}</span>
-            <TraceChips summary={view.summary} />
-          </>
-        )),
-      )}
-    </AgentTraceSwap>
+      return (
+        <AgentTraceOutcome
+          tone={tone}
+          icon={<Icon aria-hidden="true" />}
+        >{`${verb} after ${took}`}</AgentTraceOutcome>
+      );
+    }),
+    Match.orElse(() => <span>{`Worked for ${took}`}</span>),
   );
 }
+
+function LiveTrace({ view, agent }: { view: AgentTraceView; agent: AgentIdentity }) {
+  const current = view.current;
+
+  return (
+    <div data-slot="agent-trace-live" className="min-w-0 space-y-1.5 text-sm">
+      <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
+        <AgentTraceStatus>
+          <AgentTraceSwap value={view.outcome}>
+            {view.outcome === "waiting" ? (
+              <AgentTraceOutcome tone="waiting" icon={<IconShieldCheck aria-hidden="true" />}>
+                Waiting for your approval
+              </AgentTraceOutcome>
+            ) : (
+              <>
+                <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+                <span
+                  key={view.steps.length}
+                  aria-hidden="true"
+                  className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
+                >
+                  <ThinkingShimmer>{cookingPhrase(view.steps.length)}</ThinkingShimmer>
+                </span>
+                <span className="sr-only">
+                  {`${agent.name} working${current ? `: ${current.title}` : ""}`}
+                </span>
+              </>
+            )}
+          </AgentTraceSwap>
+        </AgentTraceStatus>
+        <LiveElapsed startedAt={view.startedAt} />
+        <TraceKinds kinds={view.kinds} />
+      </div>
+      {current && (
+        <AgentTraceSteps key={current.id}>
+          <CurrentStep step={current} />
+        </AgentTraceSteps>
+      )}
+      {view.thinking && <ThinkingPreview text={view.thinking} />}
+    </div>
+  );
+}
+
+export type TraceIndent = "avatar" | "bubble";
+
+const indents: Record<TraceIndent, string> = { avatar: "ps-11.5", bubble: "ps-3.5" };
 
 export const PrimaryRunTrace = memo(function PrimaryRunTrace({
   activity,
   agentLabel,
   bots,
-  previous,
+  indent,
 }: {
   activity: PrimaryActivity;
   agentLabel: string;
   bots: Bots;
-  previous: string | null;
+  indent: TraceIndent;
 }) {
-  const section = useRef<HTMLElement>(null);
-  const placedAfter = useRef(previous);
-
-  // SAFETY: the chain of thought moves below a message the agent sent once more work follows it; fading it in where it lands keeps that move from reading as a jump.
-  useLayoutEffect(() => {
-    if (placedAfter.current === previous) return;
-    placedAfter.current = previous;
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    section.current?.animate(
-      reduce
-        ? { opacity: [0, 1] }
-        : { opacity: [0, 1], transform: ["translateY(4px)", "translateY(0)"] },
-      { duration: reduce ? 150 : 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
-    );
-  }, [previous]);
-
   const identify = useIdentify(agentLabel, bots);
   const agent = identify(activity.agent ?? { botId: null, name: agentLabel });
   const view = useMemo(() => agentTrace(activity), [activity]);
   const active = view.outcome === "working" || view.outcome === "waiting";
-  // SAFETY: the opened steps of a long Run scroll inside a 208px viewport, so they never take over the transcript.
-  const { viewport, content, scrollable } = useFollowTail(active);
 
   return (
     <section
-      ref={section}
       data-slot="run-trace"
+      data-indent={indent}
       aria-label={activity.agent ? `${agent.name} activity` : "Agent activity"}
-      className="offscreen-entry min-w-0 space-y-2 ps-8"
+      aria-busy={active}
+      className={`offscreen-entry min-w-0 ${indents[indent]}`}
     >
-      <AgentTrace aria-busy={active}>
-        <AgentTraceTrigger>
-          <TraceSummaryLine view={view} agent={agent} />
-        </AgentTraceTrigger>
-        <AgentTraceContent>
-          {/* SAFETY: the panel clips anything outside it, so the scroll viewport draws its focus ring inside its edges. */}
-          <ScrollArea
-            className="flex max-h-52 flex-col"
-            focusRing="inset"
-            viewportProps={{
-              ref: viewport,
-              tabIndex: scrollable ? 0 : undefined,
-            }}
-          >
-            <AgentTraceSteps ref={content}>
+      {active ? (
+        <LiveTrace view={view} agent={agent} />
+      ) : (
+        <AgentTrace>
+          <AgentTraceTrigger>
+            <AgentTraceSwap value={view.outcome}>
+              <FinishedLabel view={view} />
+              <TraceKinds kinds={view.kinds} />
+            </AgentTraceSwap>
+          </AgentTraceTrigger>
+          <AgentTraceContent>
+            <AgentTraceSteps>
               {view.steps.map((step) => (
                 <TraceStepItem key={step.id} step={step} />
               ))}
             </AgentTraceSteps>
-          </ScrollArea>
-        </AgentTraceContent>
-      </AgentTrace>
-      {view.thinking && <ThinkingPreview text={view.thinking} />}
+          </AgentTraceContent>
+        </AgentTrace>
+      )}
     </section>
   );
 });
@@ -584,10 +692,47 @@ function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
     .join(" and ");
 }
 
+function HandOffRow({ item }: { item: HandOffItem }) {
+  const openActivity = useContext(ActivityLinkContext);
+  const { view } = useDesktopState();
+
+  if (item.kind === "mission") {
+    const started =
+      view.status === "ready"
+        ? view.snapshot.missions.find((mission) => mission.id === item.entry.missionId)
+        : undefined;
+
+    const working =
+      view.status === "ready" &&
+      view.snapshot.activity.some((entry) => entry.missionId === item.entry.missionId);
+
+    const owner =
+      started && started.ownerBotId !== null && view.status === "ready"
+        ? view.snapshot.bots.find((bot) => bot.id === started.ownerBotId)
+        : undefined;
+
+    return <StartedMissionRow mission={started} owner={owner} working={working} />;
+  }
+
+  const { delegation } = item;
+
+  return (
+    <button
+      type="button"
+      onClick={() => openActivity(delegation.id)}
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <IconAgents aria-hidden="true" className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{delegation.mission}</span>
+      {delegation.subagent && <DelegationProgress delegation={delegation} />}
+      <WorkStatus status={delegation.status} />
+    </button>
+  );
+}
+
 // SAFETY: hand-offs show one line each, on the answer's indent, under a line that folds them and links to Activity, where each one is followed in full.
 export function HandOffs({ items }: { items: ReadonlyArray<HandOffItem> }) {
   const openActivity = useContext(ActivityLinkContext);
-  const { view } = useDesktopState();
   const [open, setOpen] = useState(true);
   const summary = `Started ${handOffSummary(items)}`;
 
@@ -621,46 +766,11 @@ export function HandOffs({ items }: { items: ReadonlyArray<HandOffItem> }) {
       </div>
       <CollapsibleContent>
         <ul className="mt-2 space-y-1">
-          {items.map((item) => {
-            if (item.kind === "mission") {
-              const started =
-                view.status === "ready"
-                  ? view.snapshot.missions.find((mission) => mission.id === item.entry.missionId)
-                  : undefined;
-
-              const working =
-                view.status === "ready" &&
-                view.snapshot.activity.some((entry) => entry.missionId === item.entry.missionId);
-
-              const owner =
-                started && started.ownerBotId !== null && view.status === "ready"
-                  ? view.snapshot.bots.find((bot) => bot.id === started.ownerBotId)
-                  : undefined;
-
-              return (
-                <li key={handOffId(item)}>
-                  <StartedMissionRow mission={started} owner={owner} working={working} />
-                </li>
-              );
-            }
-
-            const { delegation } = item;
-
-            return (
-              <li key={handOffId(item)}>
-                <button
-                  type="button"
-                  onClick={() => openActivity(delegation.id)}
-                  className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <IconAgents aria-hidden="true" className="size-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{delegation.mission}</span>
-                  {delegation.subagent && <DelegationProgress delegation={delegation} />}
-                  <WorkStatus status={delegation.status} />
-                </button>
-              </li>
-            );
-          })}
+          {items.map((item) => (
+            <li key={handOffId(item)}>
+              <HandOffRow item={item} />
+            </li>
+          ))}
         </ul>
       </CollapsibleContent>
     </Collapsible>

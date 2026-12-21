@@ -29,8 +29,12 @@ import {
   AgentTraceContent,
   AgentTraceConversation,
   AgentTraceDetail,
+  AgentTraceDetails,
+  AgentTraceField,
+  AgentTraceKinds,
   AgentTraceMessage,
   AgentTraceOutcome,
+  AgentTraceOutput,
   AgentTraceStep,
   AgentTraceSteps,
   AgentTraceSwap,
@@ -318,6 +322,87 @@ export const Completed: Story = {
 
     await userEvent.click(trigger);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  },
+};
+
+export const Actions: Story = {
+  render: () => (
+    <AgentTrace>
+      <AgentTraceTrigger>
+        <span>Worked for 12s</span>
+        <AgentTraceKinds role="img" aria-label="Actions: thinking, commands, messages to agents">
+          <IconThinkingBubble />
+          <IconConsole />
+          <IconBubbleText />
+        </AgentTraceKinds>
+      </AgentTraceTrigger>
+      <AgentTraceContent>
+        <AgentTraceSteps>
+          <AgentTraceStep
+            icon={<IconThinkingBubble />}
+            title="Thought"
+            summary="The matcher drops trailing slashes before comparing routes, so /a/ never matches /a."
+            collapsible
+          >
+            <AgentTraceThought>
+              The matcher drops trailing slashes before comparing routes, so /a/ never matches /a.
+            </AgentTraceThought>
+          </AgentTraceStep>
+          <AgentTraceStep
+            icon={<IconConsole />}
+            title="Ran a command"
+            summary="bun test thread-projection --filter matcher"
+            collapsible
+          >
+            <AgentTraceDetails>
+              <AgentTraceField label="Command">
+                <AgentTraceOutput>bun test thread-projection --filter matcher</AgentTraceOutput>
+              </AgentTraceField>
+              <AgentTraceField label="Output">
+                <AgentTraceOutput>(Bash completed with no output)</AgentTraceOutput>
+              </AgentTraceField>
+            </AgentTraceDetails>
+          </AgentTraceStep>
+          <AgentTraceStep
+            icon={<IconBubbleText />}
+            title="Messaged Reviewer"
+            summary="Can you review the matcher fix before I open the pull request?"
+            collapsible
+          >
+            <AgentTraceDetails>
+              <AgentTraceField label="To">Reviewer</AgentTraceField>
+              <AgentTraceField label="Message">
+                Can you review the matcher fix before I open the pull request?
+              </AgentTraceField>
+            </AgentTraceDetails>
+          </AgentTraceStep>
+        </AgentTraceSteps>
+      </AgentTraceContent>
+    </AgentTrace>
+  ),
+  play: async ({ canvas }) => {
+    const trigger = canvas.getByRole("button", { name: /Worked for 12s/ });
+    await userEvent.click(trigger);
+
+    const command = canvas.getByRole("button", { name: /Ran a command/ });
+    const message = canvas.getByRole("button", { name: /Messaged Reviewer/ });
+    await expect(command).toHaveAttribute("aria-expanded", "false");
+    await expect(message).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(command);
+    await userEvent.click(message);
+    await expect(command).toHaveAttribute("aria-expanded", "true");
+    await expect(message).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(canvas.getByText("(Bash completed with no output)")).toBeVisible());
+    await expect(
+      canvas.getByText("bun test thread-projection --filter matcher", {
+        selector: "[data-slot=agent-trace-step-summary]",
+      }),
+    ).not.toBeVisible();
+
+    await userEvent.click(command);
+    await expect(command).toHaveAttribute("aria-expanded", "false");
+    await expect(message).toHaveAttribute("aria-expanded", "true");
   },
 };
 

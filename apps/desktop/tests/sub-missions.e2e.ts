@@ -92,6 +92,14 @@ test("a mission an agent starts with create_mission and hands to another agent n
     await expect(nested.getByRole("link", { name: /^Split work/ })).toHaveCount(0);
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
+    const trace = transcript.locator('[data-slot="run-trace"]');
+
+    await trace.getByRole("button", { name: /^Worked for / }).click();
+
+    const started = trace.getByRole("button", { name: /^Started a mission\s*Child task/ });
+
+    await started.click();
+
     const entry = transcript.getByRole("link", { name: "Child task", exact: true });
     const row = transcript.locator('[data-slot="started-mission"]');
 

@@ -100,6 +100,18 @@ const ChatMessage = Schema.Struct({
   ),
 });
 
+const DecisionsRequest = Schema.fromJsonString(
+  Schema.Struct({
+    questions: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        type: Schema.String,
+        choices: Schema.optional(Schema.Array(Schema.Struct({ value: Schema.String }))),
+      }),
+    ),
+  }),
+);
+
 const ChatRequest = Schema.fromJsonString(
   Schema.Struct({
     model: Schema.String,
@@ -152,6 +164,7 @@ export interface PiModelsJson {
   provider: string;
   name?: string;
   apiKey?: string;
+  classifier?: boolean;
   models: readonly PiModelDefinition[];
 }
 
@@ -167,6 +180,7 @@ export interface PiModelServer {
   release(name: string): void;
   waiting(name: string): Promise<void>;
   writeModelsJson(dataDirectory: string, config: PiModelsJson): Promise<void>;
+  decide(choose: (choices: readonly string[]) => string): void;
   close(): Promise<void>;
 }
 
@@ -402,6 +416,7 @@ export async function startPiModelServer(
   const released = new Map<string, PromiseWithResolvers<void>>();
   const reached = new Map<string, PromiseWithResolvers<void>>();
   const respond = options.respond ?? echo;
+  let decide: (choices: readonly string[]) => string = (choices) => choices[0] ?? "";
 
   const answer = (recorded: PiModelRequest): PiTurn => {
     const step = stepOf(recorded);
@@ -526,6 +541,35 @@ export async function startPiModelServer(
 
   const server = createServer((request, response) => {
     void readBody(request).then((body) => {
+      if (request.method === "POST" && request.url === "/v1/decisions") {
+        const { questions } = Schema.decodeUnknownSync(DecisionsRequest)(body);
+
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            answers: questions.map((question) => {
+              const choices = (question.choices ?? []).map((choice) => choice.value);
+              const choice = decide(choices);
+
+              return question.type === "choice"
+                ? {
+                    name: question.name,
+                    type: "choice",
+                    choice,
+                    probabilities: choices.map((value) => ({
+                      value,
+                      probability: value === choice ? 1 : 0,
+                    })),
+                    confidence: 1,
+                  }
+                : { name: question.name, type: "predicate", probability: 1 };
+            }),
+          }),
+        );
+
+        return;
+      }
+
       if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
         response.writeHead(404, { "content-type": "text/plain" });
         response.end(`No route for ${request.method} ${request.url}`);
@@ -596,36 +640,34 @@ export async function startPiModelServer(
       const directory = path.join(dataDirectory, "pi");
 
       await mkdir(directory, { recursive: true });
-      await writeFile(
-        path.join(directory, "models.json"),
-        JSON.stringify(
-          {
-            providers: {
-              [config.provider]: {
-                name: config.name,
-                baseUrl,
-                api: "openai-completions",
-                apiKey: config.apiKey,
-                models: config.models.map((model) => ({
-                  id: model.id,
-                  name: model.name,
-                  reasoning: model.reasoning ?? false,
-                  input: model.input ?? ["text", "image"],
-                  contextWindow: model.contextWindow,
-                  cost: model.cost && {
-                    input: model.cost.input,
-                    output: model.cost.output,
-                    cacheRead: model.cost.cacheRead ?? 0,
-                    cacheWrite: model.cost.cacheWrite ?? 0,
-                  },
-                })),
-              },
-            },
+      const fixture = {
+        name: config.name,
+        baseUrl,
+        api: "openai-completions",
+        apiKey: config.apiKey,
+        models: config.models.map((model) => ({
+          id: model.id,
+          name: model.name,
+          reasoning: model.reasoning ?? false,
+          input: model.input ?? ["text", "image"],
+          contextWindow: model.contextWindow,
+          cost: model.cost && {
+            input: model.cost.input,
+            output: model.cost.output,
+            cacheRead: model.cost.cacheRead ?? 0,
+            cacheWrite: model.cost.cacheWrite ?? 0,
           },
-          null,
-          2,
-        ),
-      );
+        })),
+      };
+
+      const providers = config.classifier
+        ? { [config.provider]: fixture, openai: { baseUrl, apiKey: "sk-fixture" } }
+        : { [config.provider]: fixture };
+
+      await writeFile(path.join(directory, "models.json"), JSON.stringify({ providers }, null, 2));
+    },
+    decide: (choose) => {
+      decide = choose;
     },
     close: async () => {
       server.closeAllConnections();

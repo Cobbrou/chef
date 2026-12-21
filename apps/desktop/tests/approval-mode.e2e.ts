@@ -161,8 +161,6 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(approval.locator("pre")).toHaveText("printf approval-check");
     await expect(activity.last().getByRole("status")).toHaveText("Waiting for your approval");
 
-    await activity.last().getByRole("button", { expanded: false }).click();
-
     await expect(activity.last().getByRole("listitem")).toContainText("Waiting for your approval");
 
     expect(
