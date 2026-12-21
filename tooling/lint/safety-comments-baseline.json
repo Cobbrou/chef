@@ -101,7 +101,7 @@
   "apps/daemon/tests/pi-messages.test.ts": 1,
   "apps/daemon/tests/pi-model-discovery.test.ts": 1,
   "apps/daemon/tests/pi-provider-login.test.ts": 2,
-  "apps/daemon/tests/pi-skills.test.ts": 2,
+  "apps/daemon/tests/pi-skills.test.ts": 1,
   "apps/daemon/tests/pi-stream-watchdog.test.ts": 2,
   "apps/daemon/tests/pi-user-directory.test.ts": 2,
   "apps/daemon/tests/secret-store.test.ts": 2,

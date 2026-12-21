@@ -957,7 +957,7 @@ function useInstalledSkills() {
     setLoad({ status: "loading" });
 
     try {
-      setLoad({ status: "ready", skills: await desktop.listSkills() });
+      setLoad({ status: "ready", skills: await desktop.listSkills(0, { type: "all-projects" }) });
     } catch (failure) {
       setLoad({ status: "error", message: userMessage(failure) });
     }

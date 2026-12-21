@@ -611,14 +611,19 @@ export function PromptComposer({
   useEffect(() => {
     let current = true;
 
-    desktop.listSkills(30_000).then(
-      (listed) => {
-        if (current) setSkills(listed);
-      },
-      () => {
-        if (current) setSkills([]);
-      },
-    );
+    desktop
+      .listSkills(
+        30_000,
+        projectId === null ? undefined : { type: "project", projectId, missionId },
+      )
+      .then(
+        (listed) => {
+          if (current) setSkills(listed);
+        },
+        () => {
+          if (current) setSkills([]);
+        },
+      );
 
     return () => {
       current = false;

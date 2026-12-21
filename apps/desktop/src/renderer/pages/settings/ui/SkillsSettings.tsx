@@ -23,6 +23,7 @@ import {
 } from "@chef/ui/components/dropdown-menu";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Spinner } from "@chef/ui/components/spinner";
+import { Switch } from "@chef/ui/components/switch";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -74,6 +75,15 @@ function SkillsCatalog() {
   const cliMissing = catalog?.skillsCli === "missing";
   const busy = running !== null || updatingAll;
   const updatable = (catalog?.skills ?? []).filter((skill) => skill.source.type === "skills.sh");
+  const skills = catalog?.skills ?? [];
+  const builtin = skills.filter((skill) => skill.source.type === "chef");
+  const installed = skills.filter(
+    (skill) => skill.source.type === "local" || skill.source.type === "skills.sh",
+  );
+
+  const user = skills.filter((skill) => skill.source.type === "user");
+  const project = skills.filter((skill) => skill.source.type === "project");
+  const row = { cliDisabled: busy || cliMissing, running, setRunning, change };
 
   async function updateAll() {
     setUpdatingAll(true);
@@ -94,7 +104,7 @@ function SkillsCatalog() {
     <SettingsPage
       eyebrow="Capabilities"
       title="Skills"
-      description="Instructions Pi loads when a task needs them. Mention one with / in the composer."
+      description="Instructions Pi loads when a task needs them. Mention one with / in the composer. When two skills share a name, the first of Built-in, Project, Installed and User wins."
       actions={
         catalog && (
           <>
@@ -141,22 +151,60 @@ function SkillsCatalog() {
           </AlertAction>
         </Alert>
       ) : (
-        <SettingsSection
-          title="Installed"
-          description={`Available in every project. Limit an agent’s skills in Settings › Agents.${catalog ? ` Stored in ${catalog.directory}.` : ""}`}
-        >
-          {catalog ? (
-            <SkillList
-              skills={catalog.skills}
-              cliDisabled={busy || cliMissing}
-              running={running}
-              setRunning={setRunning}
-              change={change}
-            />
-          ) : (
-            <LoadingList />
-          )}
-        </SettingsSection>
+        <>
+          <SettingsSection title="Built-in" description="Ship with Chef and update with it.">
+            {catalog ? (
+              <SkillList label="Built-in skills" skills={builtin} {...row} />
+            ) : (
+              <LoadingList />
+            )}
+          </SettingsSection>
+          <SettingsSection
+            title="Installed"
+            description={`Available in every project. Limit an agent’s skills in Settings › Agents.${catalog ? ` Stored in ${catalog.directory}.` : ""}`}
+          >
+            {catalog ? (
+              <SkillList
+                label="Installed skills"
+                empty="No skills yet. Create one or add one from skills.sh."
+                skills={installed}
+                {...row}
+              />
+            ) : (
+              <LoadingList />
+            )}
+          </SettingsSection>
+          <SettingsSection
+            title="User"
+            description="Found in ~/.agents/skills, ~/.claude/skills and ~/.pi/agent/skills on the computer running Chef. Available in every project."
+          >
+            {catalog ? (
+              <SkillList
+                label="User skills"
+                empty="No skills in these folders."
+                skills={user}
+                {...row}
+              />
+            ) : (
+              <LoadingList />
+            )}
+          </SettingsSection>
+          <SettingsSection
+            title="Project"
+            description="Found in .agents/skills and .claude/skills of each Project’s repositories. Only that Project’s Missions load them."
+          >
+            {catalog ? (
+              <SkillList
+                label="Project skills"
+                empty="No Project has skills in its repositories."
+                skills={project}
+                {...row}
+              />
+            ) : (
+              <LoadingList />
+            )}
+          </SettingsSection>
+        </>
       )}
     </SettingsPage>
   );
@@ -182,18 +230,21 @@ function LoadingList() {
   );
 }
 
-function SkillList({ skills, ...row }: RowProps & { skills: ReadonlyArray<InstalledSkill> }) {
+function SkillList({
+  label,
+  empty,
+  skills,
+  ...row
+}: RowProps & { label: string; empty?: string; skills: ReadonlyArray<InstalledSkill> }) {
   if (skills.length === 0)
     return (
       <div className={settingsCard}>
-        <p className="px-4 py-3 text-sm text-muted-foreground">
-          No skills yet. Create one or add one from skills.sh.
-        </p>
+        <p className="px-4 py-3 text-sm text-muted-foreground">{empty}</p>
       </div>
     );
 
   return (
-    <ul aria-label="Installed skills" className={settingsCard}>
+    <ul aria-label={label} className={settingsCard}>
       {skills.map((skill) => (
         <li key={skill.directory}>
           <SkillRow skill={skill} {...row} />
@@ -213,6 +264,9 @@ function SkillRow({
   const [confirming, setConfirming] = useState(false);
   const fromSkillsSh = skill.source.type === "skills.sh";
   const updating = running === `update:${skill.name}`;
+  const toggle = (
+    <SkillSwitch skill={skill} running={running} setRunning={setRunning} change={change} />
+  );
 
   if (skill.source.type === "chef")
     return (
@@ -224,7 +278,37 @@ function SkillRow({
           </span>
         }
         description={<span className="line-clamp-2">{skill.description}</span>}
-      />
+      >
+        {toggle}
+      </SettingsRow>
+    );
+
+  if (skill.source.type === "user" || skill.source.type === "project")
+    return (
+      <SettingsRow
+        title={
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="break-all">{skill.name}</span>
+            {skill.source.type === "project" && (
+              <Badge variant="secondary" className="max-w-56">
+                <span className="truncate">{skill.source.projectName}</span>
+              </Badge>
+            )}
+          </span>
+        }
+        description={
+          <span className="flex min-w-0 flex-col gap-0.5">
+            {skill.description ? (
+              <span className="line-clamp-2">{skill.description}</span>
+            ) : (
+              <span className="italic">No description</span>
+            )}
+            <span className="font-mono text-xs break-all">{skill.directory}</span>
+          </span>
+        }
+      >
+        {toggle}
+      </SettingsRow>
     );
 
   async function update() {
@@ -301,6 +385,7 @@ function SkillRow({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {toggle}
       </div>
       <RemoveSkillDialog
         key={confirming ? "open" : "closed"}
@@ -311,6 +396,34 @@ function SkillRow({
         change={change}
       />
     </SettingsRow>
+  );
+}
+
+function SkillSwitch({
+  skill,
+  running,
+  setRunning,
+  change,
+}: Pick<RowProps, "running" | "setRunning" | "change"> & { skill: InstalledSkill }) {
+  async function toggle(enabled: boolean) {
+    setRunning(`toggle:${skill.directory}`);
+
+    try {
+      await change({ type: "set-skill-enabled", directory: skill.directory, enabled });
+    } catch (failure) {
+      toast.error(userMessage(failure));
+    } finally {
+      setRunning(null);
+    }
+  }
+
+  return (
+    <Switch
+      aria-label={`Enable ${skill.name}`}
+      checked={skill.enabled}
+      disabled={running !== null}
+      onCheckedChange={(enabled) => void toggle(enabled)}
+    />
   );
 }
 

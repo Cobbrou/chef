@@ -4,6 +4,7 @@ import type { CredentialStore, Provider } from "@earendil-works/pi-ai";
 
 import type { SecretStore } from "../../shared/secrets";
 import { skillLocation } from "../../skills/catalog";
+import type { SkillSources, SkillStates } from "../../skills/discovery";
 import { PiAccountRuntime } from "./account-runtime";
 import { type PiCredentialDatabase, ChefCredentialStore } from "./credential-store";
 import type { PiMcpHost } from "./mcp";
@@ -18,6 +19,12 @@ export interface PiRuntimeOptions {
   readonly mcp?: PiMcpHost;
   readonly extensions?: PiExtensionsHost;
   readonly stallWatch?: StallWatch;
+  readonly skills?: PiSkillsHost;
+}
+
+export interface PiSkillsHost {
+  readonly home: string | null;
+  readonly states: () => Promise<SkillStates>;
 }
 
 // SAFETY: structural host (satisfied by the daemon's PiExtensions service) so the runtime never imports the service that imports it. The revision changes whenever an extension is turned on or off, or a package is installed, updated or removed.
@@ -38,9 +45,10 @@ export class PiRuntime {
     readonly sessionDir: string;
     readonly modelsPath: string;
     readonly discoveredModelsPath: string;
-    readonly skillsDir: string;
-    readonly builtinSkillsDir: string;
   };
+
+  readonly skills: SkillSources;
+  readonly skillStates: () => Promise<SkillStates>;
 
   readonly nativeProviders: ReadonlyArray<Provider>;
   readonly mcp: PiMcpHost | undefined;
@@ -58,9 +66,10 @@ export class PiRuntime {
       sessionDir: join(root, "sessions"),
       modelsPath: join(root, "models.json"),
       discoveredModelsPath: join(root, "discovered-models.json"),
-      skillsDir: skills.directory,
-      builtinSkillsDir: skills.builtinDirectory,
     };
+
+    this.skills = { location: skills, home: options.skills?.home ?? null };
+    this.skillStates = options.skills?.states ?? (async () => new Map());
 
     this.nativeProviders = options.nativeProviders ?? [];
     this.mcp = options.mcp;

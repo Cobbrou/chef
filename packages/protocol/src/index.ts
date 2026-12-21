@@ -652,6 +652,17 @@ export const TerminalReplay = Schema.Struct({
 
 export type TerminalReplay = typeof TerminalReplay.Type;
 
+export const SkillListScope = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("project"),
+    projectId: ProjectId,
+    missionId: Schema.NullOr(UUID),
+  }),
+  Schema.Struct({ type: Schema.Literal("all-projects") }),
+]);
+
+export type SkillListScope = typeof SkillListScope.Type;
+
 export const SkillCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("skill-catalog") }),
   Schema.Struct({ type: Schema.Literal("read-skill"), name: SkillName }),
@@ -674,6 +685,11 @@ export const SkillCommand = Schema.Union([
     names: Schema.Array(SkillName).check(Schema.isMaxLength(200)),
   }),
   Schema.Struct({ type: Schema.Literal("remove-skill"), name: SkillName }),
+  Schema.Struct({
+    type: Schema.Literal("set-skill-enabled"),
+    directory: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
+    enabled: Schema.Boolean,
+  }),
 ]);
 
 export type SkillCommand = typeof SkillCommand.Type;
@@ -1058,7 +1074,7 @@ export const Command = Schema.Union([
     missionId: Schema.NullOr(UUID),
     query: Schema.String.check(Schema.isMaxLength(256)),
   }),
-  Schema.Struct({ type: Schema.Literal("list-skills") }),
+  Schema.Struct({ type: Schema.Literal("list-skills"), scope: Schema.optional(SkillListScope) }),
   RephrasePromptCommand,
   Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: UUID }),
   ImproveDraftCommand,
@@ -1208,6 +1224,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "install-skill": "admin",
   "update-skills": "admin",
   "remove-skill": "admin",
+  "set-skill-enabled": "admin",
   "set-pi-extension-enabled": "admin",
   "install-pi-package": "admin",
   "remove-pi-package": "admin",
