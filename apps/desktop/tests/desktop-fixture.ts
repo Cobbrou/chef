@@ -245,7 +245,11 @@ export async function withDesktop(
         delete env.NODE_OPTIONS;
         const options: Parameters<typeof electron.launch>[0] = {
           executablePath: path.join(packageDirectory, executable),
-          args: [`--user-data-dir=${path.join(dataDirectory, "profile")}`, "--mute-audio"],
+          args: [
+            `--user-data-dir=${path.join(dataDirectory, "profile")}`,
+            "--mute-audio",
+            "--use-mock-keychain",
+          ],
           cwd: packageDirectory,
           env,
         };

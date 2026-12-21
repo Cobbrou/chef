@@ -184,7 +184,7 @@ export function useThread(missionId: string, threadId: string): ThreadState {
         setError(
           "Connection lost. The agent may still be running; reconnect to restore its transcript.",
         );
-    });
+    }, threadId);
 
     // SAFETY: a tab hidden in the middle of a replay keeps committed events it never rendered; they are published when it is shown again.
     publish();

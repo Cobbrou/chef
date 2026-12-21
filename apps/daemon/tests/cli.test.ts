@@ -39,6 +39,7 @@ describe("parseCli", () => {
       listen: undefined,
       envFile: undefined,
       json: false,
+      url: undefined,
     });
   });
 
@@ -52,6 +53,12 @@ describe("parseCli", () => {
     );
 
     expect(parseCli(["status", "--json"])).toMatchObject({ command: "status", json: true });
+    expect(parseCli(["pair", "--url", "https://chef.example.com", "--json"])).toMatchObject({
+      command: "pair",
+      url: "https://chef.example.com",
+      json: true,
+    });
+
     expect(parseCli(["--help"]).command).toBe("help");
     expect(parseCli(["help"]).command).toBe("help");
   });

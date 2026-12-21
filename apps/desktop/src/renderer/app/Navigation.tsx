@@ -85,7 +85,13 @@ import {
 } from "../pages/marketplace";
 import { observeWorkspaceRefreshes } from "../pages/mission";
 import { SettingsNavigation } from "../pages/settings";
-import type { DesktopView } from "../shared/api";
+import {
+  type DesktopView,
+  localServerId,
+  serverOf,
+  type ServerView,
+  useDesktopState,
+} from "../shared/api";
 import {
   activityPeriod,
   activityPeriods,
@@ -95,6 +101,26 @@ import {
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
 import { MissionNavigationItem } from "./MissionNavigationItem";
+import { ServerScope } from "./ServerScope";
+
+function listedServers(servers: ReadonlyArray<ServerView>): ReadonlyArray<ServerView> {
+  return servers.filter(
+    (server) =>
+      server.snapshot !== null &&
+      (server.info.status === "connected" ||
+        server.info.status === "connecting" ||
+        server.info.status === "offline"),
+  );
+}
+
+function InServer({ id, children }: { id: string; children: ReactNode }) {
+  const { servers } = useDesktopState();
+  const serverId = serverOf(id);
+  const server =
+    serverId === localServerId ? undefined : servers.find((entry) => entry.info.id === serverId);
+
+  return server ? <ServerScope server={server}>{children}</ServerScope> : children;
+}
 
 function MissionTree({
   missions,
@@ -118,12 +144,14 @@ function MissionTree({
 
     return (
       <Fragment key={mission.id}>
-        <MissionNavigationItem
-          mission={mission}
-          activity={activity.get(mission.id)}
-          current={pathname === `/missions/${mission.id}`}
-          projectLabel={projectLabel?.(mission)}
-        />
+        <InServer id={mission.id}>
+          <MissionNavigationItem
+            mission={mission}
+            activity={activity.get(mission.id)}
+            current={pathname === `/missions/${mission.id}`}
+            projectLabel={projectLabel?.(mission)}
+          />
+        </InServer>
         {started && (
           <li>
             <SidebarMenuSub
@@ -165,12 +193,14 @@ function ProjectMenuItems({
 // SAFETY: project null is the group of Missions outside any Project; it has no settings, only a way to start another such Mission.
 function ProjectEntry({
   project,
+  server,
   missions,
   activity,
   open,
   onOpenChange,
 }: {
   project: Project | null;
+  server?: ServerView["info"];
   missions: ReadonlyArray<Mission>;
   activity: ReadonlyMap<string, MissionActivity["status"]>;
   open: boolean;
@@ -195,21 +225,22 @@ function ProjectEntry({
     ),
   };
 
-  const moreActions: ReadonlyArray<ProjectMenuAction> = project
-    ? [
-        {
-          label: "Project settings",
-          Icon: IconSettingsSliderHor,
-          link: (
-            <Link
-              to="/settings/projects/$projectId"
-              params={{ projectId: project.id }}
-              onClick={() => setOpenMobile(false)}
-            />
-          ),
-        },
-      ]
-    : [];
+  const moreActions: ReadonlyArray<ProjectMenuAction> =
+    project && !server
+      ? [
+          {
+            label: "Project settings",
+            Icon: IconSettingsSliderHor,
+            link: (
+              <Link
+                to="/settings/projects/$projectId"
+                params={{ projectId: project.id }}
+                onClick={() => setOpenMobile(false)}
+              />
+            ),
+          },
+        ]
+      : [];
 
   return (
     <Collapsible
@@ -229,7 +260,8 @@ function ProjectEntry({
         <ContextMenu onOpenChange={setContextMenuOpen}>
           <SidebarMenuButton
             size="sm"
-            tooltip={name}
+            tooltip={server ? `${name} on ${server.name}` : name}
+            aria-label={server ? `${name} on ${server.name}` : undefined}
             render={<ContextMenuTrigger render={<CollapsibleTrigger />} />}
           >
             {project ? (
@@ -244,6 +276,11 @@ function ProjectEntry({
               <IconCircleDashed aria-hidden="true" />
             )}
             <span className="min-w-0 truncate">{name}</span>
+            {server && (
+              <span className="min-w-0 shrink truncate text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
+                {server.name}
+              </span>
+            )}
             <IconChevronRight
               aria-hidden="true"
               className="size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
@@ -255,54 +292,58 @@ function ProjectEntry({
               {missions.length}
             </span>
           </SidebarMenuButton>
-          <ContextMenuContent>
-            <ProjectMenuItems actions={[newMission, ...moreActions]} Item={ContextMenuItem} />
-          </ContextMenuContent>
-        </ContextMenu>
-        <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/project-row:flex group-hover/project-row:flex group-data-menu-open/project-row:flex group-data-[collapsible=icon]:hidden!">
-          {moreActions.length > 0 && (
-            <DropdownMenu onOpenChange={setDropdownOpen}>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={`More actions for ${name}`}
-                        />
-                      }
-                    />
-                  }
-                >
-                  <IconDotGrid1x3Horizontal aria-hidden="true" />
-                </TooltipTrigger>
-                <TooltipContent>More actions</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent className="w-44">
-                <ProjectMenuItems actions={moreActions} Item={DropdownMenuItem} />
-              </DropdownMenuContent>
-            </DropdownMenu>
+          {!server && (
+            <ContextMenuContent>
+              <ProjectMenuItems actions={[newMission, ...moreActions]} Item={ContextMenuItem} />
+            </ContextMenuContent>
           )}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={project ? `New mission in ${project.name}` : newMission.label}
-                  render={newMission.link}
-                />
-              }
-            >
-              <IconPlusMedium aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>{newMission.label}</TooltipContent>
-          </Tooltip>
-        </div>
+        </ContextMenu>
+        {!server && (
+          <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/project-row:flex group-hover/project-row:flex group-data-menu-open/project-row:flex group-data-[collapsible=icon]:hidden!">
+            {moreActions.length > 0 && (
+              <DropdownMenu onOpenChange={setDropdownOpen}>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={`More actions for ${name}`}
+                          />
+                        }
+                      />
+                    }
+                  >
+                    <IconDotGrid1x3Horizontal aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipContent>More actions</TooltipContent>
+                </Tooltip>
+                <DropdownMenuContent className="w-44">
+                  <ProjectMenuItems actions={moreActions} Item={DropdownMenuItem} />
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={project ? `New mission in ${project.name}` : newMission.label}
+                    render={newMission.link}
+                  />
+                }
+              >
+                <IconPlusMedium aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>{newMission.label}</TooltipContent>
+            </Tooltip>
+          </div>
+        )}
       </div>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
         {missions.length === 0 ? (
@@ -656,20 +697,29 @@ function MissionsSection({
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
   const [sort, setSort] = useState<MissionSort>(readMissionSort);
-  const projects =
+  const { servers } = useDesktopState();
+  const remote = listedServers(servers);
+  const localProjects =
     view.status === "ready"
       ? view.snapshot.projects.filter((project) => project.archivedAt === null)
       : [];
 
+  const remoteProjects = remote.flatMap((server) =>
+    (server.snapshot?.projects ?? []).flatMap((project) =>
+      project.archivedAt === null ? [{ project, server: server.info }] : [],
+    ),
+  );
+
+  const projects = [...localProjects, ...remoteProjects.map(({ project }) => project)];
   const projectNames = new Map(projects.map((project) => [project.id, project.name]));
-  const missions =
-    view.status === "ready"
-      ? view.snapshot.missions.filter(
-          (mission) =>
-            mission.archivedAt === null &&
-            (mission.projectId === null || projectNames.has(mission.projectId)),
-        )
-      : [];
+  const missions = [
+    ...(view.status === "ready" ? view.snapshot.missions : []),
+    ...remote.flatMap((server) => server.snapshot?.missions ?? []),
+  ].filter(
+    (mission) =>
+      mission.archivedAt === null &&
+      (mission.projectId === null || projectNames.has(mission.projectId)),
+  );
 
   const withoutProject = missions.filter((mission) => mission.projectId === null);
   const now = useMinuteClock();
@@ -877,10 +927,14 @@ function MissionsSection({
                 onOpenChange={(open) => onGroupOpenChange(noProjectGroup, open)}
               />
             )}
-            {projects.map((project) => (
+            {[
+              ...localProjects.map((project) => ({ project, server: undefined })),
+              ...remoteProjects,
+            ].map(({ project, server }) => (
               <ProjectEntry
                 key={project.id}
                 project={project}
+                server={server}
                 missions={missions.filter((mission) => mission.projectId === project.id)}
                 activity={activity}
                 open={openGroups.has(project.id)}
@@ -976,7 +1030,11 @@ function MainNavigation({
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
   const updates = useMarketplaceUpdates();
-  const activity = missionActivityStatuses(view.status === "ready" ? view.snapshot.activity : []);
+  const { servers } = useDesktopState();
+  const activity = missionActivityStatuses([
+    ...(view.status === "ready" ? view.snapshot.activity : []),
+    ...listedServers(servers).flatMap((server) => server.snapshot?.activity ?? []),
+  ]);
 
   return (
     <SidebarContent>
@@ -1045,10 +1103,11 @@ export function Navigation({ view }: { view: DesktopView }) {
     () => new Set([noProjectGroup]),
   );
 
-  const activeMission =
-    view.status === "ready"
-      ? view.snapshot.missions.find((mission) => pathname === `/missions/${mission.id}`)
-      : undefined;
+  const { servers } = useDesktopState();
+  const activeMission = [
+    ...(view.status === "ready" ? view.snapshot.missions : []),
+    ...servers.flatMap((server) => server.snapshot?.missions ?? []),
+  ].find((mission) => pathname === `/missions/${mission.id}`);
 
   const activeGroup = activeMission && (activeMission.projectId ?? noProjectGroup);
 

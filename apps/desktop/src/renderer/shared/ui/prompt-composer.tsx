@@ -615,6 +615,7 @@ export function PromptComposer({
       .listSkills(
         30_000,
         projectId === null ? undefined : { type: "project", projectId, missionId },
+        missionId ?? undefined,
       )
       .then(
         (listed) => {
@@ -883,7 +884,10 @@ export function PromptComposer({
     if (!rephraseId) return;
     activeRephrase.current = null;
     setRephrasing(false);
-    void desktop.cancelRephrase(rephraseId).catch(() => undefined);
+    void desktop
+      .cancelRephrase(rephraseId, missionId ?? projectId ?? undefined)
+      .catch(() => undefined);
+
     requestAnimationFrame(() => editor.current?.focus());
   }
 

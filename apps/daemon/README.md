@@ -2,7 +2,7 @@
 
 The Chef daemon runs Chef's agents, Git, terminals and data. The desktop app starts its own copy on your computer. You can also run the daemon by itself on a machine you choose, such as a Linux server, a VPS or a Mac that stays on, and later connect Chef clients to it.
 
-This page covers running the daemon by itself. Connecting the desktop app to a daemon on another machine is still to come ([#348](https://github.com/suiramdev/chef/issues/348)).
+This page covers running the daemon by itself as a server, and adding that server to the Chef desktop app.
 
 - [Supported hosts](#supported-hosts)
 - [Install](#install)
@@ -11,6 +11,7 @@ This page covers running the daemon by itself. Connecting the desktop app to a d
 - [Update](#update)
 - [Docker](#docker)
 - [Reach it from other machines](#reach-it-from-other-machines)
+- [Add it to Chef](#add-it-to-chef)
 - [Configuration](#configuration)
 - [Build the artifacts](#build-the-artifacts)
 
@@ -54,6 +55,7 @@ chef-daemon serve
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `chef-daemon serve`             | Runs the daemon in the foreground.                                                                                                           |
 | `chef-daemon status [--json]`   | Asks the running daemon for its `hello` reply over the local socket: version, environment, listener.                                         |
+| `chef-daemon pair [--json]`     | Prints a pairing code and a link that add this server to a Chef app. See [Add it to Chef](#add-it-to-chef).                                  |
 | `chef-daemon doctor`            | Checks that a non-interactive login shell finds `git`, `gh` and the agent tools, checks the outbound network, and prints the resolved paths. |
 | `chef-daemon install-service`   | Runs the daemon at login or boot. See [Run it as a service](#run-it-as-a-service).                                                           |
 | `chef-daemon uninstall-service` | Stops and removes that service. Keeps the data and the environment file.                                                                     |
@@ -66,7 +68,7 @@ chef-daemon serve
 | `--projects-dir <path>` | `CHEF_PROJECTS_DIR`  | `~/.chef/projects`     |
 | `--listen <host:port>`  | `CHEF_DAEMON_TCP`    | off: local socket only |
 
-`--env-file <path>` loads `KEY=value` lines before the flags are read; its values win over the inherited environment. `status` takes `--data-dir` to find the socket, `<data-dir>/daemon.sock`.
+`--env-file <path>` loads `KEY=value` lines before the flags are read; its values win over the inherited environment. `status` and `pair` take `--data-dir` to find the socket, `<data-dir>/daemon.sock`.
 
 Without `--listen` or `CHEF_DAEMON_TCP`, the daemon only answers on its Unix socket, which only your user can open. Remote access is off until you turn it on.
 
@@ -156,7 +158,7 @@ The daemon speaks plain HTTP and WebSocket and never terminates TLS. Keep it on 
 
 **Exposing the daemon's port directly to the internet is not supported.** Don't listen on `0.0.0.0` on a host with a public address, and don't forward the port from your router.
 
-A server has one owner, who pairs devices with it. The daemon knows devices, not people: it has no accounts, sign-in or roles. Pair a device with a short code or a secret link from the Devices settings of a Chef client that already reaches the daemon. Each paired device gets its own token with the scopes it was granted, `read`, `operate`, `git`, `terminal` or `admin`, and you can revoke it at any time. Every paired device sees every mission on the server.
+A server has one owner, who pairs devices with it. The daemon knows devices, not people: it has no accounts, sign-in or roles. Pair a device with a short code or a secret link from `chef-daemon pair` on the server (see [Add it to Chef](#add-it-to-chef)), or from the Devices settings of a Chef client that already reaches the daemon. Each paired device gets its own token with the scopes it was granted, `read`, `operate`, `git`, `terminal` or `admin`, and you can revoke it at any time. Every paired device sees every mission on the server.
 
 Scripts can use a static token instead, set in `daemon.env`, at least 32 characters, for example from `openssl rand -hex 32`:
 
@@ -219,6 +221,18 @@ server {
 ```
 
 Then set `CHEF_DAEMON_ALLOWED_ORIGINS=https://chef.example.com`.
+
+## Add it to Chef
+
+On the server, with the daemon running and listening (`--listen` or `CHEF_DAEMON_TCP`), run:
+
+```bash
+chef-daemon pair
+```
+
+It prints a pairing code, like `7KQM-4XPD`, a `chef://pair` link and the address it advertises. `--url https://chef.example.com` puts the address the app reaches, such as the proxy's, in the link. The command talks to the daemon over its local socket, so only someone logged in to the server as its user can run it. The code works once and expires after a few minutes.
+
+In the desktop app, open **Settings > Servers > Add server**, enter the server's address and the code, or paste the link. The app pairs as a device of the server and keeps the device token encrypted with the operating system's keychain. The server's missions then appear in the sidebar next to This computer's. Removing the server in the app forgets the token on that computer; revoke the device from the server to cut its access.
 
 ## Configuration
 

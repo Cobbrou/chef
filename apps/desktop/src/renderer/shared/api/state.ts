@@ -1,16 +1,24 @@
 import type { Snapshot } from "@chef/protocol";
 import { createContext, useContext } from "react";
 
+import type { ServerInfo } from "./servers";
+
 export type DesktopView =
   | { status: "loading" }
   | { status: "error" }
   | { status: "ready"; snapshot: Snapshot };
 
-export const DesktopStateContext = createContext<{
+export type ServerView = { readonly info: ServerInfo; readonly snapshot: Snapshot | null };
+
+export type DesktopState = {
   view: DesktopView;
   connectionLost: boolean;
   refresh(): Promise<void>;
-} | null>(null);
+  servers: ReadonlyArray<ServerView>;
+  server: ServerInfo | null;
+};
+
+export const DesktopStateContext = createContext<DesktopState | null>(null);
 
 export function useDesktopState() {
   const state = useContext(DesktopStateContext);

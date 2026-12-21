@@ -1,4 +1,4 @@
-import { BotId, ForgeProvider, MarketplaceSlug, MissionId, ProjectId } from "@chef/domain";
+import { BotId, ForgeProvider, MarketplaceSlug, ProjectId } from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -9,7 +9,7 @@ import {
 import { Option, Schema } from "effect";
 
 import { validateSectionSearch } from "../pages/marketplace";
-import { desktop } from "../shared/api";
+import { desktop, ScopedId } from "../shared/api";
 import { Layout } from "./Layout";
 
 let initialNavigation = true;
@@ -155,6 +155,7 @@ const appearanceRoute = settingsPage("appearance");
 const keybindsRoute = settingsPage("keybinds");
 const notificationsRoute = settingsPage("notifications");
 const devicesRoute = settingsPage("devices");
+const serversRoute = settingsPage("servers");
 const agentsRoute = settingsPage("agents");
 const newAgentRoute = settingsPage("agents/new");
 
@@ -216,7 +217,7 @@ const missionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "missions/$missionId",
   params: {
-    parse: (params) => ({ missionId: Schema.decodeUnknownSync(MissionId)(params.missionId) }),
+    parse: (params) => ({ missionId: Schema.decodeUnknownSync(ScopedId)(params.missionId) }),
   },
 });
 
@@ -251,6 +252,7 @@ const routeTree = rootRoute.addChildren([
     keybindsRoute,
     notificationsRoute,
     devicesRoute,
+    serversRoute,
     agentsRoute,
     newAgentRoute,
     agentSettingsRoute,

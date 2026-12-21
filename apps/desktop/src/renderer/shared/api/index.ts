@@ -71,8 +71,25 @@ import {
 import { Match, Schema } from "effect";
 
 import { requestCache } from "../lib/request-cache";
+import {
+  decodeServer,
+  decodeServers,
+  localServerId,
+  qualify,
+  serverOf,
+  ServerInfo,
+  unqualify,
+} from "./servers";
 
-export { DesktopStateContext, useBusyMissionIds, useDesktopState, type DesktopView } from "./state";
+export {
+  DesktopStateContext,
+  useBusyMissionIds,
+  useDesktopState,
+  type DesktopState,
+  type DesktopView,
+  type ServerView,
+} from "./state";
+export { localServerId, ScopedId, serverOf, type ServerInfo, type ServerStatus } from "./servers";
 
 export type ConnectionState = {
   connected: boolean;
@@ -111,6 +128,21 @@ declare global {
     chef: {
       platform: NodeJS.Platform;
       request(command: Command): Promise<Reply>;
+      requestServer(serverId: string, command: Command): Promise<Reply>;
+      servers(): Promise<ReadonlyArray<typeof ServerInfo.Encoded>>;
+      addServer(input: {
+        address: string;
+        code: string;
+        name: string;
+      }): Promise<typeof ServerInfo.Encoded>;
+      renameServer(id: string, name: string): Promise<void>;
+      removeServer(id: string): Promise<void>;
+      setServerEnabled(id: string, enabled: boolean): Promise<void>;
+      retryServer(id: string): Promise<void>;
+      onServersChange(
+        listener: (servers: ReadonlyArray<typeof ServerInfo.Encoded>) => void,
+      ): () => void;
+      onServerPush(listener: (push: { serverId: string; push: Push }) => void): () => void;
       chooseDirectory(): Promise<string | null>;
       showInFolder(target: string): Promise<boolean>;
       notify(notification: { missionId: string; title: string; body: string }): void;
@@ -126,8 +158,22 @@ declare global {
   }
 }
 
-async function send(command: Command): Promise<Reply> {
-  const response = decodeResponse(await window.chef.request(command));
+async function send(command: Command, scopeId?: string): Promise<Reply> {
+  const unwrapped = unqualify(command);
+  const routed =
+    unwrapped.serverId === localServerId && scopeId !== undefined
+      ? { ...unwrapped, serverId: serverOf(scopeId) }
+      : unwrapped;
+
+  const local = routed.serverId === localServerId;
+  const response = qualify(
+    routed.serverId,
+    decodeResponse(
+      local
+        ? await window.chef.request(routed.value)
+        : await window.chef.requestServer(routed.serverId, routed.value),
+    ),
+  );
 
   if (response.type === "error")
     throw new RequestError(
@@ -141,6 +187,20 @@ async function send(command: Command): Promise<Reply> {
   if (isPush(response)) throw new Error("Unexpected response from the local service");
 
   return response;
+}
+
+type ServerPushed = { serverId: string; push: Push };
+
+function onServerPush(listener: (pushed: ServerPushed) => void): () => void {
+  return window.chef.onServerPush(({ serverId, push }) => {
+    const decoded = decodeResponse(push);
+
+    if (isPush(decoded)) listener({ serverId, push: qualify(serverId, decoded) });
+  });
+}
+
+function onServersChange(listener: (servers: ReadonlyArray<ServerInfo>) => void): () => void {
+  return window.chef.onServersChange((servers) => listener(decodeServers(servers)));
 }
 
 function memoryReply(response: Reply): ReadonlyArray<AgentMemoryFile> {
@@ -530,13 +590,23 @@ export const desktop = {
     return response.files;
   },
   // SAFETY: a maxAge reuses a listing read within that many milliseconds, or one still in flight; changing skills through Chef drops it.
-  listSkills: (maxAge = 0, scope?: SkillListScope): Promise<ReadonlyArray<Skill>> =>
-    skillListing.read(`skills:${JSON.stringify(scope ?? null)}`, maxAge, async () => {
-      const response = await send({ type: "list-skills", scope });
+  listSkills: (
+    maxAge = 0,
+    scope?: SkillListScope,
+    serverHint?: string,
+  ): Promise<ReadonlyArray<Skill>> =>
+    skillListing.read(
+      `skills:${serverHint ? serverOf(serverHint) : localServerId}:${JSON.stringify(scope ?? null)}`,
+      maxAge,
+      async () => {
+        const response = await send({ type: "list-skills", scope }, serverHint);
 
-      if (response.type !== "skills") throw new Error("Unexpected response from the local service");
-      return response.skills;
-    }),
+        if (response.type !== "skills")
+          throw new Error("Unexpected response from the local service");
+
+        return response.skills;
+      },
+    ),
   agentMemory: async (botId: string): Promise<ReadonlyArray<AgentMemoryFile>> =>
     memoryReply(await send({ type: "agent-memory", botId })),
   saveAgentMemory: async (
@@ -648,23 +718,43 @@ export const desktop = {
     if (response.type !== "commit-message-cancelled")
       throw new Error("Unexpected response from the local service");
   },
-  cancelRephrase: async (rephraseId: string): Promise<void> => {
-    const response = await send({ type: "cancel-rephrase", rephraseId });
+  cancelRephrase: async (rephraseId: string, scopeId?: string): Promise<void> => {
+    const response = await send({ type: "cancel-rephrase", rephraseId }, scopeId);
 
     if (response.type !== "rephrase-cancelled")
       throw new Error("Unexpected response from the local service");
   },
-  onTerminalEvent: (listener: (event: TerminalEvent) => void): (() => void) =>
-    window.chef.onTerminalEvent((event) =>
+  onTerminalEvent: (listener: (event: TerminalEvent) => void): (() => void) => {
+    const local = window.chef.onTerminalEvent((event) =>
       listener(Schema.decodeUnknownSync(TerminalEvent)(event)),
-    ),
-  onThreadEvent: (listener: (threadId: string, event: ThreadEvent) => void): (() => void) =>
-    window.chef.onThreadEvent((push) =>
+    );
+
+    const remote = onServerPush(({ push }) => {
+      if (push.type === "terminal-event") listener(push.event);
+    });
+
+    return () => {
+      local();
+      remote();
+    };
+  },
+  onThreadEvent: (listener: (threadId: string, event: ThreadEvent) => void): (() => void) => {
+    const local = window.chef.onThreadEvent((push) =>
       listener(
         Schema.decodeUnknownSync(ThreadId)(push.threadId),
         Schema.decodeUnknownSync(ThreadEvent)(push.event),
       ),
-    ),
+    );
+
+    const remote = onServerPush(({ push }) => {
+      if (push.type === "thread-event") listener(push.threadId, push.event);
+    });
+
+    return () => {
+      local();
+      remote();
+    };
+  },
   tools: async (): Promise<ReadonlyArray<LocalTool>> => {
     const response = await send({ type: "tools" });
 
@@ -810,7 +900,50 @@ export const desktop = {
       if (isPush(decoded) && isRemoteAccessPush(decoded)) listener(decoded);
     }),
   connectionState: (): Promise<ConnectionState> => window.chef.connectionState(),
-  onConnectionChange: window.chef.onConnectionChange,
+  onConnectionChange: (
+    listener: (state: { connected: boolean }) => void,
+    scopedId?: string,
+  ): (() => void) => {
+    const serverId = scopedId === undefined ? localServerId : unqualify(scopedId).serverId;
+
+    if (serverId === localServerId) return window.chef.onConnectionChange(listener);
+    let connected: boolean | undefined;
+
+    return onServersChange((servers) => {
+      const now = servers.find((server) => server.id === serverId)?.status === "connected";
+
+      if (now === connected) return;
+      const known = connected !== undefined;
+
+      connected = now;
+
+      if (known || !now) listener({ connected: now });
+    });
+  },
+  servers: async (): Promise<ReadonlyArray<ServerInfo>> =>
+    decodeServers(await window.chef.servers()),
+  onServersChange,
+  addServer: async (input: { address: string; code: string; name: string }): Promise<ServerInfo> =>
+    decodeServer(await window.chef.addServer(input)),
+  renameServer: (id: string, name: string): Promise<void> => window.chef.renameServer(id, name),
+  removeServer: (id: string): Promise<void> => window.chef.removeServer(id),
+  setServerEnabled: (id: string, enabled: boolean): Promise<void> =>
+    window.chef.setServerEnabled(id, enabled),
+  retryServer: (id: string): Promise<void> => window.chef.retryServer(id),
+  serverSnapshot: async (serverId: string): Promise<Snapshot> => {
+    const response = qualify(
+      serverId,
+      decodeResponse(await window.chef.requestServer(serverId, { type: "snapshot" })),
+    );
+
+    if (response.type !== "snapshot") throw new Error(`Unexpected response from the server`);
+
+    return response.snapshot;
+  },
+  onServerSnapshot: (listener: (serverId: string, snapshot: Snapshot) => void): (() => void) =>
+    onServerPush(({ serverId, push }) => {
+      if (push.type === "snapshot-changed") listener(serverId, push.snapshot);
+    }),
 };
 
 export function userMessage(cause: unknown): string {

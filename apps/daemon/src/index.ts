@@ -4,7 +4,7 @@ import { doctor } from "./cli/doctor";
 import { parseCli, resolveConfig, usage, UsageError, withEnvFile } from "./cli/options";
 import { startDaemon } from "./cli/serve";
 import { installService, ServiceError, uninstallService } from "./cli/service";
-import { printStatus } from "./cli/status";
+import { printPairing, printStatus } from "./cli/status";
 import { RemoteListenerConfigError, remoteAuthConfig } from "./remote/auth-config";
 import { reportError } from "./server/report-error";
 import { runPromise } from "./shared/errors";
@@ -37,6 +37,8 @@ async function main(argv: ReadonlyArray<string>): Promise<number | undefined> {
       );
     case "status":
       return printStatus(config().socketPath, options.json);
+    case "pair":
+      return printPairing(config().socketPath, { url: options.url, json: options.json });
     case "doctor":
       return doctor(config(), environment);
     case "install-service":

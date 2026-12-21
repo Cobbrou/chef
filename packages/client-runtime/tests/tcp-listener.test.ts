@@ -148,13 +148,15 @@ test("the token connects, says hello, lists missions and is scoped to read and o
   expect(Array.isArray(snapshot.missions)).toBe(true);
   expect(snapshot.machine.id).toBe(connection.hello?.environmentId ?? "");
 
-  const refused = connection.call(
-    { type: "create-project", name: "Nope", sources: [] },
-    "project-created",
-  );
+  const refused = connection.call({ type: "rename-machine", name: "Nope" }, "snapshot");
 
-  expect(refused).rejects.toBeInstanceOf(RequestFailed);
-  expect(refused).rejects.toThrow("isn't allowed");
+  await expect(refused).rejects.toBeInstanceOf(RequestFailed);
+  await expect(refused).rejects.toThrow("isn't allowed");
+
+  const refusal = await connection.request({ type: "rename-machine", name: "Nope" });
+
+  expect(refusal).toMatchObject({ type: "error", code: "forbidden" });
+  expect((await connection.request({ type: "snapshot" })).type).toBe("snapshot");
 
   connection.stop();
 });
