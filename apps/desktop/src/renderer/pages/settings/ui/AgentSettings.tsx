@@ -1006,7 +1006,12 @@ function SkillsSection({ editor }: { editor: AgentEditor }) {
   return (
     <SettingsSection
       title="Skills"
-      description="Instructions the agent loads when a task needs them. With every skill checked, the agent also gets ones you add later. Manage them in Settings › Skills."
+      description="Instructions the agent loads when a task needs them. With every skill checked, the agent also gets ones you add later."
+      action={
+        <Button variant="ghost" size="sm" render={<Link to="/marketplace/skills" />}>
+          Browse skills
+        </Button>
+      }
     >
       {load.status === "loading" ? (
         <div aria-busy="true" aria-label="Loading skills" className={`${settingsCard} p-4`}>
@@ -1024,9 +1029,7 @@ function SkillsSection({ editor }: { editor: AgentEditor }) {
           </AlertAction>
         </Alert>
       ) : items.length === 0 ? (
-        <p className={note}>
-          No skills yet. Create one or add one from skills.sh in Settings › Skills.
-        </p>
+        <p className={note}>No skills yet. Add one from the Marketplace.</p>
       ) : (
         <CheckList
           label="Skills"

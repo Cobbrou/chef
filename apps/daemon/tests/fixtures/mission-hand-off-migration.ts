@@ -9,6 +9,7 @@ import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
 import { attempt, runPromise } from "../../src/shared/errors";
+import { starterAgents } from "./starter-agents";
 
 const missionId = "8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a";
 
@@ -26,7 +27,7 @@ const exercise = (filename: string) =>
   attempt(async () => {
     const fresh = await openDatabase(filename);
 
-    await new Bots(fresh).seed();
+    await new Bots(fresh).seed(starterAgents());
     const dev = (await fresh.snapshot()).bots.find((bot) => bot.name === "Dev");
 
     await fresh.close();

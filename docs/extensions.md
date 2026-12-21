@@ -4,8 +4,8 @@ Chef runs its agents on an embedded [Pi](https://pi.dev). A Pi extension, or a P
 
 ## Installing
 
-- **Settings › Extensions › Install package** takes an npm source (`npm:name`, `npm:name@1.2.3`), a Git or https URL, or a local folder. Each extension can be turned on or off there.
-- Files and folders placed in `<data>/pi/agent/extensions` also load. Settings › Extensions shows the folder's path.
+- **Marketplace › Plug-ins › Add plug-in** takes an npm source (`npm:name`, `npm:name@1.2.3`), a Git or https URL, or a local folder. Each extension can be turned on or off there.
+- Files and folders placed in `<data>/pi/agent/extensions` also load. Marketplace › Plug-ins › Installed shows the folder's path.
 - Chef never reads `~/.pi`, a workspace `.pi` folder or Pi's `settings.json`.
 
 ## Where an extension runs
@@ -17,7 +17,7 @@ Chef runs its agents on an embedded [Pi](https://pi.dev). A Pi extension, or a P
 
 ## Agent directory
 
-`PI_CODING_AGENT_DIR` and `getAgentDir()` point to `<data>/pi/agent`, not `~/.pi/agent`. An extension's configuration and state files live there, for example `claude-bridge.json`. Chef has no UI for these files yet: edit them by hand. Settings › Extensions shows the folder's path.
+`PI_CODING_AGENT_DIR` and `getAgentDir()` point to `<data>/pi/agent`, not `~/.pi/agent`. An extension's configuration and state files live there, for example `claude-bridge.json`. Chef has no UI for these files yet: edit them by hand. Marketplace › Plug-ins › Installed shows the folder's path.
 
 ## Supported APIs
 
@@ -50,7 +50,7 @@ A provider that needs no key, such as one that drives a locally signed-in CLI, w
 
 ## Example: pi-claude-bridge
 
-1. Install `npm:pi-claude-bridge` in Settings › Extensions. Its `claude-bridge/*` models appear in the model picker.
+1. Install `npm:pi-claude-bridge` in Marketplace › Plug-ins. Its `claude-bridge/*` models appear in the model picker.
 2. The bridge drives Claude Code with its own sign-in. If Claude Code isn't signed in, the thread fails with Claude Code's message, such as "Not logged in · Please run /login".
 3. Optional settings go in `<data>/pi/agent/claude-bridge.json`.
 4. Install `npm:pi-claude-bridge-askclaude` to give threads on other providers an `AskClaude` tool.

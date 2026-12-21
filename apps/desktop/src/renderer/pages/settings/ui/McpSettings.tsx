@@ -38,7 +38,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { CommandError } from "./CommandError";
+import { CommandError } from "../../../shared/ui/command-error";
 import { McpServerDialog, useMcpDialogSession } from "./McpServerDialog";
 import { SettingsPage, SettingsRow, settingsCard } from "./SettingsLayout";
 

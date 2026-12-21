@@ -4,10 +4,10 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { openMoreLink } from "./desktop-fixture";
+import { openInstalled } from "./desktop-fixture";
 import { withPiDesktop } from "./pi-fixture";
 
-test("Settings > Skills creates, edits and deletes a skill the composer can mention", async () => {
+test("Marketplace > Skills creates, edits and deletes a skill the composer can mention", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
   await withPiDesktop(async (desktop, pi) => {
     const binDirectory = path.join(desktop.directory, "bin");
@@ -35,24 +35,26 @@ test("Settings > Skills creates, edits and deletes a skill the composer can ment
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
 
-    await openMoreLink(window, "Settings");
-    await window.getByRole("link", { name: "Skills", exact: true }).click();
+    await openInstalled(window, "Skills");
 
     await expect(window.getByRole("heading", { name: "Skills", level: 1 })).toBeVisible();
-    await expect(window.getByText("skills.sh actions are unavailable")).toBeVisible();
-    await expect(window.getByRole("button", { name: "Add from skills.sh" })).toBeDisabled();
+    await expect(window.getByText("Can’t add from skills.sh")).toBeVisible();
 
-    const installed = window.getByRole("region", { name: "Installed", exact: true });
+    const installed = window.getByRole("tabpanel", { name: "Marketplace" });
     const skillsDirectory = path.join(desktop.dataDirectory, "skills", ".agents", "skills");
 
-    await expect(installed).toContainText(`Stored in ${skillsDirectory}.`);
+    await window.getByRole("button", { name: "Add skill", exact: true }).click();
+
+    await expect(
+      window.getByRole("menuitem", { name: "From skills.sh or Git", exact: true }),
+    ).toBeDisabled();
 
     const builtin = installed.getByRole("listitem").filter({ hasText: "manage-agents" });
 
     await expect(builtin).toContainText("Built-in");
     await expect(builtin.getByRole("button")).toHaveCount(0);
 
-    await window.getByRole("button", { name: "New skill", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Write a skill", exact: true }).click();
     const create = window.getByRole("form", { name: "New skill", exact: true });
 
     await create.getByLabel("Name", { exact: true }).fill("plate check");
@@ -68,7 +70,7 @@ test("Settings > Skills creates, edits and deletes a skill the composer can ment
 
     await expect(create).toHaveCount(0);
 
-    const userSkills = window.getByRole("list", { name: "Installed skills", exact: true });
+    const userSkills = window.getByRole("list", { name: "Added by you", exact: true });
     const row = userSkills.getByRole("listitem").filter({ hasText: "plate-check" });
 
     await expect(row).toContainText("Local");
@@ -110,8 +112,7 @@ test("Settings > Skills creates, edits and deletes a skill the composer can ment
     ).toBeVisible();
 
     await prompt.press("Escape");
-    await openMoreLink(window, "Settings");
-    await window.getByRole("link", { name: "Skills", exact: true }).click();
+    await openInstalled(window, "Skills");
     await row.getByRole("button", { name: "More actions for plate-check", exact: true }).click();
     await window.getByRole("menuitem", { name: "Delete…", exact: true }).click();
     await window

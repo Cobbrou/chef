@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import type { InstalledSkill, SkillCatalog, SkillSource } from "@chef/domain";
@@ -22,6 +22,7 @@ export interface SkillLocation {
   directory: string;
   cliDirectory: string;
   builtinDirectory: string;
+  marketplaceDirectory: string;
 }
 
 // SAFETY: the skills CLI installs its pi target into <cwd>/.agents/skills and records sources in <cwd>/skills-lock.json when run without --global, so running it from Chef's own folder keeps it out of ~/.agents and every repository.
@@ -32,13 +33,34 @@ export const skillLocation = (dataDirectory: string): SkillLocation => {
     directory: join(cliDirectory, ".agents", "skills"),
     cliDirectory,
     builtinDirectory: join(dataDirectory, "builtin-skills"),
+    marketplaceDirectory: join(dataDirectory, "marketplace-skills"),
   };
 };
+
+async function marketplaceEntries(location: SkillLocation): Promise<string[]> {
+  const entries = await readdir(location.marketplaceDirectory, { withFileTypes: true }).catch(
+    (cause: unknown) => {
+      if (hasErrorCode(cause, "ENOENT")) return [];
+      throw cause;
+    },
+  );
+
+  return entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort();
+}
 
 export async function skillDirectories(location: SkillLocation): Promise<readonly string[]> {
   await installBuiltinSkills(location.builtinDirectory);
 
-  return [location.builtinDirectory, location.directory];
+  return [
+    location.builtinDirectory,
+    ...(await marketplaceEntries(location)).map((entry) =>
+      join(location.marketplaceDirectory, entry),
+    ),
+    location.directory,
+  ];
 }
 
 const SkillsLock = Schema.Struct({
@@ -73,9 +95,18 @@ const sourceOf = (skill: LocatedSkill, lock: Map<string, string>): SkillSource =
 };
 
 export async function installedSkills(location: SkillLocation): Promise<InstalledSkill[]> {
-  const [skills, lock] = await Promise.all([
+  const [skills, lock, bundled] = await Promise.all([
     locateSkillsIn(location.directory),
     readLock(location),
+    marketplaceEntries(location).then((entries) =>
+      Promise.all(
+        entries.map(async (entry) =>
+          (await locateSkillsIn(join(location.marketplaceDirectory, entry))).map(
+            (skill): InstalledSkill => ({ ...skill, source: { type: "marketplace", entry } }),
+          ),
+        ),
+      ),
+    ),
     installBuiltinSkills(location.builtinDirectory),
   ]);
 
@@ -88,6 +119,7 @@ export async function installedSkills(location: SkillLocation): Promise<Installe
 
   return [
     ...builtins,
+    ...bundled.flat(),
     ...skills
       .filter((skill) => !isBuiltinSkill(skill.name))
       .map((skill) => ({ ...skill, source: sourceOf(skill, lock) })),
@@ -130,6 +162,9 @@ export async function findLocalSkill(
   const skill = await findSkill(location, name);
 
   if (skill.source.type === "chef") throw builtinSkillError(name);
+
+  if (skill.source.type === "marketplace")
+    throw new SkillError(`“${name}” came from the Marketplace. Update or remove it there instead.`);
 
   if (skill.source.type !== "local")
     throw new SkillError(

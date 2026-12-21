@@ -1,5 +1,5 @@
 import { open, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { type Skill, SkillName } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
@@ -113,6 +113,9 @@ const readSkill = (directory: string, entry: string) =>
       ),
     ),
   );
+
+export const readSkillFolder = (folder: string): Promise<LocatedSkill | undefined> =>
+  runPromise(readSkill(dirname(folder), basename(folder))).then(Option.getOrUndefined);
 
 const skillsIn = (directory: string) =>
   attempt(() => readdir(directory)).pipe(

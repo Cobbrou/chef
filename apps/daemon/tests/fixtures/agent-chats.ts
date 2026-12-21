@@ -23,6 +23,7 @@ import {
   Threads,
   type RunStatus,
 } from "../controlled-pi";
+import { starterAgents } from "./starter-agents";
 
 const observed =
   (seen: string[], text: string): FauxResponseStep =>
@@ -82,7 +83,7 @@ await runPromise(
         await mkdir(dataDirectory, { mode: 0o700 });
 
         let database = await openDatabase(filename);
-        await new Bots(database).seed();
+        await new Bots(database).seed(starterAgents());
         await database.createProject("Pantry", []);
 
         const { bots } = await database.snapshot();

@@ -3,7 +3,13 @@ import { Effect, Exit, Match } from "effect";
 import { attempt } from "../../shared/errors";
 import { skillCatalog, skillDirectories, skillLocation } from "../../skills/catalog";
 import { installSkills, removeSkill, updateSkills } from "../../skills/cli";
-import { createSkill, deleteSkill, readSkillDocument, updateSkill } from "../../skills/documents";
+import {
+  addSkillFolder,
+  createSkill,
+  deleteSkill,
+  readSkillDocument,
+  updateSkill,
+} from "../../skills/documents";
 import { listSkills } from "../../skills/locate";
 import { commandsOf, sent, type CommandOf, type Handler } from "../exchange";
 
@@ -14,6 +20,7 @@ const types = [
   "update-skill",
   "delete-skill",
   "install-skill",
+  "add-skill-folder",
   "update-skills",
   "remove-skill",
   "pi-extension-catalog",
@@ -40,6 +47,7 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
       command.type === "update-skill" ||
       command.type === "delete-skill" ||
       command.type === "install-skill" ||
+      command.type === "add-skill-folder" ||
       command.type === "update-skills" ||
       command.type === "remove-skill"
     ) {
@@ -68,6 +76,7 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
             Match.when({ type: "install-skill" }, ({ source }) =>
               installSkills(location, source, signal),
             ),
+            Match.when({ type: "add-skill-folder" }, ({ path }) => addSkillFolder(location, path)),
             Match.when({ type: "update-skills" }, ({ names }) =>
               updateSkills(location, names, signal),
             ),

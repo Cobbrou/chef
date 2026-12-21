@@ -34,12 +34,18 @@ export function runNodeDaemonFixture(fixture: string): Promise<void> {
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            ...onlyExternal("ws"),
+            ...onlyExternal("ws", "better-sqlite3"),
           ]);
 
           await symlink(
             fileURLToPath(new URL("../../../node_modules", import.meta.url)),
             path.join(directory, "node_modules"),
+            "dir",
+          );
+
+          await symlink(
+            fileURLToPath(new URL("../../../marketplace", import.meta.url)),
+            path.join(directory, "marketplace"),
             "dir",
           );
 

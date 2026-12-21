@@ -35,6 +35,8 @@ import {
   TerminalEvent,
   TerminalSession,
   McpServerSettings,
+  type MarketplaceKind,
+  StoredMarketplaceInstall,
   Mission,
   Thread,
   MissionId,
@@ -464,6 +466,11 @@ export interface Database {
   piPackages(): Promise<ReadonlyArray<string>>;
   addPiPackage(source: string, replacing: ReadonlyArray<string>): Promise<void>;
   removePiPackage(source: string): Promise<void>;
+  marketplaceInstalls(): Promise<ReadonlyArray<StoredMarketplaceInstall>>;
+  saveMarketplaceInstall(install: StoredMarketplaceInstall): Promise<void>;
+  deleteMarketplaceInstall(kind: MarketplaceKind, slug: string): Promise<void>;
+  marketplaceReady(): Promise<boolean>;
+  setMarketplaceReady(): Promise<void>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
   attachRepositories(
@@ -740,6 +747,10 @@ const StoredBot = Schema.Struct({
   mcpServers: Schema.fromJsonString(Bot.fields.mcpServers),
   availability: Schema.fromJsonString(Bot.fields.availability),
 });
+
+const decodeMarketplaceInstall = Schema.decodeUnknownSync(
+  Schema.fromJsonString(StoredMarketplaceInstall),
+);
 
 const decodeStoredBot = Schema.decodeUnknownSync(StoredBot);
 const isAgentAvatarId = Schema.is(AgentAvatarId);
@@ -1535,6 +1546,17 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`CREATE TABLE IF NOT EXISTS pi_packages (
           source TEXT PRIMARY KEY,
           installed_at TEXT NOT NULL
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS marketplace_installs (
+          kind TEXT NOT NULL CHECK (kind IN ('agent', 'skill', 'pack')),
+          slug TEXT NOT NULL,
+          install_json TEXT NOT NULL,
+          PRIMARY KEY (kind, slug)
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS marketplace_ready (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1)
         )`;
 
               const draftColumns = yield* sql<{ name: string }>`PRAGMA table_info(drafts)`;
@@ -3384,6 +3406,47 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`DELETE FROM pi_packages WHERE source = ${source}`;
+        }),
+      ),
+    marketplaceInstalls: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ install: string }>`SELECT install_json AS install
+            FROM marketplace_installs ORDER BY kind, slug`;
+
+          return rows.map(({ install }) => decodeMarketplaceInstall(install));
+        }),
+      ),
+    saveMarketplaceInstall: (install) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO marketplace_installs (kind, slug, install_json)
+            VALUES (${install.kind}, ${install.slug}, ${JSON.stringify(install)})
+            ON CONFLICT(kind, slug) DO UPDATE SET install_json = excluded.install_json`;
+        }),
+      ),
+    deleteMarketplaceInstall: (kind, slug) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM marketplace_installs WHERE kind = ${kind} AND slug = ${slug}`;
+        }),
+      ),
+    marketplaceReady: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return (yield* sql`SELECT 1 FROM marketplace_ready`).length > 0;
+        }),
+      ),
+    setMarketplaceReady: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT OR IGNORE INTO marketplace_ready (singleton) VALUES (1)`;
         }),
       ),
     createProject: (name, repositories) =>

@@ -237,7 +237,8 @@ export class PiAccountRuntime {
   async createSession(request: PiSessionRequest): Promise<PiSessionOpen> {
     const sdk = await loadPiSdk();
     const modelRuntime = await this.models();
-    const { agentDir, sessionDir, skillsDir, builtinSkillsDir } = this.runtime.paths;
+    const { agentDir, sessionDir, skillsDir, builtinSkillsDir, marketplaceSkillsDir } =
+      this.runtime.paths;
 
     await mkdir(agentDir, { recursive: true, mode: 0o700 });
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
@@ -269,6 +270,7 @@ export class PiAccountRuntime {
       noSkills: true,
       additionalSkillPaths: [
         builtinSkillsDir,
+        marketplaceSkillsDir,
         skillsDir,
         ...(request.agentSkills ? [request.agentSkills] : []),
       ],

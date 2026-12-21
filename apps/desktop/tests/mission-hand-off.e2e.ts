@@ -9,7 +9,7 @@ const systemOf = (request: PiModelRequest) =>
     .map(messageText)
     .join("\n");
 
-const persona = /You are (Lead|Dev|Reviewer|Eggbot), /;
+const persona = /You are (Lead|Dev|Reviewer|Dr\. Eggbot), /;
 
 test("the composers never pick an agent, so a mission from the home composer has no agent; right-clicking the mission and choosing Hand off gives it to an agent who answers from then on, shows the change in the mission and the agent's chat, and hands it back to No agent", async () => {
   test.setTimeout(120_000);

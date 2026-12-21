@@ -9,6 +9,7 @@ import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
 import { attempt, runPromise } from "../../src/shared/errors";
+import { starterAgents } from "./starter-agents";
 
 function inspect(filename: string) {
   const db = new Sqlite(filename, { readonly: true });
@@ -27,7 +28,7 @@ const exercise = (filename: string) =>
   attempt(async () => {
     const fresh = await openDatabase(filename);
 
-    await new Bots(fresh).seed();
+    await new Bots(fresh).seed(starterAgents());
     const dev = (await fresh.snapshot()).bots.find((bot) => bot.name === "Dev");
 
     await fresh.close();

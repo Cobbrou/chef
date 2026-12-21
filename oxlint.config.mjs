@@ -37,6 +37,8 @@ export default defineConfig({
     "**/storybook-static/**",
     "**/test-results/**",
     "**/playwright-report/**",
+    "marketplace/skills/**",
+    "marketplace/packs/**",
     "packages/ui/src/components/ui/**",
     "packages/ui/src/components/agentui/**",
     "apps/desktop/src/renderer/shared/lib/sound/patches/**",

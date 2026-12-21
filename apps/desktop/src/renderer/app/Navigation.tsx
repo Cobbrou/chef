@@ -10,6 +10,7 @@ import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-st
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
 import { IconSortArrowUpDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSortArrowUpDown";
+import { IconStore1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStore1";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   isThreadUnread,
@@ -51,6 +52,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -76,6 +78,11 @@ import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { DeleteAgentDialog } from "../features/manage-agent";
 import { ProjectDrawer } from "../features/manage-project";
+import {
+  MarketplaceNavigation,
+  useMarketplaceData,
+  useMarketplaceUpdates,
+} from "../pages/marketplace";
 import { observeWorkspaceRefreshes } from "../pages/mission";
 import { SettingsNavigation } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
@@ -968,6 +975,7 @@ function MainNavigation({
 }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const updates = useMarketplaceUpdates();
   const activity = missionActivityStatuses(view.status === "ready" ? view.snapshot.activity : []);
 
   return (
@@ -999,6 +1007,22 @@ function MainNavigation({
                 <IconNoteText aria-hidden="true" />
                 <span>Drafts</span>
               </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip="Marketplace"
+                render={<Link to="/marketplace/agents" onClick={() => setOpenMobile(false)} />}
+              >
+                <IconStore1 aria-hidden="true" />
+                <span>Marketplace</span>
+              </SidebarMenuButton>
+              {updates > 0 && (
+                <SidebarMenuBadge>
+                  <span className="sr-only">Updates available: </span>
+                  {updates}
+                </SidebarMenuBadge>
+              )}
             </SidebarMenuItem>
             <MoreNavigation />
           </SidebarMenu>
@@ -1064,12 +1088,17 @@ export function Navigation({ view }: { view: DesktopView }) {
       return next;
     });
 
+  useMarketplaceData();
+
+  const inMarketplace = pathname === "/marketplace" || pathname.startsWith("/marketplace/");
   const inSettings = pathname === "/settings" || pathname.startsWith("/settings/");
 
   return (
     <Sidebar collapsible="icon">
       <ChefHeader />
-      {inSettings ? (
+      {inMarketplace ? (
+        <MarketplaceNavigation pathname={pathname} />
+      ) : inSettings ? (
         <SettingsNavigation pathname={pathname} />
       ) : (
         <MainNavigation

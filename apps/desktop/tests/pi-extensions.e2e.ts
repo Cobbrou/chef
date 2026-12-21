@@ -5,7 +5,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { openMoreLink } from "./desktop-fixture";
+import { openInstalled } from "./desktop-fixture";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -15,7 +15,7 @@ async function request(window: Page, command: Command): Promise<Reply> {
 // SAFETY: a real TypeScript extension: a free-text dialog at startup, a notification, and a slash command.
 const kitchen = `
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { openMoreLink } from "./desktop-fixture";
+import { openInstalled } from "./desktop-fixture";
 
 export default function (pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
@@ -32,7 +32,7 @@ export default function (pi: ExtensionAPI) {
 }
 `;
 
-test("Settings > Extensions lists and toggles Pi extensions, and a conversation runs their dialogs, notifications and commands", async () => {
+test("Marketplace > Plug-ins lists and toggles Pi extensions, and a conversation runs their dialogs, notifications and commands", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const folder = path.join(desktop.dataDirectory, "pi", "agent", "extensions");
@@ -45,12 +45,11 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 
-    await openMoreLink(window, "Settings");
-    await window.getByRole("link", { name: "Extensions", exact: true }).click();
+    await openInstalled(window, "Plug-ins");
 
-    await expect(window.getByRole("heading", { name: "Extensions", level: 1 })).toBeVisible();
+    await expect(window.getByRole("heading", { name: "Plug-ins", level: 1 })).toBeVisible();
 
-    const installed = window.getByRole("list", { name: "Installed extensions", exact: true });
+    const installed = window.getByRole("tabpanel", { name: "Marketplace" });
     const quiet = installed.getByRole("switch", { name: "Enable quiet", exact: true });
 
     await expect(installed.getByRole("listitem")).toHaveCount(3);
@@ -135,7 +134,7 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
   });
 });
 
-test("Settings > Extensions installs a Pi package from a folder, explains a failed install, and removes it after confirmation", async () => {
+test("Marketplace > Plug-ins installs a Pi package from a folder, explains a failed install, and removes it after confirmation", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const kit = test.info().outputPath("pi-shelf-kit");
@@ -156,12 +155,11 @@ test("Settings > Extensions installs a Pi package from a folder, explains a fail
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 
-    await openMoreLink(window, "Settings");
-    await window.getByRole("link", { name: "Extensions", exact: true }).click();
+    await openInstalled(window, "Plug-ins");
 
-    await window.getByRole("button", { name: "Install package", exact: true }).first().click();
+    await window.getByRole("button", { name: "Add plug-in", exact: true }).click();
 
-    const dialog = window.getByRole("form", { name: "Install package", exact: true });
+    const dialog = window.getByRole("form", { name: "Add a plug-in", exact: true });
     const source = dialog.getByLabel("Source", { exact: true });
 
     await source.fill(path.join(kit, "missing"));
@@ -174,7 +172,7 @@ test("Settings > Extensions installs a Pi package from a folder, explains a fail
 
     await expect(dialog).toBeHidden();
 
-    const installed = window.getByRole("list", { name: "Installed extensions", exact: true });
+    const installed = window.getByRole("tabpanel", { name: "Marketplace" });
     const toggle = installed.getByRole("switch", { name: "Enable shelf", exact: true });
 
     await expect(toggle).toBeChecked();
@@ -182,14 +180,14 @@ test("Settings > Extensions installs a Pi package from a folder, explains a fail
 
     await desktop.screenshot(test.info().outputPath("extensions-package-installed.png"));
 
-    await installed.getByRole("button", { name: "Actions for shelf", exact: true }).click();
+    await installed.getByRole("button", { name: "More actions for shelf", exact: true }).click();
 
     await expect(window.getByRole("menuitem", { name: "Copy source", exact: true })).toBeVisible();
 
     await expect(window.getByRole("menu")).toHaveCSS("opacity", "1");
 
     await desktop.screenshot(test.info().outputPath("extensions-row-menu.png"));
-    await window.getByRole("menuitem", { name: "Remove package…", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Remove…", exact: true }).click();
 
     const confirm = window.getByRole("alertdialog");
 
@@ -297,31 +295,32 @@ test("A model provider registered by a Pi extension shows in the model picker an
   });
 });
 
-test("Settings > Extensions lists Chef's built-in Claude bridge turned off, turns it on and off across a refresh, and offers no Remove", async () => {
+test("Marketplace > Plug-ins lists Chef's built-in Claude bridge turned off, turns it on and off across a refresh, and offers no Remove", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const { window } = await pi.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 
-    await openMoreLink(window, "Settings");
-    await window.getByRole("link", { name: "Extensions", exact: true }).click();
+    await openInstalled(window, "Plug-ins");
 
-    const installed = window.getByRole("list", { name: "Installed extensions", exact: true });
+    const installed = window.getByRole("tabpanel", { name: "Marketplace" });
     const bridge = installed.getByRole("listitem").filter({ hasText: "claude-bridge" });
     const toggle = bridge.getByRole("switch", { name: "Enable claude-bridge", exact: true });
 
     await expect(bridge).toHaveCount(1);
     await expect(bridge.getByText("Built-in", { exact: true })).toBeVisible();
-    await expect(bridge).toContainText("Ships with Chef");
+    await expect(bridge).toContainText("Updates with Chef");
     await expect(toggle).not.toBeChecked();
 
     await desktop.screenshot(test.info().outputPath("extensions-builtin.png"));
 
-    await bridge.getByRole("button", { name: "Actions for claude-bridge", exact: true }).click();
+    await bridge
+      .getByRole("button", { name: "More actions for claude-bridge", exact: true })
+      .click();
 
     await expect(window.getByRole("menu")).toBeVisible();
-    await expect(window.getByRole("menuitem", { name: "Remove package…" })).toHaveCount(0);
+    await expect(window.getByRole("menuitem", { name: "Remove…" })).toHaveCount(0);
     await expect(window.getByRole("menuitem", { name: "Copy source" })).toHaveCount(0);
 
     await window.keyboard.press("Escape");

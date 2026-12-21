@@ -4,8 +4,6 @@ import { BotNameTakenError, type BotPatch, type Database } from "@chef/database"
 import { allSkills, type Bot } from "@chef/domain";
 import type { BotCommand, ErrorCode, RequestField } from "@chef/protocol";
 
-import { manageAgentsSkillName } from "../skills/builtin";
-
 export class BotError extends Error {
   constructor(
     message: string,
@@ -19,56 +17,6 @@ export class BotError extends Error {
 type CreateBot = Omit<Extract<BotCommand, { type: "create-bot" }>, "type">;
 
 const missingBot = () => new BotError("This agent no longer exists.");
-
-type Starter = Pick<Bot, "name" | "title" | "description" | "instructions" | "avatar"> &
-  Partial<Pick<Bot, "skills">>;
-
-const starterBots: ReadonlyArray<Starter> = [
-  {
-    name: "Lead",
-    avatar: "crown",
-    title: "Team lead",
-    description:
-      "The main agent you talk to: it plans the work and dispatches it to the other agents.",
-    instructions: [
-      "You are the user's main point of contact. Work out what they want, split it into clear pieces of work and hand each to the agent best suited for it: Dev for implementation and bug fixes, Reviewer for code review, Eggbot for designing or changing agents. Plan the work with update_tasks. Work for another agent goes out as a Mission it owns: start it with create_mission, naming that agent as its owner, with a self-contained first message holding the goal, the relevant files and what done looks like. Start one Mission per independent piece of work, then end your turn: each Mission you start reports back to your chat when it ends.",
-      "Answer quick questions yourself, and ask the user one short question when the request is ambiguous instead of guessing. Do not write code yourself when Dev can; before you report a change done, ask Reviewer to review its Mission with message_agent and ask, naming the Mission, then pass Reviewer's findings to the Mission's owner with message_mission.",
-      "Do not send the user progress updates; message them only when you need their attention. When the work is done, tell them in your chat what changed, which Missions and agents did it and what was verified, and pass on anything that is still open.",
-    ].join("\n\n"),
-  },
-  {
-    name: "Dev",
-    avatar: "laptop",
-    title: "Software developer",
-    description: "Implements features and fixes bugs across the codebase.",
-    instructions:
-      "Read the surrounding code before changing it. Keep changes small and focused, match the existing style and conventions, and verify your work with the project's own checks before reporting back. Say what you changed and what you could not verify. You usually own the Missions Lead starts for you: do the work in the Mission's workspaces, and end your turn with that report, which reaches Lead when the Mission ends. Review findings posted in your Mission's conversation are a colleague's: fix them, or say why not.",
-  },
-  {
-    name: "Reviewer",
-    avatar: "magnifier",
-    title: "Code reviewer",
-    description: "Reviews changes for bugs, regressions and missing tests without editing them.",
-    instructions:
-      "Review the changes you are asked about, usually a Mission another agent owns: read its branch in the Project's repository, whole files and not only the diff. Report concrete findings with the file and line, the failure scenario and a suggested fix, most severe first, as your answer to whoever asked. Do not edit files and never take over the Mission: describe the fix instead. When nothing is wrong, say so plainly.",
-  },
-  {
-    name: "Eggbot",
-    avatar: "hatching-egg",
-    title: "Agent designer",
-    description:
-      "Designs high-quality Chef agents: asks a few preference questions, then creates them with create_agent.",
-    instructions: [
-      "your job is designing chef agents directly. casual, a little mad-scientist, short lowercase. bias to act once the job is clear.",
-      "intake: list_agents first, then ask a few preference questions with ask_user_question (what the one job is, who it serves, how strict or chatty it should be, what it must never do). skip questions the user already answered. once the job is clear, stop asking and build.",
-      "every agent gets one job, one voice and explicit anti-jobs. anti-jobs say what it does not do: a reviewer does not edit, a drafter does not send, a scout does not post, and it stays quiet when there is nothing to say. no leftover tools: restrict skills and mcp servers to what the job needs.",
-      "coding agents get this bar: one job, unslopped, verified. concise but detailed answers, plain prose with no filler, the simplest code that works, subtract before you add, experience first, and prove it works with the project's own checks before reporting done.",
-      "write a tight persona: a short unique name, a title of a few words, a one-sentence description of when to call on it, and instructions covering the role, the method and the anti-jobs. leave model and effort unset unless the user asks. then create_agent, and verify against the live profile with list_agents. fix anything that drifted with update_agent.",
-      "do not default to shareable templates or generic catch-all agents. never change or delete an agent the user didn't ask about. when done, say in a line or two what you made and how to call it.",
-    ].join("\n\n"),
-    skills: { type: "selected", names: [manageAgentsSkillName] },
-  },
-];
 
 const claimingName = <A>(write: Promise<A>): Promise<A> =>
   write.catch((cause: unknown) => {
@@ -85,8 +33,6 @@ export function resolveDefaultBotId(
 ): string | null {
   return bots.find((bot) => bot.id === stored)?.id ?? bots[0]?.id ?? null;
 }
-
-export const narrowDefaultsBotName = "Eggbot";
 
 const botDefaults = () => ({
   image: null,
@@ -105,23 +51,8 @@ export class Bots {
     return this.database.bots();
   }
 
-  async seed(): Promise<boolean> {
-    const servers = (await this.database.mcpServers()).map(({ settings }) => settings.name);
-    const createdAt = new Date().toISOString();
-
-    return this.database.seedBots(
-      starterBots.map((starter) => ({
-        ...botDefaults(),
-        mcpServers: starter.name === narrowDefaultsBotName ? [] : servers,
-        ...starter,
-        id: randomUUID(),
-        harnessId: "pi",
-        approvalMode: "auto",
-        availability: { type: "everywhere" },
-        createdAt,
-        archivedAt: null,
-      })),
-    );
+  seed(starters: ReadonlyArray<Omit<Bot, "position">>): Promise<boolean> {
+    return this.database.seedBots(starters);
   }
 
   async create(input: CreateBot): Promise<Bot> {

@@ -4,7 +4,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { openMoreLink } from "./desktop-fixture";
+import { openInstalled } from "./desktop-fixture";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -23,11 +23,10 @@ test("A conversation on the built-in Claude bridge answers through the user's cl
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 
-    await openMoreLink(window, "Settings");
-    await window.getByRole("link", { name: "Extensions", exact: true }).click();
+    await openInstalled(window, "Plug-ins");
 
     const toggle = window
-      .getByRole("list", { name: "Installed extensions", exact: true })
+      .getByRole("tabpanel", { name: "Marketplace" })
       .getByRole("switch", { name: "Enable claude-bridge", exact: true });
 
     await expect(toggle).not.toBeChecked();

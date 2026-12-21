@@ -40,6 +40,7 @@ export class PiRuntime {
     readonly discoveredModelsPath: string;
     readonly skillsDir: string;
     readonly builtinSkillsDir: string;
+    readonly marketplaceSkillsDir: string;
   };
 
   readonly nativeProviders: ReadonlyArray<Provider>;
@@ -60,6 +61,7 @@ export class PiRuntime {
       discoveredModelsPath: join(root, "discovered-models.json"),
       skillsDir: skills.directory,
       builtinSkillsDir: skills.builtinDirectory,
+      marketplaceSkillsDir: skills.marketplaceDirectory,
     };
 
     this.nativeProviders = options.nativeProviders ?? [];
