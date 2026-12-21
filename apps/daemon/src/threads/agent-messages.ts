@@ -29,6 +29,8 @@ import type { PromptAssembler } from "./prompt-assembler";
 
 export const userHeading = "User prompt:";
 
+export const chefHeading = "Message from Chef, not from the user:";
+
 export interface MessageSender {
   readonly bot: Pick<Bot, "id" | "name">;
   readonly threadId: string;

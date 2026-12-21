@@ -56,6 +56,7 @@ import { type AgentChat, type ChatSurroundings, executeChatRun } from "./agent-c
 import {
   type AgentMessageDelivery,
   type AgentMessageResult,
+  chefHeading,
   promptHeading,
   userHeading,
 } from "./agent-messages";
@@ -714,6 +715,8 @@ export class RunService {
   }
 
   private async heading(author: Author | undefined, releases: string | undefined) {
+    if (author?.type === "chef") return chefHeading;
+
     return author?.type === "bot" && releases !== undefined
       ? promptHeading(await this.database.agentMessage(releases))
       : userHeading;

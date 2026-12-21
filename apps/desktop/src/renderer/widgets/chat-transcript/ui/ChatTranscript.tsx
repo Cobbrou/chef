@@ -58,6 +58,7 @@ import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { OwnerChangeRow } from "./OwnerChangeRow";
+import { PullRequestWakeUpRow } from "./PullRequestWakeUpRow";
 import { TaskList } from "./TaskList";
 import { Message } from "./thread-transcript";
 import { UserMessageText } from "./UserMessageText";
@@ -465,6 +466,16 @@ export const ChatTranscript = memo(function ChatTranscript({
             tasks: (tasks) => <TaskList key={tasks.id} entry={tasks} />,
             message: (message) => {
               const live = active && !message.complete;
+
+              if (message.author.type === "chef" && message.context?.pullRequests?.length)
+                return (
+                  <PullRequestWakeUpRow
+                    key={message.id}
+                    wakeUps={message.context.pullRequests}
+                    answerer={answererAt(index)?.name ?? agentLabel}
+                    text={message.text}
+                  />
+                );
 
               return message.role === "assistant" && !message.text && live ? null : (
                 <TranscriptMessage

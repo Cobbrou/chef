@@ -41,6 +41,10 @@ import {
   MissionId,
   MissionReport,
   type MissionReportKind,
+  PullRequestWakeUp,
+  pullRequestWakeUpLimit,
+  PullRequestWatch,
+  type PullRequestWatchStatus,
   AgentConversation,
   AgentConversationSummary,
   type AgentMessageStop,
@@ -217,6 +221,55 @@ export type ThreadRunContext = Omit<MessageContext, "attachments"> & {
   attachmentIds: ReadonlyArray<string>;
 };
 
+export type StoredPullRequestWatch = {
+  readonly missionId: string;
+  readonly repositoryId: string;
+  readonly status: PullRequestWatchStatus;
+  readonly url: string | null;
+  readonly state: string | null;
+  readonly wakeUps: number;
+  readonly startedAt: string;
+};
+
+export type PullRequestWatchUpdate = {
+  readonly missionId: string;
+  readonly repositoryId: string;
+  readonly status: PullRequestWatchStatus;
+  readonly message: string | null;
+  readonly pullRequest: { readonly number: number; readonly url: string } | null;
+  readonly state: string | null;
+};
+
+export type PullRequestEventsInput = {
+  readonly missionId: string;
+  readonly repositoryId: string;
+  readonly url: string;
+  readonly silent: ReadonlyArray<string>;
+  readonly wake: {
+    readonly keys: ReadonlyArray<string>;
+    readonly prompt: string;
+    readonly summary: string;
+    readonly wakeUp: PullRequestWakeUp;
+  } | null;
+};
+
+export type PullRequestEventsOutcome = "woken" | "recorded" | "paused";
+
+export type PendingPullRequestWakeUp = {
+  readonly id: string;
+  readonly missionId: string;
+  readonly prompt: string;
+  readonly wakeUp: PullRequestWakeUp;
+};
+
+export class WakeUpDeliveredError extends Error {
+  override readonly name = "WakeUpDeliveredError";
+
+  constructor() {
+    super("These pull request wake-ups were already delivered.");
+  }
+}
+
 export type DraftContent = Pick<Draft, "title" | "body">;
 
 export type AgentMessageKind = "message" | "answer" | "collaboration";
@@ -370,6 +423,7 @@ export interface Database {
     defaultBotId: string | null;
     agentConversations: ReadonlyArray<AgentConversationSummary>;
     heldMessages: ReadonlyArray<HeldMessage>;
+    pullRequestWatches: ReadonlyArray<PullRequestWatch>;
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
   setThreadSettings(settings: ThreadSettings): Promise<void>;
@@ -506,6 +560,20 @@ export interface Database {
     readonly detail: string | null;
   }): Promise<ReadonlyArray<MissionReport>>;
   undeliveredReports(botId?: string): Promise<ReadonlyArray<MissionReport>>;
+  setMissionWatchPullRequests(missionId: string, watch: boolean | null): Promise<boolean>;
+  pullRequestWatch(missionId: string, repositoryId: string): Promise<StoredPullRequestWatch | null>;
+  savePullRequestWatch(update: PullRequestWatchUpdate): Promise<boolean>;
+  handledPullRequestEvents(
+    missionId: string,
+    url: string,
+    keys: ReadonlyArray<string>,
+  ): Promise<ReadonlySet<string>>;
+  recordPullRequestEvents(input: PullRequestEventsInput): Promise<PullRequestEventsOutcome>;
+  undeliveredWakeUps(missionId?: string): Promise<ReadonlyArray<PendingPullRequestWakeUp>>;
+  resetPullRequestWakeUps(missionId: string): Promise<boolean>;
+  stopPullRequestWatches(
+    watched: ReadonlyArray<{ readonly missionId: string; readonly repositoryId: string }>,
+  ): Promise<boolean>;
   createThread(missionId: string): Promise<string>;
   threadMission(threadId: string): Promise<string | null>;
   thread(threadId: string): Promise<{ missionId: string | null; botId: string | null } | null>;
@@ -867,7 +935,7 @@ export class AgentChangeConflict extends Error {
 }
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 26;
+export const schemaVersion = 27;
 
 export const agentChatPageRuns = 20;
 
@@ -2109,6 +2177,57 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 26`;
             }
 
+            if ((named?.user_version ?? 0) < 27) {
+              const watchColumns = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(missions)`).map((column) => column.name);
+
+              if (!watchColumns.includes("watch_pull_requests"))
+                yield* sql`ALTER TABLE missions ADD COLUMN watch_pull_requests INTEGER
+                  CHECK (watch_pull_requests IN (0, 1))`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS pull_request_watches (
+                mission_id TEXT NOT NULL,
+                repository_id TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN
+                  ('waiting', 'watching', 'paused', 'ended', 'unavailable', 'unsupported')),
+                message TEXT,
+                number INTEGER,
+                url TEXT,
+                state_json TEXT,
+                wake_ups INTEGER NOT NULL DEFAULT 0,
+                started_at TEXT NOT NULL,
+                checked_at TEXT NOT NULL,
+                PRIMARY KEY (mission_id, repository_id)
+              )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS pull_request_events (
+                mission_id TEXT NOT NULL,
+                url TEXT NOT NULL,
+                event_key TEXT NOT NULL,
+                wake_up_id TEXT,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (mission_id, url, event_key)
+              )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS pull_request_wake_ups (
+                id TEXT PRIMARY KEY,
+                mission_id TEXT NOT NULL,
+                repository_id TEXT NOT NULL,
+                url TEXT NOT NULL,
+                prompt TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                wake_up_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                delivered_at TEXT
+              )`;
+
+              yield* sql`CREATE INDEX IF NOT EXISTS pull_request_wake_ups_undelivered
+                ON pull_request_wake_ups (mission_id) WHERE delivered_at IS NULL`;
+
+              yield* sql`PRAGMA user_version = 27`;
+            }
+
             const existing = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('mission_tasks', 'agent_conversations')`).map(
               (table) => table.name,
@@ -2495,6 +2614,17 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* Effect.fail(new ReportDeliveredError());
       }
 
+      const wakeUpIds = (requested.pullRequests ?? []).map((wakeUp) => wakeUp.wakeUpId);
+
+      if (wakeUpIds.length > 0) {
+        const delivered =
+          yield* sql`UPDATE pull_request_wake_ups SET delivered_at = ${new Date().toISOString()}
+          WHERE id IN ${sql.in(wakeUpIds)} AND delivered_at IS NULL RETURNING id`;
+
+        if (delivered.length !== wakeUpIds.length)
+          return yield* Effect.fail(new WakeUpDeliveredError());
+      }
+
       for (const attachmentId of requested.attachmentIds) {
         const [row] = yield* sql<{
           id: string;
@@ -2518,7 +2648,8 @@ export async function openDatabase(filename: string): Promise<Database> {
         context.mentions.length ||
         context.attachments.length ||
         context.recipients ||
-        context.reports
+        context.reports ||
+        context.pullRequests
           ? { type: "message-start" as const, messageId, role: "user" as const, context }
           : { type: "message-start" as const, messageId, role: "user" as const },
         { type: "message-delta" as const, messageId, text: prompt },
@@ -2755,6 +2886,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             ownerBotId: string | null;
             startedFromMissionId: string | null;
             startedFromBotId: string | null;
+            watchPullRequests: number | null;
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, effort_auto AS effortAuto,
@@ -2763,7 +2895,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               last_read_at AS lastReadAt, archived_at AS archivedAt,
               parent_mission_id AS parentMissionId, created_by AS createdBy,
               owner_bot_id AS ownerBotId, started_from_mission_id AS startedFromMissionId,
-              started_from_bot_id AS startedFromBotId
+              started_from_bot_id AS startedFromBotId, watch_pull_requests AS watchPullRequests
             FROM missions ORDER BY name, id`;
 
           const threads = yield* sql`SELECT id, mission_id AS missionId, bot_id AS botId, name,
@@ -2828,7 +2960,56 @@ export async function openDatabase(filename: string): Promise<Database> {
               prompt, context_json AS context
             FROM held_messages ORDER BY rowid`;
 
+          const watches = yield* sql<{
+            missionId: string;
+            repositoryId: string;
+            status: string;
+            message: string | null;
+            number: number | null;
+            url: string | null;
+            wakeUps: number;
+          }>`SELECT mission_id AS missionId, repository_id AS repositoryId, status, message,
+              number, url, wake_ups AS wakeUps
+            FROM pull_request_watches ORDER BY mission_id, repository_id`;
+
+          const lastWakeUps = yield* sql<{
+            missionId: string;
+            repositoryId: string;
+            id: string;
+            summary: string;
+            createdAt: string;
+          }>`SELECT mission_id AS missionId, repository_id AS repositoryId, id, summary,
+              created_at AS createdAt
+            FROM pull_request_wake_ups AS latest
+            WHERE rowid = (SELECT rowid FROM pull_request_wake_ups AS other
+              WHERE other.mission_id = latest.mission_id
+                AND other.repository_id = latest.repository_id
+              ORDER BY other.created_at DESC, other.rowid DESC LIMIT 1)`;
+
+          const pullRequestWatches = Schema.decodeUnknownSync(Schema.Array(PullRequestWatch))(
+            watches.map(({ number, url, ...watch }) => {
+              const last = lastWakeUps.find(
+                (wakeUp) =>
+                  wakeUp.missionId === watch.missionId &&
+                  wakeUp.repositoryId === watch.repositoryId,
+              );
+
+              return {
+                ...watch,
+                status:
+                  watch.status === "watching" && watch.wakeUps >= pullRequestWakeUpLimit
+                    ? "paused"
+                    : watch.status,
+                pullRequest: number !== null && url !== null ? { number, url } : null,
+                lastWakeUp: last
+                  ? { id: last.id, summary: last.summary, createdAt: last.createdAt }
+                  : null,
+              };
+            }),
+          );
+
           return {
+            pullRequestWatches,
             heldMessages: Schema.decodeUnknownSync(Schema.Array(StoredHeldMessage))(heldMessages),
             bots: yield* readBots,
             defaultBotId: brigade?.defaultBotId ?? null,
@@ -2844,9 +3025,11 @@ export async function openDatabase(filename: string): Promise<Database> {
                   approvalYolo,
                   startedFromMissionId,
                   startedFromBotId,
+                  watchPullRequests,
                   ...mission
                 }) => ({
                   ...mission,
+                  watchPullRequests: watchPullRequests === null ? null : watchPullRequests === 1,
                   startedFrom:
                     startedFromMissionId !== null
                       ? { type: "mission", missionId: startedFromMissionId }
@@ -3368,6 +3551,9 @@ export async function openDatabase(filename: string): Promise<Database> {
                   OR target_thread_id IN (SELECT id FROM threads WHERE mission_id IN (${missions}))`;
 
               yield* sql`DELETE FROM mission_reports WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM pull_request_watches WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM pull_request_events WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM pull_request_wake_ups WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM threads WHERE mission_id IN (${missions})`;
@@ -3514,6 +3700,9 @@ export async function openDatabase(filename: string): Promise<Database> {
                   OR target_thread_id IN (SELECT id FROM threads WHERE mission_id IN ${missions})`;
 
               yield* sql`DELETE FROM mission_reports WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM pull_request_watches WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM pull_request_events WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM pull_request_wake_ups WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM threads WHERE mission_id IN ${missions}`;
@@ -3917,6 +4106,215 @@ export async function openDatabase(filename: string): Promise<Database> {
               WHERE mission_reports.delivered_at IS NULL
                 AND (${botId ?? null} IS NULL OR mission_reports.bot_id = ${botId ?? null})
               ORDER BY mission_reports.created_at, mission_reports.rowid`,
+          );
+        }),
+      ),
+    setMissionWatchPullRequests: (missionId, watch) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const value = watch === null ? null : watch ? 1 : 0;
+          const rows = yield* sql`UPDATE missions SET watch_pull_requests = ${value}
+            WHERE id = ${missionId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    pullRequestWatch: (missionId, repositoryId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{
+            status: PullRequestWatchStatus;
+            url: string | null;
+            state: string | null;
+            wakeUps: number;
+            startedAt: string;
+          }>`SELECT status, url, state_json AS state, wake_ups AS wakeUps, started_at AS startedAt
+            FROM pull_request_watches
+            WHERE mission_id = ${missionId} AND repository_id = ${repositoryId}`;
+
+          return row ? { missionId, repositoryId, ...row } : null;
+        }),
+      ),
+    savePullRequestWatch: (update) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const now = new Date().toISOString();
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [before] = yield* sql<{
+                status: string;
+                message: string | null;
+                number: number | null;
+                url: string | null;
+              }>`SELECT status, message, number, url FROM pull_request_watches
+                WHERE mission_id = ${update.missionId} AND repository_id = ${update.repositoryId}`;
+
+              const url = update.pullRequest?.url ?? before?.url ?? null;
+              const number = update.pullRequest?.number ?? before?.number ?? null;
+
+              yield* sql`INSERT INTO pull_request_watches (mission_id, repository_id, status,
+                  message, number, url, state_json, wake_ups, started_at, checked_at)
+                VALUES (${update.missionId}, ${update.repositoryId}, ${update.status},
+                  ${update.message}, ${number}, ${url}, ${update.state}, 0, ${now}, ${now})
+                ON CONFLICT (mission_id, repository_id) DO UPDATE SET
+                  status = excluded.status,
+                  message = excluded.message,
+                  number = excluded.number,
+                  wake_ups = CASE WHEN pull_request_watches.url IS excluded.url
+                    THEN pull_request_watches.wake_ups ELSE 0 END,
+                  url = excluded.url,
+                  state_json = COALESCE(excluded.state_json, pull_request_watches.state_json),
+                  checked_at = excluded.checked_at`;
+
+              return (
+                before?.status !== update.status ||
+                before.message !== update.message ||
+                before.number !== number ||
+                before.url !== url
+              );
+            }),
+          );
+        }),
+      ),
+    handledPullRequestEvents: (missionId, url, keys) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          if (keys.length === 0) return new Set<string>();
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ key: string }>`SELECT event_key AS key
+            FROM pull_request_events
+            WHERE mission_id = ${missionId} AND url = ${url} AND event_key IN ${sql.in(keys)}`;
+
+          return new Set(rows.map((row) => row.key));
+        }),
+      ),
+    recordPullRequestEvents: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const now = new Date().toISOString();
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const record = (key: string, wakeUpId: string | null) =>
+                sql`INSERT OR IGNORE INTO pull_request_events
+                    (mission_id, url, event_key, wake_up_id, created_at)
+                  VALUES (${input.missionId}, ${input.url}, ${key}, ${wakeUpId}, ${now})
+                  RETURNING event_key`;
+
+              for (const key of input.silent) yield* record(key, null);
+
+              const { wake } = input;
+
+              if (!wake || wake.keys.length === 0) return "recorded" as const;
+
+              const [watch] = yield* sql<{ wakeUps: number }>`SELECT wake_ups AS wakeUps
+                FROM pull_request_watches
+                WHERE mission_id = ${input.missionId} AND repository_id = ${input.repositoryId}
+                  AND url = ${input.url}`;
+
+              if (!watch) return "recorded" as const;
+              if (watch.wakeUps >= pullRequestWakeUpLimit) return "paused" as const;
+
+              const fresh: string[] = [];
+
+              for (const key of wake.keys)
+                if ((yield* record(key, wake.wakeUp.wakeUpId)).length > 0) fresh.push(key);
+
+              if (fresh.length === 0) return "recorded" as const;
+
+              yield* sql`UPDATE pull_request_watches SET wake_ups = wake_ups + 1
+                WHERE mission_id = ${input.missionId} AND repository_id = ${input.repositoryId}`;
+
+              yield* sql`INSERT INTO pull_request_wake_ups (id, mission_id, repository_id, url,
+                  prompt, summary, wake_up_json, created_at)
+                VALUES (${wake.wakeUp.wakeUpId}, ${input.missionId}, ${input.repositoryId},
+                  ${input.url}, ${wake.prompt}, ${wake.summary},
+                  ${Schema.encodeSync(Schema.fromJsonString(PullRequestWakeUp))(wake.wakeUp)},
+                  ${now})`;
+
+              return "woken" as const;
+            }),
+          );
+        }),
+      ),
+    undeliveredWakeUps: (missionId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{
+            id: string;
+            missionId: string;
+            prompt: string;
+            wakeUp: string;
+          }>`SELECT id, mission_id AS missionId, prompt, wake_up_json AS wakeUp
+            FROM pull_request_wake_ups
+            WHERE delivered_at IS NULL
+              AND (${missionId ?? null} IS NULL OR mission_id = ${missionId ?? null})
+            ORDER BY created_at, rowid`;
+
+          return rows.map((row) => ({
+            ...row,
+            wakeUp: Schema.decodeUnknownSync(Schema.fromJsonString(PullRequestWakeUp))(row.wakeUp),
+          }));
+        }),
+      ),
+    resetPullRequestWakeUps: (missionId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE pull_request_watches SET wake_ups = 0
+            WHERE mission_id = ${missionId} AND wake_ups > 0 RETURNING mission_id`;
+
+          return rows.length > 0;
+        }),
+      ),
+    stopPullRequestWatches: (watched) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const kept = new Set(
+                watched.map((watch) => `${watch.missionId}\u0000${watch.repositoryId}`),
+              );
+
+              const rows = yield* sql<{
+                missionId: string;
+                repositoryId: string;
+              }>`SELECT mission_id AS missionId, repository_id AS repositoryId
+                FROM pull_request_watches`;
+
+              const pending = yield* sql<{
+                id: string;
+                missionId: string;
+                repositoryId: string;
+              }>`SELECT id, mission_id AS missionId, repository_id AS repositoryId
+                FROM pull_request_wake_ups WHERE delivered_at IS NULL`;
+
+              const stopped = rows.filter(
+                (row) => !kept.has(`${row.missionId}\u0000${row.repositoryId}`),
+              );
+
+              const dropped = pending.filter(
+                (row) => !kept.has(`${row.missionId}\u0000${row.repositoryId}`),
+              );
+
+              for (const row of stopped)
+                yield* sql`DELETE FROM pull_request_watches
+                  WHERE mission_id = ${row.missionId} AND repository_id = ${row.repositoryId}`;
+
+              if (dropped.length > 0)
+                yield* sql`DELETE FROM pull_request_wake_ups
+                  WHERE id IN ${sql.in(dropped.map((row) => row.id))}`;
+
+              return stopped.length > 0 || dropped.length > 0;
+            }),
           );
         }),
       ),

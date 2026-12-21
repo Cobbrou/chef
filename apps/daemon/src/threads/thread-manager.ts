@@ -25,6 +25,7 @@ import {
   type MissionOrigin,
   nameList,
   type PendingHandOff,
+  pullRequestWakeUpBatch,
   threadApprovalMode,
 } from "@chef/domain";
 import type {
@@ -170,6 +171,8 @@ const reportKinds: Partial<Record<ThreadStatus, "done" | "failed">> = {
 };
 
 const you: Author = { type: "person", personId: null, name: null };
+
+const wakeUpPromptLimit = 48_000;
 
 function handOffPrompt(owner: Bot, { author, from, note }: PendingHandOff): string {
   const took = author.type === "bot" && author.botId === owner.id;
@@ -678,6 +681,12 @@ export class ThreadManager {
 
     await this.messenger.userSpoke(author, owner ?? null);
 
+    if (
+      (author === undefined || author.type === "person") &&
+      (await this.database.resetPullRequestWakeUps(command.missionId))
+    )
+      await this.callbacks.snapshotChanged();
+
     return this.dispatch(
       { threadId: command.threadId ?? command.missionId, missionId: command.missionId },
       command,
@@ -926,6 +935,7 @@ export class ThreadManager {
     const pass = (this.releasing.get(threadId) ?? Promise.resolve())
       .then(() => this.deliverHeld(threadId))
       .then(() => this.deliverReports(threadId))
+      .then(() => this.deliverWakeUps(threadId))
       .catch((cause: unknown) => this.callbacks.reportError(cause));
 
     this.releasing.set(threadId, pass);
@@ -1225,6 +1235,89 @@ export class ThreadManager {
 
     await this.messenger.answerAsks();
     await this.reports.recover();
+
+    for (const missionId of new Set(
+      (await this.database.undeliveredWakeUps()).map((wakeUp) => wakeUp.missionId),
+    ))
+      this.release(missionId);
+  }
+
+  wakeUp(missionId: string): void {
+    this.release(missionId);
+  }
+
+  private async deliverWakeUps(threadId: string): Promise<void> {
+    if (this.runs.closing) return;
+    if ((await this.database.threadMission(threadId)) !== threadId || (await this.holds(threadId)))
+      return;
+
+    let length = 0;
+    const pending = (await this.database.undeliveredWakeUps(threadId))
+      .slice(0, pullRequestWakeUpBatch)
+      .filter((wakeUp, index) => {
+        length += wakeUp.prompt.length;
+
+        return index === 0 || length <= wakeUpPromptLimit;
+      });
+
+    if (pending.length === 0) return;
+    await this.handOver(threadId);
+    const scope = scopeOf(await this.database.snapshot(), threadId);
+
+    if (!scope || scope.mission.archivedAt !== null) return;
+    const { mission } = scope;
+    const prompt = pending.map((wakeUp) => wakeUp.prompt).join("\n\n");
+    const context: ThreadRunContext = {
+      mentions: [],
+      attachmentIds: [],
+      pullRequests: pending.map((wakeUp) => wakeUp.wakeUp),
+    };
+
+    const command: SendMessageCommand = {
+      type: "send-message",
+      missionId: mission.id,
+      threadId,
+      prompt,
+      model: mission.model,
+      effort: mission.effort,
+      effortAuto: mission.effortAuto,
+      approvalMode: mission.approvalMode,
+      context: { mentions: [], attachmentIds: [] },
+    };
+
+    if (!this.runs.busy(threadId)) {
+      const started = await this.runs
+        .claim(threadId, async () => {
+          const resolved = await this.resolve(command);
+
+          await this.runs.reserve(
+            resolved.mission,
+            resolved.project,
+            resolved.agent,
+            prompt,
+            context,
+            false,
+            new Map(),
+            threadId,
+            { author: chefAuthor },
+          );
+
+          await this.callbacks.snapshotChanged();
+        })
+        .then(
+          () => true,
+          (cause: unknown) => {
+            if (this.runs.busy(threadId)) return false;
+
+            throw cause;
+          },
+        );
+
+      if (started) return;
+    }
+
+    if (await this.runs.steer(threadId, scope.project, prompt, context, [], chefAuthor))
+      await this.callbacks.snapshotChanged();
   }
 
   private whileOpen(work: Promise<void>): void {

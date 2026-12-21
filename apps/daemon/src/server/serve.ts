@@ -15,6 +15,7 @@ import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
 import { builtinExtensionsDirectory, PiExtensions } from "../engines/pi/extensions";
 import { PiRuntime } from "../engines/pi/runtime";
+import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
 import { CookAssistant } from "../generation/cook-assistant";
 import { DraftAssistant } from "../generation/draft-assistant";
@@ -22,6 +23,7 @@ import { PromptRephraser } from "../generation/rephrase";
 import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { MissionOwners } from "../missions/owners";
+import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
@@ -37,6 +39,12 @@ import type { Services } from "./services";
 import { displayedProjectsDirectory, snapshotReader } from "./snapshot";
 import { SnapshotFeed } from "./snapshot-feed";
 import { recoverSocket, closeServer, listen } from "./unix-socket";
+
+function watchInterval(value: string | undefined): number | undefined {
+  const parsed = Number(value);
+
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
 
 export const serve = (
   scope: Scope.Closeable,
@@ -162,6 +170,15 @@ export const serve = (
     );
 
     yield* attempt(() => threads.sweepAttachments());
+    const pullRequestWatcher = new PullRequestWatcher({
+      database: store,
+      source: watchWorkspace,
+      wake: (missionId) => threads.wakeUp(missionId),
+      snapshotChanged: () => snapshots.changed(),
+      reportError: (cause) => reportError("pull_request_watch_failed", cause),
+      intervalMs: watchInterval(process.env.CHEF_PULL_REQUEST_WATCH_INTERVAL_MS),
+    });
+
     const rephraser = new PromptRephraser(store, dataDir, accounts, threads);
     const draftAssistant = new DraftAssistant(store, dataDir, accounts, threads, {
       changed: async () => broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
@@ -206,6 +223,7 @@ export const serve = (
         (missionIds) => sessions.discardMissions(missionIds),
       ),
       refreshMission: missionRefresher(store, shutdownController.signal),
+      pullRequestWatcher,
       broadcast,
       snapshotChanged: () => snapshots.changed(),
       readSnapshot,
@@ -224,6 +242,11 @@ export const serve = (
     yield* Scope.addFinalizer(
       scope,
       Effect.promise(() => threads.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.promise(() => pullRequestWatcher.close()),
     );
 
     yield* Scope.addFinalizer(
@@ -288,6 +311,8 @@ export const serve = (
         Effect.sync(() => reportError("conversation_recovery_failed", cause)),
       ),
     );
+
+    pullRequestWatcher.start();
 
     let stopping: Promise<void> | undefined;
     const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));

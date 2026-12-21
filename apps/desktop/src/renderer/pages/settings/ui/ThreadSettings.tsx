@@ -3,16 +3,19 @@ import { IconChart3 } from "@central-icons-react/round-outlined-radius-3-stroke-
 import { IconCircleBanSign } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleBanSign";
 import { IconEyeSparkle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEyeSparkle";
 import { IconHand5Finger } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHand5Finger";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
 import { IconZap } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconZap";
 import {
   threadApprovalMode,
   threadGenerativeUi,
+  threadWatchPullRequests,
   type ApprovalMode,
   type GenerativeUiMode,
   type ThreadSettings as Settings,
 } from "@chef/domain";
+import { Switch } from "@chef/ui/components/switch";
 import { Toggle } from "@chef/ui/components/toggle";
 import { type ComponentType, useRef, useState } from "react";
 
@@ -113,6 +116,7 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
   const approval = approvals.find((item) => item.value === approvalMode)!;
   const interfaceMode = threadGenerativeUi(settings);
   const generativeUi = interfaces.find((item) => item.value === interfaceMode)!;
+  const watchPullRequests = threadWatchPullRequests(settings);
 
   async function save(next: Settings, message: string) {
     if (saving.current) return;
@@ -183,6 +187,31 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
               value={interfaceMode}
               options={interfaces}
               onChoose={chooseInterfaces}
+            />
+          </SettingsRow>
+        </div>
+      </SettingsSection>
+      <SettingsSection
+        title="Pull requests"
+        description="Whether Chef keeps an eye on the GitHub pull requests of your missions."
+      >
+        <div className={settingsCard}>
+          <SettingsRow
+            icon={<IconPullRequest />}
+            title="Watch pull requests"
+            description="Every 2 minutes, Chef checks each mission's open pull request and wakes its agent when a check fails, a reviewer leaves comments or the branch conflicts. Each mission can override this."
+          >
+            <Switch
+              aria-label="Watch pull requests"
+              checked={watchPullRequests}
+              onCheckedChange={(watch) =>
+                void save(
+                  { ...settings, watchPullRequests: watch },
+                  watch
+                    ? "Chef now watches the pull requests of your missions."
+                    : "Chef no longer watches pull requests, except in missions that override it.",
+                )
+              }
             />
           </SettingsRow>
         </div>

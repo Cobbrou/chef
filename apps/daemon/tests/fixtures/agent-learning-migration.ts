@@ -32,8 +32,7 @@ const exercise = (filename: string) =>
 
     await fresh.close();
     assert.ok(dev, "Dev is a starter agent");
-    assert.equal(schemaVersion, 26);
-    assert.deepEqual(inspect(filename), { version: 26, tables: ["agent_changes"] });
+    assert.deepEqual(inspect(filename), { version: schemaVersion, tables: ["agent_changes"] });
 
     const version25 = new Sqlite(filename);
 
@@ -46,7 +45,7 @@ const exercise = (filename: string) =>
 
     await reopened.close();
 
-    assert.deepEqual(inspect(filename), { version: 26, tables: ["agent_changes"] });
+    assert.deepEqual(inspect(filename), { version: schemaVersion, tables: ["agent_changes"] });
     assert.deepEqual(undone, [], "an agent starts with no undone change");
     assert.equal(
       instructions,

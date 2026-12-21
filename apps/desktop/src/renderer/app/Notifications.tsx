@@ -7,6 +7,7 @@ import {
   attentionBodies,
   attentionLog,
   attentionSignals,
+  latestWakeUps,
   type AttentionLog,
 } from "../shared/lib/notifications";
 import { useNotificationSettings } from "../shared/model";
@@ -37,20 +38,21 @@ export function Notifications() {
     const { missions, threads, projects } = view.snapshot;
     const statuses = missionActivityStatuses(view.snapshot.activity);
     const watching = document.hasFocus() ? openMission.current : null;
-    const signals = attentionSignals(log.current, missions, threads, statuses, watching);
+    const wakeUps = latestWakeUps(view.snapshot.pullRequestWatches);
+    const signals = attentionSignals(log.current, missions, threads, statuses, watching, wakeUps);
 
-    log.current = attentionLog(missions, statuses);
+    log.current = attentionLog(missions, statuses, wakeUps);
 
     if (!enabled) return;
 
-    for (const { missionId, reason } of signals) {
+    for (const { missionId, reason, body } of signals) {
       const mission = missions.find((entry) => entry.id === missionId);
 
       if (!mission) continue;
       const project = projects.find((entry) => entry.id === mission.projectId);
       const title = project ? `${project.name} · ${mission.name}` : mission.name;
 
-      window.chef.notify({ missionId, title, body: attentionBodies[reason] });
+      window.chef.notify({ missionId, title, body: body ?? attentionBodies[reason] });
     }
   }, [view, enabled]);
 
