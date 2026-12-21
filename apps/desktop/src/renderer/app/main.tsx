@@ -1,5 +1,6 @@
 import { Toaster } from "@chef/ui/components/sonner";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
+import { FluidProvider } from "@chef/ui/fluid/provider";
 import { RouterProvider } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
 import { createRoot } from "react-dom/client";
@@ -17,10 +18,12 @@ document.documentElement.dataset.platform = window.chef.platform;
 
 createRoot(root).render(
   <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-    <TooltipProvider delay={400}>
-      <RouterProvider router={router} />
-      <Toaster position="bottom-left" />
-      <SoundEffects />
-    </TooltipProvider>
+    <FluidProvider>
+      <TooltipProvider delay={400}>
+        <RouterProvider router={router} />
+        <Toaster position="bottom-left" />
+        <SoundEffects />
+      </TooltipProvider>
+    </FluidProvider>
   </ThemeProvider>,
 );

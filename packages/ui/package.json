@@ -83,6 +83,16 @@
     "./components/toggle-group": "./src/components/ui/toggle-group.tsx",
     "./components/toggle": "./src/components/ui/toggle.tsx",
     "./components/tooltip": "./src/components/ui/tooltip.tsx",
+    "./fluid/elevated": "./src/components/fluid/lib/elevated.tsx",
+    "./fluid/font-weight": "./src/components/fluid/lib/font-weight.ts",
+    "./fluid/fluid-hover-highlight": "./src/components/fluid/fluid-hover-highlight.tsx",
+    "./fluid/icons": "./src/components/fluid/lib/icon-context.tsx",
+    "./fluid/provider": "./src/components/fluid/lib/fluid-provider.tsx",
+    "./fluid/shape": "./src/components/fluid/lib/shape-context.tsx",
+    "./fluid/size": "./src/components/fluid/lib/size-context.tsx",
+    "./fluid/springs": "./src/components/fluid/lib/springs.ts",
+    "./fluid/surface": "./src/components/fluid/lib/surface-context.tsx",
+    "./fluid/use-fluid-hover": "./src/components/fluid/hooks/use-fluid-hover.ts",
     "./styles.css": "./src/styles/globals.css"
   },
   "scripts": {
@@ -94,7 +104,7 @@
     "test:storybook:watch": "vitest --project=storybook"
   },
   "dependencies": {
-    "@base-ui/react": "^1.8.0",
+    "@base-ui/react": "^1.10.0",
     "@central-icons-react/round-filled-radius-3-stroke-2": "^1.2.1",
     "@central-icons-react/round-outlined-radius-3-stroke-2": "^1.2.1",
     "@floating-ui/react-dom": "^2.1.9",
