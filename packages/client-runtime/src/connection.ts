@@ -50,6 +50,7 @@ type Pending = {
   readonly resolve: (reply: Reply) => void;
   readonly reject: (error: RequestFailed) => void;
   readonly timer: ReturnType<typeof setTimeout>;
+  readonly errorReplies: boolean;
 };
 
 const stableAfterMs = 10_000;
@@ -121,7 +122,14 @@ export class EnvironmentConnection {
     return reply;
   }
 
-  private send(command: Command, timeoutMs: number): Promise<Reply> {
+  request(command: Command, timeoutMs = 15_000): Promise<Reply> {
+    if (this.state !== "connected")
+      return Promise.reject(new RequestFailed("Not connected to this environment."));
+
+    return this.send(command, timeoutMs, true);
+  }
+
+  private send(command: Command, timeoutMs: number, errorReplies = false): Promise<Reply> {
     const socket = this.socket;
 
     if (!socket || socket.readyState !== 1)
@@ -135,7 +143,7 @@ export class EnvironmentConnection {
       reject(new RequestFailed(`${command.type} timed out.`));
     }, timeoutMs);
 
-    this.pending.set(id, { resolve, reject, timer });
+    this.pending.set(id, { resolve, reject, timer, errorReplies });
     socket.send(JSON.stringify({ id, command }));
 
     return promise;
@@ -205,6 +213,7 @@ export class EnvironmentConnection {
     }
 
     if (!compatibleProtocol(reply.protocolVersion)) {
+      this.hello = reply;
       this.stopped = true;
       this.setState(
         "incompatible",
@@ -243,7 +252,7 @@ export class EnvironmentConnection {
     this.pending.delete(response.id);
     clearTimeout(pending.timer);
 
-    if (response.type === "error")
+    if (response.type === "error" && !pending.errorReplies)
       pending.reject(new RequestFailed(response.message, response.field, response.code));
     else pending.resolve(response);
   }
