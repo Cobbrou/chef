@@ -1,4 +1,3 @@
-import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
@@ -197,7 +196,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
   repositories,
   rewindBlocked,
   forkBlocked,
-  steeredInto,
   onReply,
   onRewind,
   onFork,
@@ -215,7 +213,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
   repositories: Project["repositories"];
   rewindBlocked: string | null;
   forkBlocked: string | null;
-  steeredInto: string;
   onReply(message: ThreadMessage): void;
   onRewind: ((message: ThreadMessage) => Promise<boolean>) | undefined;
   onFork: ((message: ThreadMessage) => Promise<void>) | undefined;
@@ -263,12 +260,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
       actions={
         message.role === "assistant" && live ? null : (
           <>
-            {message.steered && (
-              <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                <IconArrowCornerDownRight aria-hidden="true" className="size-3.5" />
-                {`Steered into ${steeredInto}'s reply`}
-              </p>
-            )}
             <MessageActions
               text={message.text}
               createdAt={message.createdAt}
@@ -512,7 +503,6 @@ export const ChatTranscript = memo(function ChatTranscript({
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={repositories}
-                  steeredInto={steeredInto(thread.entries, index, rootAgent?.name ?? "the agent")}
                   rewindBlocked={rewindBlocker(
                     account,
                     {
@@ -741,22 +731,4 @@ function handOffItem(entry: ThreadProjection["entries"][number]): HandOffItem | 
     })),
     Match.orElse(() => null),
   );
-}
-
-function steeredInto(
-  entries: ThreadProjection["entries"],
-  index: number,
-  chefLabel: string,
-): string {
-  const message = entries[index];
-
-  if (message?.kind !== "message" || !message.steered) return chefLabel;
-  const reply = entries
-    .slice(0, index)
-    .findLast(
-      (entry): entry is ThreadMessage =>
-        entry.kind === "message" && entry.role === "assistant" && entry.turn === message.turn,
-    );
-
-  return reply?.author.type === "bot" ? reply.author.name : chefLabel;
 }
