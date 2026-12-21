@@ -461,6 +461,8 @@ export interface Database {
   deleteMcpOAuthCredential(serverName: string): Promise<void>;
   piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
   setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
+  skillStates(): Promise<ReadonlyMap<string, boolean>>;
+  setSkillEnabled(directory: string, enabled: boolean): Promise<void>;
   piPackages(): Promise<ReadonlyArray<string>>;
   addPiPackage(source: string, replacing: ReadonlyArray<string>): Promise<void>;
   removePiPackage(source: string): Promise<void>;
@@ -1528,6 +1530,12 @@ export async function openDatabase(filename: string): Promise<Database> {
               // SAFETY: idempotent and outside user_version, like devices, so extension toggles never compete for a version number with another branch. A missing row means enabled; only explicit toggles are stored.
               yield* sql`CREATE TABLE IF NOT EXISTS pi_extensions (
           path TEXT PRIMARY KEY,
+          enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+          updated_at TEXT NOT NULL
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS skill_states (
+          directory TEXT PRIMARY KEY,
           enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
           updated_at TEXT NOT NULL
         )`;
@@ -3351,6 +3359,26 @@ export async function openDatabase(filename: string): Promise<Database> {
           yield* sql`INSERT INTO pi_extensions (path, enabled, updated_at)
             VALUES (${path}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
             ON CONFLICT(path) DO UPDATE SET enabled = excluded.enabled,
+              updated_at = excluded.updated_at`;
+        }),
+      ),
+    skillStates: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ directory: string; enabled: number }>`SELECT directory, enabled
+            FROM skill_states`;
+
+          return new Map(rows.map(({ directory, enabled }) => [directory, enabled !== 0]));
+        }),
+      ),
+    setSkillEnabled: (directory, enabled) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO skill_states (directory, enabled, updated_at)
+            VALUES (${directory}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
+            ON CONFLICT(directory) DO UPDATE SET enabled = excluded.enabled,
               updated_at = excluded.updated_at`;
         }),
       ),
