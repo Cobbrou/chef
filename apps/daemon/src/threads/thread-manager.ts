@@ -32,10 +32,14 @@ import type {
   StartMissionCommand,
 } from "@chef/protocol";
 
-import { AgentAccountManager, type ResolvedAgentAccount } from "../agents/accounts";
+import {
+  AgentAccountError,
+  AgentAccountManager,
+  type ResolvedAgentAccount,
+} from "../agents/accounts";
 import { sameName } from "../agents/agent-manager";
 import type { LiveSessions } from "../agents/live-sessions";
-import type { AgentImage, AgentMissionRequest } from "../agents/request";
+import type { AgentImage, AgentMissionRequest, AgentModelRequest } from "../agents/request";
 import { runEngineTurn } from "../agents/run";
 import { unsupportedEngineOption, type RequestedEngineOptions } from "../engines/options";
 import { EngineRegistry } from "../engines/registry";
@@ -51,6 +55,7 @@ import { ThreadError } from "./errors";
 import type { Coalescing } from "./event-projector";
 import { decodeHeldRequest, encodeHeldRequest, type MessageCommand } from "./held-request";
 import type { LiveRun, ThreadCallbacks } from "./live-run";
+import { chosenModel, type MissionModel } from "./mission-model";
 import {
   chefAuthor,
   MissionReports,
@@ -363,7 +368,7 @@ export class ThreadManager {
   // SAFETY: an agent starts a Mission through the same path as the user, in a worktree; from a Mission it takes its parent's agent account and settings, from an agent chat the owner agent's, then the account defaults. The snapshot broadcast is what start-mission sends after it.
   private async startFrom(
     from: MissionStarter,
-    { prompt, projectId, subMission, owner }: AgentMissionRequest,
+    { prompt, projectId, subMission, owner, ...requested }: AgentMissionRequest,
   ): Promise<Mission> {
     const snapshot = await this.database.snapshot();
     const parent = from.type === "mission" ? from.mission : null;
@@ -397,13 +402,13 @@ export class ThreadManager {
           ? null
           : this.namedOwner(snapshot.bots, owner);
 
-    const settings =
+    const inherited =
       parent && parentAccountId !== null
         ? {
             agentAccountId: parentAccountId,
             model: parent.model,
             effort: parent.effort,
-            effortAuto: parent.effortAuto,
+            effortAuto: parent.effortAuto ?? false,
             approvalMode: parent.approvalMode,
           }
         : {
@@ -416,6 +421,8 @@ export class ThreadManager {
                 ? ("ask" as const)
                 : threadApprovalMode(await this.database.threadSettings()),
           };
+
+    const settings = { ...inherited, ...(await this.chosenModel(inherited, ownerBot, requested)) };
 
     const mission = await this.start(
       {
@@ -440,6 +447,20 @@ export class ThreadManager {
     await this.callbacks.snapshotChanged();
 
     return mission;
+  }
+
+  private async chosenModel(
+    base: Pick<Mission, "model"> & { readonly agentAccountId: string },
+    owner: Bot | null,
+    requested: AgentModelRequest,
+  ) {
+    if (requested.model === undefined && requested.effort === undefined) return undefined;
+
+    const account = await this.accounts.resolve(base.agentAccountId).catch((cause: unknown) => {
+      throw cause instanceof AgentAccountError ? new ThreadError(cause.message, "account") : cause;
+    });
+
+    return chosenModel(account, requested, base, owner?.model ?? account.defaultModel);
   }
 
   private namedOwner(bots: ReadonlyArray<Bot>, name: string): Bot {
@@ -509,16 +530,39 @@ export class ThreadManager {
 
     if (target.id === self?.id) throw new ThreadError("You already own this mission.");
 
+    const available = availableTo(target, mission);
+
+    if (!mission.agentAccountId && (request.model !== undefined || request.effort !== undefined))
+      throw new ThreadError("This Mission's agent account is unavailable.", "account");
+
+    const settings = mission.agentAccountId
+      ? await this.chosenModel(
+          { model: mission.model, agentAccountId: mission.agentAccountId },
+          target,
+          request,
+        )
+      : undefined;
+
     await this.changeOwner(
       mission,
-      availableTo(target, mission),
+      available,
       self ? authorOf(botReference(self)) : { type: "pi" },
       request.note,
+      settings,
     );
 
     const busy = this.runs.busy(mission.id);
 
-    return `${target.name} owns "${mission.name}" now and ${busy ? "takes over with your note once the mission's current run ends" : "has started on it with your note"}.${here ? " Stop working on this mission: end your turn with a short summary." : ""}`;
+    const runs = settings
+      ? [
+          settings.model === null ? null : `on ${settings.model}`,
+          settings.effortAuto
+            ? "at auto effort"
+            : settings.effort && `at ${settings.effort} effort`,
+        ].filter((part) => part !== null)
+      : [];
+
+    return `${target.name} owns "${mission.name}" now and ${busy ? "takes over with your note once the mission's current run ends" : "has started on it with your note"}.${runs.length ? ` It runs ${runs.join(" ")} from now on.` : ""}${here ? " Stop working on this mission: end your turn with a short summary." : ""}`;
   }
 
   private namedMission(missions: ReadonlyArray<Mission>, reference: string | null): Mission {
@@ -546,6 +590,7 @@ export class ThreadManager {
     owner: Bot | null,
     author: Author,
     note: string | null,
+    settings?: MissionModel,
   ): Promise<void> {
     if (!mission.harnessId)
       throw new ThreadError(
@@ -559,6 +604,7 @@ export class ThreadManager {
       author,
       note,
       handOff: owner !== null && note !== null,
+      settings,
     });
 
     if (!recorded)

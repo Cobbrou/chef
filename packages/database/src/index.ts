@@ -203,6 +203,7 @@ export type MissionOwnerChange = {
   readonly author: Author;
   readonly note: string | null;
   readonly handOff: boolean;
+  readonly settings?: Pick<Mission, "model" | "effort"> & { readonly effortAuto: boolean };
 };
 
 export type RecordedEvent = { readonly threadId: string; readonly event: ThreadEvent };
@@ -4194,6 +4195,11 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`UPDATE missions SET owner_bot_id = ${change.to}, handoff_json = ${handOff}
                 WHERE id = ${change.missionId}`;
+
+              if (change.settings)
+                yield* sql`UPDATE missions SET model = ${change.settings.model},
+                  effort = ${change.settings.effort}, effort_auto = ${change.settings.effortAuto ? 1 : 0}
+                  WHERE id = ${change.missionId}`;
 
               yield* ensurePrimaryThread(change.missionId);
 
