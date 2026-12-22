@@ -7,20 +7,13 @@ import path from "node:path";
 
 import type { AgentAccount } from "@chef/domain";
 
-import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
 import { PiRuntime } from "../src/engines/pi/runtime";
 import { EngineRegistry } from "../src/engines/registry";
 import { SecretStore } from "../src/shared/secrets";
+import { noProviderAccounts } from "./no-provider-accounts";
 
 // SAFETY: opt-in with CHEF_MODELS_SMOKE=1 and a provider API key in the environment (e.g. OPENAI_API_KEY). Pi runs on a temp Chef data directory, so it never reads or writes ~/.pi; only model listing is exercised and no prompt is sent.
 const enabled = process.env.CHEF_MODELS_SMOKE === "1";
-
-const noCredentials: PiCredentialDatabase = {
-  piCredential: async () => null,
-  piCredentialTypes: async () => [],
-  savePiCredential: async () => false,
-  deletePiCredential: async () => undefined,
-};
 
 describe.skipIf(!enabled)("real engine model lists (CHEF_MODELS_SMOKE=1)", () => {
   test("Pi lists the models of the providers keyed in the environment", async () => {
@@ -29,7 +22,7 @@ describe.skipIf(!enabled)("real engine model lists (CHEF_MODELS_SMOKE=1)", () =>
     try {
       const runtime = new PiRuntime({
         dataDirectory,
-        database: noCredentials,
+        database: noProviderAccounts,
         secrets: new SecretStore({
           directory: dataDirectory,
           backend: "file",

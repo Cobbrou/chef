@@ -130,7 +130,7 @@ const legacyAccountsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "accounts",
   beforeLoad: () => {
-    throw redirect({ to: "/settings/models/connections", replace: true });
+    throw redirect({ to: "/settings/models", replace: true });
   },
 });
 
@@ -170,7 +170,15 @@ const agentSettingsRoute = createRoute({
 const behaviorRoute = settingsPage("behavior");
 const modelsRoute = settingsPage("models");
 const availableModelsRoute = settingsPage("models/available");
-const modelConnectionsRoute = settingsPage("models/connections");
+
+const legacyModelConnectionsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "models/connections",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/models", replace: true });
+  },
+});
+
 const rephraseRoute = settingsPage("rephrase");
 
 const legacySkillsRoute = createRoute({
@@ -259,7 +267,7 @@ const routeTree = rootRoute.addChildren([
     behaviorRoute,
     modelsRoute,
     availableModelsRoute,
-    modelConnectionsRoute,
+    legacyModelConnectionsRoute,
     rephraseRoute,
     mcpRoute,
     projectsRoute,

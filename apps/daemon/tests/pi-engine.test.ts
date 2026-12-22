@@ -50,7 +50,6 @@ import {
 import { EngineOptionUnsupported } from "../src/engines/options";
 import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
 import { messagingGuidance } from "../src/engines/pi/chef-tools";
-import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
 import { piDriver } from "../src/engines/pi/driver";
 import { PiRuntime } from "../src/engines/pi/runtime";
 import { openPiSession, PiResultMissing, type PiSession } from "../src/engines/pi/session";
@@ -60,6 +59,7 @@ import { withoutGitEnvironment } from "../src/shared/processes";
 import { SecretStore } from "../src/shared/secrets";
 import { ApprovalBroker, type ApprovalRun } from "../src/threads/approvals/approval-broker";
 import type { EventBody } from "../src/threads/event-projector";
+import { noProviderAccounts } from "./no-provider-accounts";
 
 interface ModelCall {
   readonly messages: readonly Message[];
@@ -77,14 +77,6 @@ interface PiHarness {
   readonly calls: ModelCall[];
   readonly input: (overrides?: Partial<OpenSessionInput>) => OpenSessionInput;
 }
-
-// SAFETY: the faux provider needs no credentials, so sessions never read or write this store.
-const noCredentials: PiCredentialDatabase = {
-  piCredential: async () => null,
-  piCredentialTypes: async () => [],
-  savePiCredential: async () => false,
-  deletePiCredential: async () => undefined,
-};
 
 const withTemporaryDirectory = (prefix: string, use: (directory: string) => Promise<void>) =>
   runPromise(
@@ -122,7 +114,7 @@ const withPi = (
 
     const runtime = new PiRuntime({
       dataDirectory,
-      database: noCredentials,
+      database: noProviderAccounts,
       secrets: new SecretStore({
         directory: dataDirectory,
         backend: "file",

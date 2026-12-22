@@ -187,6 +187,7 @@ export interface PiModelServer {
 export interface PiModelServerOptions {
   requireApiKey?: string;
   respond?: (request: PiModelRequest, step: number) => PiTurn;
+  headers?: Readonly<Record<string, string>>;
 }
 
 interface ToolCallDelta {
@@ -494,6 +495,7 @@ export async function startPiModelServer(
       "content-type": "text/event-stream",
       "cache-control": "no-cache",
       connection: "keep-alive",
+      ...options.headers,
     });
 
     send(chunk(recorded.model, { role: "assistant", content: "" }, null));

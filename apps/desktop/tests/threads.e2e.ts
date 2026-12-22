@@ -875,7 +875,8 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
       .getByRole("button", { name: "Edit", exact: true })
       .click();
 
-    await window.getByRole("button", { name: "Refresh models", exact: true }).click();
+    await expect(window.getByText("Connect your first account", { exact: true })).toBeVisible();
+
     await window.getByRole("tab", { name: "New mission" }).click();
 
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();

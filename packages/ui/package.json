@@ -75,6 +75,7 @@
     "./components/skeleton": "./src/components/ui/skeleton.tsx",
     "./components/slider": "./src/components/ui/slider.tsx",
     "./components/sonner": "./src/components/ui/sonner.tsx",
+    "./components/sortable-list": "./src/components/ui/sortable-list.tsx",
     "./components/spinner": "./src/components/ui/spinner.tsx",
     "./components/switch": "./src/components/ui/switch.tsx",
     "./components/table": "./src/components/ui/table.tsx",

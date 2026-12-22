@@ -11,6 +11,7 @@ import {
   type AgentAccountStatus,
   defaultAutoEffortCeiling,
   type EffortLevel,
+  type ModelFallbacks,
 } from "@chef/domain";
 import type { SnapshotAgentAccount } from "@chef/protocol";
 import { Effect, Option, Schema } from "effect";
@@ -18,6 +19,7 @@ import { log } from "evlog";
 
 import type { DetectedEngine, EngineDriver } from "../engines/engine";
 import type { PiAccountRuntime } from "../engines/pi/account-runtime";
+import { withProviderAccount } from "../engines/pi/provider-accounts";
 import { piProviders } from "../engines/pi/providers";
 import { PiRuntime } from "../engines/pi/runtime";
 import { EngineRegistry } from "../engines/registry";
@@ -119,6 +121,16 @@ export class AgentAccountManager {
   async setAutoEffortCeiling(id: string, ceiling: EffortLevel | null): Promise<void> {
     if (!(await this.database.setAgentAccountAutoEffortCeiling(id, ceiling)))
       throw new AgentAccountError("This agent account no longer exists.");
+  }
+
+  async setFallbacks(id: string, fallbacks: ModelFallbacks): Promise<void> {
+    if (new Set(fallbacks.models.map(({ model }) => model)).size !== fallbacks.models.length)
+      throw new AgentAccountError("Each model can be listed only once. Remove the duplicate.");
+
+    if (!(await this.database.setAgentAccountFallbacks(id, fallbacks)))
+      throw new AgentAccountError("This agent account no longer exists.");
+
+    this.pi.providerAccounts(id).touch();
   }
 
   async setModels(id: string, models: AgentAccountSettings["models"]): Promise<void> {
@@ -247,9 +259,76 @@ export class AgentAccountManager {
     return { agentAccountId: id, providers: await piProviders(await this.piAccount(id)) };
   }
 
-  async signOutProvider(id: string, providerId: string): Promise<AgentAccountProviders> {
-    await (await (await this.piAccount(id)).models()).logout(providerId);
+  async refreshUsage(id: string): Promise<AgentAccountProviders> {
+    await (await this.piAccount(id)).refreshUsage();
 
     return this.providers(id);
+  }
+
+  async updateProviderAccount(
+    id: string,
+    accountId: string,
+    change: { readonly name?: string; readonly paused?: boolean },
+  ): Promise<AgentAccountProviders> {
+    const { pi, account } = await this.providerAccount(id, accountId);
+
+    await this.database.updateProviderAccount(id, accountId, {
+      ...change,
+      ...(change.name === undefined ? undefined : { name: change.name.trim() }),
+    });
+
+    await pi.syncProvider(account.providerId);
+
+    return this.providers(id);
+  }
+
+  async orderProviderAccounts(
+    id: string,
+    providerId: string,
+    accountIds: ReadonlyArray<string>,
+  ): Promise<AgentAccountProviders> {
+    const pi = await this.piAccount(id);
+
+    if (!(await this.database.orderProviderAccounts(id, providerId, accountIds)))
+      throw new AgentAccountError("These accounts have changed. Check the list and try again.");
+
+    await pi.syncProvider(providerId);
+
+    return this.providers(id);
+  }
+
+  async signOutProvider(
+    id: string,
+    providerId: string,
+    accountId?: string,
+  ): Promise<AgentAccountProviders> {
+    const pi = await this.piAccount(id);
+    const target =
+      accountId ?? pi.providerAccounts.preferred(await pi.providerAccounts.of(providerId))?.id;
+
+    if (target !== undefined) {
+      const runtime = await pi.models();
+
+      await withProviderAccount({ providerId, accountId: target }, () =>
+        runtime.logout(providerId),
+      );
+
+      await pi.syncProvider(providerId);
+    }
+
+    return this.providers(id);
+  }
+
+  async providerAccount(id: string, accountId: string) {
+    const pi = await this.piAccount(id);
+    const account = (await pi.providerAccounts.all()).find((item) => item.id === accountId);
+
+    if (!account) throw new AgentAccountError("This account was removed. Refresh the list.");
+
+    return { pi, account };
+  }
+
+  async deviceId(): Promise<string> {
+    return (await this.database.snapshot()).machine.id;
   }
 }

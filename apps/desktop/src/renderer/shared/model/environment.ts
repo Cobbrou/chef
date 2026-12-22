@@ -8,6 +8,7 @@ import type {
   LocalTool,
   ModelProviderLoginMethod,
 } from "@chef/domain";
+import type { AgentAccountLoginCommand, AgentAccountProvidersCommand } from "@chef/protocol";
 import { create } from "zustand";
 
 import { desktop, userMessage } from "../api";
@@ -32,6 +33,11 @@ export interface AgentAccountLoginLoad {
   error?: string;
 }
 
+export type ProviderLoginAccount = Extract<
+  AgentAccountLoginCommand,
+  { type: "start-agent-account-login" }
+>["account"];
+
 export interface AgentAccountModelsLoad {
   models?: AgentAccountModels;
   loading: boolean;
@@ -42,8 +48,6 @@ export interface AgentAccountProvidersLoad {
   providers?: AgentAccountProviders;
   loading: boolean;
   error?: string;
-  signingOut: string | null;
-  signOutError?: { providerId: string; message: string };
 }
 
 export const forgeProviders = ["github", "gitlab", "gitea", "forgejo"] as const;
@@ -63,6 +67,7 @@ type EnvironmentState = {
     agentAccountId: string,
     providerId: string,
     method: ModelProviderLoginMethod,
+    account?: ProviderLoginAccount,
   ): void;
   answerLoginPrompt(agentAccountId: string, promptId: string, value: string): void;
   cancelLogin(agentAccountId: string): void;
@@ -76,7 +81,7 @@ type EnvironmentState = {
   accountProviders: Partial<Record<string, AgentAccountProvidersLoad>>;
   loadAccountProviders(agentAccountId: string): void;
   refreshAccountProviders(agentAccountId: string): void;
-  signOutProvider(agentAccountId: string, providerId: string): void;
+  changeProviders(command: AgentAccountProvidersCommand): Promise<void>;
   loadForges(): void;
   refreshForges(): void;
   refreshForge(provider: ForgeProvider): void;
@@ -289,8 +294,6 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
     setProviders(id, (current) => ({
       providers: current?.providers,
       loading: true,
-      signingOut: current?.signingOut ?? null,
-      signOutError: current?.signOutError,
     }));
 
     void desktop.agentAccountProviders(id).then(
@@ -298,11 +301,9 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
         if (providersGeneration.get(id) !== run || !accountIds.has(id)) return;
         providersPending.delete(id);
         providersReadAt.set(id, Date.now());
-        setProviders(id, (current) => ({
+        setProviders(id, () => ({
           providers,
           loading: false,
-          signingOut: current?.signingOut ?? null,
-          signOutError: current?.signOutError,
         }));
       },
       (failure) => {
@@ -313,8 +314,6 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
           providers: current?.providers,
           loading: false,
           error: userMessage(failure),
-          signingOut: current?.signingOut ?? null,
-          signOutError: current?.signOutError,
         }));
       },
     );
@@ -367,7 +366,7 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
       for (const id of accountIds) readAccount(id, true);
     },
     accountLogins: {},
-    startProviderLogin: (agentAccountId, providerId, method) =>
+    startProviderLogin: (agentAccountId, providerId, method, account) =>
       requestLogin(
         agentAccountId,
         "start",
@@ -376,6 +375,7 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
             type: "start-agent-account-login",
             agentAccountId,
             provider: { providerId, method },
+            account,
           }),
         { providerId, method },
       ),
@@ -432,37 +432,19 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
     accountProviders: {},
     loadAccountProviders: (id) => readProviders(id, false),
     refreshAccountProviders: (id) => readProviders(id, true),
-    signOutProvider: (id, providerId) => {
-      if (!accountIds.has(id) || get().accountProviders[id]?.signingOut) return;
-      setProviders(id, (current) => ({
-        providers: current?.providers,
-        loading: current?.loading ?? false,
-        error: current?.error,
-        signingOut: providerId,
-      }));
+    changeProviders: async (command) => {
+      const id = command.agentAccountId;
+      const providers = await desktop.changeAgentAccountProviders(command);
 
-      void desktop.signOutAgentAccountProvider(id, providerId).then(
-        (providers) => {
-          if (!accountIds.has(id)) return;
-          providersGeneration.set(id, ++providersRun);
-          providersPending.delete(id);
-          providersReadAt.set(id, Date.now());
-          setProviders(id, () => ({ providers, loading: false, signingOut: null }));
-          readAccount(id, true);
+      if (!accountIds.has(id)) return;
+      providersGeneration.set(id, ++providersRun);
+      providersPending.delete(id);
+      providersReadAt.set(id, Date.now());
+      setProviders(id, () => ({ providers, loading: false }));
 
-          if (get().accountModels[id] !== undefined) readModels(id, true);
-        },
-        (failure) => {
-          if (!accountIds.has(id)) return;
-          setProviders(id, (current) => ({
-            providers: current?.providers,
-            loading: current?.loading ?? false,
-            error: current?.error,
-            signingOut: null,
-            signOutError: { providerId, message: userMessage(failure) },
-          }));
-        },
-      );
+      readAccount(id, true);
+
+      if (get().accountModels[id] !== undefined) readModels(id, true);
     },
     loadForges: () => {
       for (const provider of forgeProviders) readForge(provider, false);

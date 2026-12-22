@@ -10,8 +10,15 @@ export function restoreVersion12(db: Sqlite.Database): string {
       SELECT id FROM agent_accounts WHERE harness_id = 'pi');
     DELETE FROM agent_account_models WHERE agent_account_id IN (
       SELECT id FROM agent_accounts WHERE harness_id = 'pi');
-    DELETE FROM pi_credentials WHERE agent_account_id IN (
-      SELECT id FROM agent_accounts WHERE harness_id = 'pi');
+    DROP TABLE pi_credentials;
+    CREATE TABLE pi_credentials (
+      agent_account_id TEXT NOT NULL REFERENCES agent_accounts(id) ON DELETE CASCADE,
+      provider_id TEXT NOT NULL,
+      type TEXT NOT NULL CHECK (type IN ('api_key', 'oauth')),
+      sealed TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (agent_account_id, provider_id)
+    );
     DELETE FROM agent_accounts WHERE harness_id = 'pi';
     DROP INDEX agent_accounts_default;
     ALTER TABLE agent_accounts ADD COLUMN config_directory TEXT;

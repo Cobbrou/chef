@@ -36,8 +36,7 @@ import {
   GeneralSettings,
   KeybindsSettings,
   McpSettings,
-  ModelConnectionsSettings,
-  ModelDefaultsSettings,
+  ModelsSettings,
   NewAgentSettings,
   NotificationsSettings,
   ProjectSettings,
@@ -115,11 +114,9 @@ export function renderPage(match: PageMatch) {
     case "/settings/behavior":
       return <BehaviorSettings />;
     case "/settings/models":
-      return <ModelDefaultsSettings />;
+      return <ModelsSettings />;
     case "/settings/models/available":
       return <AvailableModelsSettings />;
-    case "/settings/models/connections":
-      return <ModelConnectionsSettings />;
     case "/settings/rephrase":
       return <RephraseSettings />;
     case "/settings/mcp":

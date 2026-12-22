@@ -22,12 +22,6 @@ export const forgePages = [
 
 export type ForgePage = (typeof forgePages)[number];
 
-export const modelPages = [
-  { to: "/settings/models", label: "Defaults" },
-  { to: "/settings/models/available", label: "Available models" },
-  { to: "/settings/models/connections", label: "API keys & sign-ins" },
-] as const;
-
 export const settingsGroups = [
   {
     label: "Preferences",
@@ -50,7 +44,7 @@ export const settingsGroups = [
     items: [
       { to: "/settings/agents", label: "Agents", icon: IconAgent, submenu: "agents" },
       { to: "/settings/behavior", label: "Behavior", icon: IconShield, submenu: null },
-      { to: "/settings/models", label: "Models", icon: IconBrain, submenu: "models" },
+      { to: "/settings/models", label: "Models", icon: IconBrain, submenu: null },
       { to: "/settings/rephrase", label: "Rephrase", icon: IconMagicWand, submenu: null },
     ],
   },

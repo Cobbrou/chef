@@ -209,7 +209,7 @@ const scenarios = async (database: Database, filename: string, dataDirectory: st
     loginSawAbort: await abortSeen.promise,
     published: published.slice(cancelMark),
     staleAnswer: refused(() => logins.answer(agentAccountId, cancelPrompt.id, "browser")),
-    stored: [...(await database.piCredentialTypes(agentAccountId))],
+    stored: [...(await database.providerAccounts(agentAccountId))],
   };
 
   abortSeen = Promise.withResolvers<boolean>();
@@ -225,7 +225,8 @@ const scenarios = async (database: Database, filename: string, dataDirectory: st
   await settledAfter(oauthMark);
   const oauthPublished = published.slice(oauthMark);
   const signedInProviders = await accounts.providers(agentAccountId);
-  const row = await database.piCredential(agentAccountId, "pantry");
+  const [stored] = await database.providerAccounts(agentAccountId);
+  const row = stored ? await database.providerSecret(stored.id) : null;
   const token = "pantry-access-4242";
   const raw = await databaseBytes(filename);
   const oauthAuth = await (
@@ -250,7 +251,7 @@ const scenarios = async (database: Database, filename: string, dataDirectory: st
     statusBefore,
     statusSignedIn,
     signedOut,
-    storedAfterSignOut: (await database.piCredential(agentAccountId, "pantry")) !== null,
+    storedAfterSignOut: (await database.providerAccounts(agentAccountId)).length > 0,
     statusSignedOut: await accounts.status(agentAccountId),
   };
 
@@ -310,7 +311,9 @@ const scenarios = async (database: Database, filename: string, dataDirectory: st
     databaseExposesSecret: (await databaseBytes(filename)).includes(secret),
     echoPrompt,
     echoResult,
-    echoStored: (await database.piCredential(agentAccountId, "larder")) !== null,
+    echoStored: (await database.providerAccounts(agentAccountId)).some(
+      ({ providerId }) => providerId === "larder",
+    ),
   };
 
   return {

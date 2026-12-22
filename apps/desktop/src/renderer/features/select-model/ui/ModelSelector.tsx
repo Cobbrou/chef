@@ -46,6 +46,7 @@ export function ModelSelector({
   triggerProps,
   accountFilter,
   defaultOption,
+  exclude,
 }: {
   value: ModelChoice | null;
   // SAFETY: surfaces that set reasoning elsewhere (agent settings) omit traits, so the picker shows no effort option.
@@ -59,6 +60,7 @@ export function ModelSelector({
   triggerProps?: ModelPickerTriggerProps;
   accountFilter?: (account: SnapshotAgentAccount) => boolean;
   defaultOption?: { label: string; name?: string };
+  exclude?: ReadonlyArray<string>;
 }) {
   const { view } = useDesktopState();
   const {
@@ -98,7 +100,8 @@ export function ModelSelector({
   const shown = (agentAccountId: string) =>
     (catalogs.get(agentAccountId) ?? []).filter(
       (item) =>
-        item.enabled || (value?.agentAccountId === agentAccountId && item.id === value.model),
+        (item.enabled && !exclude?.includes(item.id)) ||
+        (value?.agentAccountId === agentAccountId && item.id === value.model),
     );
 
   const defaults = new Map(
@@ -175,7 +178,7 @@ export function ModelSelector({
           <ProviderMark providerId={entry.modelProviderId} name={name} />
         ),
       ...states.get(account.id),
-      defaultOption: entry.carriesDefault,
+      defaultOption: entry.carriesDefault && exclude === undefined,
       defaultModel: {
         name: defaultOption
           ? defaultOption.name
@@ -330,7 +333,7 @@ export function ModelSelector({
       }
       onAddModels={() =>
         void navigate({
-          to: models.length === 0 ? "/settings/models/connections" : "/settings/models/available",
+          to: models.length === 0 ? "/settings/models" : "/settings/models/available",
         })
       }
       onEdit={onModelSettings ? undefined : () => void navigate({ to: "/settings/models" })}

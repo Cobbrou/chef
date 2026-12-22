@@ -46,6 +46,7 @@ import {
   type Push,
   type RemoteListener,
   type AgentAccountLoginCommand,
+  type AgentAccountProvidersCommand,
   type BotCommand,
   type CreateProjectCommand,
   type GenerateCommitMessageCommand,
@@ -777,15 +778,10 @@ export const desktop = {
 
     return response.providers;
   },
-  signOutAgentAccountProvider: async (
-    agentAccountId: string,
-    providerId: string,
+  changeAgentAccountProviders: async (
+    command: AgentAccountProvidersCommand,
   ): Promise<AgentAccountProviders> => {
-    const response = await send({
-      type: "sign-out-agent-account-provider",
-      agentAccountId,
-      providerId,
-    });
+    const response = await send(command);
 
     if (response.type !== "agent-account-providers")
       throw new Error("Unexpected response from the local service");

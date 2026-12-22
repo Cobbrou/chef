@@ -38,7 +38,7 @@ test("An Auto account default effort shows as Auto on the New mission composer",
     });
 
     const settings = window.getByRole("tabpanel", { name: "Settings" });
-    const effortSetting = settings.getByLabel("Effort", { exact: true });
+    const effortSetting = settings.getByLabel("Effort for Fixture Opus", { exact: true });
 
     await expect(effortSetting).toBeVisible({ timeout: 60_000 });
 

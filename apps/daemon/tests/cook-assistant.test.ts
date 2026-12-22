@@ -28,6 +28,7 @@ import {
 import { makeGenerate, type Generate } from "../src/generation/generation";
 import { SecretStore } from "../src/shared/secrets";
 import { ThreadError } from "../src/threads/errors";
+import { noProviderAccounts } from "./no-provider-accounts";
 
 const dataDirectory = await mkdtemp(join(tmpdir(), "chef-cook-assistant-"));
 
@@ -38,12 +39,7 @@ const faux = fauxProvider({ provider: "faux", models: [{ id: "m1", name: "Faux O
 
 const runtime = new PiRuntime({
   dataDirectory,
-  database: {
-    piCredential: async () => null,
-    piCredentialTypes: async () => [],
-    savePiCredential: async () => false,
-    deletePiCredential: async () => undefined,
-  },
+  database: noProviderAccounts,
   secrets: new SecretStore({
     directory: dataDirectory,
     backend: "file",

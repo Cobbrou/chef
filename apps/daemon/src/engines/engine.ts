@@ -106,6 +106,7 @@ export type EngineEvent =
       readonly type: "notice";
       readonly level: "info" | "warning" | "error";
       readonly text: string;
+      readonly source?: "chef";
     }
   | {
       readonly type: "turn.completed";

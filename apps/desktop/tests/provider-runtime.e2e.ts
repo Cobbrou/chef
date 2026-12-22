@@ -51,7 +51,7 @@ function sent(server: PiModelServer, ...prompts: string[]) {
 }
 
 const modelPages = {
-  defaults: { hash: "/settings/models", heading: "Defaults", region: "Default model" },
+  models: { hash: "/settings/models", heading: "Models", region: "Model order" },
   available: { hash: "/settings/models/available", heading: "Available models", region: "Models" },
 } as const;
 
@@ -228,28 +228,20 @@ test("The provider default model and effort drive runs that keep Default", async
         };
       };
 
-      await openModelSettings(window, "defaults");
-      const defaults = window.getByRole("region", {
-        name: "Default model",
-        exact: true,
-      });
+      await openModelSettings(window, "models");
+      const order = window.getByRole("region", { name: "Model order", exact: true });
+      const rows = order.getByRole("listitem");
+      const effort = order.getByRole("combobox", { name: "Effort for Fixture Opus", exact: true });
 
-      const model = defaults.getByRole("button", { name: /^Model / });
+      await expect(rows).toHaveCount(0);
 
-      const effort = defaults.getByRole("combobox", {
-        name: "Effort",
-        exact: true,
-      });
-
-      await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Pi default");
-      await expect(effort).toHaveCount(0);
-
-      await model.click();
+      await order.getByRole("button", { name: "Model: Choose a first model", exact: true }).click();
       await window.getByRole("option", { name: "Fixture Opus", exact: true }).click();
 
       await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-opus", effort: null });
 
-      await expect(effort).toHaveText("Pi default");
+      await expect(effort).toHaveText("Default");
+      await expect(rows.first()).toContainText("In use");
 
       await effort.click();
       await window.getByRole("option", { name: "High", exact: true }).click();
@@ -290,12 +282,20 @@ test("The provider default model and effort drive runs that keep Default", async
         { model: "fixture-opus", effort: "high" },
       ]);
 
-      await openModelSettings(window, "defaults");
-      await model.click();
+      await openModelSettings(window, "models");
+      await order.getByRole("button", { name: "Model: Add fallback model", exact: true }).click();
       await window.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
 
+      await expect(rows).toHaveCount(2);
+
+      await order
+        .getByRole("button", { name: "More actions for Fixture Haiku", exact: true })
+        .click();
+
+      await window.getByRole("menuitem", { name: "Use first", exact: true }).click();
+
       await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-haiku", effort: null });
-      await expect(effort).toHaveCount(0);
+      await expect(rows).toContainText(["Fixture Haiku", "Fixture Opus"]);
 
       await window.evaluate((id) => {
         location.hash = `/missions/${id}`;
@@ -340,16 +340,11 @@ test("The title model setting names new Missions with its own model", async () =
 
       if (project.type !== "project-created") throw new Error("Expected a real empty Project");
 
-      await openModelSettings(window, "defaults");
-      const defaults = window.getByRole("region", {
-        name: "Default model",
-        exact: true,
-      });
-
-      const titleModel = defaults.getByRole("button", { name: /^Title model / });
+      await openModelSettings(window, "models");
+      const titleModel = window.getByRole("button", { name: /^Title model / });
 
       await expect(titleModel).toHaveAccessibleName(
-        "Title model Model: Fixture Lab, Same as default model (Fixture Opus)",
+        "Title model Model: Fixture Lab, Same as first model (Fixture Opus)",
       );
 
       const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
@@ -365,13 +360,13 @@ test("The title model setting names new Missions with its own model", async () =
         ).toBeVisible();
       }
 
-      await window.getByRole("link", { name: "Defaults", exact: true }).click();
+      await openModelSettings(window, "models");
       await titleModel.click();
 
       const choices = picker.getByRole("option");
 
       await expect(choices).toHaveText([
-        /Same as default model/,
+        /Same as first model/,
         /Fixture OpusFixture Lab/,
         /Fixture HaikuFixture Lab/,
       ]);
@@ -386,7 +381,7 @@ test("The title model setting names new Missions with its own model", async () =
       await window.mouse.move(handle.x + handle.width / 2, target.y + 4, { steps: 12 });
 
       await expect(choices).toHaveText([
-        /Same as default model/,
+        /Same as first model/,
         /Fixture HaikuFixture Lab/,
         /Fixture OpusFixture Lab/,
       ]);
@@ -407,7 +402,7 @@ test("The title model setting names new Missions with its own model", async () =
         .toEqual(["fixture/fixture-haiku", "fixture/fixture-opus"]);
 
       await expect(choices).toHaveText([
-        /Same as default model/,
+        /Same as first model/,
         /Fixture HaikuFixture Lab/,
         /Fixture OpusFixture Lab/,
       ]);
@@ -564,16 +559,15 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
         return { model: settings?.defaultModel, effort: settings?.defaultEffort };
       };
 
-      await openModelSettings(window, "defaults");
-      const defaults = window.getByRole("region", { name: "Default model", exact: true });
-      const model = defaults.getByRole("button", { name: /^Model / });
+      await openModelSettings(window, "models");
+      const order = window.getByRole("region", { name: "Model order", exact: true });
 
-      await model.click();
+      await order.getByRole("button", { name: "Model: Choose a first model", exact: true }).click();
       await window.getByRole("option", { name: "Fixture Opus", exact: true }).click();
 
       await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-opus", effort: null });
 
-      const effort = defaults.getByRole("combobox", { name: "Effort", exact: true });
+      const effort = order.getByRole("combobox", { name: "Effort for Fixture Opus", exact: true });
 
       await effort.click();
 
