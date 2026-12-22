@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
+import type { AgentMood } from "../../../shared/ui/agent-avatar";
 import {
   emptyComposerValue,
   messageMention,
@@ -19,6 +20,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ChatTranscript, HeldMessages, type ThreadMessage } from "../../../widgets/chat-transcript";
+import { agentMood } from "../model/agent-mood";
 import { useAgentChat } from "../model/use-agent-chat";
 import { WaitingOnYou } from "./WaitingOnYou";
 
@@ -92,7 +94,13 @@ function EarlierMessages({
   );
 }
 
-export function AgentChat({ agent }: { agent: Bot }) {
+export function AgentChat({
+  agent,
+  onMoodChange,
+}: {
+  agent: Bot;
+  onMoodChange(mood: AgentMood | undefined): void;
+}) {
   const { view, connectionLost } = useDesktopState();
   const bots = view.status === "ready" ? view.snapshot.bots : [];
   const record =
@@ -103,6 +111,12 @@ export function AgentChat({ agent }: { agent: Bot }) {
       : undefined;
 
   const chat = useAgentChat(agent.id, record?.id ?? null);
+  const mood = chat.loading ? undefined : agentMood(chat);
+
+  useEffect(() => {
+    onMoodChange(mood);
+  }, [mood, onMoodChange]);
+
   const threadId = chat.threadId ?? record?.id ?? null;
   const active = ["preparing", "running", "awaiting-approval"].includes(chat.status);
   const held = useMemo(

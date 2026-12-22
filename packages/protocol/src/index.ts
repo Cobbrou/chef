@@ -773,7 +773,7 @@ export const MarketplaceCommand = Schema.Union([
 
 export type MarketplaceCommand = typeof MarketplaceCommand.Type;
 
-export const protocolVersion = 7;
+export const protocolVersion = 8;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
