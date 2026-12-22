@@ -4,7 +4,11 @@ import { IconFileText } from "@central-icons-react/round-outlined-radius-3-strok
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
+import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
+import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
+import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import {
   attachmentByteLimit,
@@ -14,11 +18,14 @@ import {
   type Bot,
   type ContextUsage,
   type FileReference,
+  type ForgeItem,
+  type ForgeItems,
   type MentionTarget,
   type MessageAttachment,
   type Repository,
   type Skill,
   type Mission,
+  type PromptMention,
   type WorkspaceEntry,
   botAvatar,
   piAvatar,
@@ -35,6 +42,7 @@ import {
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
+  ComposerMenuNote,
   ComposerMenuPopover,
   ComposerWave,
   ComposerSubmit,
@@ -65,6 +73,8 @@ import {
 
 import { desktop, useDesktopState, userMessage } from "../api";
 import { ellipsize } from "../lib/ellipsize";
+import { forgeItemReference, forgeItemTarget } from "../lib/forge";
+import { forgeCopy, forgeKindOf } from "../lib/forge-copy";
 import { formatByteSize } from "../lib/format-bytes";
 import { playSound } from "../lib/sound";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
@@ -189,6 +199,75 @@ export function agentMention(
   };
 }
 
+type ForgeItemMentionTarget = Extract<MentionTarget, { type: "forge-item" }>;
+
+const forgeStateLabels: Record<ForgeItemMentionTarget["state"], string> = {
+  open: "Open",
+  merged: "Merged",
+  closed: "Closed",
+};
+
+export function forgeItemMention(target: ForgeItemMentionTarget): ComposerMentionData {
+  const { kind, provider, hostname, repository, title, state, draft } = target;
+  const reference = forgeItemReference(target);
+  const text = `${reference} ${title}`;
+  const noun = kind === "issue" ? "issue" : forgeCopy(provider).request;
+
+  return {
+    key: `forge-item:${kind}:${hostname}/${repository}#${target.number}`,
+    kind,
+    text,
+    label: text,
+    title: `${repository}${reference}`,
+    description: `${draft && state === "open" ? "Draft" : forgeStateLabels[state]} ${noun}`,
+    payload: { target, projectScoped: true } satisfies MentionPayload,
+  };
+}
+
+export function ForgeItemIcon({
+  item: { kind, state, draft },
+}: {
+  item: Pick<ForgeItemMentionTarget, "kind" | "state" | "draft">;
+}) {
+  if (kind === "issue")
+    return (
+      <IconRecord
+        aria-hidden="true"
+        className={state === "open" ? "text-diff-added-foreground" : "text-muted-foreground"}
+      />
+    );
+
+  if (state === "merged") return <IconMerged aria-hidden="true" className="text-chart-2" />;
+
+  if (state === "closed")
+    return <IconPullRequestClosedSimple aria-hidden="true" className="text-destructive" />;
+
+  return (
+    <IconPullRequest
+      aria-hidden="true"
+      className={draft ? "text-muted-foreground" : "text-diff-added-foreground"}
+    />
+  );
+}
+
+export function mentionIcon(mention: ComposerMentionData): ReactNode | undefined {
+  const { target } = payloadOf(mention);
+
+  return target.type === "forge-item" ? <ForgeItemIcon item={target} /> : undefined;
+}
+
+const forgeTitleLimit = 1024;
+
+function foundForgeItem(item: ForgeItem): ComposerMentionData {
+  return forgeItemMention({
+    type: "forge-item",
+    ...forgeItemTarget(item),
+    title: item.title.slice(0, forgeTitleLimit),
+    state: item.state,
+    draft: item.draft,
+  });
+}
+
 const messageLabelLimit = 32;
 
 export function messageMention(
@@ -285,6 +364,12 @@ export function sentMention(
   if (target.type === "mission")
     return missionMention({ id: target.missionId, name: text.replace(/^#/, "") || "Mission" });
 
+  if (target.type === "forge-item") {
+    const mention = forgeItemMention(target);
+
+    return text ? { ...mention, text, label: text } : mention;
+  }
+
   if (target.type === "message")
     return messageMention(target, target.role === "user" ? "you" : "the agent");
 
@@ -325,6 +410,21 @@ export function sentMention(
         description: "No longer in this project",
         payload: { target, projectScoped: true } satisfies MentionPayload,
       };
+}
+
+export function sentValue(
+  text: string,
+  mentions: ReadonlyArray<PromptMention>,
+  repositories: ReadonlyArray<Repository>,
+): ComposerEditorValue {
+  return {
+    text,
+    mentions: mentions.map(({ start, end, target }) => ({
+      start,
+      end,
+      mention: sentMention(target, text.slice(start, end), repositories),
+    })),
+  };
 }
 
 export function promptContext(
@@ -417,9 +517,29 @@ function carriesFiles(transfer: DataTransfer) {
   return Array.from(transfer.types).includes("Files");
 }
 
+const menuGroups = [
+  "Actions",
+  "Agents",
+  "Repositories",
+  "Folders",
+  "Files",
+  "Skills",
+  "Missions",
+  "Pull requests",
+  "Merge requests",
+  "Issues",
+] as const;
+
+const menuLabels: Record<NonNullable<ComposerTrigger>["character"], string> = {
+  "@": "Context suggestions",
+  "/": "Skills and actions",
+  "#": "Missions",
+  "!": "Issues and pull requests",
+};
+
 type MenuItem = {
   key: string;
-  group: "Actions" | "Agents" | "Repositories" | "Folders" | "Files" | "Skills" | "Missions";
+  group: (typeof menuGroups)[number];
   icon: ReactNode;
   label: string;
   description: string;
@@ -439,6 +559,16 @@ function mentionItem(
 
 const fileResultLimit = 8;
 const missionResultLimit = 8;
+const forgeResultLimit = 8;
+const forgeQueryLimit = 512;
+
+type ForgeResults = {
+  scope: string;
+  query: string;
+  items: ForgeItems["items"];
+  problems: ReadonlyArray<string>;
+  failed: boolean;
+};
 
 export function PromptSubmit(props: ComposerSubmitProps) {
   return (
@@ -530,10 +660,13 @@ export function PromptComposer({
     files: ReadonlyArray<WorkspaceEntry>;
   }>();
 
+  const [forgeResults, setForgeResults] = useState<ForgeResults>();
   const [skills, setSkills] = useState<ReadonlyArray<Skill>>([]);
 
   const fileQuery = trigger?.character === "@" ? trigger.query : "";
   const fileScope = `${projectId}:${missionId}`;
+  const forgeScope = String(projectId);
+  const forgeQuery = trigger?.character === "!" ? trigger.query.slice(0, forgeQueryLimit) : null;
 
   useImperativeHandle(
     ref,
@@ -609,6 +742,31 @@ export function PromptComposer({
   }, [projectId, missionId, fileQuery, fileScope]);
 
   useEffect(() => {
+    if (forgeQuery === null) return;
+    let current = true;
+    const settle = (results: Pick<ForgeResults, "items" | "problems" | "failed">) => {
+      if (current) setForgeResults({ scope: forgeScope, query: forgeQuery, ...results });
+    };
+
+    const timer = setTimeout(() => {
+      desktop.searchForgeItems(projectId, forgeQuery).then(
+        ({ items, problems }) =>
+          settle({
+            items,
+            problems: [...new Set(problems.map((problem) => problem.message))],
+            failed: false,
+          }),
+        (failure) => settle({ items: [], problems: [userMessage(failure)], failed: true }),
+      );
+    }, 200);
+
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [projectId, forgeQuery, forgeScope]);
+
+  useEffect(() => {
     let current = true;
 
     desktop
@@ -679,10 +837,41 @@ export function PromptComposer({
       if (target.type === "pi") return <AgentAvatar avatar={piAvatar} />;
       if (target.type === "bot") return <AgentAvatar avatar={botAvatarById(bots, target.botId)} />;
 
-      return undefined;
+      return mentionIcon(mention);
     },
     [bots],
   );
+
+  function forgeSearch(query: string) {
+    const results = forgeResults?.scope === forgeScope ? forgeResults : undefined;
+    const settled = results?.query === query.slice(0, forgeQueryLimit);
+
+    return { results, settled };
+  }
+
+  function menuNotes(current: ComposerTrigger, found: number): ReadonlyArray<string> {
+    if (current?.character !== "!" || dismissed === `!${current.query}`) return [];
+    const { results, settled } = forgeSearch(current.query);
+
+    if (!results || !settled) return ["Searching…"];
+    if (found > 0 || results.items.length > 0 || results.failed)
+      return current.query
+        ? results.problems
+        : [...results.problems, "Search by title or number, or paste a link"];
+
+    const { request } = forgeCopy(
+      forgeKindOf(repositories.map((repository) => repository.provider)) === "gitlab"
+        ? "gitlab"
+        : "github",
+    );
+
+    return [
+      current.query
+        ? `No issue or ${request} matches “${ellipsize(current.query, 60)}”`
+        : `No issue or ${request} to show`,
+      ...results.problems,
+    ];
+  }
 
   function menuItems(current: ComposerTrigger, draft: ComposerEditorValue) {
     const mentioned = new Set(draft.mentions.map(({ mention }) => mention.key));
@@ -768,6 +957,39 @@ export function PromptComposer({
           );
       }
 
+    if (current.character === "!") {
+      const { results, settled } = forgeSearch(current.query);
+      const found = (results?.items ?? []).map((item) => ({ item, mention: foundForgeItem(item) }));
+      const requests = found.filter(({ item }) => item.kind === "pull-request");
+      const requestGroup =
+        requests.length > 0 && requests.every(({ item }) => item.provider === "gitlab")
+          ? "Merge requests"
+          : "Pull requests";
+
+      for (const kind of ["pull-request", "issue"] as const) {
+        const first = items.length;
+
+        for (const { item, mention } of found) {
+          if (items.length - first === forgeResultLimit) break;
+
+          if (
+            item.kind === kind &&
+            !mentioned.has(mention.key) &&
+            (settled || mention.label.toLocaleLowerCase().includes(query))
+          )
+            items.push(
+              mentionItem(
+                kind === "issue" ? "Issues" : requestGroup,
+                <ForgeItemIcon item={item} />,
+                item.repository,
+                "end",
+                mention,
+              ),
+            );
+        }
+      }
+    }
+
     if (
       current.character === "/" &&
       rephraseAvailable &&
@@ -797,11 +1019,10 @@ export function PromptComposer({
 
   const items = menuItems(trigger, value);
   const listed = items.length > 0;
+  const notes = menuNotes(trigger, items.length);
 
   const active = Math.min(cursor, Math.max(0, items.length - 1));
-  const groups = (
-    ["Actions", "Agents", "Repositories", "Folders", "Files", "Skills", "Missions"] as const
-  ).flatMap((group) => {
+  const groups = menuGroups.flatMap((group) => {
     const entries = items.flatMap((item, index) => (item.group === group ? [{ item, index }] : []));
 
     return entries.length > 0 ? [{ group, entries }] : [];
@@ -903,7 +1124,15 @@ export function PromptComposer({
     const rendered = current === trigger;
     const entries = rendered ? items : menuItems(current, shown.current);
 
-    if (current === null || entries.length === 0) return false;
+    if (current === null) return false;
+
+    if (entries.length === 0) {
+      if (key !== "Escape" || menuNotes(current, 0).length === 0) return false;
+      setDismissed(`${current.character}${current.query}`);
+
+      return true;
+    }
+
     const position = rendered ? active : 0;
 
     if (key === "ArrowDown" || key === "ArrowUp")
@@ -1025,34 +1254,36 @@ export function PromptComposer({
         }}
       >
         {header}
-        <ComposerMenuPopover open={listed} getAnchorRect={() => trigger?.getAnchorRect() ?? null}>
-          <ComposerMenu
-            id={`${id}-menu`}
-            aria-label={
-              trigger?.character === "/"
-                ? "Skills and actions"
-                : trigger?.character === "#"
-                  ? "Missions"
-                  : "Context suggestions"
-            }
-          >
-            {groups.map(({ group, entries }) => (
-              <ComposerMenuGroup key={group} label={group}>
-                {entries.map(({ item, index }) => (
-                  <ComposerMenuItem
-                    key={item.key}
-                    id={`${id}-option-${index}`}
-                    active={index === active}
-                    icon={item.icon}
-                    label={item.label}
-                    description={item.description}
-                    truncate={item.truncate}
-                    onClick={() => choose(item)}
-                  />
-                ))}
-              </ComposerMenuGroup>
-            ))}
-          </ComposerMenu>
+        <ComposerMenuPopover
+          open={listed || notes.length > 0}
+          getAnchorRect={() => trigger?.getAnchorRect() ?? null}
+        >
+          {listed && (
+            <ComposerMenu
+              id={`${id}-menu`}
+              aria-label={trigger ? menuLabels[trigger.character] : undefined}
+            >
+              {groups.map(({ group, entries }) => (
+                <ComposerMenuGroup key={group} label={group}>
+                  {entries.map(({ item, index }) => (
+                    <ComposerMenuItem
+                      key={item.key}
+                      id={`${id}-option-${index}`}
+                      active={index === active}
+                      icon={item.icon}
+                      label={item.label}
+                      description={item.description}
+                      truncate={item.truncate}
+                      onClick={() => choose(item)}
+                    />
+                  ))}
+                </ComposerMenuGroup>
+              ))}
+            </ComposerMenu>
+          )}
+          {notes.map((note) => (
+            <ComposerMenuNote key={note}>{note}</ComposerMenuNote>
+          ))}
         </ComposerMenuPopover>
         <ComposerEditor
           ref={editor}
@@ -1165,13 +1396,19 @@ export function PromptComposer({
       />
       <p id={`${id}-help`} className="sr-only">
         {repositories.length > 0
-          ? "Type @ to address an agent or mention a repository, folder or file, # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
-          : "Type @ to address an agent, # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+          ? "Type @ to address an agent or mention a repository, folder or file, # to mention another mission, ! to mention an issue or pull request, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
+          : "Type @ to address an agent, # to mention another mission, ! to mention an issue or pull request, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>
       <p role="status" className="sr-only">
-        {rephrasing ? "Rephrasing your prompt…" : rephrased ? "Prompt rephrased." : ""}
+        {rephrasing
+          ? "Rephrasing your prompt…"
+          : notes.length > 0
+            ? notes.join(" ")
+            : rephrased
+              ? "Prompt rephrased."
+              : ""}
       </p>
     </form>
   );

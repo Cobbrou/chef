@@ -23,6 +23,7 @@ import {
   PromptComposer,
   promptContext,
   PromptSubmit,
+  sentValue,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
@@ -37,6 +38,8 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const tab = usePageTab();
   const visit = useLocation({ select: (location) => location.state.__TSR_key });
   const seededPrompt = useLocation({ select: (location) => location.state.newMissionPrompt });
+  const seededMentions = useLocation({ select: (location) => location.state.newMissionMentions });
+  const seededBranches = useLocation({ select: (location) => location.state.newMissionBranches });
   const seededDraftId = useLocation({ select: (location) => location.state.newMissionDraftId });
   const id = useId();
   const projects =
@@ -118,6 +121,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const fields = useRef<Record<string, HTMLElement | null>>({});
   const composer = useRef<PromptComposerHandle>(null);
   const restoreField = useRef<string | undefined>(undefined);
+  const seeded = useRef<ComposerEditorValue | undefined>(undefined);
 
   useLayoutEffect(() => {
     setHeadline(pickHeadline(new Date(), Math.random()));
@@ -141,8 +145,15 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     seededVisits.add(visit);
     setProjectId(initialProject?.id ?? null);
     setDraftId(draft && draft.projectId === initialProject?.id ? draft.id : null);
-    setPrompt({ text: draft?.body ?? seededPrompt ?? "", mentions: [] });
 
+    const value = draft
+      ? { text: draft.body, mentions: [] }
+      : sentValue(seededPrompt ?? "", seededMentions ?? [], initialProject?.repositories ?? []);
+
+    seeded.current = value;
+    setPrompt(value);
+    setExistingBranches(seededBranches ?? {});
+    setMode((mode) => (seededBranches ? "branch" : mode === "branch" ? "worktree" : mode));
     setAttachments([]);
     setError(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -151,6 +162,13 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   useEffect(() => {
     if (!document.activeElement?.closest('[role="tablist"]')) composer.current?.focus();
   }, [visit]);
+
+  useEffect(() => {
+    if (prompt !== seeded.current || document.activeElement?.closest('[role="tablist"]')) return;
+    const frame = requestAnimationFrame(() => composer.current?.focusEnd());
+
+    return () => cancelAnimationFrame(frame);
+  }, [prompt]);
 
   // SAFETY: every snapshot re-checks stale account statuses; unchanged accounts keep their identity, so the snapshot itself is the trigger.
   useEffect(() => {
@@ -356,7 +374,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         onSubmit={() => void submit()}
         formLabel="New mission"
         label="Prompt"
-        placeholder="What would you like to work on? @ for agents, repositories and files, / for skills"
+        placeholder="What would you like to work on? @ for agents and files, ! for issues and pull requests, / for skills"
         disabled={busy || view.status !== "ready"}
         blocked={selectedLoading}
         error={error?.field === "prompt" ? error.message : undefined}

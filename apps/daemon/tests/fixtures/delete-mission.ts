@@ -86,10 +86,20 @@ await Effect.runPromise(
             const missionId = randomUUID();
             const workspacePath = path.join(dataDir, "worktrees", missionId, "repository");
             const thread = path.join(dataDir, "conversations", missionId);
+            const mentions = ["mission-mentions", "forge-mentions"].map((folder) =>
+              path.join(dataDir, folder, missionId),
+            );
+
             const branch = `feature/${name}`;
             await mkdir(path.dirname(workspacePath), { recursive: true });
             await mkdir(thread, { recursive: true });
             await writeFile(path.join(thread, "events.jsonl"), "{}\n");
+
+            for (const directory of mentions) {
+              await mkdir(directory, { recursive: true });
+              await writeFile(path.join(directory, "mentioned.md"), "Mentioned\n");
+            }
+
             git("-C", repository, "worktree", "add", "-q", "-b", branch, workspacePath);
             await writeFile(path.join(workspacePath, "uncommitted.txt"), "Lost on delete\n");
 
@@ -105,7 +115,7 @@ await Effect.runPromise(
               )
               .run(missionId, project.projectId, project.repositoryId, branch, workspacePath);
 
-            return { missionId, workspacePath, thread, branch };
+            return { missionId, workspacePath, thread, mentions, branch };
           }),
         );
 
@@ -169,6 +179,7 @@ await Effect.runPromise(
                     [
                       path.dirname(mission.workspacePath),
                       mission.thread,
+                      ...mission.mentions,
                       path.join(dataDir, "worktrees", ".trash", mission.missionId),
                       path.join(dataDir, "conversations", ".trash", mission.missionId),
                     ].map(exists),

@@ -8,6 +8,7 @@ import type { PiExtensions } from "../engines/pi/extensions";
 import type { CommitMessageWriter } from "../generation/commit-message";
 import type { CookAssistant } from "../generation/cook-assistant";
 import type { DraftAssistant } from "../generation/draft-assistant";
+import type { PullRequestWriter } from "../generation/pull-request-text";
 import type { PromptRephraser } from "../generation/rephrase";
 import type { ConnectorCatalog } from "../marketplace/connectors";
 import type { Marketplace } from "../marketplace/marketplace";
@@ -38,6 +39,7 @@ export interface Services {
   readonly rephraser: PromptRephraser;
   readonly draftAssistant: DraftAssistant;
   readonly commitMessages: CommitMessageWriter;
+  readonly pullRequestTexts: PullRequestWriter;
   readonly cookAssistant: CookAssistant;
   readonly remote: RemoteEndpoint;
   readonly deletion: MissionDeletion;

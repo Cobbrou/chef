@@ -11,6 +11,8 @@ const CheckRun = Schema.Struct({
   status: Schema.String,
   conclusion: Schema.NullOr(Schema.String),
   detailsUrl: Schema.NullOr(Schema.String),
+  startedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  completedAt: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const StatusContext = Schema.Struct({
@@ -94,7 +96,7 @@ const ChecksPage = Schema.fromJsonString(
 
 const contextFields = `nodes {
   __typename
-  ... on CheckRun { name status conclusion detailsUrl }
+  ... on CheckRun { name status conclusion detailsUrl startedAt completedAt }
   ... on StatusContext { context state targetUrl }
 }
 pageInfo { hasNextPage endCursor }`;
@@ -198,6 +200,13 @@ const failedConclusions: Record<string, true> = {
   STALE: true,
 };
 
+function checkSeconds({ startedAt, completedAt }: typeof CheckRun.Type): number | undefined {
+  if (!startedAt || !completedAt) return undefined;
+  const seconds = Math.round((Date.parse(completedAt) - Date.parse(startedAt)) / 1000);
+
+  return seconds >= 0 ? seconds : undefined;
+}
+
 function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): PullRequestCheck {
   if (check.__typename === "StatusContext")
     return {
@@ -211,7 +220,8 @@ function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): Pul
       url: httpsUrl(check.targetUrl),
     };
 
-  return {
+  const seconds = checkSeconds(check);
+  const run: PullRequestCheck = {
     name: check.name,
     state:
       check.status !== "COMPLETED"
@@ -223,6 +233,8 @@ function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): Pul
             : "skipped",
     url: httpsUrl(check.detailsUrl),
   };
+
+  return seconds === undefined ? run : { ...run, seconds };
 }
 
 export function allChecks(

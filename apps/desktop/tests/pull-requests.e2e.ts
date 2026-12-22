@@ -381,7 +381,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             statusSection(/^Open/).getByRole("link", { name: missionName, exact: true }),
           ).toHaveAccessibleDescription(/^Product · /);
 
-          await expect(byStatus.getByRole("button", { name: /^No change request/ })).toHaveCount(0);
+          await expect(byStatus.getByRole("button", { name: /^No pull request/ })).toHaveCount(0);
 
           await desktop.screenshot(
             path.join(test.info().outputDir, "sidebar-mission-pull-request.png"),
@@ -389,7 +389,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await expect(
             section.getByText(
-              "This branch has no forge remote, so Chef can't look up its change request.",
+              "This branch has no forge remote, so Chef can't look up its pull request.",
               { exact: true },
             ),
           ).toBeVisible();
@@ -506,7 +506,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await expect(message("No pull request on GitHub yet.")).toBeVisible();
           await expect(
-            statusSection(/^No change request/).getByRole("link", {
+            statusSection(/^No pull request/).getByRole("link", {
               name: missionName,
               exact: true,
             }),

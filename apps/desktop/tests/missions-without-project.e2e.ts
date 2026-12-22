@@ -165,7 +165,7 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
     await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
     const byStatus = side.navigation.getByRole("list", { name: "Missions by status", exact: true });
-    const withoutRequest = byStatus.getByRole("button", { name: /^No change request/ });
+    const withoutRequest = byStatus.getByRole("button", { name: /^No pull request/ });
 
     await expect(side.byActivity).toHaveCount(0);
     await expect(withoutRequest).toHaveAttribute("aria-expanded", "true");
