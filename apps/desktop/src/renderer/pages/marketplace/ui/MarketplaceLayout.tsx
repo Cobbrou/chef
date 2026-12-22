@@ -3,7 +3,7 @@ import { IconArrowUpCircle } from "@central-icons-react/round-outlined-radius-3-
 import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
 import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
 import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
-import type { AgentAvatarId } from "@chef/domain";
+import type { AgentAvatarId, MarketplaceConnector } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { Skeleton } from "@chef/ui/components/skeleton";
@@ -26,8 +26,14 @@ export function EntryIcon({ icon: Icon, large }: { icon: typeof packIcon; large?
   );
 }
 
-export function ConnectorIcon({ slug, large }: { slug: string | undefined; large?: boolean }) {
-  const logo = connectorLogo(slug);
+export function ConnectorIcon({
+  connector,
+  large,
+}: {
+  connector: MarketplaceConnector | undefined;
+  large?: boolean;
+}) {
+  const logo = connectorLogo(connector);
 
   return logo ? (
     <img

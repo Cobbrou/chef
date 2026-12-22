@@ -20,7 +20,7 @@ import type { ReactElement, ReactNode } from "react";
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar } from "../../../shared/ui/agent-avatar";
 import { connectorLogo, packIcon, pluginIcon, skillIcon } from "../config/icons";
-import { serverConnector } from "../lib/connectors";
+import { awaitsConsent, serverConnector } from "../lib/connectors";
 import {
   agentInstall,
   outdated,
@@ -75,7 +75,10 @@ export function useMarketplaceUpdates(): number {
   const catalog = ready(useMarketplaceStore((state) => state.catalog));
   const plugins = ready(useMarketplaceStore((state) => state.plugins));
 
-  return updateCount(catalog, plugins);
+  const { view } = useDesktopState();
+  const servers = view.status === "ready" ? view.snapshot.mcpServers : [];
+
+  return updateCount(catalog, plugins) + servers.filter(awaitsConsent).length;
 }
 
 function useItems(section: (typeof sections)[number]["id"], pathname: string): ReadonlyArray<Item> {
@@ -117,8 +120,8 @@ function useItems(section: (typeof sections)[number]["id"], pathname: string): R
     const servers = view.status === "ready" ? view.snapshot.mcpServers : [];
 
     return servers.map((server) => {
-      const connector = serverConnector(server, catalog?.connectors ?? []);
-      const logo = connectorLogo(connector?.slug);
+      const connector = serverConnector(server, catalog);
+      const logo = connectorLogo(connector);
 
       return {
         key: server.name,
@@ -134,7 +137,7 @@ function useItems(section: (typeof sections)[number]["id"], pathname: string): R
           <Link to="/marketplace/connectors" search={{ view: "installed" }} />
         ),
         active: connector !== undefined && pathname === `/marketplace/connectors/${connector.slug}`,
-        update: false,
+        update: awaitsConsent(server),
       };
     });
   }

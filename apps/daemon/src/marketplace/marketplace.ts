@@ -19,6 +19,7 @@ import { BotError, type Bots } from "../agents/bots";
 import { hasErrorCode } from "../shared/errors";
 import { installedSkills, SkillError, type SkillLocation } from "../skills/catalog";
 import { copySkill } from "../skills/documents";
+import type { ConnectorCatalog } from "./connectors";
 import { copyFolder, digestOf, replaceFolder } from "./folders";
 import type { MarketplaceSource, SourceAgent, SourceSkill } from "./source";
 
@@ -47,6 +48,7 @@ export interface MarketplaceOptions {
   readonly bots: Pick<Bots, "seed" | "create" | "update">;
   readonly location: SkillLocation;
   readonly source: MarketplaceSource | null;
+  readonly connectors: Pick<ConnectorCatalog, "current">;
 }
 
 const fileLimit = 256 * 1024;
@@ -119,15 +121,17 @@ export class Marketplace {
       throw new SkillError("The Marketplace catalog is missing from this copy of Chef.");
 
     const { manifest, agents, skills, packs } = source;
+    const listing = this.options.connectors.current();
 
     return {
       version: manifest.catalogVersion,
-      categories: manifest.categories,
+      categories: listing.categories,
       agents: agents.map(({ succeeds: _succeeds, ...agent }) => agent),
       skills,
       packs,
       plugins: manifest.plugins,
-      connectors: manifest.connectors,
+      connectors: listing.connectors,
+      retiredConnectors: listing.retired,
       installs: await this.installs(),
     };
   }

@@ -52,13 +52,15 @@ export function useMarketplaceData() {
   const { view } = useDesktopState();
   const agents = view.status === "ready" ? view.snapshot.bots : [];
 
+  const connectors = view.status === "ready" ? view.snapshot.connectorUpdates?.revision : undefined;
+
   const revision = agents
     .map((bot) => `${bot.id}:${bot.title}:${bot.description}:${bot.instructions}`)
     .join("\n");
 
   useEffect(() => {
     if (view.status === "ready") useMarketplaceStore.getState().refreshCatalog();
-  }, [view.status, revision]);
+  }, [view.status, revision, connectors]);
 
   useEffect(() => {
     if (view.status !== "ready") return;

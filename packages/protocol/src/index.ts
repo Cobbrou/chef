@@ -16,6 +16,8 @@ import {
   MarketplaceCatalog,
   MarketplaceKind,
   MarketplaceSlug,
+  ConnectorUpdate,
+  ConnectorUpdates,
   PiExtensionCatalog,
   PiPackageSource,
   ThreadEvent,
@@ -123,6 +125,7 @@ export const Snapshot = Schema.Struct({
   bots: Schema.Array(Bot),
   defaultBotId: Schema.NullOr(BotId),
   mcpServers: Schema.Array(McpServer),
+  connectorUpdates: Schema.optional(ConnectorUpdates),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -229,6 +232,13 @@ export const McpServerCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("sign-in-mcp-server"), name: McpServerName }),
   Schema.Struct({ type: Schema.Literal("cancel-mcp-server-sign-in"), name: McpServerName }),
   Schema.Struct({ type: Schema.Literal("sign-out-mcp-server"), name: McpServerName }),
+  Schema.Struct({ type: Schema.Literal("connect-connector"), slug: MarketplaceSlug }),
+  Schema.Struct({
+    type: Schema.Literal("accept-connector-update"),
+    name: McpServerName,
+    update: ConnectorUpdate,
+  }),
+  Schema.Struct({ type: Schema.Literal("set-connector-updates"), automatic: Schema.Boolean }),
 ]);
 
 export type McpServerCommand = typeof McpServerCommand.Type;
@@ -1202,6 +1212,9 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "sign-in-mcp-server": "admin",
   "cancel-mcp-server-sign-in": "admin",
   "sign-out-mcp-server": "admin",
+  "connect-connector": "admin",
+  "accept-connector-update": "admin",
+  "set-connector-updates": "admin",
   "prune-archived-missions": "admin",
   "delete-mission": "admin",
   "delete-archived-missions": "admin",
