@@ -1,4 +1,9 @@
-import type { MarketplaceConnector, MarketplaceKind, MarketplacePlugin } from "@chef/domain";
+import type {
+  ConnectorUpdate,
+  MarketplaceConnector,
+  MarketplaceKind,
+  MarketplacePlugin,
+} from "@chef/domain";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -70,18 +75,36 @@ export const connect = (connector: MarketplaceConnector) =>
   useMarketplaceStore
     .getState()
     .track(entryKey("connector", connector.slug), async () => {
-      await desktop.mcpServer({
-        type: "create-mcp-server",
-        name: connector.slug,
-        description: connector.summary,
-        transport: { type: "http", url: connector.url, headers: [] },
-        exposure: "codemode",
-        enabled: true,
-      });
+      await desktop.mcpServer({ type: "connect-connector", slug: connector.slug });
 
       if (connector.signIn) await signIn(connector.slug);
     })
     .catch(report(`Couldn’t connect ${connector.name}`));
+
+export const acceptConnectorUpdate = (
+  connector: MarketplaceConnector,
+  server: string,
+  update: ConnectorUpdate,
+) =>
+  useMarketplaceStore
+    .getState()
+    .track(entryKey("connector", connector.slug), async () => {
+      await desktop.mcpServer({ type: "accept-connector-update", name: server, update });
+    })
+    .then(
+      () => {
+        toast.success(`Updated ${connector.name}`);
+      },
+      report(`Couldn’t update ${connector.name}`),
+    );
+
+export const setConnectorUpdates = (automatic: boolean) =>
+  useMarketplaceStore
+    .getState()
+    .track("connectors:updates", async () => {
+      await desktop.mcpServer({ type: "set-connector-updates", automatic });
+    })
+    .catch(report(`Couldn’t turn ${automatic ? "on" : "off"} automatic updates`));
 
 export const reconnect = (
   connector: MarketplaceConnector,

@@ -6,12 +6,14 @@ import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-str
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
+import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconStore1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStore1";
 import { botAvatar } from "@chef/domain";
 
 import { AgentPage } from "../pages/agent";
 import { AnalyticsPage } from "../pages/analytics";
+import { ContributionsPage, ItemPage, NewPullRequestPage } from "../pages/contributions";
 import { DraftsPage } from "../pages/drafts";
 import { HomePage, NotFoundPage } from "../pages/home";
 import {
@@ -25,7 +27,6 @@ import {
   MarketplaceSkills,
 } from "../pages/marketplace";
 import { MissionPage } from "../pages/mission";
-import { PullRequestsPage } from "../pages/pull-requests";
 import {
   AgentSettings,
   AgentsSettings,
@@ -46,9 +47,14 @@ import {
   SourceControlSettings,
 } from "../pages/settings";
 import { serverOf, useDesktopState, type DesktopView, type ServerView } from "../shared/api";
+import { forgeItemTab, onForgeItemRenamed } from "../shared/lib/forge";
+import { forgeCopy, forgeKindOf } from "../shared/lib/forge-copy";
 import { AgentAvatar } from "../shared/ui/agent-avatar";
+import { usePageTabsStore } from "./page-tabs";
 import { RemoteMissionPage } from "./RemoteMissionPage";
 import type { PageMatch } from "./router";
+
+onForgeItemRenamed(() => usePageTabsStore.setState(({ tabs }) => ({ tabs: [...tabs] })));
 
 export function pageKey(match: PageMatch) {
   if (match.routeId === "/")
@@ -75,8 +81,12 @@ export function renderPage(match: PageMatch) {
       );
     case "/agents/$agentId":
       return <AgentPage agentId={match.paramsError ? "" : match.params.agentId} />;
-    case "/pull-requests":
-      return <PullRequestsPage />;
+    case "/contributions":
+      return <ContributionsPage kind={match.search.kind ?? "pull-request"} />;
+    case "/contributions/new":
+      return <NewPullRequestPage repositoryId={match.search.repositoryId} />;
+    case "/contributions/$itemId":
+      return <ItemPage itemId={match.params.itemId} />;
     case "/drafts":
       return <DraftsPage />;
     case "/analytics":
@@ -136,6 +146,20 @@ export function renderPage(match: PageMatch) {
   }
 }
 
+function newRequestTitle(
+  { search }: Extract<PageMatch, { routeId: "/contributions/new" }>,
+  view: DesktopView,
+): string {
+  const repositories =
+    view.status === "ready"
+      ? view.snapshot.projects.flatMap((project) => project.repositories)
+      : [];
+
+  const repository = repositories.find((item) => item.id === search.repositoryId);
+
+  return `New ${forgeCopy(repository?.provider ?? forgeKindOf(repositories.map((item) => item.provider))).request}`;
+}
+
 export function pageTitle(
   match: PageMatch,
   view: DesktopView,
@@ -158,7 +182,9 @@ export function pageTitle(
       "Agent"
     );
 
-  if (match.routeId === "/pull-requests") return "Change requests & issues";
+  if (match.routeId === "/contributions") return "Contributions";
+  if (match.routeId === "/contributions/new") return newRequestTitle(match, view);
+  if (match.routeId === "/contributions/$itemId") return forgeItemTab(match.params.itemId).title;
   if (match.routeId === "/drafts") return "Drafts";
   if (match.routeId === "/analytics") return "Analytics";
   if (match.routeId === "/settings/devices") return "Devices";
@@ -188,8 +214,11 @@ export function PageIcon({ match }: { match: PageMatch }) {
       ? IconEditSmall1
       : match.routeId === "/missions/$missionId"
         ? IconChatBubble7
-        : match.routeId === "/pull-requests"
-          ? IconPullRequest
+        : match.routeId.startsWith("/contributions")
+          ? match.routeId === "/contributions/$itemId" &&
+            forgeItemTab(match.params.itemId).kind === "issue"
+            ? IconRecord
+            : IconPullRequest
           : match.routeId === "/drafts"
             ? IconNoteText
             : match.routeId === "/analytics"

@@ -35,9 +35,10 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { mergeBlocker, mergeMethods, mergeWarnings } from "../../../shared/lib/forge";
 import { changeRequestReference, forgeCopy, forgeKind } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
-import { PullRequestForm } from "./pull-request-parts";
+import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
 
 type Target = {
   missionId: string;
@@ -92,7 +93,7 @@ function EditPullRequestForm({
   const items = branches.status === "ready" ? branches.branches : [pullRequest.baseBranch];
 
   return (
-    <PullRequestForm
+    <TitleDescriptionForm
       label={`Edit ${copy.request}`}
       submitLabel="Save changes"
       busyLabel="Saving…"
@@ -184,42 +185,6 @@ export function EditPullRequestDialog(props: Target) {
     </Dialog>
   );
 }
-
-const methods: Record<
-  PullRequestMergeMethod,
-  { action: string; description: (base: string) => string }
-> = {
-  squash: {
-    action: "Squash and merge",
-    description: (base) => `Combine every commit into one commit on ${base}.`,
-  },
-  merge: {
-    action: "Create a merge commit",
-    description: (base) => `Keep every commit and add a merge commit to ${base}.`,
-  },
-  rebase: {
-    action: "Rebase and merge",
-    description: (base) => `Replay each commit onto ${base} without a merge commit.`,
-  },
-};
-
-function mergeBlocker(pullRequest: PullRequest, forge: string): string | undefined {
-  if (pullRequest.state === "draft")
-    return `Mark this draft ready for review on ${forge} before merging.`;
-
-  if (pullRequest.mergeable === "conflicting" || pullRequest.mergeState === "dirty")
-    return `Resolve the conflicts with ${pullRequest.baseBranch} before merging.`;
-
-  return pullRequest.mergeMethods.length === 0
-    ? `${pullRequest.baseRepository ?? "The base repository"} allows no merge method.`
-    : undefined;
-}
-
-const mergeWarnings = (forge: string): Partial<Record<PullRequest["mergeState"], string>> => ({
-  blocked: `${forge} reports missing required reviews or checks. It refuses the merge unless you can bypass branch protection.`,
-  unstable: "Some checks aren't passing.",
-  behind: "This branch is behind its base branch.",
-});
 
 export function MergePullRequest({
   missionId,
@@ -332,13 +297,13 @@ export function MergePullRequest({
                 <Label htmlFor={`${id}-${item}`} className="flex-1">
                   <span>
                     <span id={`${id}-${item}-name`} className="block">
-                      {methods[item].action}
+                      {mergeMethods[item].action}
                     </span>
                     <span
                       id={`${id}-${item}-help`}
                       className="mt-1 block text-xs font-normal text-muted-foreground"
                     >
-                      {methods[item].description(pullRequest.baseBranch)}
+                      {mergeMethods[item].description(pullRequest.baseBranch)}
                     </span>
                   </span>
                 </Label>
@@ -354,7 +319,7 @@ export function MergePullRequest({
             <AlertDialogCancel disabled={merging}>Cancel</AlertDialogCancel>
             <Button type="button" disabled={!method || merging} onClick={() => void merge()}>
               {merging && <Spinner data-icon="inline-start" aria-hidden />}
-              {merging ? "Merging…" : method ? methods[method].action : "Merge"}
+              {merging ? "Merging…" : method ? mergeMethods[method].action : "Merge"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

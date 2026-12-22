@@ -1,0 +1,206 @@
+import { IconBranchSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranchSimple";
+import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
+import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
+import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
+import type { ForgeItem, ForgeItemTarget, ForgeLabel } from "@chef/domain";
+import { Avatar, AvatarFallback } from "@chef/ui/components/avatar";
+import { Badge } from "@chef/ui/components/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import type { CSSProperties } from "react";
+import { toast } from "sonner";
+
+import { RepositoryIcon } from "../../../entities/repository";
+import { forgeItemReference } from "../../../shared/lib/forge";
+import { forgeCopy } from "../../../shared/lib/forge-copy";
+import { formatCompactRelativeTime, formatFullDate } from "../../../shared/lib/relative-time";
+
+export type ItemLook = Pick<ForgeItem, "kind" | "provider" | "state" | "draft">;
+
+type ItemState = "open" | "draft" | "merged" | "closed";
+
+const stateLabels: Record<ItemState, string> = {
+  open: "Open",
+  draft: "Draft",
+  merged: "Merged",
+  closed: "Closed",
+};
+
+const requestIcons: Record<ItemState, { Icon: typeof IconPullRequest; color: string }> = {
+  open: { Icon: IconPullRequest, color: "text-diff-added-foreground" },
+  draft: { Icon: IconPullRequest, color: "text-muted-foreground" },
+  merged: { Icon: IconMerged, color: "text-chart-2" },
+  closed: { Icon: IconPullRequestClosedSimple, color: "text-destructive" },
+};
+
+const badgeColors = { open: "green", draft: "gray", merged: "violet", closed: "red" } as const;
+
+const itemState = ({ state, draft }: Pick<ItemLook, "state" | "draft">): ItemState =>
+  state === "open" && draft ? "draft" : state;
+
+export function ItemStateIcon({
+  item,
+  className = "size-4",
+}: {
+  item: Pick<ItemLook, "kind" | "state" | "draft">;
+  className?: string;
+}) {
+  if (item.kind === "issue")
+    return (
+      <IconRecord
+        aria-hidden="true"
+        className={`shrink-0 ${className} ${item.state === "open" ? "text-diff-added-foreground" : "text-muted-foreground"}`}
+      />
+    );
+
+  const { Icon, color } = requestIcons[itemState(item)];
+
+  return <Icon aria-hidden="true" className={`shrink-0 ${className} ${color}`} />;
+}
+
+export function itemNoun(item: Pick<ItemLook, "kind" | "provider">): string {
+  return item.kind === "issue" ? "issue" : forgeCopy(item.provider).request;
+}
+
+export function stateLabel(item: ItemLook): string {
+  return `${stateLabels[itemState(item)]} ${itemNoun(item)}`;
+}
+
+export function ItemStateBadge({ item }: { item: ItemLook }) {
+  const state = itemState(item);
+
+  return (
+    <Badge
+      variant="solid"
+      color={item.kind === "issue" && state === "closed" ? "gray" : badgeColors[state]}
+    >
+      <ItemStateIcon item={item} className="size-3.5" />
+      {stateLabels[state]}
+    </Badge>
+  );
+}
+
+export function fullReference(item: ForgeItemTarget): string {
+  return `${item.repository}${forgeItemReference(item)}`;
+}
+
+export function ForgeLogo({ provider }: Pick<ForgeItemTarget, "provider">) {
+  return <RepositoryIcon repository={{ provider, avatarUrl: null }} />;
+}
+
+export function LabelBadge({ label }: { label: ForgeLabel }) {
+  return (
+    <Badge variant="outline">
+      <LabelDot color={label.color} />
+      {label.name}
+    </Badge>
+  );
+}
+
+export function LabelDot({ color }: { color: string }) {
+  const hex = color.replace(/^#/, "");
+
+  return (
+    <span
+      aria-hidden="true"
+      className="size-2 shrink-0 rounded-full bg-(--label)"
+      style={
+        {
+          "--label": /^[0-9a-f]{6}$/i.test(hex) ? `#${hex}` : "var(--muted-foreground)",
+        } as CSSProperties // SAFETY: CSSProperties omits custom properties.
+      }
+    />
+  );
+}
+
+function initials(name: string): string {
+  const [first = "", second] = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+  return (second ? first.charAt(0) + second.charAt(0) : first.slice(0, 2)).toUpperCase() || "?";
+}
+
+export function PersonAvatar({ name }: { name: string }) {
+  return (
+    <Avatar size="sm" aria-hidden="true">
+      <AvatarFallback>{initials(name)}</AvatarFallback>
+    </Avatar>
+  );
+}
+
+export function Person({
+  name,
+  viewer,
+  you = false,
+}: {
+  name: string | null;
+  viewer?: string;
+  you?: boolean;
+}) {
+  const shown = name ?? "Someone";
+
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <PersonAvatar name={shown} />
+      <span className="truncate font-medium text-foreground">
+        {you && name !== null && name === viewer ? `${shown} (you)` : shown}
+      </span>
+    </span>
+  );
+}
+
+export function ago(timestamp: string, now: number): string {
+  const elapsed = formatCompactRelativeTime(timestamp, now);
+
+  return elapsed === "now" ? "just now" : `${elapsed} ago`;
+}
+
+export function Ago({ timestamp, now, verb }: { timestamp: string; now: number; verb?: string }) {
+  return (
+    <time dateTime={timestamp} title={formatFullDate(timestamp)} className="whitespace-nowrap">
+      {verb ? `${verb} ${ago(timestamp, now)}` : ago(timestamp, now)}
+    </time>
+  );
+}
+
+export function copyText(text: string, copied: string): void {
+  navigator.clipboard.writeText(text).then(
+    () => toast.success(copied),
+    () => toast.error("Couldn’t copy to the clipboard"),
+  );
+}
+
+export function BranchName({ name }: { name: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={`Copy the branch name ${name}`}
+            className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground outline-none hover:bg-active focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => copyText(name, `Copied ${name}`)}
+          />
+        }
+      >
+        <IconBranchSimple aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+        <span className="truncate">{name}</span>
+      </TooltipTrigger>
+      <TooltipContent>Copy branch name</TooltipContent>
+    </Tooltip>
+  );
+}
+
+export function LineCounts({ additions, deletions }: { additions: number; deletions: number }) {
+  return (
+    <span className="shrink-0 text-xs tabular-nums">
+      <span className="text-diff-added-foreground">
+        <span className="sr-only">{`${additions} added lines`}</span>
+        <span aria-hidden="true">{`+${additions}`}</span>
+      </span>{" "}
+      <span className="text-diff-removed-foreground">
+        <span className="sr-only">{`${deletions} removed lines`}</span>
+        <span aria-hidden="true">{`−${deletions}`}</span>
+      </span>
+    </span>
+  );
+}

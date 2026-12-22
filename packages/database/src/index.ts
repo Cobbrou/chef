@@ -37,6 +37,8 @@ import {
   TerminalEvent,
   TerminalSession,
   McpServerSettings,
+  ConnectorLink,
+  ConnectorListing,
   type MarketplaceKind,
   StoredMarketplaceInstall,
   Mission,
@@ -375,6 +377,7 @@ export type ProviderAccountState = Partial<
 export type StoredMcpServer = {
   readonly settings: McpServerSettings;
   readonly sealed: string | null;
+  readonly connector: ConnectorLink | null;
 };
 
 // SAFETY: `sealed` is the SecretStore envelope of Pi's whole OAuth state for the server at that URL.
@@ -426,6 +429,17 @@ export class AttachmentUnavailableError extends Error {
     super("An attachment expired or was already sent. Attach the file again.");
   }
 }
+
+const openingEvents = 3;
+
+export type ForgeItemMissionLink = {
+  readonly missionId: string;
+  readonly startedAt: string;
+  readonly hostname: string;
+  readonly repository: string;
+  readonly kind: "pull-request" | "issue";
+  readonly number: number;
+};
 
 export interface Database {
   machine(): Promise<Machine>;
@@ -498,7 +512,8 @@ export interface Database {
   mcpServers(): Promise<ReadonlyArray<StoredMcpServer>>;
   mcpServer(name: string): Promise<StoredMcpServer | null>;
   createMcpServer(server: StoredMcpServer): Promise<boolean>;
-  updateMcpServer(server: StoredMcpServer): Promise<boolean>;
+  updateMcpServer(server: Omit<StoredMcpServer, "connector">): Promise<boolean>;
+  followConnector(name: string, from: ConnectorLink, to: ConnectorLink): Promise<boolean>;
   setMcpServerEnabled(name: string, enabled: boolean): Promise<boolean>;
   removeMcpServer(name: string): Promise<boolean>;
   mcpOAuthCredentials(): Promise<ReadonlyArray<StoredMcpOAuthCredential>>;
@@ -516,6 +531,12 @@ export interface Database {
   deleteMarketplaceInstall(kind: MarketplaceKind, slug: string): Promise<void>;
   marketplaceReady(): Promise<boolean>;
   setMarketplaceReady(): Promise<void>;
+  connectorCatalog(): Promise<{
+    readonly automatic: boolean;
+    readonly listing: ConnectorListing | null;
+  }>;
+  setConnectorUpdates(automatic: boolean): Promise<void>;
+  saveConnectorListing(listing: ConnectorListing): Promise<boolean>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
   attachRepositories(
@@ -631,6 +652,7 @@ export interface Database {
     more: boolean;
   }>;
   missionThreads(missionId: string): Promise<ReadonlyArray<string>>;
+  forgeItemMissions(): Promise<ReadonlyArray<ForgeItemMissionLink>>;
   stageAttachment(attachment: MessageAttachment, owner?: AttachmentOwner): Promise<void>;
   missionAttachment(missionId: string, attachmentId: string): Promise<MessageAttachment | null>;
   chatAttachment(threadId: string, attachmentId: string): Promise<MessageAttachment | null>;
@@ -840,10 +862,14 @@ type McpServerRow = {
   enabled: number;
   exposure: string;
   createdAt: string;
+  connector: string | null;
 };
 
 const mcpServerColumns = `name, description, transport_json AS transport, secrets_sealed AS sealed,
-  enabled, exposure, created_at AS createdAt`;
+  enabled, exposure, created_at AS createdAt, connector_json AS connector`;
+
+const ConnectorLinkJson = Schema.fromJsonString(ConnectorLink);
+const ConnectorListingJson = Schema.fromJsonString(ConnectorListing);
 
 const decodeMcpServerSettings = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -852,9 +878,15 @@ const decodeMcpServerSettings = Schema.decodeUnknownSync(
   }),
 );
 
-const storedMcpServer = ({ sealed, enabled, ...row }: McpServerRow): StoredMcpServer => ({
+const storedMcpServer = ({
+  sealed,
+  enabled,
+  connector,
+  ...row
+}: McpServerRow): StoredMcpServer => ({
   settings: decodeMcpServerSettings({ ...row, enabled: enabled === 1 }),
   sealed,
+  connector: connector === null ? null : Schema.decodeUnknownSync(ConnectorLinkJson)(connector),
 });
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
@@ -935,6 +967,57 @@ export class AgentChangeConflict extends Error {
   }
 }
 
+const connectorsBeforeLinks: ReadonlyArray<ConnectorLink> = [
+  {
+    slug: "notion",
+    url: "https://mcp.notion.com/mcp",
+    signIn: true,
+    description: "Read and write docs, specs and notes",
+  },
+  {
+    slug: "linear",
+    url: "https://mcp.linear.app/mcp",
+    signIn: true,
+    description: "Read and update issues and projects",
+  },
+  {
+    slug: "atlassian",
+    url: "https://mcp.atlassian.com/v2/mcp",
+    signIn: true,
+    description: "Work with Jira issues and Confluence pages",
+  },
+  {
+    slug: "figma",
+    url: "http://127.0.0.1:3845/mcp",
+    signIn: false,
+    description: "Read designs while building interfaces",
+  },
+  {
+    slug: "sentry",
+    url: "https://mcp.sentry.dev/mcp",
+    signIn: true,
+    description: "Look up errors and stack traces",
+  },
+  {
+    slug: "vercel",
+    url: "https://mcp.vercel.com",
+    signIn: true,
+    description: "Check deployments and build logs",
+  },
+  {
+    slug: "supabase",
+    url: "https://mcp.supabase.com/mcp",
+    signIn: true,
+    description: "Query databases, schemas and logs",
+  },
+  {
+    slug: "context7",
+    url: "https://mcp.context7.com/mcp",
+    signIn: false,
+    description: "Look up current library docs",
+  },
+];
+
 const retiredStarterInstructions: ReadonlyArray<readonly [string, string]> = [
   [
     "Work for another agent goes out as a conversation you start with start_conversation; work that can ship as its own pull request goes to create_mission. Give each agent a self-contained brief with the goal, the relevant files and what done looks like, then end your turn: each conversation's result comes back to you when it ends.",
@@ -959,7 +1042,7 @@ const retiredStarterInstructions: ReadonlyArray<readonly [string, string]> = [
 ];
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 29;
+export const schemaVersion = 30;
 
 export const agentChatPageRuns = 20;
 
@@ -2407,6 +2490,32 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 29`;
             }
 
+            if ((named?.user_version ?? 0) < 30) {
+              const serverColumns = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(mcp_servers)`).map((column) => column.name);
+
+              if (!serverColumns.includes("connector_json"))
+                yield* sql`ALTER TABLE mcp_servers ADD COLUMN connector_json TEXT`;
+
+              for (const link of connectorsBeforeLinks)
+                yield* sql`UPDATE mcp_servers
+                  SET connector_json = ${Schema.encodeSync(ConnectorLinkJson)(link)}
+                  WHERE name = ${link.slug} AND connector_json IS NULL
+                    AND json_extract(transport_json, '$.type') = 'http'
+                    AND json_extract(transport_json, '$.url') = ${link.url}
+                    AND json_array_length(transport_json, '$.headers') = 0`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS connector_catalog (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                automatic INTEGER NOT NULL DEFAULT 1 CHECK (automatic IN (0, 1)),
+                listing_json TEXT
+              )`;
+
+              yield* sql`INSERT OR IGNORE INTO connector_catalog (singleton) VALUES (1)`;
+              yield* sql`PRAGMA user_version = 30`;
+            }
+
             // SAFETY: YOLO is stored beside approval_mode as a boolean, with approval_mode kept at 'auto', so the column's CHECK (ask, auto) stays as it is and a build without YOLO reads the mission as auto. Idempotent and outside user_version, so it never competes for a version number with another branch.
             const missionColumns = (yield* sql<{
               name: string;
@@ -3581,15 +3690,17 @@ export async function openDatabase(filename: string): Promise<Database> {
           return row ? storedMcpServer(row) : null;
         }),
       ),
-    createMcpServer: ({ settings, sealed }) =>
+    createMcpServer: ({ settings, sealed, connector }) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const rows = yield* sql`INSERT INTO mcp_servers
-            (name, namespace, description, transport_json, secrets_sealed, enabled, exposure, created_at)
+            (name, namespace, description, transport_json, secrets_sealed, enabled, exposure, created_at,
+              connector_json)
             VALUES (${settings.name}, ${settings.name.replaceAll("-", "_")}, ${settings.description},
               ${JSON.stringify(settings.transport)}, ${sealed}, ${settings.enabled ? 1 : 0},
-              ${settings.exposure}, ${settings.createdAt})
+              ${settings.exposure}, ${settings.createdAt},
+              ${connector && Schema.encodeSync(ConnectorLinkJson)(connector)})
             ON CONFLICT DO NOTHING RETURNING name`;
 
           return rows.length !== 0;
@@ -3612,6 +3723,34 @@ export async function openDatabase(filename: string): Promise<Database> {
                 AND server_url IS NOT ${settings.transport.type === "http" ? settings.transport.url : null}`;
 
               return rows.length !== 0;
+            }),
+          );
+        }),
+      ),
+    followConnector: (name, from, to) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const rows = yield* sql`UPDATE mcp_servers SET description = ${to.description},
+                transport_json = json_set(transport_json, '$.url', ${to.url}),
+                connector_json = ${Schema.encodeSync(ConnectorLinkJson)(to)}
+                WHERE name = ${name} AND description = ${from.description}
+                  AND exposure = 'codemode' AND secrets_sealed IS NULL
+                  AND json_extract(transport_json, '$.type') = 'http'
+                  AND json_extract(transport_json, '$.url') = ${from.url}
+                  AND json_array_length(transport_json, '$.headers') = 0
+                  AND connector_json = ${Schema.encodeSync(ConnectorLinkJson)(from)}
+                RETURNING name`;
+
+              if (rows.length === 0) return false;
+
+              yield* sql`DELETE FROM mcp_oauth_credentials
+                WHERE server_name = ${name} AND server_url IS NOT ${to.url}`;
+
+              return true;
             }),
           );
         }),
@@ -3777,6 +3916,42 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`INSERT OR IGNORE INTO marketplace_ready (singleton) VALUES (1)`;
+        }),
+      ),
+    connectorCatalog: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{
+            automatic: number;
+            listing: string | null;
+          }>`SELECT automatic, listing_json AS listing FROM connector_catalog WHERE singleton = 1`;
+
+          return {
+            automatic: row?.automatic !== 0,
+            listing: Option.getOrNull(
+              Schema.decodeUnknownOption(ConnectorListingJson)(row?.listing),
+            ),
+          };
+        }),
+      ),
+    setConnectorUpdates: (automatic) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE connector_catalog SET automatic = ${automatic ? 1 : 0}
+            WHERE singleton = 1`;
+        }),
+      ),
+    saveConnectorListing: (listing) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE connector_catalog
+            SET listing_json = ${Schema.encodeSync(ConnectorListingJson)(listing)}
+            WHERE singleton = 1 AND automatic = 1 RETURNING singleton`;
+
+          return rows.length !== 0;
         }),
       ),
     createProject: (name, repositories) =>
@@ -5082,6 +5257,26 @@ export async function openDatabase(filename: string): Promise<Database> {
           return !agent || rows.some((row) => row.id === missionId)
             ? rows.map((row) => row.id)
             : [missionId, ...rows.map((row) => row.id)];
+        }),
+      ),
+    forgeItemMissions: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql<ForgeItemMissionLink>`SELECT m.id AS missionId,
+              json_extract(e.event, '$.createdAt') AS startedAt,
+              json_extract(mention.value, '$.target.hostname') AS hostname,
+              json_extract(mention.value, '$.target.repository') AS repository,
+              json_extract(mention.value, '$.target.kind') AS kind,
+              json_extract(mention.value, '$.target.number') AS number
+            FROM missions m
+              JOIN thread_events e ON e.thread_id = m.id AND e.sequence <= ${openingEvents}
+              JOIN json_each(e.event, '$.context.mentions') mention
+            WHERE m.archived_at IS NULL
+              AND json_extract(e.event, '$.type') = 'message-start'
+              AND json_extract(e.event, '$.role') = 'user'
+              AND json_extract(mention.value, '$.target.type') = 'forge-item'`;
         }),
       ),
     threadReplay: (threadId, after) =>

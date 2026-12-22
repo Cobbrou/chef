@@ -1,4 +1,11 @@
-import { BotId, ForgeProvider, MarketplaceSlug, ProjectId } from "@chef/domain";
+import {
+  BotId,
+  ForgeItemKind,
+  ForgeProvider,
+  MarketplaceSlug,
+  ProjectId,
+  Repository,
+} from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -64,7 +71,38 @@ const homeRoute = createRoute({
 
 const analyticsRoute = createRoute({ getParentRoute: () => rootRoute, path: "analytics" });
 
-const pullRequestsRoute = createRoute({ getParentRoute: () => rootRoute, path: "pull-requests" });
+const contributionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "contributions",
+  validateSearch: (search: { kind?: unknown }): { kind?: ForgeItemKind } =>
+    Option.match(Schema.decodeUnknownOption(ForgeItemKind)(search.kind), {
+      onNone: () => ({}),
+      onSome: (kind) => ({ kind }),
+    }),
+});
+
+const newContributionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "contributions/new",
+  validateSearch: (search: { repositoryId?: unknown }): { repositoryId?: string } =>
+    Option.match(Schema.decodeUnknownOption(Repository.fields.id)(search.repositoryId), {
+      onNone: () => ({}),
+      onSome: (repositoryId) => ({ repositoryId }),
+    }),
+});
+
+const contributionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "contributions/$itemId",
+});
+
+const legacyPullRequestsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "pull-requests",
+  beforeLoad: () => {
+    throw redirect({ to: "/contributions", replace: true });
+  },
+});
 
 const draftsRoute = createRoute({ getParentRoute: () => rootRoute, path: "drafts" });
 
@@ -263,7 +301,10 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   missionRoute,
   agentRoute,
-  pullRequestsRoute,
+  contributionsRoute,
+  newContributionRoute,
+  contributionRoute,
+  legacyPullRequestsRoute,
   draftsRoute,
   analyticsRoute,
   marketplaceRoute.addChildren([

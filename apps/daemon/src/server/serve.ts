@@ -19,7 +19,9 @@ import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
 import { CookAssistant } from "../generation/cook-assistant";
 import { DraftAssistant } from "../generation/draft-assistant";
+import { PullRequestWriter } from "../generation/pull-request-text";
 import { PromptRephraser } from "../generation/rephrase";
+import { ConnectorCatalog } from "../marketplace/connectors";
 import { Marketplace } from "../marketplace/marketplace";
 import { marketplaceDirectory, readMarketplace } from "../marketplace/source";
 import { McpServers } from "../mcp/servers";
@@ -127,24 +129,40 @@ export const serve = (
     const bots = new Bots(store);
     const catalogDirectory = marketplaceDirectory(dirname(fileURLToPath(import.meta.url)));
 
+    const source = catalogDirectory
+      ? yield* attempt(() => readMarketplace(catalogDirectory)).pipe(
+          Effect.catch((cause) =>
+            Effect.sync(() => {
+              reportError("marketplace_catalog_failed", cause);
+
+              return null;
+            }),
+          ),
+        )
+      : null;
+
+    const connectors: ConnectorCatalog = new ConnectorCatalog({
+      database: store,
+      bundled: source?.manifest ?? null,
+      follow: () => mcpServers.followCatalog(),
+      changed: () =>
+        void snapshots.changed().catch((cause: unknown) => reportError("connectors_failed", cause)),
+      url: process.env.CHEF_CONNECTOR_CATALOG_URL || undefined,
+      intervalMs: watchInterval(process.env.CHEF_CONNECTOR_CATALOG_INTERVAL_MS),
+    });
+
+    yield* attempt(() => connectors.open());
+
     const marketplace = new Marketplace({
       database: store,
       bots,
       location: skillLocation(dataDir),
-      source: catalogDirectory
-        ? yield* attempt(() => readMarketplace(catalogDirectory)).pipe(
-            Effect.catch((cause) =>
-              Effect.sync(() => {
-                reportError("marketplace_catalog_failed", cause);
-
-                return null;
-              }),
-            ),
-          )
-        : null,
+      source,
+      connectors,
     });
 
-    const mcpServers = new McpServers({
+    const mcpServers: McpServers = new McpServers({
+      connectors,
       focusedAgents: () => marketplace.focusedAgents(),
       database: store,
       secrets,
@@ -204,6 +222,7 @@ export const serve = (
     });
 
     const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
+    const pullRequestTexts = new PullRequestWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
     const readSnapshot = snapshotReader({
@@ -212,6 +231,7 @@ export const serve = (
       threads,
       draftAssistant,
       mcpServers,
+      connectors,
       projectsDirectory: displayedProjectsDirectory(projectsDir),
     });
 
@@ -228,10 +248,12 @@ export const serve = (
       mcpServers,
       piExtensions,
       marketplace,
+      connectors,
       refreshSessions,
       rephraser,
       draftAssistant,
       commitMessages,
+      pullRequestTexts,
       cookAssistant,
       remote,
       deletion: missionDeletion(
@@ -275,7 +297,10 @@ export const serve = (
 
     yield* Scope.addFinalizer(
       scope,
-      Effect.sync(() => mcpServers.close()),
+      Effect.sync(() => {
+        connectors.close();
+        mcpServers.close();
+      }),
     );
 
     // SAFETY: finalizers run last-in first-out, so this lifts the throttle before Runs and terminals stop and wait for their last snapshots.
@@ -292,6 +317,7 @@ export const serve = (
         rephraser.close();
         const draftJobs = draftAssistant.close();
         commitMessages.close();
+        pullRequestTexts.close();
         cookAssistant.close();
 
         return draftJobs;
@@ -322,6 +348,7 @@ export const serve = (
         staticTokenScopes: remoteAuth.staticToken?.scopes.join(",") ?? "",
       });
 
+    connectors.start();
     log.info({ action: "Chef daemon ready" });
 
     // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.

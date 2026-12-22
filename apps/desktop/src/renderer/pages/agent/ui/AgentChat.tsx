@@ -1,8 +1,10 @@
 import { type Bot, isThreadUnread, replyExcerptLimit } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
+import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { Spinner } from "@chef/ui/components/spinner";
+import { useLocation } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -16,6 +18,7 @@ import {
   PromptComposer,
   promptContext,
   PromptSubmit,
+  sentValue,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
@@ -38,6 +41,25 @@ const statusLabels = {
 const noRepositories: never[] = [];
 
 const promptLimit = 16384;
+
+const seededVisits = new Set<string>();
+
+function appended(current: ComposerEditorValue, added: ComposerEditorValue): ComposerEditorValue {
+  if (!current.text.trim()) return added;
+  const lead = `${current.text.trimEnd()}\n\n`;
+
+  return {
+    text: lead + added.text,
+    mentions: [
+      ...current.mentions,
+      ...added.mentions.map((item) => ({
+        ...item,
+        start: item.start + lead.length,
+        end: item.end + lead.length,
+      })),
+    ],
+  };
+}
 
 function EarlierMessages({
   more,
@@ -102,6 +124,10 @@ export function AgentChat({
   onMoodChange(mood: AgentMood | undefined): void;
 }) {
   const { view, connectionLost } = useDesktopState();
+  const visit = useLocation({ select: (location) => location.state.__TSR_key });
+  const shown = useLocation({ select: (location) => location.pathname === `/agents/${agent.id}` });
+  const seededPrompt = useLocation({ select: (location) => location.state.agentPrompt });
+  const seededMentions = useLocation({ select: (location) => location.state.agentMentions });
   const bots = view.status === "ready" ? view.snapshot.bots : [];
   const record =
     view.status === "ready"
@@ -151,6 +177,7 @@ export function AgentChat({
   const submitting = useRef(false);
   const restoreFocus = useRef(false);
   const focusComposer = useRef(false);
+  const seeded = useRef<ComposerEditorValue | undefined>(undefined);
   const fromBottom = useRef<number | null>(null);
   const marked = useRef<string | undefined>(undefined);
   const readKey =
@@ -186,6 +213,24 @@ export function AgentChat({
   useEffect(() => {
     if (!focusComposer.current) return;
     focusComposer.current = false;
+    const frame = requestAnimationFrame(() => input.current?.focusEnd());
+
+    return () => cancelAnimationFrame(frame);
+  }, [prompt]);
+
+  useEffect(() => {
+    if (!shown || !visit || seededPrompt === undefined || seededVisits.has(visit)) return;
+    seededVisits.add(visit);
+
+    const value = appended(prompt, sentValue(seededPrompt, seededMentions ?? [], noRepositories));
+
+    seeded.current = value;
+    setPrompt(value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visit, shown]);
+
+  useEffect(() => {
+    if (prompt !== seeded.current) return;
     const frame = requestAnimationFrame(() => input.current?.focusEnd());
 
     return () => cancelAnimationFrame(frame);

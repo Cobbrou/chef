@@ -27,7 +27,7 @@ export async function validatePrompt(
     )
   )
     throw new ThreadError(
-      "An agent chat talks to its own agent: mention skills, Missions and attached files only.",
+      "An agent chat talks to its own agent: mention skills, Missions, issues, pull requests and attached files only.",
       "context",
     );
 

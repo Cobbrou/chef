@@ -305,7 +305,7 @@ function ForgeHosts({
   return (
     <SettingsSection
       title="Hosts"
-      description="Each switch only controls the Clone / Open repository picker — not change requests already in your projects."
+      description="Each switch only controls the Clone / Open repository picker — not pull requests already in your projects."
       action={
         tool && (
           <div className="shrink-0 self-start">

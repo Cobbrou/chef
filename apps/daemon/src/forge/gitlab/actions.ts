@@ -7,6 +7,7 @@ import {
   type Head,
   branchMergeRequest,
   MergeRequest,
+  type Project,
   projects,
   pullRequestFrom,
   pendingMergeStatuses,
@@ -127,20 +128,23 @@ function awaitMergeable(hostname: string, projectId: number, number: number) {
   });
 }
 
-export function gitlabMerge(
-  head: Head,
-  command: { number: number; headCommit: string; method: PullRequestMergeMethod },
+export const movedHead = (number: number, next: string) =>
+  new RepositoryError(
+    `New commits reached !${number} since you loaded it. Refresh and review them, then ${next}.`,
+    "repository",
+  );
+
+type MergeCommand = { number: number; headCommit: string; method: PullRequestMergeMethod };
+
+export function mergeCurrent(
+  hostname: string,
+  target: typeof Project.Type,
+  current: typeof MergeRequest.Type,
+  command: MergeCommand,
 ) {
   return Effect.gen(function* () {
-    const { target, node: current } = yield* currentMergeRequest(head, command.number);
-
     if (current.sha !== command.headCommit)
-      return yield* Effect.fail(
-        new RepositoryError(
-          `New commits reached !${command.number} since you loaded it. Refresh and review them, then merge.`,
-          "repository",
-        ),
-      );
+      return yield* Effect.fail(movedHead(command.number, "merge"));
 
     if (!mergeMethods(target).includes(command.method))
       return yield* Effect.fail(
@@ -150,17 +154,24 @@ export function gitlabMerge(
         ),
       );
 
-    yield* awaitMergeable(head.hostname, target.id, command.number);
+    yield* awaitMergeable(hostname, target.id, command.number);
 
-    const node = yield* glabJson(
+    return yield* glabJson(
       MergeRequest,
-      head.hostname,
+      hostname,
       `projects/${target.id}/merge_requests/${command.number}/merge`,
       {
         method: "PUT",
         fields: { sha: command.headCommit, squash: String(command.method === "squash") },
       },
     );
+  });
+}
+
+export function gitlabMerge(head: Head, command: MergeCommand) {
+  return Effect.gen(function* () {
+    const { target, node: current } = yield* currentMergeRequest(head, command.number);
+    const node = yield* mergeCurrent(head.hostname, target, current, command);
 
     return yield* pullRequestFrom(head.hostname, node, target);
   });
@@ -199,7 +210,7 @@ const GlabError = Schema.fromJsonString(
   }),
 );
 
-function glabMessage(cause: unknown): string | undefined {
+export function glabMessage(cause: unknown): string | undefined {
   const { stdout } = Schema.decodeUnknownOption(CommandOutput)(cause).pipe(
     Option.getOrElse(() => ({ stdout: undefined })),
   );

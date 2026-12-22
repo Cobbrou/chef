@@ -266,6 +266,7 @@
       }
     }
   ],
+  "connectorsUpdatedAt": "2026-12-22T15:34:42.000Z",
   "connectors": [
     {
       "slug": "notion",
@@ -275,7 +276,8 @@
       "category": "planning",
       "author": "Notion",
       "url": "https://mcp.notion.com/mcp",
-      "signIn": true
+      "signIn": true,
+      "registry": "com.notion/mcp"
     },
     {
       "slug": "linear",
@@ -285,7 +287,8 @@
       "category": "planning",
       "author": "Linear",
       "url": "https://mcp.linear.app/mcp",
-      "signIn": true
+      "signIn": true,
+      "registry": "app.linear/linear"
     },
     {
       "slug": "atlassian",
@@ -295,7 +298,8 @@
       "category": "planning",
       "author": "Atlassian",
       "url": "https://mcp.atlassian.com/v2/mcp",
-      "signIn": true
+      "signIn": true,
+      "registry": "com.atlassian/atlassian-mcp-server"
     },
     {
       "slug": "figma",
@@ -316,7 +320,8 @@
       "category": "coding",
       "author": "Sentry",
       "url": "https://mcp.sentry.dev/mcp",
-      "signIn": true
+      "signIn": true,
+      "registry": "io.github.getsentry/sentry-mcp"
     },
     {
       "slug": "vercel",
@@ -326,7 +331,8 @@
       "category": "coding",
       "author": "Vercel",
       "url": "https://mcp.vercel.com",
-      "signIn": true
+      "signIn": true,
+      "registry": "com.vercel/vercel-mcp"
     },
     {
       "slug": "supabase",
@@ -336,7 +342,8 @@
       "category": "coding",
       "author": "Supabase",
       "url": "https://mcp.supabase.com/mcp",
-      "signIn": true
+      "signIn": true,
+      "registry": "com.supabase/mcp"
     },
     {
       "slug": "context7",
@@ -346,7 +353,8 @@
       "category": "coding",
       "author": "Upstash",
       "url": "https://mcp.context7.com/mcp",
-      "signIn": false
+      "signIn": false,
+      "registry": "io.github.upstash/context7"
     }
   ]
 }

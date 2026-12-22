@@ -650,7 +650,7 @@ type MissionSort = (typeof missionSorts)[number];
 
 const missionSortKey = "chef.mission-sort";
 
-const pullRequestSections = ["Open", "Draft", "Merged", "Closed", "No change request"] as const;
+const pullRequestSections = ["Open", "Draft", "Merged", "Closed", "No pull request"] as const;
 
 type PullRequestSection = (typeof pullRequestSections)[number];
 
@@ -673,7 +673,7 @@ function pullRequestSection(
 
   return found?.status === "found"
     ? pullRequestSectionOf[found.pullRequest.state]
-    : "No change request";
+    : "No pull request";
 }
 
 function MissionSectionEntry({
@@ -1087,12 +1087,12 @@ function MainNavigation({
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="sm"
-                tooltip="Change requests & issues"
-                isActive={pathname === "/pull-requests"}
-                render={<Link to="/pull-requests" onClick={() => setOpenMobile(false)} />}
+                tooltip="Contributions"
+                isActive={pathname === "/contributions" || pathname.startsWith("/contributions/")}
+                render={<Link to="/contributions" onClick={() => setOpenMobile(false)} />}
               >
                 <IconPullRequest aria-hidden="true" />
-                <span>Change requests & issues</span>
+                <span>Contributions</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>

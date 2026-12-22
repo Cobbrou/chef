@@ -16,6 +16,8 @@ import {
   MarketplaceCatalog,
   MarketplaceKind,
   MarketplaceSlug,
+  ConnectorUpdate,
+  ConnectorUpdates,
   PiExtensionCatalog,
   PiPackageSource,
   ThreadEvent,
@@ -45,7 +47,15 @@ import {
   ApprovalMode,
   ForgeHost,
   ForgeHostname,
+  ForgeComparison,
+  ForgeItemAction,
+  ForgeItemDetail,
+  ForgeItemFile,
   ForgeItems,
+  ForgeItemScope,
+  ForgeItemTarget,
+  ForgeRepositoryChoices,
+  ForgeRepositoryTarget,
   ForgeProvider,
   ForgeRepository,
   ForgeStatus,
@@ -123,6 +133,7 @@ export const Snapshot = Schema.Struct({
   bots: Schema.Array(Bot),
   defaultBotId: Schema.NullOr(BotId),
   mcpServers: Schema.Array(McpServer),
+  connectorUpdates: Schema.optional(ConnectorUpdates),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -229,6 +240,13 @@ export const McpServerCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("sign-in-mcp-server"), name: McpServerName }),
   Schema.Struct({ type: Schema.Literal("cancel-mcp-server-sign-in"), name: McpServerName }),
   Schema.Struct({ type: Schema.Literal("sign-out-mcp-server"), name: McpServerName }),
+  Schema.Struct({ type: Schema.Literal("connect-connector"), slug: MarketplaceSlug }),
+  Schema.Struct({
+    type: Schema.Literal("accept-connector-update"),
+    name: McpServerName,
+    update: ConnectorUpdate,
+  }),
+  Schema.Struct({ type: Schema.Literal("set-connector-updates"), automatic: Schema.Boolean }),
 ]);
 
 export type McpServerCommand = typeof McpServerCommand.Type;
@@ -773,6 +791,34 @@ export const MarketplaceCommand = Schema.Union([
 
 export type MarketplaceCommand = typeof MarketplaceCommand.Type;
 
+export const OpenPullRequestCommand = Schema.Struct({
+  type: Schema.Literal("open-pull-request"),
+  repository: ForgeRepositoryTarget,
+  base: Schema.NonEmptyString,
+  head: Schema.NonEmptyString,
+  title: Schema.String,
+  body: Schema.String,
+  draft: Schema.Boolean,
+  reviewers: Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(100)),
+  assignees: Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(100)),
+  labels: Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(100)),
+  milestone: Schema.NullOr(Schema.NonEmptyString),
+});
+
+export type OpenPullRequestCommand = typeof OpenPullRequestCommand.Type;
+
+export const WritePullRequestCommand = Schema.Struct({
+  type: Schema.Literal("write-pull-request"),
+  requestId: UUID,
+  repository: ForgeRepositoryTarget,
+  base: Schema.NonEmptyString,
+  head: Schema.NonEmptyString,
+  title: Schema.String.check(Schema.isMaxLength(1024)),
+  body: Schema.String.check(Schema.isMaxLength(65536)),
+});
+
+export type WritePullRequestCommand = typeof WritePullRequestCommand.Type;
+
 export const protocolVersion = 8;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
@@ -1093,7 +1139,37 @@ export const Command = Schema.Union([
     botId: Schema.optional(BotId),
   }),
   Schema.Struct({ type: Schema.Literal("spending") }),
-  Schema.Struct({ type: Schema.Literal("forge-items") }),
+  Schema.Struct({ type: Schema.Literal("forge-items"), scope: Schema.optional(ForgeItemScope) }),
+  Schema.Struct({
+    type: Schema.Literal("search-forge-items"),
+    projectId: Schema.NullOr(ProjectId),
+    query: Schema.String.check(Schema.isMaxLength(512)),
+  }),
+  Schema.Struct({ type: Schema.Literal("forge-item"), item: ForgeItemTarget }),
+  Schema.Struct({ type: Schema.Literal("forge-item-files"), item: ForgeItemTarget }),
+  Schema.Struct({
+    type: Schema.Literal("forge-check-log"),
+    item: ForgeItemTarget,
+    url: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("act-on-forge-item"),
+    item: ForgeItemTarget,
+    action: ForgeItemAction,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("forge-repository-choices"),
+    repository: ForgeRepositoryTarget,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("compare-forge-branches"),
+    repository: ForgeRepositoryTarget,
+    base: Schema.NonEmptyString,
+    head: Schema.NonEmptyString,
+  }),
+  OpenPullRequestCommand,
+  WritePullRequestCommand,
+  Schema.Struct({ type: Schema.Literal("cancel-pull-request-text"), requestId: UUID }),
 ]);
 
 export type Command = typeof Command.Type;
@@ -1129,6 +1205,12 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "forge-status": "read",
   "forge-repositories": "read",
   "forge-items": "read",
+  "search-forge-items": "read",
+  "forge-item": "read",
+  "forge-item-files": "read",
+  "forge-check-log": "read",
+  "forge-repository-choices": "read",
+  "compare-forge-branches": "read",
   activity: "read",
   spending: "read",
   "list-bots": "read",
@@ -1168,6 +1250,10 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "cook-assistant-turn": "operate",
   "cancel-cook-assistant-turn": "operate",
   "workspace-git": "git",
+  "write-pull-request": "operate",
+  "cancel-pull-request-text": "operate",
+  "act-on-forge-item": "git",
+  "open-pull-request": "git",
   "create-pull-request": "git",
   "update-pull-request": "git",
   "merge-pull-request": "git",
@@ -1202,6 +1288,9 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "sign-in-mcp-server": "admin",
   "cancel-mcp-server-sign-in": "admin",
   "sign-out-mcp-server": "admin",
+  "connect-connector": "admin",
+  "accept-connector-update": "admin",
+  "set-connector-updates": "admin",
   "prune-archived-missions": "admin",
   "delete-mission": "admin",
   "delete-archived-missions": "admin",
@@ -1411,6 +1500,40 @@ export const Response = Schema.Union([
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("spending"), spending: Spending }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("forge-items"), forgeItems: ForgeItems }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("forge-item"), item: ForgeItemDetail }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("forge-item-files"),
+    files: Schema.Array(ForgeItemFile),
+    truncated: Schema.Boolean,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("forge-check-log"),
+    log: Schema.NullOr(Schema.String),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("forge-repository-choices"),
+    choices: ForgeRepositoryChoices,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("forge-comparison"),
+    comparison: ForgeComparison,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("pull-request-opened"),
+    item: ForgeItemTarget,
+    problems: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("pull-request-text"),
+    title: Schema.String,
+    body: Schema.String,
+  }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("repository-branches"),

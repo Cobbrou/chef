@@ -10,7 +10,15 @@ import {
   type AgentAccountModels,
   type AgentAccountProviders,
   type AgentAccountStatus,
+  type ForgeComparison,
+  type ForgeItemAction,
+  type ForgeItemDetail,
+  type ForgeItemFile,
   type ForgeItems,
+  type ForgeItemScope,
+  type ForgeItemTarget,
+  type ForgeRepositoryChoices,
+  type ForgeRepositoryTarget,
   type ForgeProvider,
   type ForgeStatus,
   type LocalTool,
@@ -60,6 +68,8 @@ import {
   type ForgePage,
   type McpServerCommand,
   type NavigationCommand,
+  type OpenPullRequestCommand,
+  type WritePullRequestCommand,
   type ForgeQuery,
   type Reply,
   type RequestField,
@@ -464,13 +474,99 @@ export const desktop = {
 
     return response.spending;
   },
-  forgeItems: async (): Promise<ForgeItems> => {
-    const response = await send({ type: "forge-items" });
+  forgeItems: async (scope?: ForgeItemScope): Promise<ForgeItems> => {
+    const response = await send({ type: "forge-items", scope });
 
     if (response.type !== "forge-items")
       throw new Error("Unexpected response from the local service");
 
     return response.forgeItems;
+  },
+  searchForgeItems: async (projectId: string | null, query: string): Promise<ForgeItems> => {
+    const response = await send({ type: "search-forge-items", projectId, query });
+
+    if (response.type !== "forge-items")
+      throw new Error("Unexpected response from the local service");
+
+    return response.forgeItems;
+  },
+  forgeItem: async (item: ForgeItemTarget): Promise<ForgeItemDetail> => {
+    const response = await send({ type: "forge-item", item });
+
+    if (response.type !== "forge-item")
+      throw new Error("Unexpected response from the local service");
+
+    return response.item;
+  },
+  forgeItemFiles: async (
+    item: ForgeItemTarget,
+  ): Promise<{ files: ReadonlyArray<ForgeItemFile>; truncated: boolean }> => {
+    const response = await send({ type: "forge-item-files", item });
+
+    if (response.type !== "forge-item-files")
+      throw new Error("Unexpected response from the local service");
+
+    return { files: response.files, truncated: response.truncated };
+  },
+  forgeCheckLog: async (item: ForgeItemTarget, url: string): Promise<string | null> => {
+    const response = await send({ type: "forge-check-log", item, url });
+
+    if (response.type !== "forge-check-log")
+      throw new Error("Unexpected response from the local service");
+
+    return response.log;
+  },
+  actOnForgeItem: async (item: ForgeItemTarget, action: ForgeItemAction): Promise<void> => {
+    const response = await send({ type: "act-on-forge-item", item, action });
+
+    if (response.type !== "ack") throw new Error("Unexpected response from the local service");
+  },
+  forgeRepositoryChoices: async (
+    repository: ForgeRepositoryTarget,
+  ): Promise<ForgeRepositoryChoices> => {
+    const response = await send({ type: "forge-repository-choices", repository });
+
+    if (response.type !== "forge-repository-choices")
+      throw new Error("Unexpected response from the local service");
+
+    return response.choices;
+  },
+  compareForgeBranches: async (
+    repository: ForgeRepositoryTarget,
+    base: string,
+    head: string,
+  ): Promise<ForgeComparison> => {
+    const response = await send({ type: "compare-forge-branches", repository, base, head });
+
+    if (response.type !== "forge-comparison")
+      throw new Error("Unexpected response from the local service");
+
+    return response.comparison;
+  },
+  openPullRequest: async (
+    command: OpenPullRequestCommand,
+  ): Promise<{ item: ForgeItemTarget; problems: ReadonlyArray<string> }> => {
+    const response = await send(command);
+
+    if (response.type !== "pull-request-opened")
+      throw new Error("Unexpected response from the local service");
+
+    return { item: response.item, problems: response.problems };
+  },
+  writePullRequest: async (
+    command: WritePullRequestCommand,
+  ): Promise<{ title: string; body: string }> => {
+    const response = await send(command);
+
+    if (response.type !== "pull-request-text")
+      throw new Error("Unexpected response from the local service");
+
+    return { title: response.title, body: response.body };
+  },
+  cancelPullRequestText: async (requestId: string): Promise<void> => {
+    const response = await send({ type: "cancel-pull-request-text", requestId });
+
+    if (response.type !== "ack") throw new Error("Unexpected response from the local service");
   },
   repositoryBranches: async (
     projectId: string,

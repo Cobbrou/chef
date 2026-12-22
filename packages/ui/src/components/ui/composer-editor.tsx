@@ -69,7 +69,7 @@ type ComposerEditorValue = {
 }
 
 type ComposerTrigger = {
-  character: "@" | "/" | "#"
+  character: "@" | "/" | "#" | "!"
   query: string
   getAnchorRect(): DOMRect | null
 } | null
@@ -313,7 +313,7 @@ function $selectEndPlain(paragraph: ParagraphNode) {
 }
 
 type ActiveTrigger = {
-  character: "@" | "/" | "#"
+  character: "@" | "/" | "#" | "!"
   query: string
   key: NodeKey
   start: number
@@ -323,6 +323,7 @@ type ActiveTrigger = {
 const mentionTrigger = /(?:^|[\s\p{P}])@([^\s@]*)$/u
 const skillTrigger = /(?:^|\s)\/([^\s/]*)$/u
 const missionTrigger = /(?:^|\s)#([^\s#]*)$/u
+const forgeItemTrigger = /(?:^|\s)!([^\s!]*)$/u
 
 function $readTrigger(): ActiveTrigger | null {
   const selection = $getSelection()
@@ -344,6 +345,7 @@ function $readTrigger(): ActiveTrigger | null {
     ["@", mentionTrigger],
     ["/", skillTrigger],
     ["#", missionTrigger],
+    ["!", forgeItemTrigger],
   ] as const) {
     const match = pattern.exec(before)
     if (match === null) continue

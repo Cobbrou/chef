@@ -31,19 +31,21 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@chef/ui/components/field";
 import { Separator } from "@chef/ui/components/separator";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
 import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
-import { address, connectorServer, serverConnector } from "../lib/connectors";
+import { address, awaitsConsent, connectorServer, serverConnector } from "../lib/connectors";
 import { matches } from "../lib/entries";
 import type { SectionSearch } from "../lib/search";
+import { setConnectorUpdates } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
 import { ConnectorDialog, useConnectorDialogSession } from "./ConnectorDialog";
 import { ConnectorEntry } from "./ConnectorEntry";
@@ -122,11 +124,43 @@ export function MarketplaceConnectors({ search }: { search: SectionSearch }) {
             ))
         }
         installed={(query) => (
-          <Connectors servers={servers} offline={connectionLost} query={query} />
+          <>
+            <Connectors servers={servers} offline={connectionLost} query={query} />
+            {query === "" && view.snapshot.connectorUpdates && (
+              <AutomaticUpdates
+                automatic={view.snapshot.connectorUpdates.automatic}
+                offline={connectionLost}
+              />
+            )}
+          </>
         )}
       />
       <ConnectorDialog dialog={adding} />
     </>
+  );
+}
+
+function AutomaticUpdates({ automatic, offline }: { automatic: boolean; offline: boolean }) {
+  const id = useId();
+  const pending = useMarketplaceStore((state) => state.running.has("connectors:updates"));
+
+  return (
+    <Field orientation="horizontal">
+      <FieldContent>
+        <FieldLabel htmlFor={id}>Update connectors automatically</FieldLabel>
+        <FieldDescription id={`${id}-description`}>
+          Chef checks for fixes every few hours. It asks you before a connector moves to another
+          host or changes how you sign in, and never changes one you edited or added yourself.
+        </FieldDescription>
+      </FieldContent>
+      <Switch
+        id={id}
+        aria-describedby={`${id}-description`}
+        checked={automatic}
+        disabled={offline || pending}
+        onCheckedChange={(next) => void setConnectorUpdates(next)}
+      />
+    </Field>
   );
 }
 
@@ -139,9 +173,9 @@ function Connectors({
   offline: boolean;
   query: string;
 }) {
-  const listed = ready(useMarketplaceStore((state) => state.catalog))?.connectors ?? [];
+  const catalog = ready(useMarketplaceStore((state) => state.catalog));
   const rows = servers
-    .map((server) => ({ server, connector: serverConnector(server, listed) }))
+    .map((server) => ({ server, connector: serverConnector(server, catalog) }))
     .filter(
       ({ server, connector }) =>
         query === "" ||
@@ -235,10 +269,13 @@ export function ConnectorRow({
   return (
     <EntryRow
       layout="list"
-      media={<ConnectorIcon slug={connector?.slug} />}
+      media={<ConnectorIcon connector={connector} />}
       name={connector?.name ?? server.name}
       badges={
-        <Badge variant="outline">{server.transport.type === "stdio" ? "stdio" : "HTTP"}</Badge>
+        <>
+          <Badge variant="outline">{server.transport.type === "stdio" ? "stdio" : "HTTP"}</Badge>
+          {awaitsConsent(server) && <Badge variant="secondary">Update to review</Badge>}
+        </>
       }
       description={server.description || address(server)}
       link={

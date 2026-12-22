@@ -54,6 +54,7 @@ import type { AgentImage, AgentMissionRequest, AgentModelRequest } from "../agen
 import { runEngineTurn } from "../agents/run";
 import { unsupportedEngineOption, type RequestedEngineOptions } from "../engines/options";
 import { EngineRegistry } from "../engines/registry";
+import { readForgeItem } from "../forge/items";
 import { makeGenerate } from "../generation/generation";
 import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
 import { forkWorkspaces } from "../missions/fork";
@@ -192,7 +193,7 @@ export class ThreadManager {
     );
 
     this.attachments = new AttachmentService(database, dataDirectory);
-    this.prompts = new PromptAssembler(database, dataDirectory);
+    this.prompts = new PromptAssembler(database, dataDirectory, readForgeItem);
     this.messenger = new AgentMessenger({
       database,
       prompts: this.prompts,
@@ -815,7 +816,10 @@ export class ThreadManager {
       [
         agentChatDirectory(this.dataDirectory, botId),
         ...(deleted.chatThreadId
-          ? [join(this.dataDirectory, "mission-mentions", deleted.chatThreadId)]
+          ? [
+              join(this.dataDirectory, "mission-mentions", deleted.chatThreadId),
+              join(this.dataDirectory, "forge-mentions", deleted.chatThreadId),
+            ]
           : []),
         ...deleted.attachmentIds.map((id) => join(this.dataDirectory, "attachments", id)),
       ].map((path) => rm(path, { recursive: true, force: true })),
