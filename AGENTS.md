@@ -2,7 +2,7 @@
 
 ## Working rules
 
-- Chef is the product. The [initial spec](https://github.com/Romariin/chef-new/issues/1) describes the target; implemented sources and workspace scripts establish what currently works.
+- Chef is the product. Implemented sources and workspace scripts establish what currently works; [GitHub Issues](https://github.com/suiramdev/chef/issues) hold what is planned.
 - Trace the owning runtime and user-visible path before adding modules. Build one usable vertical slice at a time; introduce packages and UI layers only when they have real consumers.
 - Verify changes through the actual surface. UI primitives use the shared package's Storybook stories; use the repository's scripts rather than commands copied from another project.
 
