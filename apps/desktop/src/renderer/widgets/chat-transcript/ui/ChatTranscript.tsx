@@ -212,7 +212,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   repositories: Project["repositories"];
   rewindBlocked: string | null;
   forkBlocked: string | null;
-  onReply(message: ThreadMessage): void;
+  onReply: ((message: ThreadMessage) => void) | undefined;
   onRewind: ((message: ThreadMessage) => Promise<boolean>) | undefined;
   onFork: ((message: ThreadMessage) => Promise<void>) | undefined;
 }) {
@@ -263,7 +263,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
               text={message.text}
               createdAt={message.createdAt}
               align={sender(message) === "user" ? "end" : "start"}
-              onReply={message.text.trim() ? () => onReply(message) : undefined}
+              onReply={onReply && message.text.trim() ? () => onReply(message) : undefined}
               rewind={
                 onRewind
                   ? {
@@ -348,7 +348,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   active: boolean;
   connectionLost: boolean;
   account: EngineAccount | undefined;
-  onReply(message: ThreadMessage): void;
+  onReply?: (message: ThreadMessage) => void;
   onRewind?: (message: ThreadMessage) => Promise<boolean>;
   onFork?: (message: ThreadMessage) => Promise<void>;
   onPrompt(prompt: string): void;
