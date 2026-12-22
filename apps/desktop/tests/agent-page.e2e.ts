@@ -146,6 +146,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await agents.click();
 
     await expect(agents).toHaveAttribute("aria-expanded", "true");
+    await expect(devRow.getByText("Software developer", { exact: true })).toBeVisible();
 
     await devRow.click();
 

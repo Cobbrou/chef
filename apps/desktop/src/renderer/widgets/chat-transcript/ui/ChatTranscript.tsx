@@ -27,6 +27,7 @@ import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
 import { Spinner } from "@chef/ui/components/spinner";
+import { Elevated } from "@chef/ui/fluid/elevated";
 import { Match } from "effect";
 import { Fragment, memo, useState, type ReactNode, type RefObject } from "react";
 
@@ -114,7 +115,7 @@ const TranscriptInterface = memo(function TranscriptInterface({
         {continued ? null : (
           <p className="text-xs font-normal text-muted-foreground">{entry.title || "Interface"}</p>
         )}
-        <div className="relative w-full min-w-0 rounded-2xl border border-border bg-card p-3 shadow-xs">
+        <Elevated offset={2} shadowLevel={2} className="relative w-full min-w-0 rounded-2xl p-3">
           <div className={expanded ? "" : "max-h-112 overflow-y-auto"}>
             <GenerativeUiBlock
               title={entry.title}
@@ -123,7 +124,7 @@ const TranscriptInterface = memo(function TranscriptInterface({
               onPrompt={onPrompt}
             />
           </div>
-        </div>
+        </Elevated>
         {entry.status === "shown" && (
           <Button variant="ghost" size="sm" onClick={() => setExpanded((open) => !open)}>
             {expanded ? "Collapse" : "Expand"}

@@ -252,3 +252,66 @@ export const BrowserShare: Story = {
     </ChartFigure>
   ),
 };
+
+const ramp = [
+  "bg-chart-ramp-0",
+  "bg-chart-ramp-1",
+  "bg-chart-ramp-2",
+  "bg-chart-ramp-3",
+  "bg-chart-ramp-4",
+];
+
+function RampSwatches({ label }: { label: string }) {
+  return (
+    <div role="img" aria-label={label} className="flex gap-1 bg-background p-4">
+      {ramp.map((swatch) => (
+        <span key={swatch} className={`size-6 rounded-sm ${swatch}`} />
+      ))}
+    </div>
+  );
+}
+
+function paintedPixel(colors: string[]) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d")!;
+
+  for (const color of colors) {
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+  }
+
+  const [red = 0, green = 0, blue = 0] = context.getImageData(0, 0, 1, 1).data;
+
+  return { red, green, blue, luminance: 0.2126 * red + 0.7152 * green + 0.0722 * blue };
+}
+
+export const Ramp: Story = {
+  render: () => (
+    <div className="flex flex-col">
+      <RampSwatches label="Light ramp" />
+      <div className="dark">
+        <RampSwatches label="Dark ramp" />
+      </div>
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    for (const label of ["Light ramp", "Dark ramp"]) {
+      const strip = canvas.getByRole("img", { name: label });
+      const background = getComputedStyle(strip).backgroundColor;
+      const page = paintedPixel([background]);
+      const levels = Array.from(strip.children, (swatch) =>
+        paintedPixel([background, getComputedStyle(swatch).backgroundColor]),
+      );
+
+      const contrast = levels.map((level) => Math.abs(level.luminance - page.luminance));
+
+      await expect(contrast).toEqual([...contrast].sort((left, right) => left - right));
+      await expect(new Set(contrast).size).toBe(ramp.length);
+
+      for (const { red, green, blue } of levels.slice(1))
+        await expect(blue > green && green > red).toBe(true);
+    }
+  },
+};

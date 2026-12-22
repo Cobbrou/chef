@@ -4,8 +4,9 @@ import { cloneFolderName, remoteKey, type ForgeHost, type ForgeProvider } from "
 import type { ForgePage } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
+import { Item, ItemGroup } from "@chef/ui/components/item";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Toggle } from "@chef/ui/components/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@chef/ui/components/toggle-group";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { RepositoryIcon } from "../../../entities/repository";
@@ -43,6 +44,7 @@ const forgeCli: Record<ForgeProvider, string> = {
   forgejo: "fj",
 };
 
+const allHosts = "*";
 const noDisabledHosts: ReadonlyArray<ForgeHost> = [];
 const skeletonWidths = ["w-2/5", "w-3/5", "w-1/2", "w-2/3", "w-1/3", "w-3/4"];
 
@@ -244,26 +246,26 @@ export function RepositoryPicker({
 
   return (
     <div className="space-y-3">
-      <div
-        role="group"
+      <ToggleGroup
+        variant="outline"
+        size="sm"
+        wrap
         aria-label="Repository source"
-        className="grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5"
+        value={tab === undefined ? [] : [tab]}
+        onValueChange={([chosen]) => {
+          const next = tabs.find((item) => item.id === chosen);
+
+          if (!next) return;
+          setTab(next.id);
+          setInputError(undefined);
+        }}
       >
         {tabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={tab === item.id}
-            onClick={() => {
-              setTab(item.id);
-              setInputError(undefined);
-            }}
-            className="h-7 rounded-md text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
-          >
+          <ToggleGroupItem key={item.id} value={item.id}>
             {item.label}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
 
       <div className="min-h-64">
         {provider && cliMissing && (
@@ -316,26 +318,21 @@ export function RepositoryPicker({
               }}
             />
             {hostnames.length > 1 && (
-              <div
-                role="group"
+              <ToggleGroup
+                size="sm"
+                wrap
                 aria-label={`${forgeNames[provider]} hosts`}
-                className="flex flex-wrap gap-0.5"
+                value={[hostScope && hostnames.includes(hostScope) ? hostScope : allHosts]}
+                onValueChange={([chosen]) => {
+                  if (chosen) setHostScope(chosen === allHosts ? undefined : chosen);
+                }}
               >
-                {[undefined, ...hostnames].map((hostname) => (
-                  <Toggle
-                    key={hostname ?? ""}
-                    size="sm"
-                    pressed={
-                      hostname === undefined
-                        ? !hostScope || !hostnames.includes(hostScope)
-                        : hostScope === hostname
-                    }
-                    onPressedChange={() => setHostScope(hostname)}
-                  >
-                    {hostname ?? "All hosts"}
-                  </Toggle>
+                {[allHosts, ...hostnames].map((hostname) => (
+                  <ToggleGroupItem key={hostname} value={hostname}>
+                    {hostname === allHosts ? "All hosts" : hostname}
+                  </ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
             )}
             <div className="overflow-hidden rounded-lg border">
               <ScrollArea className="flex max-h-72 flex-col">
@@ -552,50 +549,48 @@ function HostRepositories({
                 : `No repositories on ${hostname} for this account.`}
             </p>
           ) : (
-            <ul aria-label={label}>
+            <ItemGroup aria-label={label}>
               {repositories.map((repository) => {
                 const key = remoteKey(repository.url);
                 const inProject = attached.has(key);
                 const picked = selected.has(key);
 
                 return (
-                  <li key={repository.url}>
-                    <button
-                      type="button"
-                      aria-pressed={inProject || picked}
-                      disabled={inProject}
-                      onClick={() =>
-                        onToggle({
-                          key,
-                          label: repository.fullName,
-                          source: { type: "clone", provider, url: repository.url },
-                          provider,
-                          avatarUrl: repository.avatarUrl,
-                        })
+                  <div key={repository.url} role="listitem">
+                    <Item
+                      size="xs"
+                      render={
+                        <button
+                          type="button"
+                          aria-pressed={inProject || picked}
+                          disabled={inProject}
+                          onClick={() =>
+                            onToggle({
+                              key,
+                              label: repository.fullName,
+                              source: { type: "clone", provider, url: repository.url },
+                              provider,
+                              avatarUrl: repository.avatarUrl,
+                            })
+                          }
+                        />
                       }
-                      className="flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent"
                     >
                       <RepositoryIcon repository={{ provider, avatarUrl: repository.avatarUrl }} />
-                      <span className="min-w-0 flex-1 truncate">
+                      <span className="min-w-0 flex-1 truncate text-start">
                         <span className="text-muted-foreground">{repository.owner}/</span>
                         {repository.name}
                       </span>
                       {inProject ? (
                         <span className="text-xs text-muted-foreground">In project</span>
                       ) : (
-                        <span
-                          aria-hidden="true"
-                          data-checked={picked}
-                          className="grid size-4 shrink-0 place-items-center rounded-sm border border-input data-[checked=true]:border-primary data-[checked=true]:bg-primary data-[checked=true]:text-primary-foreground"
-                        >
-                          {picked && <IconCheckmark1Small className="size-3.5" />}
-                        </span>
+                        picked && <IconCheckmark1Small aria-hidden="true" className="size-4" />
                       )}
-                    </button>
-                  </li>
+                    </Item>
+                  </div>
                 );
               })}
-            </ul>
+            </ItemGroup>
           )}
 
           {listing.page.nextPage !== null && (

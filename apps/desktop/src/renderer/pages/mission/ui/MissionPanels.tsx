@@ -11,6 +11,7 @@ import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-strok
 import type { Bot, Mission, Project, Session, TerminalSession } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
+import { Item, ItemGroup } from "@chef/ui/components/item";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import {
   Select,
@@ -252,11 +253,12 @@ export function ActivityPanel({
                   const status = missionStatus(running(started.id));
 
                   return (
-                    <li key={started.id}>
-                      <Link
-                        to="/missions/$missionId"
-                        params={{ missionId: started.id }}
-                        className="flex min-w-0 items-center gap-3 px-3 py-2.5 outline-none hover:bg-accent focus-visible:bg-accent"
+                    <div key={started.id} role="listitem">
+                      <Item
+                        size="sm"
+                        render={
+                          <Link to="/missions/$missionId" params={{ missionId: started.id }} />
+                        }
                       >
                         {started.ownerBotId === null ? (
                           <IconCircleDashed aria-hidden="true" className="size-4 shrink-0" />
@@ -277,8 +279,8 @@ export function ActivityPanel({
                           aria-hidden="true"
                           className="size-4 shrink-0 text-muted-foreground"
                         />
-                      </Link>
-                    </li>
+                      </Item>
+                    </div>
                   );
                 })}
               </ActivitySection>
@@ -294,11 +296,11 @@ export function ActivityPanel({
               return listed.length > 0 ? (
                 <ActivitySection key={title} title={title} count={listed.length} Icon={IconAgents}>
                   {listed.map((delegation) => (
-                    <li key={delegation.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelect(delegation.id)}
-                        className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+                    <div key={delegation.id} role="listitem">
+                      <Item
+                        size="sm"
+                        className="text-start"
+                        render={<button type="button" onClick={() => onSelect(delegation.id)} />}
                       >
                         <IconAgents aria-hidden="true" className="size-5 shrink-0" />
                         <span className="min-w-0 flex-1">
@@ -312,8 +314,8 @@ export function ActivityPanel({
                           aria-hidden="true"
                           className="size-4 shrink-0 text-muted-foreground"
                         />
-                      </button>
-                    </li>
+                      </Item>
+                    </div>
                   ))}
                 </ActivitySection>
               ) : null;
@@ -343,7 +345,7 @@ function ActivitySection({
         {title}
         <span className="tabular-nums">{count}</span>
       </h3>
-      <ul className="divide-y overflow-hidden rounded-lg border">{children}</ul>
+      <ItemGroup>{children}</ItemGroup>
     </section>
   );
 }

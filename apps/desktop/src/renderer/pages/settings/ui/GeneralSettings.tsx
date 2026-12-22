@@ -5,7 +5,7 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
 
 export function GeneralSettings() {
   const { view } = useDesktopState();
@@ -70,7 +70,7 @@ export function GeneralSettings() {
         title="Machine"
         description="Chef runs on this computer. Your projects and missions stay here."
       >
-        <div className={settingsCard}>
+        <SettingsCard>
           {editing ? (
             <form
               className="space-y-3 px-4 py-3"
@@ -146,7 +146,7 @@ export function GeneralSettings() {
               {machine.id}
             </code>
           </SettingsRow>
-        </div>
+        </SettingsCard>
         <p role="status" className="sr-only">
           {announcement}
         </p>

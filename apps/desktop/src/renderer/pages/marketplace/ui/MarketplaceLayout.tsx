@@ -7,6 +7,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/compo
 import { Button } from "@chef/ui/components/button";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Spinner } from "@chef/ui/components/spinner";
+import { Elevated } from "@chef/ui/fluid/elevated";
 import { useId, type ReactElement, type ReactNode } from "react";
 
 import { AgentAvatar } from "../../../shared/ui/agent-avatar";
@@ -54,7 +55,7 @@ export function EntryRow({
 }) {
   return (
     <li
-      className={`relative flex min-w-0 items-center gap-3 ${layout === "grid" ? "rounded-lg p-2" : "min-h-15 px-4 py-3"} ${link ? "hover:bg-muted/50 motion-safe:transition-colors motion-safe:duration-150" : ""}`}
+      className={`relative flex min-w-0 items-center gap-3 ${layout === "grid" ? "rounded-lg p-2" : "min-h-15 px-4 py-3"} ${link ? "hover:bg-hover motion-safe:transition-colors motion-safe:duration-150" : ""}`}
     >
       {media}
       <div className="min-w-0 flex-1">
@@ -164,16 +165,20 @@ export function EntrySection({
         {action && <div className="ml-auto flex items-center gap-1">{action}</div>}
       </div>
       {description && <p className="-mt-2 mb-3 text-xs text-muted-foreground">{description}</p>}
-      <ul
-        aria-labelledby={id}
-        className={
-          layout === "grid"
-            ? "-mx-2 grid grid-cols-1 gap-x-6 gap-y-1 md:grid-cols-2"
-            : "divide-y overflow-hidden rounded-lg border bg-card"
-        }
-      >
-        {children}
-      </ul>
+      {layout === "grid" ? (
+        <ul aria-labelledby={id} className="-mx-2 grid grid-cols-1 gap-x-6 gap-y-1 md:grid-cols-2">
+          {children}
+        </ul>
+      ) : (
+        <Elevated
+          offset={2}
+          shadowLevel={2}
+          className="divide-y overflow-hidden rounded-lg"
+          render={<ul aria-labelledby={id} />}
+        >
+          {children}
+        </Elevated>
+      )}
     </section>
   );
 }

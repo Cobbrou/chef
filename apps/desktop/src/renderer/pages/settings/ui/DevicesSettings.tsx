@@ -12,7 +12,7 @@ import { useRemoteAccess } from "../model/use-remote-access";
 import { DeviceRow } from "./DeviceRow";
 import { NetworkAccess } from "./NetworkAccess";
 import { PairDeviceDialog } from "./PairDeviceDialog";
-import { SettingsPage, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsSection, SettingsCard } from "./SettingsLayout";
 
 export function DevicesSettings() {
   const { view } = useDesktopState();
@@ -75,7 +75,7 @@ export function DevicesSettings() {
           </div>
         ) : (
           <>
-            <ul aria-label="Paired devices" className={settingsCard}>
+            <SettingsCard render={<ul aria-label="Paired devices" />}>
               {access.devices.map((device) => (
                 <DeviceRow
                   key={device.id}
@@ -87,7 +87,7 @@ export function DevicesSettings() {
                   revoke={async () => applyDevices(await adapter.revokeDevice(device.id))}
                 />
               ))}
-            </ul>
+            </SettingsCard>
             <p className="mt-3 text-xs text-muted-foreground">
               Revoking a device closes its connections at once. Its missions keep running on {here}.
             </p>

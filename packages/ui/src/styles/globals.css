@@ -23,6 +23,11 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-chart-ramp-0: var(--chart-ramp-0);
+  --color-chart-ramp-1: var(--chart-ramp-1);
+  --color-chart-ramp-2: var(--chart-ramp-2);
+  --color-chart-ramp-3: var(--chart-ramp-3);
+  --color-chart-ramp-4: var(--chart-ramp-4);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -296,6 +301,15 @@
     0 6px 6px -3px var(--dm-drop), 0 12px 12px -6px var(--dm-drop),
     0 24px 24px -12px var(--dm-drop), 0 48px 48px -24px var(--dm-drop),
     0 96px 96px -48px var(--dm-drop);
+}
+
+:root,
+.dark {
+  --chart-ramp-0: color-mix(in oklab, var(--foreground) 6%, transparent);
+  --chart-ramp-1: color-mix(in oklab, var(--fluid-accent) 30%, var(--background));
+  --chart-ramp-2: color-mix(in oklab, var(--fluid-accent) 60%, var(--background));
+  --chart-ramp-3: var(--fluid-accent);
+  --chart-ramp-4: color-mix(in oklab, var(--fluid-accent) 65%, var(--foreground));
 }
 
 @layer base {

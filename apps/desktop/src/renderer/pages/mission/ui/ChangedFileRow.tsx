@@ -118,7 +118,7 @@ export function ChangedFileRow({
   return (
     <li className="group/row min-w-0">
       <Collapsible open={open} onOpenChange={onOpenChange}>
-        <div className="flex min-w-0 items-center hover:bg-accent/60 has-focus-visible:bg-accent/60">
+        <div className="flex min-w-0 items-center hover:bg-hover has-focus-visible:bg-hover">
           <CollapsibleTrigger
             aria-label={`${file.path} — ${file.staged ? "Staged" : "Working tree"}`}
             title={file.path}
