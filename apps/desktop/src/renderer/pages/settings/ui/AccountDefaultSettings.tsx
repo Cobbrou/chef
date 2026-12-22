@@ -19,15 +19,14 @@ import {
   providerDefault,
   visibleModels,
 } from "../../../entities/agent-model";
+import { ModelSelector } from "../../../features/select-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { useEnvironmentStore } from "../../../shared/model";
 import { SettingsSection, settingsCard } from "./SettingsLayout";
 
-const HARNESS = "harness";
 const CLI = "cli";
 const AUTO = "auto";
-const DEFAULT = "default";
 
 export function AccountDefaultSettings({
   account,
@@ -49,18 +48,9 @@ export function AccountDefaultSettings({
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
 
-  const choices = models.filter((model) => model.enabled || model.id === settings.defaultModel);
   const harnessLabel = harnessDefault
     ? `${harness} default (${harnessDefault.name})`
     : `${harness} default`;
-
-  const modelItems = [
-    { value: HARNESS, label: harnessLabel },
-    ...choices.map((model) => ({ value: model.id, label: model.name })),
-    ...(settings.defaultModel && !choices.some((model) => model.id === settings.defaultModel)
-      ? [{ value: settings.defaultModel, label: settings.defaultModel }]
-      : []),
-  ];
 
   const levels = engineSupports(account, "options.effort")
     ? (fallback.model?.effortLevels ?? [])
@@ -91,19 +81,6 @@ export function AccountDefaultSettings({
     : (ceilingLevels.at(-1) ?? configuredCeiling);
 
   const ceilingItems = ceilingLevels.map((level) => ({ value: level, label: effortLabels[level] }));
-
-  const titleChoices = models.filter((model) => model.enabled || model.id === settings.titleModel);
-
-  const titleItems = [
-    {
-      value: DEFAULT,
-      label: `Same as default model (${fallback.model?.name ?? fallback.id ?? harnessLabel})`,
-    },
-    ...titleChoices.map((model) => ({ value: model.id, label: model.name })),
-    ...(settings.titleModel && !titleChoices.some((model) => model.id === settings.titleModel)
-      ? [{ value: settings.titleModel, label: settings.titleModel }]
-      : []),
-  ];
 
   async function persist(model: string | null, effort: EffortLevel | null, effortAuto: boolean) {
     if (savingRef.current) return;
@@ -169,8 +146,7 @@ export function AccountDefaultSettings({
     if (ceiling && ceiling !== currentCeiling) void persistCeiling(ceiling);
   }
 
-  function changeModel(value: string | null) {
-    const model = value === null || value === HARNESS ? null : value;
+  function changeModel(model: string | null) {
     const next = models.find((item) => item.id === (model ?? catalog?.defaultModel));
     const effort =
       settings.defaultEffort && next?.effortLevels.includes(settings.defaultEffort)
@@ -195,9 +171,7 @@ export function AccountDefaultSettings({
       void persist(settings.defaultModel, effort, auto);
   }
 
-  function changeTitleModel(value: string | null) {
-    const model = value === null || value === DEFAULT ? null : value;
-
+  function changeTitleModel(model: string | null) {
     if (model !== settings.titleModel) void persistTitle(model);
   }
 
@@ -206,34 +180,31 @@ export function AccountDefaultSettings({
       <div className={settingsCard}>
         <div className="flex items-center gap-3 px-3 py-2.5">
           <div className="min-w-0 flex-1">
-            <label htmlFor={`${id}-model`} className="block text-sm">
+            <label id={`${id}-model-label`} htmlFor={`${id}-model`} className="block text-sm">
               Model
             </label>
             <div id={`${id}-model-description`} className="text-xs text-muted-foreground">
               Used when a thread picks Default.
             </div>
           </div>
-          <Select
-            items={modelItems}
-            value={settings.defaultModel ?? HARNESS}
-            disabled={saving}
-            onValueChange={changeModel}
-          >
-            <SelectTrigger
-              id={`${id}-model`}
-              className="w-72 shrink-0"
-              aria-describedby={`${id}-model-description`}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {modelItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="flex w-72 max-w-1/2 shrink-0 justify-end">
+            <ModelSelector
+              value={{ agentAccountId, model: settings.defaultModel }}
+              onValueChange={(choice) => changeModel(choice.model)}
+              defaultOption={{
+                label: `${harness} default`,
+                name: harnessDefault?.name,
+                description: `Let ${harness} choose the model`,
+              }}
+              placeholder="Select model"
+              disabled={saving}
+              triggerProps={{
+                id: `${id}-model`,
+                "aria-labelledby": `${id}-model-label ${id}-model`,
+                "aria-describedby": `${id}-model-description`,
+              }}
+            />
+          </div>
         </div>
         {levels.length > 0 && (
           <div className="flex items-center gap-3 px-3 py-2.5">
@@ -310,34 +281,35 @@ export function AccountDefaultSettings({
         {titles && (
           <div className="flex items-center gap-3 px-3 py-2.5">
             <div className="min-w-0 flex-1">
-              <label htmlFor={`${id}-title-model`} className="block text-sm">
+              <label
+                id={`${id}-title-model-label`}
+                htmlFor={`${id}-title-model`}
+                className="block text-sm"
+              >
                 Title model
               </label>
               <div id={`${id}-title-model-description`} className="text-xs text-muted-foreground">
                 Names new threads in the background.
               </div>
             </div>
-            <Select
-              items={titleItems}
-              value={settings.titleModel ?? DEFAULT}
-              disabled={saving}
-              onValueChange={changeTitleModel}
-            >
-              <SelectTrigger
-                id={`${id}-title-model`}
-                className="w-72 shrink-0"
-                aria-describedby={`${id}-title-model-description`}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {titleItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex w-72 max-w-1/2 shrink-0 justify-end">
+              <ModelSelector
+                value={{ agentAccountId, model: settings.titleModel }}
+                onValueChange={(choice) => changeTitleModel(choice.model)}
+                defaultOption={{
+                  label: "Same as default model",
+                  name: fallback.model?.name ?? fallback.id ?? harnessLabel,
+                  description: "Follows the default model above",
+                }}
+                placeholder="Select model"
+                disabled={saving}
+                triggerProps={{
+                  id: `${id}-title-model`,
+                  "aria-labelledby": `${id}-title-model-label ${id}-title-model`,
+                  "aria-describedby": `${id}-title-model-description`,
+                }}
+              />
+            </div>
           </div>
         )}
       </div>

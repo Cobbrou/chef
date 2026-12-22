@@ -68,7 +68,7 @@ test("Every self-managed engine lists its own models in Model settings and the p
         exact: true,
       });
 
-      await expect(defaults.getByLabel("Title model", { exact: true })).toBeVisible({
+      await expect(defaults.getByRole("button", { name: /^Title model / })).toBeVisible({
         timeout: 20_000,
       });
 

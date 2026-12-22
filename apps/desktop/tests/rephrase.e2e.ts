@@ -134,3 +134,27 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     await expect(form.getByRole("button", { name: "Rephrase prompt" })).toHaveCount(0);
   });
 });
+
+test("The Rephrase model is chosen with the composer's model picker", async () => {
+  await withPiDesktop(async (desktop, pi) => {
+    const { window } = await pi.launch();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/rephrase";
+    });
+
+    const model = window.getByRole("button", { name: /^Model Model: / });
+
+    await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Default (Fixture Opus)");
+
+    await model.click();
+    await window
+      .getByRole("dialog", { name: "Choose model", exact: true })
+      .getByRole("option", { name: "Fixture Opus", exact: true })
+      .click();
+
+    await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Fixture Opus");
+
+    await desktop.screenshot(test.info().outputPath("rephrase-model.png"));
+  });
+});
