@@ -9,6 +9,7 @@ import { Option, Schema } from "effect";
 import type { AgentAccountManager } from "../agents/accounts";
 import { EngineRegistry } from "../engines/registry";
 import { ThreadError } from "../threads/errors";
+import { forgeItemName } from "../threads/prompt-assembler";
 import { type ThreadManager } from "../threads/thread-manager";
 import { makeGenerate, type Generate } from "./generation";
 import { GenerationRequests, type GenerationRequestsConfig } from "./requests";
@@ -43,6 +44,9 @@ export function describe(target: MentionTarget): string {
     return `the ${target.type} ${target.path}`;
 
   if (target.type === "mission") return "another thread mission";
+  if (target.type === "forge-item")
+    return `the ${forgeItemName(target)} ${JSON.stringify(target.title)}`;
+
   if (target.type === "message") return "an earlier message being replied to";
   if (target.type === "attachment") return "an attached file";
   if (target.type === "bot" || target.type === "pi") return "an agent the message is addressed to";

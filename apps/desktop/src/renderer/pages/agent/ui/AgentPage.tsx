@@ -14,8 +14,8 @@ import {
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useId, useState } from "react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useId, useState } from "react";
 
 import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
 import { DeleteAgentDialog } from "../../../features/manage-agent";
@@ -115,6 +115,16 @@ export function AgentPage({ agentId }: { agentId: string }) {
   const [details, setDetails] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const openActivity = useCallback(() => setTab("activity"), []);
+  const seededVisit = useLocation({
+    select: ({ pathname, state }) =>
+      pathname === `/agents/${agentId}` && state.agentPrompt !== undefined
+        ? state.__TSR_key
+        : undefined,
+  });
+
+  useEffect(() => {
+    if (seededVisit) setTab("chat");
+  }, [seededVisit]);
 
   if (view.status !== "ready") return null;
   const agent = view.snapshot.bots.find((bot) => bot.id === agentId && bot.archivedAt === null);

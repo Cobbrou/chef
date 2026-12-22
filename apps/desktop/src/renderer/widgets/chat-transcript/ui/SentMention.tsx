@@ -5,6 +5,8 @@ import { IconFileText } from "@central-icons-react/round-outlined-radius-3-strok
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
+import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { defaultAgentName, type MentionTarget } from "@chef/domain";
 import type { ComposerMentionData } from "@chef/ui/components/composer";
@@ -13,7 +15,7 @@ import type { ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
-import { withoutAtSign } from "../../../shared/ui/prompt-composer";
+import { mentionIcon, withoutAtSign } from "../../../shared/ui/prompt-composer";
 
 const kindIcons: Record<ComposerMentionData["kind"], ReactNode> = {
   repository: <IconFolder1 />,
@@ -24,13 +26,15 @@ const kindIcons: Record<ComposerMentionData["kind"], ReactNode> = {
   message: <IconArrowShareLeft />,
   image: <IconImages1 />,
   agent: <IconAgent />,
+  issue: <IconRecord />,
+  "pull-request": <IconPullRequest />,
 };
 
 export function SentMention({ mention }: { mention: ComposerMentionData }) {
   return (
     <MessageMention
       data-kind={mention.kind}
-      icon={kindIcons[mention.kind]}
+      icon={mentionIcon(mention) ?? kindIcons[mention.kind]}
       title={mention.title}
       description={mention.description}
     >

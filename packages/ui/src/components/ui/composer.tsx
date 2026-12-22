@@ -17,6 +17,8 @@ import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1"
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen"
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2"
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest"
+import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord"
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo"
 import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop"
 
@@ -423,6 +425,8 @@ type ComposerMentionKind =
   | "message"
   | "image"
   | "agent"
+  | "issue"
+  | "pull-request"
 
 type ComposerMentionData = {
   key: string
@@ -443,6 +447,8 @@ const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
   message: <IconArrowShareLeft aria-hidden="true" />,
   image: <IconImages1 aria-hidden="true" />,
   agent: <IconAgent aria-hidden="true" />,
+  issue: <IconRecord aria-hidden="true" />,
+  "pull-request": <IconPullRequest aria-hidden="true" />,
 }
 
 type ComposerMentionIconRenderer = (mention: ComposerMentionData) => React.ReactNode | undefined
@@ -475,7 +481,7 @@ function ComposerMention({
       transition={spring.moderate}
       className={cn(
         "inline-flex max-w-full items-baseline gap-1 rounded-md bg-active px-1 py-px align-baseline leading-[1.25] whitespace-nowrap text-foreground ring-1 ring-foreground/10 outline-none ring-inset select-none focus-visible:ring-ring",
-        "[&_svg]:pointer-events-none [&_svg]:size-[1.0625em] [&_svg]:shrink-0 [&_svg]:self-center [&_svg]:text-foreground/70",
+        "[&_svg]:pointer-events-none [&_svg]:size-[1.0625em] [&_svg]:shrink-0 [&_svg]:self-center [&_svg:not([class*='text-'])]:text-foreground/70",
         className,
       )}
       {...motionSafeProps(props)}
@@ -641,6 +647,19 @@ function ComposerMenuGroup({ className, label, children, ...props }: ComposerMen
       </div>
       {children}
     </div>
+  )
+}
+
+function ComposerMenuNote({ className, ...props }: React.ComponentProps<"p">) {
+  return (
+    <p
+      data-slot="composer-menu-note"
+      className={cn(
+        "shrink-0 px-2.5 py-1.5 text-caption wrap-anywhere text-muted-foreground not-first:pt-0",
+        className,
+      )}
+      {...props}
+    />
   )
 }
 
@@ -915,6 +934,7 @@ export {
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
+  ComposerMenuNote,
   ComposerMenuPopover,
   ComposerSubmit,
   ComposerUsage,

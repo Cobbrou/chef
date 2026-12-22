@@ -19,6 +19,7 @@ import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
 import { CookAssistant } from "../generation/cook-assistant";
 import { DraftAssistant } from "../generation/draft-assistant";
+import { PullRequestWriter } from "../generation/pull-request-text";
 import { PromptRephraser } from "../generation/rephrase";
 import { Marketplace } from "../marketplace/marketplace";
 import { marketplaceDirectory, readMarketplace } from "../marketplace/source";
@@ -204,6 +205,7 @@ export const serve = (
     });
 
     const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
+    const pullRequestTexts = new PullRequestWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
     const readSnapshot = snapshotReader({
@@ -232,6 +234,7 @@ export const serve = (
       rephraser,
       draftAssistant,
       commitMessages,
+      pullRequestTexts,
       cookAssistant,
       remote,
       deletion: missionDeletion(
@@ -287,6 +290,7 @@ export const serve = (
         rephraser.close();
         const draftJobs = draftAssistant.close();
         commitMessages.close();
+        pullRequestTexts.close();
         cookAssistant.close();
 
         return draftJobs;

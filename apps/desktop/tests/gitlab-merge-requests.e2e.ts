@@ -95,6 +95,8 @@ const glabRoutes: ReadonlyArray<readonly [string, unknown]> = [
 
 const pullRequestNode = {
   __typename: "PullRequest",
+  state: "OPEN",
+  mergeable: "MERGEABLE",
   number: 412,
   title: "Tighten forge-items filter",
   body: "",
@@ -111,17 +113,10 @@ const pullRequestNode = {
   commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
 };
 
-const ghSearch = {
-  data: Object.fromEntries(
-    [
-      "reviewRequested",
-      "assignedPullRequests",
-      "authoredPullRequests",
-      "assignedIssues",
-      "authoredIssues",
-    ].map((alias) => [alias, { nodes: alias === "reviewRequested" ? [pullRequestNode] : [] }]),
-  ),
-};
+const ghSearch = (nodes: ReadonlyArray<unknown>) =>
+  JSON.stringify({
+    data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } },
+  });
 
 const fakeGlab = (statePath: string) => `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -212,7 +207,12 @@ const args = process.argv.slice(2);
 if (args[0] === "--version") console.log("gh version 2.62.0 (fixture)");
 else if (args[0] === "auth")
   console.log(JSON.stringify({ hosts: { "github.com": [{ state: "success", active: true, login: "ada" }] } }));
-else if (args[0] === "api") process.stdout.write(${JSON.stringify(JSON.stringify(ghSearch))});
+else if (args[0] === "api")
+  process.stdout.write(
+    args.some((arg) => arg.includes("review-requested:@me"))
+      ? ${JSON.stringify(ghSearch([pullRequestNode]))}
+      : ${JSON.stringify(ghSearch([]))},
+  );
 else process.exit(1);
 `;
 
@@ -273,39 +273,28 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           await desktop.resize(1280, 860);
           await window
             .getByRole("navigation", { name: "Main", exact: true })
-            .getByRole("link", { name: "Change requests & issues", exact: true })
+            .getByRole("link", { name: "Contributions", exact: true })
             .click();
 
-          const page = window.getByRole("region", { name: "Change requests & issues" });
+          const page = window.getByRole("region", { name: "Contributions", exact: true });
 
-          await expect(page.getByText(/across 2 repositories in your projects/)).toBeVisible();
-          await expect(page.getByRole("tab", { name: /Change requests/ })).toBeVisible();
+          await expect(page.getByRole("tab", { name: /Pull requests/ })).toBeVisible();
 
-          const mergeRequest = page.getByRole("button", { name: /Add glab MR client/ });
-          const pullRequest = page.getByRole("button", { name: /Tighten forge-items filter/ });
+          const mergeRequest = page.getByRole("link", { name: /Add glab MR client/ });
+          const pullRequest = page.getByRole("link", { name: /Tighten forge-items filter/ });
 
-          await expect(mergeRequest).toContainText("MR");
           await expect(mergeRequest).toContainText("group/sub/billing!87");
           await expect(mergeRequest).toContainText("Open merge request");
-          await expect(pullRequest).toContainText("PR");
           await expect(pullRequest).toContainText("ada/engine#412");
-          await expect(
-            page.getByRole("button", { name: /Nested GitLab namespaces/ }),
-          ).toContainText("Draft merge request");
-
-          await mergeRequest.click();
-          const details = window.getByRole("complementary", { name: "Details" });
-
-          await expect(details.getByRole("link", { name: "Open on GitLab" })).toHaveAttribute(
-            "href",
-            `https://${host}/group/sub/billing/-/merge_requests/87`,
+          await expect(page.getByRole("link", { name: /Nested GitLab namespaces/ })).toContainText(
+            "Draft merge request",
           );
 
           await desktop.screenshot(test.info().outputPath("gitlab-mixed-list.png"));
 
           await page.getByRole("tab", { name: /Issues/ }).click();
 
-          await expect(page.getByRole("button", { name: /Pipeline flakes/ })).toContainText(
+          await expect(page.getByRole("link", { name: /Pipeline flakes/ })).toContainText(
             "group/sub/billing#4",
           );
 
@@ -384,7 +373,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
 
           await expect(
             section.getByText(
-              "This branch has no forge remote, so Chef can't look up its change request.",
+              "This branch has no forge remote, so Chef can't look up its pull request.",
               { exact: true },
             ),
           ).toBeVisible();

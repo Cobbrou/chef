@@ -6,7 +6,12 @@ import { agentAccountCommand, isAgentAccountCommand } from "./handlers/agent-acc
 import { agentLearningCommand, isAgentLearningCommand } from "./handlers/agent-learning";
 import { botCommand, isBotCommand } from "./handlers/bots";
 import { draftCommand, isDraftCommand } from "./handlers/drafts";
-import { forgeCommand, isForgeCommand } from "./handlers/forge";
+import {
+  forgeCommand,
+  forgeItemCommand,
+  isForgeCommand,
+  isForgeItemCommand,
+} from "./handlers/forge";
 import { generationCommand, isGenerationCommand } from "./handlers/generation";
 import { insightCommand, isInsightCommand } from "./handlers/insights";
 import { isMarketplaceCommand, marketplaceCommand } from "./handlers/marketplace";
@@ -30,6 +35,7 @@ export function route(
   if (command.type === "pair-device") return pairDevice(services, exchange, command);
   if (isRemoteAccessCommand(command)) return remoteAccessCommand(services, exchange, command);
   if (isForgeCommand(command)) return forgeCommand(services, exchange, command);
+  if (isForgeItemCommand(command)) return forgeItemCommand(services, exchange, command);
   if (isAgentAccountCommand(command)) return agentAccountCommand(services, exchange, command);
   if (isPullRequestCommand(command)) return pullRequestCommand(services, exchange, command);
   if (isInsightCommand(command)) return insightCommand(services, exchange, command);

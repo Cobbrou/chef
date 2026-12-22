@@ -116,7 +116,11 @@ const markdownComponents: Components = {
       {children}
     </ol>
   ),
-  li: ({ children }) => <li className="pl-1">{children}</li>,
+  li: ({ children, className }) => (
+    <li className={className?.includes("task-list-item") ? "-ml-5 list-none" : "pl-1"}>
+      {children}
+    </li>
+  ),
   blockquote: ({ children }) => (
     <blockquote className="my-4 border-l-2 border-border pl-4 text-muted-foreground">
       {children}

@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 
 import type { PromptMention } from "@chef/domain";
 
-import { maskMentions, unmaskMentions } from "../src/generation/rephrase";
+import { describe, maskMentions, unmaskMentions } from "../src/generation/rephrase";
 
 const prompt = "fix @main.tsx with /better-ui please";
 
@@ -16,6 +16,30 @@ const mentions: PromptMention[] = [
   },
   { start: 19, end: 29, target: { type: "skill", name: "better-ui" } },
 ];
+
+test("a mentioned issue or pull request is described by its forge and title", () => {
+  const item = {
+    type: "forge-item",
+    hostname: "example.com",
+    repository: "kitchen-dev/kitchen",
+    number: 87,
+    title: "Dark mode",
+    state: "open",
+    draft: false,
+  } as const;
+
+  expect(describe({ ...item, provider: "github", kind: "pull-request" })).toBe(
+    'the GitHub pull request "Dark mode"',
+  );
+
+  expect(describe({ ...item, provider: "gitlab", kind: "pull-request" })).toBe(
+    'the GitLab merge request "Dark mode"',
+  );
+
+  expect(describe({ ...item, provider: "gitlab", kind: "issue" })).toBe(
+    'the GitLab issue "Dark mode"',
+  );
+});
 
 test("rephrased prompts keep mentions the model moved and drop tokens it invented", () => {
   expect(maskMentions(prompt, mentions)).toBe("fix ⟦1⟧ with ⟦2⟧ please");

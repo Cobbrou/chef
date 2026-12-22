@@ -427,6 +427,17 @@ export class AttachmentUnavailableError extends Error {
   }
 }
 
+const openingEvents = 3;
+
+export type ForgeItemMissionLink = {
+  readonly missionId: string;
+  readonly startedAt: string;
+  readonly hostname: string;
+  readonly repository: string;
+  readonly kind: "pull-request" | "issue";
+  readonly number: number;
+};
+
 export interface Database {
   machine(): Promise<Machine>;
   renameMachine(name: string): Promise<void>;
@@ -631,6 +642,7 @@ export interface Database {
     more: boolean;
   }>;
   missionThreads(missionId: string): Promise<ReadonlyArray<string>>;
+  forgeItemMissions(): Promise<ReadonlyArray<ForgeItemMissionLink>>;
   stageAttachment(attachment: MessageAttachment, owner?: AttachmentOwner): Promise<void>;
   missionAttachment(missionId: string, attachmentId: string): Promise<MessageAttachment | null>;
   chatAttachment(threadId: string, attachmentId: string): Promise<MessageAttachment | null>;
@@ -5019,6 +5031,26 @@ export async function openDatabase(filename: string): Promise<Database> {
           return !agent || rows.some((row) => row.id === missionId)
             ? rows.map((row) => row.id)
             : [missionId, ...rows.map((row) => row.id)];
+        }),
+      ),
+    forgeItemMissions: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql<ForgeItemMissionLink>`SELECT m.id AS missionId,
+              json_extract(e.event, '$.createdAt') AS startedAt,
+              json_extract(mention.value, '$.target.hostname') AS hostname,
+              json_extract(mention.value, '$.target.repository') AS repository,
+              json_extract(mention.value, '$.target.kind') AS kind,
+              json_extract(mention.value, '$.target.number') AS number
+            FROM missions m
+              JOIN thread_events e ON e.thread_id = m.id AND e.sequence <= ${openingEvents}
+              JOIN json_each(e.event, '$.context.mentions') mention
+            WHERE m.archived_at IS NULL
+              AND json_extract(e.event, '$.type') = 'message-start'
+              AND json_extract(e.event, '$.role') = 'user'
+              AND json_extract(mention.value, '$.target.type') = 'forge-item'`;
         }),
       ),
     threadReplay: (threadId, after) =>

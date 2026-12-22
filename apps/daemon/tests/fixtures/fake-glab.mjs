@@ -11,6 +11,12 @@ const output = outputIdx >= 0 ? args[outputIdx + 1] : "json";
 
 appendFileSync(process.env.FAKE_GLAB_LOG, `${JSON.stringify(args)}\n`);
 
+if (args.includes("--input"))
+  appendFileSync(
+    `${process.env.FAKE_GLAB_LOG}.bodies`,
+    `${JSON.stringify({ method, endpoint, body: JSON.parse(readFileSync(args[args.indexOf("--input") + 1], "utf8")) })}\n`,
+  );
+
 const routesPath = process.env.FAKE_GLAB_ROUTES;
 const { mode, routes } = JSON.parse(readFileSync(routesPath, "utf8"));
 
@@ -47,6 +53,11 @@ if (body?.status >= 400) {
   process.stdout.write(JSON.stringify(body.error));
   process.stderr.write(`glab: HTTP ${body.status}\n`);
   process.exit(1);
+}
+
+if (body?.raw !== undefined) {
+  process.stdout.write(body.raw);
+  process.exit(0);
 }
 
 if (paginate && Array.isArray(body)) {

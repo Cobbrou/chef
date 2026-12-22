@@ -1,6 +1,6 @@
-import type { ForgeItem, ForgeItemRelation, ForgeProvider } from "@chef/domain";
+import type { ForgeItem, ForgeItemKind, ForgeItemRelation } from "@chef/domain";
 
-export type ItemKind = ForgeItem["kind"];
+import { forgeRepositoryKey } from "../../../shared/lib/forge";
 
 export type ItemGroup = {
   relation: ForgeItemRelation;
@@ -8,8 +8,15 @@ export type ItemGroup = {
   items: ReadonlyArray<ForgeItem>;
 };
 
+export type ItemFilters = {
+  repository: string | null;
+  labels: ReadonlySet<string>;
+};
+
+export const noFilters: ItemFilters = { repository: null, labels: new Set() };
+
 const groupOrder: Record<
-  ItemKind,
+  ForgeItemKind,
   ReadonlyArray<{ relation: ForgeItemRelation; title: string }>
 > = {
   "pull-request": [
@@ -22,17 +29,6 @@ const groupOrder: Record<
     { relation: "authored", title: "Opened by you" },
   ],
 };
-
-const promptLimit = 16384;
-
-const issueForges: Partial<Record<ForgeProvider, string>> = {
-  github: "GitHub ",
-  gitlab: "GitLab ",
-};
-
-export function itemKey(item: ForgeItem): string {
-  return `${item.kind}:${item.hostname}/${item.repository}#${item.number}`;
-}
 
 export function matches(item: ForgeItem, query: string): boolean {
   const haystack = [
@@ -53,32 +49,27 @@ export function matches(item: ForgeItem, query: string): boolean {
     .every((token) => haystack.includes(token));
 }
 
+export function passes(item: ForgeItem, { repository, labels }: ItemFilters): boolean {
+  if (repository !== null && forgeRepositoryKey(item) !== repository) return false;
+  const names = new Set(item.labels.map((label) => label.name));
+
+  return [...labels].every((label) => names.has(label));
+}
+
 export function groupItems(
   items: ReadonlyArray<ForgeItem>,
-  kind: ItemKind,
+  kind: ForgeItemKind,
 ): ReadonlyArray<ItemGroup> {
   const order = groupOrder[kind];
-  const ofKind = items.filter((item) => item.kind === kind);
 
   return order
     .map(({ relation, title }) => ({
       relation,
       title,
-      items: ofKind.filter(
+      items: items.filter(
         (item) =>
           order.find((group) => item.relations.includes(group.relation))?.relation === relation,
       ),
     }))
     .filter((group) => group.items.length > 0);
-}
-
-export function issuePrompt(item: ForgeItem): string {
-  const forge = issueForges[item.provider] ?? "";
-  const heading = `Work on ${forge}issue ${item.repository}#${item.number}: ${item.title}\n${item.url}`;
-  const body = item.body.trim();
-
-  if (!body) return heading;
-  const room = promptLimit - heading.length - 2;
-
-  return `${heading}\n\n${body.length > room ? `${body.slice(0, room - 1)}…` : body}`;
 }

@@ -126,7 +126,6 @@
   "apps/desktop/src/renderer/pages/mission/model/terminal-stream.ts": 2,
   "apps/desktop/src/renderer/pages/mission/model/use-mission-pull-requests.ts": 1,
   "apps/desktop/src/renderer/pages/mission/model/workspace-refresh.ts": 3,
-  "apps/desktop/src/renderer/pages/mission/ui/MarkdownEditor.tsx": 1,
   "apps/desktop/src/renderer/pages/mission/ui/MissionHeader.tsx": 1,
   "apps/desktop/src/renderer/pages/mission/ui/MissionPage.tsx": 3,
   "apps/desktop/src/renderer/pages/mission/ui/MissionPanels.tsx": 5,

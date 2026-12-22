@@ -10,6 +10,8 @@ const types = [
   "cancel-draft-improvement",
   "generate-commit-message",
   "cancel-commit-message",
+  "write-pull-request",
+  "cancel-pull-request-text",
   "cook-assistant-turn",
   "cancel-cook-assistant-turn",
 ] as const;
@@ -17,7 +19,15 @@ const types = [
 export const isGenerationCommand = commandsOf(types);
 
 export const generationCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { rephraser, draftAssistant, commitMessages, cookAssistant, broadcast, readSnapshot },
+  {
+    rephraser,
+    draftAssistant,
+    commitMessages,
+    pullRequestTexts,
+    cookAssistant,
+    broadcast,
+    readSnapshot,
+  },
   { id, send },
   command,
 ) =>
@@ -64,6 +74,20 @@ export const generationCommand: Handler<CommandOf<(typeof types)[number]>> = (
     if (command.type === "cancel-commit-message") {
       commitMessages.cancel(command.requestId);
       send({ id, type: "commit-message-cancelled" });
+
+      return sent;
+    }
+
+    if (command.type === "write-pull-request") {
+      const text = yield* attempt(() => pullRequestTexts.write(command));
+      send({ id, type: "pull-request-text", ...text });
+
+      return sent;
+    }
+
+    if (command.type === "cancel-pull-request-text") {
+      pullRequestTexts.cancel(command.requestId);
+      send({ id, type: "ack" });
 
       return sent;
     }

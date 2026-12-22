@@ -14,7 +14,7 @@ type Result = WorkspacePullRequest["result"];
 
 export type Head = ForgeRemote & { ref: string };
 
-const project = (path: string) => `projects/${encodeURIComponent(path)}`;
+export const projectPath = (path: string) => `projects/${encodeURIComponent(path)}`;
 
 const ProjectFields = {
   id: Schema.Int,
@@ -24,7 +24,7 @@ const ProjectFields = {
   squash_option: Schema.optional(Schema.String),
 };
 
-const Project = Schema.Struct({
+export const Project = Schema.Struct({
   ...ProjectFields,
   forked_from_project: Schema.optional(Schema.NullOr(Schema.Struct(ProjectFields))),
 });
@@ -79,10 +79,13 @@ const DiffStats = Schema.Struct({
 type LineStats = { additions: number; deletions: number };
 
 const Job = Schema.Struct({
+  id: Schema.optional(Schema.Int),
   name: Schema.String,
   status: Schema.String,
   web_url: Schema.optional(Schema.NullOr(Schema.String)),
   allow_failure: Schema.optional(Schema.Boolean),
+  stage: Schema.optional(Schema.String),
+  duration: Schema.optional(Schema.NullOr(Schema.Number)),
 });
 
 function checkState(status: string, allowFailure = false): PullRequestCheck["state"] {
@@ -164,6 +167,19 @@ function mergeRequestMetadata(
   }));
 }
 
+function inPipelineOrder(jobs: ReadonlyArray<typeof Job.Type>): ReadonlyArray<typeof Job.Type> {
+  const stages = new Map<string, number>();
+
+  for (const { id = 0, stage = "" } of jobs)
+    stages.set(stage, Math.min(id, stages.get(stage) ?? id));
+
+  return jobs.toSorted(
+    (left, right) =>
+      (stages.get(left.stage ?? "") ?? 0) - (stages.get(right.stage ?? "") ?? 0) ||
+      (left.id ?? 0) - (right.id ?? 0),
+  );
+}
+
 function pipelineChecks(
   hostname: string,
   node: typeof MergeRequest.Type,
@@ -186,10 +202,15 @@ function pipelineChecks(
     Effect.map((jobs) =>
       jobs.length === 0
         ? [fallback]
-        : jobs.map((job) => ({
+        : inPipelineOrder(jobs).map((job) => ({
             name: job.name,
             state: checkState(job.status, job.allow_failure),
             url: httpsUrl(job.web_url ?? null),
+            stage: job.stage,
+            seconds: Option.fromNullishOr(job.duration).pipe(
+              Option.map(Math.round),
+              Option.getOrUndefined,
+            ),
           })),
     ),
     Effect.orElseSucceed(() => [fallback]),
@@ -223,7 +244,12 @@ const unavailable = (
 
 export function projects(head: Head) {
   return Effect.gen(function* () {
-    const source = yield* glabJson(Project, head.hostname, project(`${head.owner}/${head.name}`));
+    const source = yield* glabJson(
+      Project,
+      head.hostname,
+      projectPath(`${head.owner}/${head.name}`),
+    );
+
     const target = source.forked_from_project
       ? yield* glabJson(Project, head.hostname, `projects/${source.forked_from_project.id}`)
       : source;

@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/ta
 import { Textarea } from "@chef/ui/components/textarea";
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
-import { ResponseMarkdown } from "../../../shared/ui/markdown";
+import { ResponseMarkdown } from "./markdown";
 
 type Edit = { text: string; start: number; end: number; select: [number, number] };
 
@@ -87,18 +87,18 @@ const formats: ReadonlyArray<Format> = [
 
 const shortcut = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+";
 
+function replaceSelectionKeepingUndo(field: HTMLTextAreaElement, { text, start, end }: Edit) {
+  if (document.execCommand("insertText", false, text)) return;
+  field.setRangeText(text, start, end, "end");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 function applyFormat(field: HTMLTextAreaElement, format: Format) {
   const edit = format.apply(field.value, field.selectionStart, field.selectionEnd);
 
   field.focus();
   field.setSelectionRange(edit.start, edit.end);
-
-  // SAFETY: insertText keeps the native undo stack, which setRangeText would drop; it fires `input` for React.
-  if (!document.execCommand("insertText", false, edit.text)) {
-    field.setRangeText(edit.text, edit.start, edit.end, "end");
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
+  replaceSelectionKeepingUndo(field, edit);
   field.setSelectionRange(edit.start + edit.select[0], edit.start + edit.select[1]);
 }
 
@@ -109,6 +109,9 @@ export function MarkdownEditor({
   invalid,
   describedBy,
   fieldRef,
+  label = "Description editor",
+  placeholder = "Add a description. Markdown is supported.",
+  compact = false,
   onChange,
 }: {
   id: string;
@@ -117,6 +120,9 @@ export function MarkdownEditor({
   invalid: boolean;
   describedBy: string | undefined;
   fieldRef: RefObject<HTMLTextAreaElement | null>;
+  label?: string;
+  placeholder?: string;
+  compact?: boolean;
   onChange(value: string): void;
 }) {
   const [mode, setMode] = useState<"write" | "preview">("write");
@@ -155,7 +161,7 @@ export function MarkdownEditor({
   return (
     <Tabs value={mode} onValueChange={(next: "write" | "preview") => setMode(next)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <TabsList variant="line" aria-label="Description editor">
+        <TabsList variant="line" aria-label={label}>
           <TabsTrigger value="write">Write</TabsTrigger>
           <TabsTrigger value="preview">Preview</TabsTrigger>
         </TabsList>
@@ -201,15 +207,15 @@ export function MarkdownEditor({
           disabled={disabled}
           aria-invalid={invalid}
           aria-describedby={describedBy}
-          placeholder="Add a description. Markdown is supported."
-          className="max-h-96 min-h-40"
+          placeholder={placeholder}
+          className={compact ? "max-h-96 min-h-20" : "max-h-96 min-h-40"}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={shortcutKey}
         />
       </TabsContent>
       <TabsContent value="preview">
         <div className="overflow-hidden rounded-lg border">
-          <ScrollArea className="flex max-h-96 min-h-40 flex-col">
+          <ScrollArea className={`flex max-h-96 flex-col ${compact ? "min-h-20" : "min-h-40"}`}>
             <div className="px-3 py-2">
               {value.trim() ? (
                 <ResponseMarkdown text={value} />

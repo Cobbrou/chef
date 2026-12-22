@@ -628,6 +628,8 @@ export const PullRequestCheck = Schema.Struct({
   name: Schema.String,
   state: Schema.Literals(["pending", "success", "failure", "skipped"]),
   url: Schema.NullOr(Schema.String),
+  stage: Schema.optional(Schema.String),
+  seconds: Schema.optional(Schema.Number),
 });
 
 export type PullRequestCheck = typeof PullRequestCheck.Type;
@@ -772,19 +774,53 @@ export const ForgeItemRelation = Schema.Literals(["review-requested", "assigned"
 
 export type ForgeItemRelation = typeof ForgeItemRelation.Type;
 
+export const ForgeItemKind = Schema.Literals(["pull-request", "issue"]);
+
+export type ForgeItemKind = typeof ForgeItemKind.Type;
+
+export const ForgeItemState = Schema.Literals(["open", "merged", "closed"]);
+
+export type ForgeItemState = typeof ForgeItemState.Type;
+
+export const ForgeRepositoryTarget = Schema.Struct({
+  provider: ForgeProvider,
+  hostname: ForgeHostname,
+  repository: Schema.String.check(
+    Schema.isMaxLength(512),
+    Schema.isPattern(/^[^/\s?#%]+(?:\/[^/\s?#%]+)+$/),
+  ),
+});
+
+export type ForgeRepositoryTarget = typeof ForgeRepositoryTarget.Type;
+
+export const ForgeItemTarget = Schema.Struct({
+  ...ForgeRepositoryTarget.fields,
+  kind: ForgeItemKind,
+  number: Schema.Int.check(Schema.isGreaterThan(0)),
+});
+
+export type ForgeItemTarget = typeof ForgeItemTarget.Type;
+
+export const ForgeLabel = Schema.Struct({ name: Schema.String, color: Schema.String });
+
+export type ForgeLabel = typeof ForgeLabel.Type;
+
 export const ForgeItem = Schema.Struct({
-  kind: Schema.Literals(["pull-request", "issue"]),
+  kind: ForgeItemKind,
   provider: ForgeProvider,
   hostname: ForgeHostname,
   repository: Schema.String,
   projectId: Schema.NullOr(ProjectId),
   number: Schema.Int,
+  state: ForgeItemState,
+  missionIds: Schema.Array(MissionId),
+  conflicting: Schema.Boolean,
   title: Schema.String,
   body: Schema.String,
   url: Schema.String,
   author: Schema.NullOr(Schema.String),
   draft: Schema.Boolean,
-  labels: Schema.Array(Schema.Struct({ name: Schema.String, color: Schema.String })),
+  labels: Schema.Array(ForgeLabel),
   comments: Schema.Int,
   createdAt: Schema.String,
   updatedAt: Schema.String,
@@ -809,6 +845,260 @@ export const ForgeItems = Schema.Struct({
 });
 
 export type ForgeItems = typeof ForgeItems.Type;
+
+export const ForgeItemScope = Schema.Struct({
+  involving: Schema.Boolean,
+  state: Schema.Literals(["open", "closed"]),
+});
+
+export type ForgeItemScope = typeof ForgeItemScope.Type;
+
+const forgeEntry = {
+  id: Schema.String,
+  author: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+};
+
+export const ForgeReviewVerdict = Schema.Literals([
+  "approved",
+  "changes-requested",
+  "commented",
+  "dismissed",
+]);
+
+export type ForgeReviewVerdict = typeof ForgeReviewVerdict.Type;
+
+export const ForgeThreadComment = Schema.Struct({ ...forgeEntry, body: Schema.String });
+
+export type ForgeThreadComment = typeof ForgeThreadComment.Type;
+
+export const ForgeEventKind = Schema.Literals([
+  "committed",
+  "labeled",
+  "unlabeled",
+  "assigned",
+  "unassigned",
+  "review-requested",
+  "closed",
+  "reopened",
+  "merged",
+  "ready",
+  "draft",
+  "force-pushed",
+  "renamed",
+  "milestoned",
+  "referenced",
+  "note",
+]);
+
+export type ForgeEventKind = typeof ForgeEventKind.Type;
+
+export const ForgeTimelineEntry = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("comment"),
+    ...forgeEntry,
+    role: Schema.NullOr(Schema.String),
+    body: Schema.String,
+    reactions: Schema.Int,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("review"),
+    ...forgeEntry,
+    verdict: ForgeReviewVerdict,
+    body: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread"),
+    ...forgeEntry,
+    path: Schema.NullOr(Schema.String),
+    line: Schema.NullOr(Schema.Int),
+    side: Schema.Literals(["old", "new"]),
+    diff: Schema.NullOr(Schema.String),
+    outdated: Schema.Boolean,
+    resolved: Schema.Boolean,
+    resolvable: Schema.Boolean,
+    comments: Schema.Array(ForgeThreadComment),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("event"),
+    ...forgeEntry,
+    event: ForgeEventKind,
+    detail: Schema.NullOr(Schema.String),
+    label: Schema.NullOr(ForgeLabel),
+  }),
+]);
+
+export type ForgeTimelineEntry = typeof ForgeTimelineEntry.Type;
+
+export const ForgeReviewer = Schema.Struct({
+  name: Schema.String,
+  state: Schema.Literals(["waiting", "approved", "changes-requested", "commented"]),
+});
+
+export type ForgeReviewer = typeof ForgeReviewer.Type;
+
+export const ForgeCommit = Schema.Struct({
+  sha: Schema.String,
+  title: Schema.String,
+  author: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  url: Schema.NullOr(Schema.String),
+});
+
+export type ForgeCommit = typeof ForgeCommit.Type;
+
+export const ForgeLinkedItem = Schema.Struct({
+  ...ForgeItemTarget.fields,
+  title: Schema.String,
+  state: ForgeItemState,
+  draft: Schema.Boolean,
+  url: Schema.String,
+});
+
+export type ForgeLinkedItem = typeof ForgeLinkedItem.Type;
+
+export const ForgeItemMission = Schema.Struct({ missionId: MissionId, startedAt: Schema.String });
+
+export type ForgeItemMission = typeof ForgeItemMission.Type;
+
+export const ForgeItemDetail = Schema.Struct({
+  ...ForgeItemTarget.fields,
+  projectId: Schema.NullOr(ProjectId),
+  repositoryId: Schema.NullOr(UUID),
+  state: ForgeItemState,
+  title: Schema.String,
+  body: Schema.String,
+  url: Schema.String,
+  author: Schema.NullOr(Schema.String),
+  role: Schema.NullOr(Schema.String),
+  reactions: Schema.Int,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  labels: Schema.Array(ForgeLabel),
+  assignees: Schema.Array(Schema.String),
+  milestone: Schema.NullOr(Schema.String),
+  participants: Schema.Array(Schema.String),
+  linked: Schema.Array(ForgeLinkedItem),
+  missions: Schema.Array(ForgeItemMission),
+  comments: Schema.Int,
+  timeline: Schema.Array(ForgeTimelineEntry),
+  timelineTruncated: Schema.Boolean,
+  viewer: Schema.Struct({
+    name: Schema.String,
+    canWrite: Schema.Boolean,
+    canEdit: Schema.Boolean,
+    canComment: Schema.Boolean,
+  }),
+  pullRequest: Schema.NullOr(
+    Schema.Struct({
+      ...PullRequest.fields,
+      headRepository: Schema.NullOr(Schema.String),
+      commits: Schema.Array(ForgeCommit),
+      commitCount: Schema.Int,
+      reviewers: Schema.Array(ForgeReviewer),
+      approvals: Schema.NullOr(
+        Schema.Struct({ given: Schema.Int, required: Schema.NullOr(Schema.Int) }),
+      ),
+      pipeline: Schema.NullOr(
+        Schema.Struct({ id: Schema.String, url: Schema.NullOr(Schema.String) }),
+      ),
+    }),
+  ),
+});
+
+export type ForgeItemDetail = typeof ForgeItemDetail.Type;
+
+export const ForgeItemFile = Schema.Struct({
+  path: Schema.String,
+  originalPath: Schema.NullOr(Schema.String),
+  status: Schema.Literals(["added", "modified", "deleted", "renamed"]),
+  additions: Schema.Int,
+  deletions: Schema.Int,
+  patch: Schema.NullOr(Schema.String),
+});
+
+export type ForgeItemFile = typeof ForgeItemFile.Type;
+
+export const ForgeRepositoryChoices = Schema.Struct({
+  defaultBranch: Schema.NullOr(Schema.String),
+  branches: Schema.Array(Schema.String),
+  labels: Schema.Array(ForgeLabel),
+  people: Schema.Array(Schema.String),
+  milestones: Schema.Array(Schema.String),
+  template: Schema.NullOr(Schema.String),
+});
+
+export type ForgeRepositoryChoices = typeof ForgeRepositoryChoices.Type;
+
+export const ForgeComparison = Schema.Struct({
+  commits: Schema.Array(ForgeCommit),
+  commitCount: Schema.Int,
+  files: Schema.Int,
+  additions: Schema.Int,
+  deletions: Schema.Int,
+  missionId: Schema.NullOr(MissionId),
+  unpublished: Schema.Boolean,
+});
+
+export type ForgeComparison = typeof ForgeComparison.Type;
+
+export const forgeReviewCommentLimit = 100;
+
+const forgeText = Schema.String.check(Schema.isMaxLength(65536));
+
+const forgeNames = Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(255))).check(
+  Schema.isMaxLength(100),
+);
+
+export const ForgeReviewComment = Schema.Struct({
+  path: Schema.NonEmptyString,
+  originalPath: Schema.NullOr(Schema.NonEmptyString),
+  line: Schema.Int.check(Schema.isGreaterThan(0)),
+  otherLine: Schema.NullOr(Schema.Int),
+  side: Schema.Literals(["old", "new"]),
+  body: forgeText,
+});
+
+export type ForgeReviewComment = typeof ForgeReviewComment.Type;
+
+export const ForgeItemAction = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("comment"), body: forgeText }),
+  Schema.Struct({
+    type: Schema.Literal("reply"),
+    threadId: Schema.NonEmptyString,
+    body: forgeText,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("resolve-thread"),
+    threadId: Schema.NonEmptyString,
+    resolved: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("set-open"), open: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("mark-ready") }),
+  Schema.Struct({ type: Schema.Literal("edit"), title: Schema.String, body: forgeText }),
+  Schema.Struct({ type: Schema.Literal("set-labels"), labels: forgeNames }),
+  Schema.Struct({ type: Schema.Literal("set-assignees"), assignees: forgeNames }),
+  Schema.Struct({ type: Schema.Literal("set-reviewers"), reviewers: forgeNames }),
+  Schema.Struct({
+    type: Schema.Literal("set-milestone"),
+    milestone: Schema.NullOr(Schema.NonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("review"),
+    verdict: Schema.Literals(["comment", "approve", "request-changes"]),
+    body: forgeText,
+    headCommit: Schema.NonEmptyString,
+    comments: Schema.Array(ForgeReviewComment).check(Schema.isMaxLength(forgeReviewCommentLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("merge"),
+    headCommit: Schema.NonEmptyString,
+    method: PullRequestMergeMethod,
+  }),
+  Schema.Struct({ type: Schema.Literal("retry-checks") }),
+]);
+
+export type ForgeItemAction = typeof ForgeItemAction.Type;
 
 export const ChangedFile = Schema.Struct({
   path: Schema.NonEmptyString,
@@ -1240,6 +1530,13 @@ export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
   Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
+  Schema.Struct({
+    type: Schema.Literal("forge-item"),
+    ...ForgeItemTarget.fields,
+    title: Schema.String.check(Schema.isMaxLength(1024)),
+    state: ForgeItemState,
+    draft: Schema.Boolean,
+  }),
   Schema.Struct({
     type: Schema.Literal("message"),
     messageId: UUID,
