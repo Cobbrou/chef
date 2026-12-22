@@ -181,7 +181,7 @@ function ComboboxContent({
           data-chips={!!anchor}
           className={cn(
             "group/combobox-content relative flex max-h-[min(20rem,var(--available-height))] w-(--anchor-width) max-w-(--available-width) min-w-(--anchor-width) flex-col overflow-hidden text-foreground outline-none select-none data-closed:pointer-events-none",
-            "*:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:shrink-0",
+            "*:data-[slot=combobox-input-group]:m-1 *:data-[slot=combobox-input-group]:mb-0 *:data-[slot=combobox-input-group]:shrink-0",
             popupMotionClass,
             surfaceClasses(level, 3),
             shape.container,
