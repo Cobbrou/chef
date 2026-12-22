@@ -27,9 +27,15 @@ import { IconServer } from "@pixilui/icons/react/server";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { desktop, localServerId, type ServerInfo, userMessage } from "../../../shared/api";
+import {
+  desktop,
+  localServerId,
+  type ServerInfo,
+  serverStatusLabels,
+  userMessage,
+} from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
-import { serverFailed, serverStatusLabels, serverTone, versionLabel } from "../model/servers";
+import { serverFailed, serverTone, versionLabel } from "../model/servers";
 import { StatusDot, Tag } from "./device-parts";
 
 const iconTile =

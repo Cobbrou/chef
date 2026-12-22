@@ -6,7 +6,9 @@ import { toast } from "sonner";
 
 import { desktop, useDesktopState } from "../../../shared/api";
 import { useWallpaper } from "../../../shared/model";
+import { ServerScope } from "../../../shared/ui/server-scope";
 import { ActivityOverview } from "../../../widgets/activity-overview";
+import { useComposerServer } from "../model/composer-server";
 import { DitherHero } from "./DitherHero";
 import { NewMissionComposer } from "./NewMissionComposer";
 
@@ -39,6 +41,7 @@ function EmptyState({
 export function HomePage({ initialProjectId }: { initialProjectId?: string | null }) {
   const { view } = useDesktopState();
   const { wallpaper } = useWallpaper();
+  const destination = useComposerServer(initialProjectId);
   const selectedProjectId =
     view.status === "ready" &&
     view.snapshot.projects.some(
@@ -60,7 +63,9 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string | nul
   return (
     <div className="relative flex flex-1 flex-col">
       <DitherHero wallpaper={wallpaper} />
-      <NewMissionComposer initialProjectId={initialProjectId} />
+      <ServerScope server={destination.server}>
+        <NewMissionComposer initialProjectId={initialProjectId} destination={destination} />
+      </ServerScope>
       {projects.length > 0 && <ActivityOverview projects={projects} />}
     </div>
   );
