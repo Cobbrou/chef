@@ -73,8 +73,8 @@ import {
 
 import { desktop, useDesktopState, userMessage } from "../api";
 import { ellipsize } from "../lib/ellipsize";
+import { forgeItemReference, forgeItemTarget } from "../lib/forge";
 import { forgeCopy, forgeKindOf } from "../lib/forge-copy";
-import { forgeItemReference, forgeItemTarget } from "../lib/forge-item-id";
 import { formatByteSize } from "../lib/format-bytes";
 import { playSound } from "../lib/sound";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";

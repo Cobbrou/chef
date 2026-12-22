@@ -11,7 +11,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { forgeItemTarget } from "../../../shared/lib/forge-item-id";
+import { forgeItemTarget } from "../../../shared/lib/forge";
 import { CheckStateIcon, checkStateLabels, overallCheck } from "../../../shared/ui/check-state";
 import { formatDuration } from "../lib/duration";
 import { fixChecksPrompt } from "../lib/prompts";

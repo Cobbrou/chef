@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { missionTitle } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import { lastUserText } from "./pi-model-server";
 
@@ -64,11 +65,16 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
       .locator("header")
       .filter({ has: window.getByRole("heading", { level: 1, name: longName }) });
 
-    const owner = header.getByRole("link", { name: "Owner: Dev", exact: true });
+    const owner = window.getByRole("link", { name: "Owner: Dev", exact: true });
 
     await expect(row).toHaveAccessibleName(`${longName}, owned by Dev`);
     await expect(row).toHaveAccessibleDescription(/Owned by Dev/);
     await expect(row.locator('[data-slot="agent-avatar"]')).toHaveCount(0);
+    await expect(header.getByText(/^M-\d+$/)).toBeVisible();
+    await expect(owner).toHaveCount(0);
+
+    await missionTitle(window).click();
+
     await expect(owner).toBeVisible();
     await expect(owner).toContainText("Dev");
 
@@ -81,6 +87,10 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
     await settled(window);
     await desktop.screenshot(test.info().outputPath("mission-owner-row-and-header.png"));
 
+    await window.keyboard.press("Escape");
+
+    await expect(owner).toHaveCount(0);
+
     await row.hover();
 
     await expect(card.locator('[data-slot="agent-avatar"]')).toBeVisible();
@@ -89,6 +99,7 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
     await desktop.screenshot(test.info().outputPath("mission-owner-row-hover-card.png"));
     await window.mouse.move(0, 0);
 
+    await missionTitle(window).click();
     await owner.click();
 
     await expect(window.getByRole("heading", { level: 1, name: "Dev", exact: true })).toBeVisible();
@@ -102,29 +113,31 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
 
     await expect(row).toHaveAccessibleName(`${longName}, owned by ${longAgent}`);
 
-    const renamed = header.getByRole("link", { name: `Owner: ${longAgent}`, exact: true });
+    const renamed = window.getByRole("link", { name: `Owner: ${longAgent}`, exact: true });
+
+    await missionTitle(window).click();
 
     await expect(renamed).toBeVisible();
 
     const [ownerBox, details] = await Promise.all([
       renamed.boundingBox(),
-      header.getByRole("button", { name: "Mission details", exact: true }).boundingBox(),
+      window.getByRole("region", { name: "Mission details", exact: true }).boundingBox(),
     ]);
 
-    if (!ownerBox || !details) throw new Error("Expected the header laid out");
+    if (!ownerBox || !details) throw new Error("Expected the details laid out");
 
-    expect(ownerBox.x + ownerBox.width, "a long agent name stays left of ⋯").toBeLessThanOrEqual(
+    expect(ownerBox.x, "a long agent name stays inside the details").toBeGreaterThanOrEqual(
       details.x,
     );
 
-    expect(
-      Math.abs(ownerBox.y + ownerBox.height / 2 - (details.y + details.height / 2)),
-    ).toBeLessThanOrEqual(1);
+    expect(ownerBox.x + ownerBox.width).toBeLessThanOrEqual(details.x + details.width);
+
+    await window.keyboard.press("Escape");
 
     await window.getByRole("button", { name: "Toggle sidebar" }).click();
 
     await expect(window.getByText("chef.")).toBeHidden();
-    await expect(renamed).toBeVisible();
+    await expect(header).toBeVisible();
 
     await window.getByRole("button", { name: "Toggle sidebar" }).click();
 
@@ -141,8 +154,13 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
 
     await window.mouse.move(0, 0);
 
-    await expect(header.getByRole("link", { name: /^Owner: / })).toHaveCount(0);
-    await expect(header.getByText("No agent")).toHaveCount(0);
+    await missionTitle(window).click();
+
+    await expect(
+      window.getByRole("region", { name: "Mission details", exact: true }),
+    ).toBeVisible();
+
+    await expect(window.getByRole("link", { name: /^Owner: / })).toHaveCount(0);
 
     await settled(window);
     await desktop.screenshot(test.info().outputPath("mission-no-owner.png"));

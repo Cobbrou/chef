@@ -1,6 +1,7 @@
 import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
 import { IconArrowUpCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpCircle";
 import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
+import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
 import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
 import type { AgentAvatarId } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
@@ -11,7 +12,7 @@ import { Elevated } from "@chef/ui/fluid/elevated";
 import { useId, type ReactElement, type ReactNode } from "react";
 
 import { AgentAvatar } from "../../../shared/ui/agent-avatar";
-import type { packIcon } from "../config/icons";
+import { connectorLogo, type packIcon } from "../config/icons";
 import type { Resource } from "../model/store";
 
 export function EntryIcon({ icon: Icon, large }: { icon: typeof packIcon; large?: boolean }) {
@@ -22,6 +23,20 @@ export function EntryIcon({ icon: Icon, large }: { icon: typeof packIcon; large?
     >
       <Icon />
     </span>
+  );
+}
+
+export function ConnectorIcon({ slug, large }: { slug: string | undefined; large?: boolean }) {
+  const logo = connectorLogo(slug);
+
+  return logo ? (
+    <img
+      src={logo}
+      alt=""
+      className={`shrink-0 rounded-lg border ${large ? "size-14" : "size-9"}`}
+    />
+  ) : (
+    <EntryIcon icon={IconPlugin1} large={large} />
   );
 }
 
@@ -41,6 +56,7 @@ export function EntryRow({
   name,
   badges,
   description,
+  details,
   link,
   layout = "grid",
   children,
@@ -49,6 +65,7 @@ export function EntryRow({
   name: string;
   badges?: ReactNode;
   description: ReactNode;
+  details?: ReactNode;
   link?: (children: ReactNode, className: string) => ReactElement;
   layout?: "grid" | "list";
   children?: ReactNode;
@@ -71,6 +88,7 @@ export function EntryRow({
           {badges}
         </div>
         <p className="truncate text-xs text-muted-foreground">{description}</p>
+        {details && <div className="relative mt-1 text-xs text-muted-foreground">{details}</div>}
       </div>
       {children && <div className="relative flex shrink-0 items-center gap-1">{children}</div>}
     </li>

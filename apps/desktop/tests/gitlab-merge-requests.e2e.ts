@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
+import { openMissionTool } from "./mission-sidebar";
 import { withPiDesktop } from "./pi-fixture";
 
 const host = "gitlab.example.org";
@@ -360,10 +361,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           const branch = workspaces.find((item) => item.repositoryId === billingId)?.branch;
 
           if (!branch) throw new Error("Expected the billing Mission branch");
-          await window
-            .getByRole("navigation", { name: "Side panels", exact: true })
-            .getByRole("button", { name: /^Changes(, \d+)?$/ })
-            .click();
+          await openMissionTool(window, "Changes");
 
           const section = window.getByRole("region", { name: "Merge requests", exact: true });
 

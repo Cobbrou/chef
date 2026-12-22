@@ -8,7 +8,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { OwnerIcon } from "../../../features/select-owner";
-import { forgeItemId } from "../../../shared/lib/forge-item-id";
+import { forgeItemId } from "../../../shared/lib/forge";
 import { formatCompactRelativeTime, formatFullDate } from "../../../shared/lib/relative-time";
 import { CheckStateIcon } from "../../../shared/ui/check-state";
 import { useItemMissions, workingLabel } from "../model/use-item-missions";

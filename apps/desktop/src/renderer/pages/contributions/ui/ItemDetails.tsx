@@ -14,8 +14,8 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { OwnerIcon } from "../../../features/select-owner";
+import { forgeItemId, forgeItemReference } from "../../../shared/lib/forge";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { forgeItemId, forgeItemReference } from "../../../shared/lib/forge-item-id";
 import { plural } from "../../../shared/lib/plural";
 import { useItemMissions, workingLabel } from "../model/use-item-missions";
 import { useRepositoryChoices } from "../model/use-repository-choices";

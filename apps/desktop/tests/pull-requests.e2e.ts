@@ -11,6 +11,7 @@ import { Effect, Schema } from "effect";
 import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
+import { missionSidebar, openMissionTool } from "./mission-sidebar";
 import { withPiDesktop } from "./pi-fixture";
 
 const Variables = Schema.Struct({
@@ -317,10 +318,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             location.hash = `/missions/${id}`;
           }, started.missionId);
 
-          await window
-            .getByRole("navigation", { name: "Side panels", exact: true })
-            .getByRole("button", { name: /^Changes(, \d+)?$/ })
-            .click();
+          await openMissionTool(window, "Changes");
 
           const section = window.getByRole("region", { name: "Pull requests", exact: true });
           const link = section.getByRole("link", { name: "#12 Fixture change 12", exact: true });
@@ -652,10 +650,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             })
             .toBe(0);
 
-          await window
-            .getByRole("navigation", { name: "Side panels", exact: true })
-            .getByRole("button", { name: /^Changes(, \d+)?$/ })
-            .click();
+          await openMissionTool(window, "Changes");
 
           await section.getByRole("button", { name: "Details for #12", exact: true }).click();
           await details.getByRole("button", { name: "Edit", exact: true }).click();
@@ -776,14 +771,10 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             location.hash = `/missions/${id}`;
           }, started.missionId);
 
-          await window
-            .getByRole("navigation", { name: "Side panels", exact: true })
-            .getByRole("button", { name: /^Changes(, \d+)?$/ })
-            .click();
+          await openMissionTool(window, "Changes");
 
           await expect(
-            window
-              .getByRole("complementary", { name: "Changes", exact: true })
+            missionSidebar(window)
               .getByText("Install GitHub CLI (gh) to see pull requests.", { exact: true })
               .first(),
           ).toBeVisible();

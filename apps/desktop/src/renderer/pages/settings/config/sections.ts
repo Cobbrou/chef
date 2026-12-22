@@ -8,7 +8,6 @@ import { IconDevices } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
 import { IconKeyboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconKeyboard";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
-import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
 import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
@@ -47,10 +46,6 @@ export const settingsGroups = [
       { to: "/settings/models", label: "Models", icon: IconBrain, submenu: null },
       { to: "/settings/rephrase", label: "Rephrase", icon: IconMagicWand, submenu: null },
     ],
-  },
-  {
-    label: "Capabilities",
-    items: [{ to: "/settings/mcp", label: "MCP servers", icon: IconPlugin1, submenu: null }],
   },
   {
     label: "Workspace",

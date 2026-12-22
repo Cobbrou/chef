@@ -24,8 +24,8 @@ import { toast } from "sonner";
 
 import { OwnerIcon } from "../../../features/select-owner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { forgeItemId } from "../../../shared/lib/forge";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { forgeItemId } from "../../../shared/lib/forge-item-id";
 import { plural } from "../../../shared/lib/plural";
 import { usePageTab } from "../../../shared/model";
 import { MarkdownEditor } from "../../../shared/ui/markdown-editor";

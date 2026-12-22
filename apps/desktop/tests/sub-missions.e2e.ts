@@ -2,6 +2,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
+import { missionTitle } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import { firstUserText, submit } from "./pi-model-server";
 
@@ -122,9 +123,9 @@ test("a mission an agent starts with create_mission and hands to another agent n
       window.getByRole("article", { name: "Reviewer message", exact: true }).last(),
     ).toContainText("Child task done.", { timeout: 20_000 });
 
-    await window.getByRole("button", { name: "Mission details", exact: true }).click();
+    await missionTitle(window).click();
     await window
-      .getByRole("dialog", { name: "Mission details" })
+      .getByRole("region", { name: "Mission details", exact: true })
       .getByRole("link", { name: "Split work", exact: true })
       .click();
 

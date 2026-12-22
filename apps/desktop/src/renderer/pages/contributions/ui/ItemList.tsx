@@ -1,7 +1,7 @@
 import type { ForgeItem } from "@chef/domain";
 import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 
-import { forgeItemId } from "../../../shared/lib/forge-item-id";
+import { forgeItemId } from "../../../shared/lib/forge";
 import { enter } from "../lib/motion";
 import type { ItemGroup } from "../model/items";
 import { rememberList } from "../model/list-position";

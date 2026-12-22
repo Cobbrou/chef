@@ -114,7 +114,7 @@ function EarlierMessages({
   );
 }
 
-export function AgentChat({ agent, hidden }: { agent: Bot; hidden: boolean }) {
+export function AgentChat({ agent }: { agent: Bot }) {
   const { view, connectionLost } = useDesktopState();
   const visit = useLocation({ select: (location) => location.state.__TSR_key });
   const shown = useLocation({ select: (location) => location.pathname === `/agents/${agent.id}` });
@@ -167,9 +167,7 @@ export function AgentChat({ agent, hidden }: { agent: Bot; hidden: boolean }) {
   const fromBottom = useRef<number | null>(null);
   const marked = useRef<string | undefined>(undefined);
   const readKey =
-    !hidden && record && isThreadUnread(record)
-      ? `${record.id}@${record.lastActivityAt}`
-      : undefined;
+    record && isThreadUnread(record) ? `${record.id}@${record.lastActivityAt}` : undefined;
 
   useEffect(() => {
     mounted.current = true;
@@ -218,11 +216,11 @@ export function AgentChat({ agent, hidden }: { agent: Bot; hidden: boolean }) {
   }, [visit, shown]);
 
   useEffect(() => {
-    if (hidden || prompt !== seeded.current) return;
+    if (prompt !== seeded.current) return;
     const frame = requestAnimationFrame(() => input.current?.focusEnd());
 
     return () => cancelAnimationFrame(frame);
-  }, [prompt, hidden]);
+  }, [prompt]);
 
   useLayoutEffect(() => {
     const node = viewport.current;
@@ -485,7 +483,7 @@ export function AgentChat({ agent, hidden }: { agent: Bot; hidden: boolean }) {
                   ? `${agent.name} is working. Your messages reach it as it works.`
                   : `Message ${agent.name}…`
             }
-            autoFocus={!hidden}
+            autoFocus
             disabled={sending || archived}
             blocked={chat.loading}
             error={error}

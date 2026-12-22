@@ -19,6 +19,8 @@ import { HomePage, NotFoundPage } from "../pages/home";
 import {
   MarketplaceAgentDetails,
   MarketplaceAgents,
+  MarketplaceConnectorDetails,
+  MarketplaceConnectors,
   MarketplacePluginDetails,
   MarketplacePlugins,
   MarketplaceSkillDetails,
@@ -36,7 +38,6 @@ import {
   ForgeSettings,
   GeneralSettings,
   KeybindsSettings,
-  McpSettings,
   ModelsSettings,
   NewAgentSettings,
   NotificationsSettings,
@@ -99,6 +100,10 @@ export function renderPage(match: PageMatch) {
       return <MarketplaceSkills search={match.search} />;
     case "/marketplace/skills/$name":
       return <MarketplaceSkillDetails name={match.paramsError ? "" : match.params.name} />;
+    case "/marketplace/connectors":
+      return <MarketplaceConnectors search={match.search} />;
+    case "/marketplace/connectors/$slug":
+      return <MarketplaceConnectorDetails slug={match.paramsError ? "" : match.params.slug} />;
     case "/marketplace/plugins":
       return <MarketplacePlugins search={match.search} />;
     case "/marketplace/plugins/$slug":
@@ -129,8 +134,6 @@ export function renderPage(match: PageMatch) {
       return <AvailableModelsSettings />;
     case "/settings/rephrase":
       return <RephraseSettings />;
-    case "/settings/mcp":
-      return <McpSettings />;
     case "/settings/projects":
       return <ProjectsSettings />;
     case "/settings/projects/$projectId":

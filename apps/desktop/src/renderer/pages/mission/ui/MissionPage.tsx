@@ -6,7 +6,6 @@ import {
   type Session,
 } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -15,33 +14,18 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@chef/ui/components/empty";
-import { Input } from "@chef/ui/components/input";
 import { Link } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { useAccountModels } from "../../../features/select-model";
-import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
+import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ActivityLinkContext, useThread, type ThreadState } from "../../../widgets/chat-transcript";
-import {
-  useMissionThreadUsage,
-  useMissionUsageTotal,
-  type MissionThreadUsage,
-} from "../model/mission-thread-usage";
+import { useMissionThreadUsage, type MissionThreadUsage } from "../model/mission-thread-usage";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";
 import { MissionHeader } from "./MissionHeader";
-import {
-  ActivityPanel,
-  ChangesPanel,
-  missionActivity,
-  MissionRail,
-  TerminalPanel,
-  type MissionPanel,
-} from "./MissionPanels";
-import { MissionPullRequestWatch } from "./MissionPullRequestWatch";
+import { missionActivity, MissionSidebar, type MissionSidebarTab } from "./MissionSidebar";
 import { MissionThread } from "./MissionThread";
-import { MissionUsage } from "./MissionUsage";
 
 const noEntries: ThreadState["entries"] = [];
 
@@ -132,7 +116,7 @@ export function MissionPage({ missionId }: { missionId: string }) {
   );
 }
 
-// SAFETY: a Mission shows one conversation at a time; tools open one at a time in the side panel on the right.
+// SAFETY: a Mission shows one conversation at a time; its activity, changes and terminal share one sidebar on the right, closed until asked for.
 function MissionScreen({
   mission,
   project,
@@ -152,8 +136,10 @@ function MissionScreen({
   const threadId = mission.harnessId ? mission.id : undefined;
 
   const archived = mission.archivedAt !== null;
-  const [chosenPanel, setPanel] = useState<MissionPanel | null>(null);
-  const panel = archived && chosenPanel === "terminal" ? null : chosenPanel;
+  const sidebarId = useId();
+  const [sidebar, setSidebar] = useState(false);
+  const [tab, setTab] = useState<MissionSidebarTab>("activity");
+  const [terminal, setTerminal] = useState(false);
   const [handOff, setHandOff] = useState<string | null>(null);
   const usage = useMissionThreadUsage();
   const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
@@ -167,7 +153,8 @@ function MissionScreen({
 
   const openActivity = useMemo(
     () => (itemId?: string) => {
-      setPanel("activity");
+      setSidebar(true);
+      setTab("activity");
       setHandOff(itemId ?? null);
     },
     [],
@@ -177,19 +164,13 @@ function MissionScreen({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <MissionHeader
         mission={mission}
-        details={
-          <>
-            {mission.workspaces.length > 0 && (
-              <MissionWorkspaces mission={mission} project={project} />
-            )}
-            {mission.workspaces.length > 0 && mission.harnessId && (
-              <MissionPullRequestWatch mission={mission} project={project} />
-            )}
-            {mission.harnessId && <MissionCost mission={mission} usage={usage} />}
-          </>
-        }
+        project={project}
+        usage={usage}
+        sidebarId={sidebarId}
+        sidebarOpen={sidebar}
+        onSidebarOpenChange={setSidebar}
       />
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="@container relative flex min-h-0 min-w-0 flex-1">
         <ActivityLinkContext value={openActivity}>
           {threadId ? (
             <ConversationPane
@@ -207,53 +188,31 @@ function MissionScreen({
                 <EmptyDescription>
                   {archived
                     ? "This mission only holds terminal Sessions. Unarchive it from the sidebar to open its Terminal."
-                    : "This mission only holds terminal Sessions. Open its Terminal or Changes on the right."}
+                    : "This mission only holds terminal Sessions. Open its Terminal or Changes in the sidebar on the right."}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
           )}
         </ActivityLinkContext>
-        {panel === "activity" && (
-          <ActivityPanel
+        {sidebar && (
+          <MissionSidebar
+            id={sidebarId}
+            mission={mission}
+            project={project}
+            sessions={sessions}
+            tab={tab}
+            onTabChange={setTab}
+            terminal={terminal}
+            onTerminalChange={setTerminal}
             activity={handOffs}
             selected={handOff}
-            bots={snapshot?.bots ?? []}
             onSelect={setHandOff}
-            onClose={() => setPanel(null)}
-          />
-        )}
-        {panel === "changes" && (
-          <ChangesPanel
-            mission={mission}
-            project={project}
-            sessions={sessions}
-            count={changed}
+            changed={changed}
             revision={revision}
             threadId={threadId}
-            onPromptSent={() => setPanel(null)}
-            onClose={() => setPanel(null)}
+            onPromptSent={() => setSidebar(false)}
           />
         )}
-        {panel === "terminal" && (
-          <TerminalPanel
-            mission={mission}
-            project={project}
-            sessions={sessions}
-            onClose={() => setPanel(null)}
-          />
-        )}
-        <MissionRail
-          panel={panel}
-          archived={archived}
-          counts={{
-            activity: handOffs.delegations.length + handOffs.startedMissions.length,
-            changes: changed,
-          }}
-          onPanelChange={(next) => {
-            setPanel(next);
-            setHandOff(null);
-          }}
-        />
       </div>
     </div>
   );
@@ -300,20 +259,6 @@ function useChangedFileCount(mission: Mission, revision: string): number | undef
   }, [mission.id, workspaces, revision, focus]);
 
   return count;
-}
-
-function MissionCost({ mission, usage }: { mission: Mission; usage: MissionThreadUsage }) {
-  const catalog = useAccountModels(mission.agentAccountId);
-  const total = useMissionUsageTotal(usage);
-
-  return (
-    <MissionUsage
-      usage={total.usage}
-      modelNames={new Map(catalog.all.map((model) => [model.id, model.name]))}
-      loading={total.loading}
-      error={total.error}
-    />
-  );
 }
 
 function ConversationPane({
@@ -432,129 +377,5 @@ function ConversationPane({
         stopError={stopError}
       />
     </>
-  );
-}
-
-function MissionWorkspaces({ mission, project }: { mission: Mission; project: Project | null }) {
-  const { connectionLost } = useDesktopState();
-  const repositories = project?.repositories ?? [];
-  const [refresh, setRefresh] = useState(0);
-  const forceRefresh = useRef(false);
-  const [inspection, setInspection] = useState<{
-    pending: boolean;
-    error?: string;
-    source?: "request" | "service";
-  }>({ pending: true });
-
-  useEffect(() => {
-    if (connectionLost)
-      setInspection((current) => (current.source === "service" ? { pending: false } : current));
-  }, [connectionLost, inspection.source]);
-
-  useEffect(() => {
-    let current = true;
-    const refreshing = refreshMissionWorkspaces(mission.id, forceRefresh.current);
-    forceRefresh.current = false;
-
-    if (!refreshing) {
-      setInspection((state) => (state.pending ? { pending: false } : state));
-
-      return;
-    }
-
-    setInspection({ pending: true });
-    void refreshing.then(
-      () => {
-        if (current) setInspection({ pending: false });
-      },
-      (failure) => {
-        if (current)
-          setInspection({
-            pending: false,
-            error: userMessage(failure),
-            source: failure instanceof RequestError ? "request" : "service",
-          });
-      },
-    );
-
-    return () => {
-      current = false;
-    };
-  }, [mission.id, refresh]);
-
-  const showError =
-    Boolean(inspection.error) && (inspection.source === "request" || !connectionLost);
-
-  return (
-    <section aria-label="Mission workspaces" className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">Workspaces</h2>
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label="Refresh"
-          aria-busy={inspection.pending}
-          disabled={inspection.pending || connectionLost}
-          onClick={() => {
-            forceRefresh.current = true;
-            setRefresh((value) => value + 1);
-          }}
-        >
-          {inspection.pending ? "Refreshing…" : "Refresh"}
-        </Button>
-      </div>
-      {mission.mode === "checkout" && (
-        <Alert role="note">
-          <AlertTitle>Existing checkout</AlertTitle>
-          <AlertDescription>
-            Changes affect the existing checkout directly, including uncommitted files. Opening this
-            Mission does not discard or stage existing changes.
-          </AlertDescription>
-        </Alert>
-      )}
-      {showError && (
-        <Alert variant="destructive">
-          <AlertTitle>Unable to refresh workspaces</AlertTitle>
-          <AlertDescription>
-            <p>{inspection.error}</p>
-            <p>
-              {inspection.source === "request"
-                ? "The last known branch is retained. Check the checkout location, then use Refresh again."
-                : "The last known branch is retained. Check the local service, then try Refresh again."}
-            </p>
-          </AlertDescription>
-        </Alert>
-      )}
-      <dl aria-label="Repository workspaces" className="grid min-w-0 gap-4 text-xs">
-        {mission.workspaces.map((workspace) => {
-          const repositoryName =
-            repositories.find((item) => item.id === workspace.repositoryId)?.name ?? "Repository";
-
-          return (
-            <div key={workspace.repositoryId} className="min-w-0 space-y-2">
-              {(
-                [
-                  ["Repository", repositoryName],
-                  ["Branch", workspace.branch ?? "Detached HEAD"],
-                  ["Mode", mission.mode === "checkout" ? "Existing checkout" : "New worktree"],
-                ] as const
-              ).map(([label, value]) => (
-                <div key={label} className="flex min-w-0 justify-between gap-3">
-                  <dt className="shrink-0 text-muted-foreground">{label}</dt>
-                  <dd className="min-w-0 break-all text-right">{value}</dd>
-                </div>
-              ))}
-              <Input
-                readOnly
-                aria-label={`Workspace path for ${repositoryName}`}
-                title="Select this path, then press Command+C or Control+C to copy."
-                value={workspace.workspacePath}
-                onFocus={(event) => event.currentTarget.select()}
-              />
-            </div>
-          );
-        })}
-      </dl>
-    </section>
   );
 }

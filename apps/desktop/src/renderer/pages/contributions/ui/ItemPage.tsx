@@ -17,8 +17,7 @@ import { Link } from "@tanstack/react-router";
 import { Option } from "effect";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { forgeItemSummary } from "../../../shared/lib/forge";
-import { forgeItemReference, parseForgeItemId } from "../../../shared/lib/forge-item-id";
+import { forgeItemReference, forgeItemSummary, parseForgeItemId } from "../../../shared/lib/forge";
 import { plural } from "../../../shared/lib/plural";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useWide } from "../lib/use-wide";

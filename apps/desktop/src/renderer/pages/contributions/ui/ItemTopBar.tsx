@@ -18,8 +18,8 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { forgeItemReference } from "../../../shared/lib/forge";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { forgeItemReference } from "../../../shared/lib/forge-item-id";
 import { usePageTab } from "../../../shared/model";
 import type { ListPosition } from "../model/list-position";
 import { copyText, ForgeLogo } from "./item-parts";

@@ -23,9 +23,13 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useId, useState, type ReactNode } from "react";
 
 import { userMessage } from "../../../shared/api";
-import { mergeBlocker, mergeMethods, mergeWarnings } from "../../../shared/lib/forge";
+import {
+  forgeItemReference,
+  mergeBlocker,
+  mergeMethods,
+  mergeWarnings,
+} from "../../../shared/lib/forge";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { forgeItemReference } from "../../../shared/lib/forge-item-id";
 import { plural } from "../../../shared/lib/plural";
 import { CheckStateIcon, overallCheck } from "../../../shared/ui/check-state";
 import { listNames } from "../lib/names";

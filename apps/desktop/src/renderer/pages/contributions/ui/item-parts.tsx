@@ -11,8 +11,8 @@ import type { CSSProperties } from "react";
 import { toast } from "sonner";
 
 import { RepositoryIcon } from "../../../entities/repository";
+import { forgeItemReference } from "../../../shared/lib/forge";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { forgeItemReference } from "../../../shared/lib/forge-item-id";
 import { formatCompactRelativeTime, formatFullDate } from "../../../shared/lib/relative-time";
 
 export type ItemLook = Pick<ForgeItem, "kind" | "provider" | "state" | "draft">;

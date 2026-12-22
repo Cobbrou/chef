@@ -1,17 +1,21 @@
 import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
+import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
+import { IconChevronTopSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronTopSmall";
 import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
 import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
-import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
-import { IconDifferenceModified } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDifferenceModified";
 import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
 import type { Bot, Mission, Project, Session, TerminalSession } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { Item, ItemGroup } from "@chef/ui/components/item";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@chef/ui/components/resizable";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import {
   Select,
@@ -20,8 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 
 import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
@@ -39,112 +44,196 @@ import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-
 import { MissionChanges } from "./MissionChanges";
 import { MissionPullRequestPage } from "./MissionPullRequestPage";
 import { MissionPullRequests } from "./MissionPullRequests";
+import { MissionPullRequestWatch } from "./MissionPullRequestWatch";
 import { MissionTerminal } from "./MissionTerminal";
 
-export const missionPanels = ["activity", "changes", "terminal"] as const;
+export type MissionSidebarTab = "activity" | "changes";
 
-export type MissionPanel = (typeof missionPanels)[number];
-
-const panelCopy: Record<
-  MissionPanel,
-  { title: string; Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }> }
-> = {
-  activity: { title: "Activity", Icon: IconChecklist },
-  changes: { title: "Changes", Icon: IconDifferenceModified },
-  terminal: { title: "Terminal", Icon: IconConsole },
-};
-
-// SAFETY: a narrow rail on the mission's right edge holds one button per side panel; only one panel shows at a time, and pressing the open one closes it.
-export function MissionRail({
-  panel,
-  archived,
-  counts,
-  onPanelChange,
+export function MissionSidebar({
+  id,
+  mission,
+  project,
+  sessions,
+  tab,
+  onTabChange,
+  terminal,
+  onTerminalChange,
+  activity,
+  selected,
+  onSelect,
+  changed,
+  revision,
+  threadId,
+  onPromptSent,
 }: {
-  panel: MissionPanel | null;
-  archived: boolean;
-  counts: Partial<Record<MissionPanel, number>>;
-  onPanelChange(panel: MissionPanel | null): void;
+  id: string;
+  mission: Mission;
+  project: Project | null;
+  sessions: ReadonlyArray<Session>;
+  tab: MissionSidebarTab;
+  onTabChange(tab: MissionSidebarTab): void;
+  terminal: boolean;
+  onTerminalChange(open: boolean): void;
+  activity: ActivityState;
+  selected: string | null;
+  onSelect(id: string | null): void;
+  changed: number | undefined;
+  revision: string;
+  threadId: string | undefined;
+  onPromptSent(): void;
 }) {
+  const archived = mission.archivedAt !== null;
+  const terminalOpen = terminal && !archived;
+  const handedOff = activity.delegations.length + activity.startedMissions.length;
+  const { view } = useDesktopState();
+  const [toggled, setToggled] = useState(false);
+  const toggleTerminal = (open: boolean) => {
+    setToggled(true);
+    onTerminalChange(open);
+  };
+
   return (
-    <nav
-      aria-label="Side panels"
-      className="flex shrink-0 flex-col items-center gap-1 border-l px-1.5 py-2"
+    <aside
+      id={id}
+      aria-label="Mission sidebar"
+      className="absolute inset-y-0 right-0 z-10 flex w-2/5 max-w-xl min-w-80 shrink-0 flex-col border-l bg-background @2xl:static"
     >
-      {missionPanels.map((id) => {
-        if (archived && id === "terminal") return null;
-        const { title, Icon } = panelCopy[id];
-        const count = counts[id];
-        const pressed = panel === id;
-
-        return (
-          <Button
-            key={id}
-            type="button"
-            variant={pressed ? "secondary" : "ghost"}
-            size="icon"
-            aria-pressed={pressed}
-            aria-label={count ? `${title}, ${count}` : title}
-            title={title}
-            className="relative"
-            onClick={() => onPanelChange(pressed ? null : id)}
+      <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+        <ResizablePanel id="views" minSize="20%" className="flex min-h-0 flex-col">
+          <Tabs
+            value={tab}
+            onValueChange={(value) => onTabChange(value === "changes" ? "changes" : "activity")}
+            className="min-h-0 min-w-0 flex-1"
           >
-            <Icon aria-hidden />
-            {count ? (
-              <span
-                aria-hidden="true"
-                className="absolute -top-1 -right-1 min-w-4 rounded-full border bg-background px-1 text-xs leading-3.5 font-medium text-muted-foreground tabular-nums"
-              >
-                {count}
-              </span>
-            ) : null}
-          </Button>
-        );
-      })}
-    </nav>
-  );
-}
-
-function SidePanel({
-  label,
-  header,
-  onClose,
-  children,
-}: {
-  label: string;
-  header: ReactNode;
-  onClose(): void;
-  children: ReactNode;
-}) {
-  return (
-    <aside aria-label={label} className="flex w-2/5 max-w-xl min-w-80 shrink-0 flex-col border-l">
-      <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b px-3">
-        {header}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Close ${label}`}
-          className="ml-auto"
-          onClick={onClose}
-        >
-          <IconCrossSmall aria-hidden="true" />
-        </Button>
-      </header>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+            <div className="-mb-2 flex min-h-11 shrink-0 items-center border-b px-2">
+              <TabsList size="compact" aria-label="Mission views">
+                <CountedTab value="activity" title="Activity" count={handedOff} />
+                <CountedTab value="changes" title="Changes" count={changed} />
+              </TabsList>
+            </div>
+            <TabsContent value="activity" className="flex min-h-0 flex-col">
+              <Activity
+                activity={activity}
+                selected={selected}
+                bots={view.status === "ready" ? view.snapshot.bots : []}
+                onSelect={onSelect}
+              />
+            </TabsContent>
+            <TabsContent value="changes" className="flex min-h-0 min-w-0 flex-col">
+              <Changes
+                mission={mission}
+                project={project}
+                sessions={sessions}
+                revision={revision}
+                threadId={threadId}
+                onPromptSent={onPromptSent}
+              />
+            </TabsContent>
+          </Tabs>
+        </ResizablePanel>
+        {terminalOpen && (
+          <>
+            <ResizableHandle aria-label="Resize terminal" />
+            <ResizablePanel
+              id="terminal"
+              defaultSize="45%"
+              minSize="20%"
+              className="flex min-h-0 flex-col"
+            >
+              <MissionTerminals
+                mission={mission}
+                project={project}
+                sessions={sessions}
+                toggled={toggled}
+                onClose={() => toggleTerminal(false)}
+              />
+            </ResizablePanel>
+          </>
+        )}
+      </ResizablePanelGroup>
+      {!archived && !terminalOpen && (
+        <div className="flex h-10 shrink-0 items-center border-t px-2">
+          <TerminalToggle open={false} focused={toggled} onOpenChange={toggleTerminal} />
+        </div>
+      )}
     </aside>
   );
 }
 
-function PanelTitle({ panel, count }: { panel: MissionPanel; count?: number }) {
-  const { title, Icon } = panelCopy[panel];
-
+function CountedTab({
+  value,
+  title,
+  count,
+}: {
+  value: MissionSidebarTab;
+  title: string;
+  count: number | undefined;
+}) {
   return (
-    <h2 className="flex min-w-0 items-center gap-2 text-sm font-medium">
-      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    <TabsTrigger value={value} aria-label={count ? `${title}, ${count}` : title}>
       {title}
       {count ? <span className="text-xs text-muted-foreground tabular-nums">{count}</span> : null}
-    </h2>
+    </TabsTrigger>
+  );
+}
+
+function TerminalToggle({
+  open,
+  focused,
+  onOpenChange,
+}: {
+  open: boolean;
+  focused: boolean;
+  onOpenChange(open: boolean): void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (focused) button.current?.focus();
+  }, [focused]);
+
+  return (
+    <Button
+      ref={button}
+      type="button"
+      variant="ghost"
+      size="sm"
+      aria-expanded={open}
+      onClick={() => onOpenChange(!open)}
+    >
+      <IconConsole aria-hidden="true" />
+      Terminal
+      {open ? (
+        <IconChevronDownSmall aria-hidden="true" />
+      ) : (
+        <IconChevronTopSmall aria-hidden="true" />
+      )}
+    </Button>
+  );
+}
+
+function DetailHeader({
+  back,
+  onBack,
+  children,
+}: {
+  back: string;
+  onBack(): void;
+  children: ReactNode;
+}) {
+  return (
+    <header className="flex min-h-10 min-w-0 shrink-0 items-center gap-2 border-b px-2">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Back to ${back}`}
+        onClick={onBack}
+      >
+        <IconChevronLeft aria-hidden="true" />
+      </Button>
+      {children}
+    </header>
   );
 }
 
@@ -153,7 +242,6 @@ export type ActivityState = {
   startedMissions: Mission[];
 };
 
-// SAFETY: Activity follows the mission's conversation: the agents it delegated to, in the order they were asked, and the Missions this Mission started.
 export function missionActivity(
   entries: ThreadProjection["entries"],
   mission: Mission,
@@ -174,52 +262,39 @@ export function missionActivity(
   };
 }
 
-export function ActivityPanel({
+function Activity({
   activity,
   selected,
   bots,
   onSelect,
-  onClose,
 }: {
   activity: ActivityState;
   selected: string | null;
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
   onSelect(id: string | null): void;
-  onClose(): void;
 }) {
   const { view } = useDesktopState();
   const opened = activity.delegations.find((delegation) => delegation.id === selected);
 
   if (opened) {
     return (
-      <SidePanel
-        label={opened.subagent ? "Sub-agent" : "Delegated mission"}
-        onClose={onClose}
-        header={
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Back to Activity"
-              onClick={() => onSelect(null)}
-            >
-              <IconChevronLeft aria-hidden="true" />
-            </Button>
-            <IconAgents aria-hidden="true" className="size-5 shrink-0" />
-            <h2 className="min-w-0 truncate text-sm font-medium" title={opened.mission}>
-              {opened.mission}
-            </h2>
-            <WorkStatus status={opened.status} />
-          </>
-        }
+      <section
+        aria-label={opened.subagent ? "Sub-agent" : "Delegated mission"}
+        className="flex min-h-0 flex-1 flex-col"
       >
+        <DetailHeader back="Activity" onBack={() => onSelect(null)}>
+          <IconAgents aria-hidden="true" className="size-5 shrink-0" />
+          <h2 className="min-w-0 truncate text-sm font-medium" title={opened.mission}>
+            {opened.mission}
+          </h2>
+          <WorkStatus status={opened.status} />
+        </DetailHeader>
         <ScrollArea className="min-h-0 flex-1">
           <div className="p-3">
             <DelegatedRunSteps delegation={opened} />
           </div>
         </ScrollArea>
-      </SidePanel>
+      </section>
     );
   }
 
@@ -230,7 +305,7 @@ export function ActivityPanel({
     view.snapshot.activity.some((entry) => entry.missionId === missionId);
 
   return (
-    <SidePanel label="Activity" onClose={onClose} header={<PanelTitle panel="activity" />}>
+    <>
       {count === 0 ? (
         <Empty>
           <EmptyHeader>
@@ -323,7 +398,7 @@ export function ActivityPanel({
           </div>
         </ScrollArea>
       )}
-    </SidePanel>
+    </>
   );
 }
 
@@ -350,25 +425,20 @@ function ActivitySection({
   );
 }
 
-export function ChangesPanel({
+function Changes({
   mission,
   project,
   sessions,
-  count,
   revision,
   threadId,
   onPromptSent,
-  onClose,
 }: {
   mission: Mission;
   project: Project | null;
   sessions: ReadonlyArray<Session>;
-  count: number | undefined;
   revision: string;
-  // SAFETY: the conversation shown, which a pull request's "fix with the agent" actions write to; undefined for a Mission without one.
   threadId: string | undefined;
   onPromptSent(): void;
-  onClose(): void;
 }) {
   const prompt = useMissionPrompt(mission, threadId ?? mission.id, {
     loading: false,
@@ -383,7 +453,6 @@ export function ChangesPanel({
     missionForge(mission, project?.repositories ?? [], pullRequests.pullRequests),
   ).Request;
 
-  // SAFETY: opening Changes reads the branch's change request again, like the Git changes below it, so commits made since the last look show up.
   useEffect(() => {
     if (workspaces) usePullRequestStore.getState().load(mission.id, workspaces, 0);
   }, [mission.id, workspaces]);
@@ -392,39 +461,21 @@ export function ChangesPanel({
 
   if (pullRequest && !archived)
     return (
-      <SidePanel
-        label={request}
-        onClose={onClose}
-        header={
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Back to Changes"
-              onClick={() => setPullRequest(false)}
-            >
-              <IconChevronLeft aria-hidden="true" />
-            </Button>
-            <h2 className="text-sm font-medium">{request}</h2>
-          </>
-        }
-      >
+      <section aria-label={request} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <DetailHeader back="Changes" onBack={() => setPullRequest(false)}>
+          <h2 className="text-sm font-medium">{request}</h2>
+        </DetailHeader>
         <MissionPullRequestPage
           mission={mission}
           project={project}
           prompt={threadId ? prompt : undefined}
           onPromptSent={onPromptSent}
         />
-      </SidePanel>
+      </section>
     );
 
   return (
-    <SidePanel
-      label="Changes"
-      onClose={onClose}
-      header={<PanelTitle panel="changes" count={count} />}
-    >
+    <>
       {mission.workspaces.length > 0 && !archived && (
         <div className="shrink-0 px-3 pt-3 empty:hidden">
           <MissionPullRequests
@@ -444,20 +495,26 @@ export function ChangesPanel({
         onSelect={setRepositoryId}
         onShowPullRequest={() => setPullRequest(true)}
       />
-    </SidePanel>
+      {mission.workspaces.length > 0 && mission.harnessId && (
+        <div className="shrink-0 border-t px-2 py-1.5">
+          <MissionPullRequestWatch mission={mission} project={project} />
+        </div>
+      )}
+    </>
   );
 }
 
-// SAFETY: a Mission has one terminal per workspace; the panel shows its latest Session and opens a new one when there is none or the shell has exited.
-export function TerminalPanel({
+function MissionTerminals({
   mission,
   project,
   sessions,
+  toggled,
   onClose,
 }: {
   mission: Mission;
   project: Project | null;
   sessions: ReadonlyArray<Session>;
+  toggled: boolean;
   onClose(): void;
 }) {
   const { refresh } = useDesktopState();
@@ -471,7 +528,6 @@ export function TerminalPanel({
     (item): item is TerminalSession => item.kind === "terminal" && owned(item.repositoryId),
   );
 
-  // SAFETY: a Mission with several workspaces opens no shell until one is chosen; afterwards the panel shows the latest terminal's workspace.
   const repositoryId = owned(chosen)
     ? chosen!
     : (latest?.repositoryId ??
@@ -508,36 +564,31 @@ export function TerminalPanel({
   }
 
   return (
-    <SidePanel
-      label="Terminal"
-      onClose={onClose}
-      header={
-        <>
-          <PanelTitle panel="terminal" />
-          {mission.workspaces.length > 1 && (
-            <Select
-              value={repositoryId ?? null}
-              onValueChange={(value: string | null) => setChosen(value)}
-              items={mission.workspaces.map((workspace) => ({
-                value: workspace.repositoryId,
-                label: repositoryName(workspace.repositoryId),
-              }))}
-            >
-              <SelectTrigger size="sm" aria-label="Workspace for Terminal">
-                <SelectValue placeholder="Choose a workspace" />
-              </SelectTrigger>
-              <SelectContent>
-                {mission.workspaces.map((workspace) => (
-                  <SelectItem key={workspace.repositoryId} value={workspace.repositoryId}>
-                    {repositoryName(workspace.repositoryId)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </>
-      }
-    >
+    <section aria-label="Terminal panel" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex h-10 shrink-0 items-center justify-between gap-2 px-2">
+        <TerminalToggle open focused={toggled} onOpenChange={onClose} />
+        {mission.workspaces.length > 1 && (
+          <Select
+            value={repositoryId ?? null}
+            onValueChange={(value: string | null) => setChosen(value)}
+            items={mission.workspaces.map((workspace) => ({
+              value: workspace.repositoryId,
+              label: repositoryName(workspace.repositoryId),
+            }))}
+          >
+            <SelectTrigger size="sm" aria-label="Workspace for Terminal">
+              <SelectValue placeholder="Choose a workspace" />
+            </SelectTrigger>
+            <SelectContent>
+              {mission.workspaces.map((workspace) => (
+                <SelectItem key={workspace.repositoryId} value={workspace.repositoryId}>
+                  {repositoryName(workspace.repositoryId)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </header>
       {!repositoryId ? (
         <p className="p-3 text-sm text-muted-foreground">
           {mission.workspaces.length === 0
@@ -553,6 +604,6 @@ export function TerminalPanel({
           onOpen={() => void open()}
         />
       )}
-    </SidePanel>
+    </section>
   );
 }

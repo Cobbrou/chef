@@ -1,7 +1,7 @@
 import type { ForgeItemDetail, PromptMention, Repository } from "@chef/domain";
 
+import { forgeItemReference, forgeItemTarget } from "../../../shared/lib/forge";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { forgeItemReference, forgeItemTarget } from "../../../shared/lib/forge-item-id";
 import { listNames } from "./names";
 
 export type ItemPrompt = { text: string; mentions: ReadonlyArray<PromptMention> };

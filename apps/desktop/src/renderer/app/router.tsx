@@ -125,6 +125,7 @@ const marketplaceSection = <const Path extends string>(path: Path) =>
 
 const marketplaceAgentsRoute = marketplaceSection("agents");
 const marketplaceSkillsRoute = marketplaceSection("skills");
+const marketplaceConnectorsRoute = marketplaceSection("connectors");
 const marketplacePluginsRoute = marketplaceSection("plugins");
 
 const marketplaceAgentRoute = createRoute({
@@ -140,6 +141,14 @@ const marketplaceSkillRoute = createRoute({
   path: "skills/$name",
   params: {
     parse: (params) => ({ name: Schema.decodeUnknownSync(MarketplaceSlug)(params.name) }),
+  },
+});
+
+const marketplaceConnectorRoute = createRoute({
+  getParentRoute: () => marketplaceRoute,
+  path: "connectors/$slug",
+  params: {
+    parse: (params) => ({ slug: Schema.decodeUnknownSync(MarketplaceSlug)(params.slug) }),
   },
 });
 
@@ -227,7 +236,13 @@ const legacySkillsRoute = createRoute({
   },
 });
 
-const mcpRoute = settingsPage("mcp");
+const legacyMcpRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "mcp",
+  beforeLoad: () => {
+    throw redirect({ to: "/marketplace/connectors", search: { view: "installed" }, replace: true });
+  },
+});
 
 const legacyExtensionsRoute = createRoute({
   getParentRoute: () => settingsRoute,
@@ -291,6 +306,8 @@ const routeTree = rootRoute.addChildren([
     marketplaceAgentRoute,
     marketplaceSkillsRoute,
     marketplaceSkillRoute,
+    marketplaceConnectorsRoute,
+    marketplaceConnectorRoute,
     marketplacePluginsRoute,
     marketplacePluginRoute,
   ]),
@@ -310,7 +327,6 @@ const routeTree = rootRoute.addChildren([
     availableModelsRoute,
     legacyModelConnectionsRoute,
     rephraseRoute,
-    mcpRoute,
     projectsRoute,
     projectRoute,
     sourceControlRoute,
@@ -320,6 +336,7 @@ const routeTree = rootRoute.addChildren([
     legacyForgesRoute,
     legacyArchivedRoute,
     legacySkillsRoute,
+    legacyMcpRoute,
     legacyExtensionsRoute,
   ]),
 ]);

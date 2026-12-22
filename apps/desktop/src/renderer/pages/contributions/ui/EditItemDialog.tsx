@@ -6,8 +6,8 @@ import {
   DialogTitle,
 } from "@chef/ui/components/dialog";
 
+import { forgeItemReference } from "../../../shared/lib/forge";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { forgeItemReference } from "../../../shared/lib/forge-item-id";
 import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
 import { useItem } from "./item-context";
 import { itemNoun } from "./item-parts";

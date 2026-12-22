@@ -61,14 +61,14 @@ const exposures = [
   },
 ] as const satisfies ReadonlyArray<{ value: McpExposure; label: string; description: string }>;
 
-export type McpDialogSession = {
+export type ConnectorDialogSession = {
   open: boolean;
   session: number;
   show(): void;
   onOpenChange(open: boolean): void;
 };
 
-export function useMcpDialogSession(): McpDialogSession {
+export function useConnectorDialogSession(): ConnectorDialogSession {
   const [state, setState] = useState({ open: false, session: 0 });
 
   return {
@@ -83,17 +83,17 @@ export function useMcpDialogSession(): McpDialogSession {
   };
 }
 
-export function McpServerDialog({
+export function ConnectorDialog({
   dialog,
   server,
 }: {
-  dialog: McpDialogSession;
+  dialog: ConnectorDialogSession;
   server?: McpServer;
 }) {
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
       <DialogContent className="max-h-full overflow-y-auto sm:max-w-xl">
-        <McpServerForm
+        <ConnectorForm
           key={dialog.session}
           server={server}
           onDone={() => dialog.onOpenChange(false)}
@@ -151,7 +151,7 @@ function secretInputs(rows: ReadonlyArray<Secret>) {
     .map((row) => ({ name: row.name.trim(), value: keepsSaved(row) ? null : row.value }));
 }
 
-function McpServerForm({ server, onDone }: { server?: McpServer; onDone(): void }) {
+function ConnectorForm({ server, onDone }: { server?: McpServer; onDone(): void }) {
   const id = useId();
   const nextKey = useRef(0);
   const saved = server?.transport;
@@ -221,7 +221,8 @@ function McpServerForm({ server, onDone }: { server?: McpServer; onDone(): void 
   }
 
   function validate(): Problem | undefined {
-    if (!server && trimmedName === "") return { field: "name", message: "Give the server a name." };
+    if (!server && trimmedName === "")
+      return { field: "name", message: "Give the connector a name." };
 
     if (!server && !namePattern.test(trimmedName))
       return { field: "name", message: "Use only letters, numbers, - and _." };
@@ -305,16 +306,16 @@ function McpServerForm({ server, onDone }: { server?: McpServer; onDone(): void 
   return (
     <form
       className="grid gap-4"
-      aria-label={server ? `Edit ${server.name}` : "Add MCP server"}
+      aria-label={server ? `Edit ${server.name}` : "Add connector"}
       noValidate
       onSubmit={submit}
     >
       <DialogHeader>
-        <DialogTitle>{server ? `Edit ${server.name}` : "Add MCP server"}</DialogTitle>
+        <DialogTitle>{server ? `Edit ${server.name}` : "Add connector"}</DialogTitle>
         <DialogDescription>
           {server
             ? "Saved values stay hidden. Leave a value blank to keep it."
-            : "Pi can use the server's tools in every project. Tool calls go through your approval settings."}
+            : "A connector is an MCP server. Pi can use its tools in every project, and tool calls go through your approval settings."}
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>
@@ -509,7 +510,7 @@ function McpServerForm({ server, onDone }: { server?: McpServer; onDone(): void 
         </Button>
         <Button type="submit" disabled={pending}>
           {pending && <Spinner data-icon="inline-start" aria-hidden />}
-          {server ? "Save" : "Add server"}
+          {server ? "Save" : "Add connector"}
         </Button>
       </DialogFooter>
     </form>

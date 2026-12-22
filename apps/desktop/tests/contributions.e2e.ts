@@ -472,8 +472,17 @@ test("an issue starts a mission with the issue tagged, shows it, hands off to an
     await expect(window.getByText(/Opens the agent’s chat with this issue tagged/)).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("contributions-hand-off.png"));
-    await window.keyboard.press("Escape");
-    await window.keyboard.press("Escape");
+    await window.getByRole("menuitem", { name: /^Dev/ }).click();
+
+    await expect(window.getByRole("combobox", { name: "Message" })).toContainText(
+      "Work on #7 Crash on empty config",
+    );
+
+    await window
+      .getByRole("tablist", { name: "Open pages", exact: true })
+      .getByRole("tab", { name: /#7 Crash on empty config/ })
+      .click();
+
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
     const composer = window.getByRole("combobox", { name: "Prompt" });
 

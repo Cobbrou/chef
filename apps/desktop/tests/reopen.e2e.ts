@@ -5,6 +5,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
+import { closeMissionSidebar, openMissionTool } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import { lastUserText } from "./pi-model-server";
 
@@ -153,17 +154,8 @@ test("a reopened Thread or terminal shows its latest content from its first fram
     }
 
     const missionRoute = await window.evaluate(() => location.hash);
-    // SAFETY: the conversation always shows; the terminal opens and closes in the side panel.
-    const rail = () => window.getByRole("navigation", { name: "Side panels", exact: true });
-    const threadTab = () => ({
-      click: async () => {
-        const close = window.getByRole("button", { name: "Close Terminal", exact: true });
-
-        if ((await close.count()) > 0) await close.click();
-      },
-    });
-
-    const terminalTab = () => rail().getByRole("button", { name: "Terminal", exact: true });
+    const threadTab = () => ({ click: () => closeMissionSidebar(window) });
+    const terminalTab = () => ({ click: () => openMissionTool(window, "Terminal") });
     const terminalInput = () =>
       window.getByRole("textbox", { name: "Terminal input", exact: true });
 

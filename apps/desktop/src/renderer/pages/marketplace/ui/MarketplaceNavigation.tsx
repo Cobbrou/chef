@@ -1,5 +1,6 @@
 import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
 import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
+import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
 import { IconPuzzle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPuzzle";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { botAvatar } from "@chef/domain";
@@ -18,7 +19,8 @@ import type { ReactElement, ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar } from "../../../shared/ui/agent-avatar";
-import { packIcon, pluginIcon, skillIcon } from "../config/icons";
+import { connectorLogo, packIcon, pluginIcon, skillIcon } from "../config/icons";
+import { serverConnector } from "../lib/connectors";
 import {
   agentInstall,
   outdated,
@@ -43,6 +45,13 @@ const sections = [
     label: "Skills",
     yours: "Your skills",
     icon: IconSparklesTwo,
+  },
+  {
+    id: "connectors",
+    to: "/marketplace/connectors",
+    label: "Connectors",
+    yours: "Your connectors",
+    icon: IconPlugin1,
   },
   {
     id: "plugins",
@@ -100,6 +109,32 @@ function useItems(section: (typeof sections)[number]["id"], pathname: string): R
           catalog !== undefined &&
           entry !== undefined &&
           outdated(entry, agentInstall(catalog, entry.slug)),
+      };
+    });
+  }
+
+  if (section === "connectors") {
+    const servers = view.status === "ready" ? view.snapshot.mcpServers : [];
+
+    return servers.map((server) => {
+      const connector = serverConnector(server, catalog?.connectors ?? []);
+      const logo = connectorLogo(connector?.slug);
+
+      return {
+        key: server.name,
+        label: connector?.name ?? server.name,
+        media: logo ? (
+          <img src={logo} alt="" className="size-4 shrink-0 rounded-sm" />
+        ) : (
+          <IconPlugin1 aria-hidden="true" />
+        ),
+        link: connector ? (
+          <Link to="/marketplace/connectors/$slug" params={{ slug: connector.slug }} />
+        ) : (
+          <Link to="/marketplace/connectors" search={{ view: "installed" }} />
+        ),
+        active: connector !== undefined && pathname === `/marketplace/connectors/${connector.slug}`,
+        update: false,
       };
     });
   }
