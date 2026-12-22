@@ -25,7 +25,7 @@ import {
   SettingsPage,
   SettingsRow,
   SettingsRowChevron,
-  settingsCard,
+  SettingsCard,
   settingsLinkRow,
 } from "./SettingsLayout";
 
@@ -103,7 +103,7 @@ export function ProjectsSettings() {
         </div>
       )}
       {archivedCount > 0 && (
-        <div className={settingsCard}>
+        <SettingsCard>
           <Link to="/settings/archive" className={settingsLinkRow}>
             <SettingsRow
               icon={<IconArchive />}
@@ -113,7 +113,7 @@ export function ProjectsSettings() {
               <SettingsRowChevron />
             </SettingsRow>
           </Link>
-        </div>
+        </SettingsCard>
       )}
     </SettingsPage>
   );
@@ -129,7 +129,7 @@ export function ProjectList({
   missions: ReadonlyArray<Mission>;
 }) {
   return (
-    <ul aria-label={label} className={settingsCard}>
+    <SettingsCard render={<ul aria-label={label} />}>
       {projects.map((project) => {
         const summaryId = `project-${project.id}-summary`;
         const count = missions.filter(
@@ -168,6 +168,6 @@ export function ProjectList({
           </li>
         );
       })}
-    </ul>
+    </SettingsCard>
   );
 }

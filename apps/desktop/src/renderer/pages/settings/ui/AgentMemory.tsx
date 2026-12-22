@@ -29,7 +29,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
 
 type MemoryLoad =
   | { status: "loading" }
@@ -102,10 +102,10 @@ export function AgentMemorySection({ agent }: { agent: Bot }) {
       }
     >
       {load.status === "loading" ? (
-        <div aria-busy="true" aria-label="Loading memory" className={`${settingsCard} p-4`}>
+        <SettingsCard aria-busy="true" aria-label="Loading memory" className="p-4">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="mt-3 h-4 w-56" />
-        </div>
+        </SettingsCard>
       ) : load.status === "error" ? (
         <Alert variant="destructive">
           <AlertTitle>Couldn’t load memory</AlertTitle>
@@ -122,7 +122,7 @@ export function AgentMemorySection({ agent }: { agent: Bot }) {
           saves it here.
         </p>
       ) : (
-        <ul aria-label={`${agent.name}’s memory`} className={settingsCard}>
+        <SettingsCard render={<ul aria-label={`${agent.name}’s memory`} />}>
           {load.files.map((file) => (
             <li key={file.name}>
               <SettingsRow
@@ -152,7 +152,7 @@ export function AgentMemorySection({ agent }: { agent: Bot }) {
               </SettingsRow>
             </li>
           ))}
-        </ul>
+        </SettingsCard>
       )}
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="max-h-full overflow-y-auto sm:max-w-xl">

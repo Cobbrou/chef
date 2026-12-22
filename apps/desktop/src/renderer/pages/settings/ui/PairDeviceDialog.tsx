@@ -2,7 +2,6 @@ import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-ra
 import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { IconQrCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconQrCode";
-import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
 import { Button } from "@chef/ui/components/button";
 import { Checkbox } from "@chef/ui/components/checkbox";
 import {
@@ -15,6 +14,7 @@ import {
   DialogTitle,
 } from "@chef/ui/components/dialog";
 import { Input } from "@chef/ui/components/input";
+import { InputCopy } from "@chef/ui/components/input-copy";
 import { Progress } from "@chef/ui/components/progress";
 import { Spinner } from "@chef/ui/components/spinner";
 import { type ReactNode, useEffect, useId, useReducer, useState } from "react";
@@ -307,8 +307,6 @@ function OfferView({
   onClose(): void;
 }) {
   const timer = countdown(started.offer, now);
-  const [copied, setCopied] = useState(false);
-  const linkId = useId();
   const route = reaches(listener);
 
   return (
@@ -395,32 +393,7 @@ function OfferView({
       </div>
       {!expired && (
         <>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label>Pairing link</Label>
-            <div className="flex items-stretch overflow-hidden rounded-lg border bg-muted/30">
-              <code
-                id={linkId}
-                className="min-w-0 flex-1 self-center truncate px-3 font-mono text-xs text-foreground"
-                title={started.link}
-              >
-                {started.link}
-              </code>
-              <span className="flex items-center border-l p-0.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-describedby={linkId}
-                  onClick={() => {
-                    void navigator.clipboard.writeText(started.link).then(() => setCopied(true));
-                  }}
-                >
-                  <IconSquareBehindSquare1 data-icon="inline-start" aria-hidden="true" />
-                  {copied ? "Copied" : "Copy"}
-                </Button>
-              </span>
-            </div>
-          </div>
+          <InputCopy variant="button" label="Pairing link" value={started.link} />
           <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
             {route && (
               <span className="flex items-center gap-2">

@@ -9,16 +9,16 @@ import type {
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
+import { InputCopy } from "@chef/ui/components/input-copy";
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
-import { Toggle } from "@chef/ui/components/toggle";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useEnvironmentStore, type AgentAccountLoginLoad } from "../../../shared/model";
 import { ProviderLogo } from "../../../shared/ui/provider-logo";
-import { SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsSection, SettingsCard, SettingsChoice } from "./SettingsLayout";
 
 export function PiModelProviders({
   agentAccountId,
@@ -53,9 +53,9 @@ export function PiModelProviders({
 
   const configured = providers.filter((provider) => provider.configured).length;
   const filters = [
-    { connected: false, label: "All" },
-    { connected: true, label: `Connected (${configured})` },
-  ];
+    { value: "all", label: "All" },
+    { value: "connected", label: `Connected (${configured})` },
+  ] as const;
 
   return (
     <SettingsSection
@@ -81,24 +81,14 @@ export function PiModelProviders({
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <div
-            role="group"
-            aria-label="Show providers"
-            className="flex shrink-0 gap-0.5 rounded-lg border bg-background p-0.5"
-          >
-            {filters.map((filter) => (
-              <Toggle
-                key={filter.label}
-                size="sm"
-                pressed={connectedOnly === filter.connected}
-                onPressedChange={() => setConnectedOnly(filter.connected)}
-              >
-                {filter.label}
-              </Toggle>
-            ))}
-          </div>
+          <SettingsChoice
+            label="Show providers"
+            value={connectedOnly ? "connected" : "all"}
+            options={filters}
+            onChoose={(choice) => setConnectedOnly(choice === "connected")}
+          />
         </div>
-        <div className={settingsCard}>
+        <SettingsCard>
           {!load?.providers && (!load || load.loading) ? (
             <div role="status" className="flex items-center px-3 py-2.5 text-sm">
               <ThinkingShimmer>Loading providers…</ThinkingShimmer>
@@ -170,7 +160,7 @@ export function PiModelProviders({
               </ul>
             </ScrollArea>
           )}
-        </div>
+        </SettingsCard>
       </div>
     </SettingsSection>
   );
@@ -347,7 +337,6 @@ function LoginPanel({
   const answerLoginPrompt = useEnvironmentStore((state) => state.answerLoginPrompt);
   const cancelLogin = useEnvironmentStore((state) => state.cancelLogin);
   const panel = useRef<HTMLDivElement>(null);
-  const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   const deviceCode = flow.deviceCode;
 
   useEffect(() => {
@@ -419,21 +408,13 @@ function LoginPanel({
       {deviceCode && (
         <div className="space-y-2">
           <p className="text-sm">Enter this code on the verification page:</p>
-          <p className="font-mono text-base font-medium">{deviceCode.userCode}</p>
+          <InputCopy
+            variant="button"
+            label="Verification code"
+            value={deviceCode.userCode}
+            className="max-w-64"
+          />
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                void navigator.clipboard.writeText(deviceCode.userCode).then(
-                  () => setCopied("copied"),
-                  () => setCopied("failed"),
-                )
-              }
-            >
-              Copy code
-            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -443,13 +424,6 @@ function LoginPanel({
               Open verification page
               <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
             </Button>
-            <span role="status" className="text-xs text-muted-foreground">
-              {copied === "copied"
-                ? "Code copied."
-                : copied === "failed"
-                  ? "Unable to copy. Select the code and copy it."
-                  : ""}
-            </span>
           </div>
         </div>
       )}

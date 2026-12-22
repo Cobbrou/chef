@@ -83,11 +83,11 @@ const metrics = (
 ];
 
 const levels: Record<HeatmapCell["level"], string> = {
-  0: "bg-foreground/[0.06]",
-  1: "bg-chart-1 dark:bg-chart-5",
-  2: "bg-chart-2 dark:bg-chart-4",
-  3: "bg-chart-3 dark:bg-chart-2",
-  4: "bg-chart-5 dark:bg-chart-1",
+  0: "bg-chart-ramp-0",
+  1: "bg-chart-ramp-1",
+  2: "bg-chart-ramp-2",
+  3: "bg-chart-ramp-3",
+  4: "bg-chart-ramp-4",
 };
 
 type Load =

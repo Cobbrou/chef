@@ -40,7 +40,7 @@ import { toast } from "sonner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
 import { McpServerDialog, useMcpDialogSession } from "./McpServerDialog";
-import { SettingsPage, SettingsRow, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsRow, SettingsCard } from "./SettingsLayout";
 
 type ServerAction = Exclude<McpServerCommand, { type: "list-mcp-servers" }>;
 
@@ -106,13 +106,13 @@ function McpServers({ servers, offline }: { servers: ReadonlyArray<McpServer>; o
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul aria-label="MCP servers" className={settingsCard}>
+        <SettingsCard render={<ul aria-label="MCP servers" />}>
           {servers.map((server) => (
             <li key={server.name}>
               <ServerRow server={server} offline={offline} />
             </li>
           ))}
-        </ul>
+        </SettingsCard>
       )}
     </SettingsPage>
   );

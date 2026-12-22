@@ -15,7 +15,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { modelPreferences, visibleModels, type VisibleModel } from "../../../entities/agent-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
-import { SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsSection, SettingsCard } from "./SettingsLayout";
 
 export function AccountModelsSettings({
   agentAccountId,
@@ -313,7 +313,7 @@ export function AccountModelsSettings({
             {error}
           </div>
         )}
-        <div className={`${settingsCard} pb-1`}>
+        <SettingsCard className="pb-1">
           {!catalog && (!load || load.loading) ? (
             <div role="status" className="flex items-center px-3 py-2.5 text-sm">
               <ThinkingShimmer>Loading models…</ThinkingShimmer>
@@ -338,7 +338,7 @@ export function AccountModelsSettings({
           )}
           {group("Favorites", favorites)}
           {group("All", others)}
-        </div>
+        </SettingsCard>
       </div>
     </SettingsSection>
   );

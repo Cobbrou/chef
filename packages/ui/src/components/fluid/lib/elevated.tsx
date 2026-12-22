@@ -1,34 +1,30 @@
 "use client";
 
-import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
 
 import { surfaceClasses } from "./surface-classes";
 import { useSurface, SurfaceProvider } from "./surface-context";
 import { cn } from "./utils";
 
-interface ElevatedProps extends ComponentPropsWithoutRef<"div"> {
+type ElevatedProps = useRender.ComponentProps<"div"> & {
   offset: number;
   shadowLevel?: number;
-  children?: ReactNode;
+};
+
+function Elevated({ offset, shadowLevel, className, render, ...props }: ElevatedProps) {
+  const level = Math.min(useSurface() + offset, 8);
+  const element = useRender({
+    defaultTagName: "div",
+    render,
+    props: mergeProps<"div">(
+      { className: cn(surfaceClasses(level, shadowLevel ?? level), className) },
+      props,
+    ),
+  });
+
+  return <SurfaceProvider value={level}>{element}</SurfaceProvider>;
 }
 
-const Elevated = forwardRef<HTMLDivElement, ElevatedProps>(
-  ({ offset, shadowLevel, className, children, ...props }, ref) => {
-    const substrate = useSurface();
-    const level = Math.min(substrate + offset, 8);
-    return (
-      <SurfaceProvider value={level}>
-        <div
-          ref={ref}
-          className={cn(surfaceClasses(level, shadowLevel ?? level), className)}
-          {...props}
-        >
-          {children}
-        </div>
-      </SurfaceProvider>
-    );
-  },
-);
-Elevated.displayName = "Elevated";
-
 export { Elevated };
+export type { ElevatedProps };
