@@ -4757,6 +4757,80 @@ test("the sidebar's Archived section starts collapsed, scrolls, opens missions r
   });
 });
 
+test("right-clicking an archived mission in the sidebar or Settings opens a menu that restores or deletes it", async () => {
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const empty = await project(window, []);
+    const ids: string[] = [];
+
+    for (const name of ["Starter", "Main", "Dessert", "Coffee"]) {
+      const missionId = await start(window, empty, `Plan the ${name}`, []);
+
+      await finished(window, missionId);
+      await request(window, { type: "rename-mission", missionId, name });
+      await request(window, { type: "set-mission-archived", missionId, archived: true });
+      ids.push(missionId);
+    }
+
+    const mission = async (index: number) =>
+      (await snapshot(window)).missions.find((item) => item.id === ids[index]);
+
+    const menuItem = (name: string) => window.getByRole("menuitem", { name, exact: true });
+    const confirmDelete = (name: string) =>
+      window
+        .getByRole("alertdialog", { name: `Delete “${name}” permanently?` })
+        .getByRole("button", { name: "Delete permanently", exact: true })
+        .click();
+
+    const section = window.getByRole("navigation", { name: "Archived missions", exact: true });
+    const link = (name: string) => section.getByRole("link", { name, exact: true });
+
+    await section.getByRole("button", { name: "Archived", exact: true }).click();
+    await link("Starter").click({ button: "right" });
+
+    await expect(menuItem("Delete permanently")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("archived-sidebar-menu.png"));
+    await menuItem("Unarchive").click();
+
+    await expect(link("Starter")).toHaveCount(0);
+    expect((await mission(0))!.archivedAt).toBeNull();
+
+    await link("Main").click({ button: "right" });
+    await menuItem("Delete permanently").click();
+    await confirmDelete("Main");
+
+    await expect(link("Main")).toHaveCount(0);
+    await expect.poll(() => mission(1)).toBeUndefined();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/archive";
+    });
+
+    const archived = window.getByRole("list", { name: "Archived missions", exact: true });
+    const row = (name: string) => archived.getByRole("listitem").filter({ hasText: name });
+
+    await row("Dessert").click({ button: "right" });
+
+    await expect(menuItem("Delete permanently")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("archived-settings-menu.png"));
+    await menuItem("Restore").click();
+
+    await expect(row("Dessert")).toHaveCount(0);
+    expect((await mission(2))!.archivedAt).toBeNull();
+
+    await row("Coffee").click({ button: "right" });
+    await menuItem("Delete permanently").click();
+    await confirmDelete("Coffee");
+
+    await expect(window.getByText("No archived missions", { exact: true })).toBeVisible();
+    await expect.poll(() => mission(3)).toBeUndefined();
+  });
+});
+
 test("controlled CLI: Archived missions deletes the selected missions with their worktrees and keeps running ones", async () => {
   await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "kitchen");
