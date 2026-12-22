@@ -38,6 +38,14 @@ function Input({ className, size, type = "text", style, onChange, ref, ...props 
   const MinusIcon = icons.minus
   const PlusIcon = icons.plus
   const inputRef = React.useRef<HTMLInputElement | null>(null)
+  const setInputRef = React.useCallback(
+    (node: HTMLElement | null) => {
+      const element = node instanceof HTMLInputElement ? node : null
+      inputRef.current = element
+      assignRef(ref, element)
+    },
+    [ref],
+  )
   const [hasFile, setHasFile] = React.useState(false)
   const isFile = type === "file"
   const isNumber = type === "number"
@@ -64,11 +72,7 @@ function Input({ className, size, type = "text", style, onChange, ref, ...props 
 
   const input = (
     <InputPrimitive
-      ref={(node: HTMLElement | null) => {
-        const element = node instanceof HTMLInputElement ? node : null
-        inputRef.current = element
-        assignRef(ref, element)
-      }}
+      ref={setInputRef}
       type={type}
       data-slot="input"
       className={cn(

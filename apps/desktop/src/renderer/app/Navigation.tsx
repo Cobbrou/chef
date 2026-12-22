@@ -32,6 +32,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
 import {
@@ -389,8 +390,20 @@ function AgentEntry({
   );
 
   const actions = [
-    { label: "Edit agent", Icon: IconSettingsSliderHor, link: edit, run: undefined },
-    { label: "Delete agent", Icon: IconTrashCan, link: undefined, run: onDelete },
+    {
+      label: "Edit agent",
+      Icon: IconSettingsSliderHor,
+      link: edit,
+      run: undefined,
+      destructive: false,
+    },
+    {
+      label: "Delete agent",
+      Icon: IconTrashCan,
+      link: undefined,
+      run: onDelete,
+      destructive: true,
+    },
   ];
 
   return (
@@ -446,11 +459,18 @@ function AgentEntry({
             )}
           </SidebarMenuButton>
           <ContextMenuContent>
-            {actions.map(({ label, Icon, link, run }) => (
-              <ContextMenuItem key={label} render={link} onClick={run}>
-                <Icon aria-hidden="true" />
-                {label}
-              </ContextMenuItem>
+            {actions.map(({ label, Icon, link, run, destructive }) => (
+              <Fragment key={label}>
+                {destructive && <ContextMenuSeparator />}
+                <ContextMenuItem
+                  variant={destructive ? "destructive" : "default"}
+                  render={link}
+                  onClick={run}
+                >
+                  <Icon aria-hidden="true" />
+                  {label}
+                </ContextMenuItem>
+              </Fragment>
             ))}
           </ContextMenuContent>
         </ContextMenu>
@@ -481,11 +501,18 @@ function AgentEntry({
               <TooltipContent>More actions</TooltipContent>
             </Tooltip>
             <DropdownMenuContent className="w-44">
-              {actions.map(({ label, Icon, link, run }) => (
-                <DropdownMenuItem key={label} render={link} onClick={run}>
-                  <Icon aria-hidden="true" />
-                  {label}
-                </DropdownMenuItem>
+              {actions.map(({ label, Icon, link, run, destructive }) => (
+                <Fragment key={label}>
+                  {destructive && <DropdownMenuSeparator />}
+                  <DropdownMenuItem
+                    variant={destructive ? "destructive" : "default"}
+                    render={link}
+                    onClick={run}
+                  >
+                    <Icon aria-hidden="true" />
+                    {label}
+                  </DropdownMenuItem>
+                </Fragment>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>

@@ -273,6 +273,11 @@ export const serve = (
       Effect.promise(() => logins.close()),
     );
 
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => mcpServers.close()),
+    );
+
     // SAFETY: finalizers run last-in first-out, so this lifts the throttle before Runs and terminals stop and wait for their last snapshots.
     yield* Scope.addFinalizer(
       scope,

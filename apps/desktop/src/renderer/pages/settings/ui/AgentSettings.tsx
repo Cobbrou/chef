@@ -1075,20 +1075,20 @@ function McpSection({ editor }: { editor: AgentEditor }) {
 
   return (
     <SettingsSection
-      title="MCP servers"
-      description="The servers whose tools this agent can use. Pi itself uses every server that’s turned on."
+      title="Connectors"
+      description="The connectors whose tools this agent can use. Pi itself uses every connector that’s turned on."
     >
       {items.length === 0 ? (
         <SettingsCard>
           <SettingsRow
             icon={<IconPlugin1 />}
-            title="No MCP servers yet"
-            description="Add one in Settings › MCP servers to give agents tools like a browser or an issue tracker."
+            title="No connectors yet"
+            description="Add one in Marketplace › Connectors to give agents tools like a browser or an issue tracker."
           />
         </SettingsCard>
       ) : (
         <CheckList
-          label="MCP servers"
+          label="Connectors"
           items={items}
           checked={mcpServers}
           disabled={editor.disabled}

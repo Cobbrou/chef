@@ -8,6 +8,13 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@chef/ui/components/context-menu";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import {
   SidebarGroupLabel,
@@ -133,30 +140,52 @@ function ArchivedMissionItem({
   const { server } = useDesktopState();
   const { unarchive, pending } = useUnarchiveMission(mission);
   const [deleting, setDeleting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <SidebarMenuItem className="group/archived-row">
-      <SidebarMenuButton
-        size="sm"
-        isActive={current}
-        title={[mission.name, projectName, server?.name].filter(Boolean).join(" · ")}
-        render={
-          <Link
-            to="/missions/$missionId"
-            params={{ missionId: mission.id }}
-            aria-current={current ? "page" : undefined}
-            aria-label={mission.name}
-            onClick={() => setOpenMobile(false)}
+    <SidebarMenuItem className="group/archived-row" data-menu-open={menuOpen ? "" : undefined}>
+      <ContextMenu onOpenChange={setMenuOpen}>
+        <SidebarMenuButton
+          size="sm"
+          isActive={current}
+          title={[mission.name, projectName, server?.name].filter(Boolean).join(" · ")}
+          render={
+            <ContextMenuTrigger
+              render={
+                <Link
+                  to="/missions/$missionId"
+                  params={{ missionId: mission.id }}
+                  aria-current={current ? "page" : undefined}
+                  aria-label={mission.name}
+                  onClick={() => setOpenMobile(false)}
+                />
+              }
+            />
+          }
+        >
+          <span className="min-w-0 flex-1 truncate">{mission.name}</span>
+          <span
+            aria-hidden="true"
+            className="shrink-0 group-focus-within/archived-row:w-12 group-hover/archived-row:w-12 group-data-menu-open/archived-row:w-12"
           />
-        }
-      >
-        <span className="min-w-0 flex-1 truncate">{mission.name}</span>
-        <span
-          aria-hidden="true"
-          className="shrink-0 group-focus-within/archived-row:w-12 group-hover/archived-row:w-12"
-        />
-      </SidebarMenuButton>
-      <div className="absolute top-0.5 right-1 flex items-center gap-0.5 opacity-0 group-focus-within/archived-row:opacity-100 group-hover/archived-row:opacity-100">
+        </SidebarMenuButton>
+        <ContextMenuContent>
+          <ContextMenuItem disabled={pending} onClick={() => void unarchive()}>
+            <IconArrowUndoUp aria-hidden="true" />
+            Unarchive
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            variant="destructive"
+            disabled={pending}
+            onClick={() => setDeleting(true)}
+          >
+            <IconTrashCan aria-hidden="true" />
+            Delete permanently
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+      <div className="absolute top-0.5 right-1 flex items-center gap-0.5 opacity-0 group-focus-within/archived-row:opacity-100 group-hover/archived-row:opacity-100 group-data-menu-open/archived-row:opacity-100">
         <Tooltip>
           <TooltipTrigger
             render={

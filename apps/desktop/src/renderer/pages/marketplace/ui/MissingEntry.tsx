@@ -18,7 +18,7 @@ export function MissingEntry({
   section,
   children,
 }: {
-  section: "agents" | "skills" | "plugins";
+  section: "agents" | "skills" | "connectors" | "plugins";
   children(catalog: MarketplaceCatalog): ReactNode;
 }) {
   const { view } = useDesktopState();
