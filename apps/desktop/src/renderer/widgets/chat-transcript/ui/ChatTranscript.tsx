@@ -108,9 +108,7 @@ const TranscriptInterface = memo(function TranscriptInterface({
     );
 
   return (
-    <div
-      className={`offscreen-entry flex w-full min-w-0 items-start gap-2.5 ${continued ? "-mt-3" : ""}`}
-    >
+    <div className="offscreen-entry flex w-full min-w-0 items-start gap-2.5">
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
         {continued ? null : (
           <p className="text-xs font-normal text-muted-foreground">{entry.title || "Interface"}</p>
@@ -384,7 +382,7 @@ export const ChatTranscript = memo(function ChatTranscript({
     <MessageScroller
       className="h-full"
       navigation="rail"
-      contentClassName="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-1 pb-10 [&>[data-slot=message]:has([data-slot=message-actions])+[data-slot=run-trace]]:-mt-7"
+      contentClassName="mx-auto flex w-full max-w-3xl flex-col gap-6 pt-1 pb-10"
       smooth={false}
       onFollowChange={onFollowChange}
       viewportRef={viewportRef}
