@@ -96,6 +96,7 @@ import type {
 import { useRevealedText } from "../model/use-revealed-text";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
+import { textInsets, type TranscriptIndent } from "./TranscriptRow";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 
@@ -602,10 +603,6 @@ function LiveStatus({ view, agent }: { view: AgentTraceView; agent: AgentIdentit
   );
 }
 
-export type TraceIndent = "avatar" | "bubble";
-
-const indents: Record<TraceIndent, string> = { avatar: "ps-11.5", bubble: "ps-3.5" };
-
 export const PrimaryRunTrace = memo(function PrimaryRunTrace({
   activity,
   agentLabel,
@@ -615,7 +612,7 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
   activity: PrimaryActivity;
   agentLabel: string;
   bots: Bots;
-  indent: TraceIndent;
+  indent: TranscriptIndent;
 }) {
   const identify = useIdentify(agentLabel, bots);
   const agent = identify(activity.agent ?? { botId: null, name: agentLabel });
@@ -635,7 +632,7 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
       data-indent={indent}
       aria-label={activity.agent ? `${agent.name} activity` : "Agent activity"}
       aria-busy={active}
-      className={`offscreen-entry min-w-0 ${indents[indent]}`}
+      className={`offscreen-entry min-w-0 ${textInsets[indent]}`}
     >
       <div data-slot={active ? "agent-trace-live" : undefined} className="min-w-0">
         <AgentTrace open={open} onOpenChange={setOpen}>
