@@ -24,7 +24,7 @@ export interface ModelPickerProvider {
   icon?: React.ReactNode
   status?: string
   disabled?: boolean
-  defaultModel?: { name: string; description?: string }
+  defaultModel?: { name?: string; description?: string }
   defaultOption?: boolean
 }
 
@@ -138,7 +138,7 @@ function ModelPicker({
   const modelLabel = !value
     ? placeholder
     : value.modelId === null
-      ? provider?.defaultModel
+      ? provider?.defaultModel?.name
         ? `${defaultModelLabel} (${provider.defaultModel.name})`
         : defaultModelLabel
       : (model?.name ?? value.modelId)
@@ -352,7 +352,7 @@ function ModelPickerPanel({
                   key: rowKey(entry.id, null),
                   providerId: entry.id,
                   modelId: null,
-                  label: entry.defaultModel
+                  label: entry.defaultModel?.name
                     ? `${defaultModelLabel} (${entry.defaultModel.name})`
                     : defaultModelLabel,
                   description:

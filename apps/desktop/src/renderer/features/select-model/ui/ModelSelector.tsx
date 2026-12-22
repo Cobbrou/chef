@@ -7,7 +7,7 @@ import {
   type ModelPickerTriggerProps,
   type ModelPickerValue,
 } from "@chef/ui/components/model-picker";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -47,6 +47,7 @@ export function ModelSelector({
   disabled = false,
   triggerProps,
   accountFilter,
+  defaultOption,
 }: {
   value: ModelChoice | null;
   // SAFETY: surfaces that set reasoning elsewhere (agent settings) omit traits, so the picker shows no reasoning pane.
@@ -59,10 +60,12 @@ export function ModelSelector({
   disabled?: boolean;
   triggerProps?: ModelPickerTriggerProps;
   accountFilter?: (account: SnapshotAgentAccount) => boolean;
+  defaultOption?: { label: string; name?: string; description: string };
 }) {
   const { view } = useDesktopState();
   const {
     accountStatuses,
+    loadAccounts,
     accountModels,
     loadAccountModels,
     accountProviders,
@@ -71,6 +74,10 @@ export function ModelSelector({
   } = useEnvironmentStore();
 
   const navigate = useNavigate();
+  const onModelSettings = useLocation({
+    select: (location) => location.pathname === "/settings/models",
+  });
+
   const [open, setOpen] = useState(false);
   const snapshotAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
   const accounts = accountFilter ? snapshotAccounts.filter(accountFilter) : snapshotAccounts;
@@ -147,14 +154,16 @@ export function ModelSelector({
         ),
       ...states.get(account.id),
       defaultOption: entry.carriesDefault,
-      defaultModel: fallback?.id
-        ? {
-            name: fallback.model?.name ?? fallback.id,
-            description: fallback.configured
-              ? "Default set in Model settings"
-              : `Use ${harnessName(account.harnessId)}'s default model`,
-          }
-        : undefined,
+      defaultModel:
+        defaultOption ??
+        (fallback?.id
+          ? {
+              name: fallback.model?.name ?? fallback.id,
+              description: fallback.configured
+                ? "Default set in Model settings"
+                : `Use ${harnessName(account.harnessId)}'s default model`,
+            }
+          : undefined),
     };
   });
 
@@ -178,6 +187,10 @@ export function ModelSelector({
       };
     });
   });
+
+  useEffect(() => {
+    if (open && checked) loadAccounts();
+  }, [open, checked, loadAccounts]);
 
   const wanted = accounts
     .filter(
@@ -315,6 +328,7 @@ export function ModelSelector({
       loadingProviderIds={entries
         .filter((entry) => accountModels[entry.agentAccountId]?.loading)
         .map((entry) => entry.id)}
+      defaultModelLabel={defaultOption?.label}
       placeholder={placeholder}
       disabled={disabled}
       open={open}
@@ -329,9 +343,11 @@ export function ModelSelector({
       }
       footer={
         <>
-          <Button variant="ghost" size="sm" render={<Link to="/settings/models" />}>
-            Model settings
-          </Button>
+          {!onModelSettings && (
+            <Button variant="ghost" size="sm" render={<Link to="/settings/models" />}>
+              Model settings
+            </Button>
+          )}
           {lockedAccountId === undefined && (
             <Button
               type="button"

@@ -227,17 +227,14 @@ test("The provider default model and effort drive runs that keep Default", async
         exact: true,
       });
 
-      const model = defaults.getByRole("combobox", {
-        name: "Model",
-        exact: true,
-      });
+      const model = defaults.getByRole("button", { name: /^Model / });
 
       const effort = defaults.getByRole("combobox", {
         name: "Effort",
         exact: true,
       });
 
-      await expect(model).toHaveText("Pi default");
+      await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Pi default");
       await expect(effort).toHaveCount(0);
 
       await model.click();
@@ -344,15 +341,33 @@ test("The title model setting names new Missions with its own model", async () =
         exact: true,
       });
 
-      const titleModel = defaults.getByRole("combobox", {
-        name: "Title model",
-        exact: true,
-      });
+      const titleModel = defaults.getByRole("button", { name: /^Title model / });
 
-      await expect(titleModel).toHaveText("Same as default model (Fixture Opus)");
+      await expect(titleModel).toHaveAccessibleName(
+        "Title model Model: Fixture Lab, Same as default model (Fixture Opus)",
+      );
+
+      await defaults.getByRole("button", { name: /^Model / }).click();
+      const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+
+      await picker.getByRole("option", { name: "Fixture Haiku", exact: true }).hover();
+      await picker.getByRole("button", { name: "Favorite Fixture Haiku", exact: true }).click();
+
+      await expect(
+        picker.getByRole("button", { name: "Unfavorite Fixture Haiku", exact: true }),
+      ).toBeVisible();
+
+      await window.keyboard.press("Escape");
+
+      await expect(picker).toHaveCount(0);
 
       await titleModel.click();
-      await window.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
+      await picker.getByRole("button", { name: "Favorites", exact: true }).click();
+
+      await expect(picker.getByRole("option")).toHaveText([/^Fixture Haiku/]);
+
+      await desktop.screenshot(test.info().outputPath("title-model-favorites.png"));
+      await picker.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
 
       await expect
         .poll(async () => {
@@ -505,7 +520,7 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
 
       await openModelSettings(window, "defaults");
       const defaults = window.getByRole("region", { name: "Default model", exact: true });
-      const model = defaults.getByRole("combobox", { name: "Model", exact: true });
+      const model = defaults.getByRole("button", { name: /^Model / });
 
       await model.click();
       await window.getByRole("option", { name: "Fixture Opus", exact: true }).click();
