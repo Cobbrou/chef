@@ -40,12 +40,12 @@ export function ArchiveMissionDialog({
           </AlertDialogMedia>
           <AlertDialogTitle>Archive “{mission.name}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            The mission will be hidden from the sidebar.
+            The mission becomes read-only and moves to Archived, at the bottom of the sidebar.
             {mission.mode === "worktree" &&
               (mission.workspaces.length > 1
                 ? " Its worktrees stay on disk."
                 : " Its worktree stays on disk.")}{" "}
-            You can restore it or delete it permanently from Settings → Archived missions.
+            You can unarchive it or delete it permanently from there.
             {active &&
               " Its agent is still working and keeps running; archiving doesn't stop it or discard its state."}
           </AlertDialogDescription>

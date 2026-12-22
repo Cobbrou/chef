@@ -83,6 +83,7 @@ import {
 } from "./servers";
 
 export {
+  busyMissionIds,
   DesktopStateContext,
   useBusyMissionIds,
   useDesktopState,

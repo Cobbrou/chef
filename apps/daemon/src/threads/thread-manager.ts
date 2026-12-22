@@ -160,6 +160,11 @@ function availableTo(bot: Bot, mission: Mission): Bot {
 
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
 
+function assertWritable(mission: Pick<Mission, "archivedAt">): void {
+  if (mission.archivedAt !== null)
+    throw new ThreadError("This mission is archived, so it's read-only. Unarchive it to continue.");
+}
+
 export class ThreadManager {
   private readonly attachments: AttachmentService;
   private readonly runs: RunService;
@@ -551,6 +556,8 @@ export class ThreadManager {
     note: string | null,
     settings?: MissionModel,
   ): Promise<void> {
+    assertWritable(mission);
+
     if (!mission.harnessId)
       throw new ThreadError(
         "This historical Mission contains terminal Sessions, not an agent conversation, so no agent can own it.",
@@ -620,11 +627,12 @@ export class ThreadManager {
   }
 
   async send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
-    const owner = (await this.database.snapshot()).missions.find(
-      (mission) => mission.id === command.missionId,
-    )?.ownerBotId;
+    const mission = (await this.database.snapshot()).missions.find(
+      (item) => item.id === command.missionId,
+    );
 
-    await this.messenger.userSpoke(author, owner ?? null);
+    if (mission) assertWritable(mission);
+    await this.messenger.userSpoke(author, mission?.ownerBotId ?? null);
 
     if (
       (author === undefined || author.type === "person") &&
@@ -1277,6 +1285,8 @@ export class ThreadManager {
     const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
 
     if (!mission) throw new ThreadError("This Mission no longer exists.");
+    assertWritable(mission);
+
     if (!mission.harnessId || !EngineRegistry.find(mission.harnessId)?.capabilities.session.rewind)
       throw new ThreadError("This Mission's harness doesn't support rewinding.");
 

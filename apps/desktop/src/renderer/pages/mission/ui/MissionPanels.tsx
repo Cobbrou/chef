@@ -57,10 +57,12 @@ const panelCopy: Record<
 // SAFETY: a narrow rail on the mission's right edge holds one button per side panel; only one panel shows at a time, and pressing the open one closes it.
 export function MissionRail({
   panel,
+  archived,
   counts,
   onPanelChange,
 }: {
   panel: MissionPanel | null;
+  archived: boolean;
   counts: Partial<Record<MissionPanel, number>>;
   onPanelChange(panel: MissionPanel | null): void;
 }) {
@@ -70,6 +72,7 @@ export function MissionRail({
       className="flex shrink-0 flex-col items-center gap-1 border-l px-1.5 py-2"
     >
       {missionPanels.map((id) => {
+        if (archived && id === "terminal") return null;
         const { title, Icon } = panelCopy[id];
         const count = counts[id];
         const pressed = panel === id;
@@ -385,7 +388,9 @@ export function ChangesPanel({
     if (workspaces) usePullRequestStore.getState().load(mission.id, workspaces, 0);
   }, [mission.id, workspaces]);
 
-  if (pullRequest)
+  const archived = mission.archivedAt !== null;
+
+  if (pullRequest && !archived)
     return (
       <SidePanel
         label={request}
@@ -420,7 +425,7 @@ export function ChangesPanel({
       onClose={onClose}
       header={<PanelTitle panel="changes" count={count} />}
     >
-      {mission.workspaces.length > 0 && (
+      {mission.workspaces.length > 0 && !archived && (
         <div className="shrink-0 px-3 pt-3 empty:hidden">
           <MissionPullRequests
             mission={mission}

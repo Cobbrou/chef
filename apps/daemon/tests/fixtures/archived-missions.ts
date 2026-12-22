@@ -144,6 +144,35 @@ await Effect.runPromise(
                 }),
               );
 
+            const [bot] = snapshotOf(yield* admin.request({ type: "snapshot" })).bots;
+
+            assert.ok(bot);
+
+            const readOnly =
+              "This mission is archived, so it's read-only. Unarchive it to continue.";
+
+            const refused = [
+              yield* admin.request({
+                type: "send-message",
+                missionId: missions.Untouched.id,
+                prompt: "Keep going",
+                model: null,
+                effort: null,
+                approvalMode: "ask",
+                context: { mentions: [], attachmentIds: [] },
+              }),
+              yield* admin.request({
+                type: "hand-off-mission",
+                missionId: missions.Untouched.id,
+                ownerBotId: bot.id,
+              }),
+            ];
+
+            for (const response of refused) {
+              assert.ok(response.type === "error", JSON.stringify(response));
+              assert.equal(response.message, readOnly);
+            }
+
             const unknown = randomUUID();
             const restored = snapshotOf(
               yield* admin.request({
