@@ -37,13 +37,16 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { createSheetHandle } from "@chef/ui/components/sheet";
 import {
   Sidebar,
   SidebarContent,
@@ -510,7 +513,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
           Agents
           <IconChevronRight
             aria-hidden="true"
-            className="ml-auto size-1.5! transition-transform group-data-panel-open/agents-trigger:rotate-90 motion-reduce:transition-none"
+            className="ml-auto size-1.5! text-sidebar-foreground transition-transform group-data-panel-open/agents-trigger:rotate-90 motion-reduce:transition-none"
           />
         </SidebarGroupLabel>
         <Tooltip>
@@ -598,12 +601,6 @@ type MissionSort = (typeof missionSorts)[number];
 
 const missionSortKey = "chef.mission-sort";
 
-const missionSortLabels: Record<MissionSort, string> = {
-  project: "By project",
-  activity: "By activity",
-  status: "By status",
-};
-
 const pullRequestSections = ["Open", "Draft", "Merged", "Closed", "No change request"] as const;
 
 type PullRequestSection = (typeof pullRequestSections)[number];
@@ -686,6 +683,7 @@ function MissionsSection({
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
   const [sort, setSort] = useState<MissionSort>(readMissionSort);
+  const [addProject] = useState(createSheetHandle);
   const { servers } = useDesktopState();
   const remote = listedServers(servers);
   const localProjects =
@@ -788,62 +786,66 @@ function MissionsSection({
                         type="button"
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={`Sort missions: ${missionSortLabels[sort].toLowerCase()}`}
+                        aria-label="More actions for Missions"
                       />
                     }
                   />
                 }
               >
-                <IconSortArrowUpDown aria-hidden="true" />
+                <IconDotGrid1x3Horizontal aria-hidden="true" />
               </TooltipTrigger>
-              <TooltipContent>Sort missions</TooltipContent>
+              <TooltipContent>More actions</TooltipContent>
             </Tooltip>
-            <DropdownMenuContent align="end" className="w-40">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Sort by</DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={sort}
-                  onValueChange={(next: MissionSort) => changeSort(next)}
-                >
-                  <DropdownMenuRadioItem value="project" closeOnClick>
-                    Project
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="activity" closeOnClick>
-                    Activity
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="status" closeOnClick>
-                    Status
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuGroup>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                disabled={view.status !== "ready"}
+                render={
+                  <Link
+                    to="/"
+                    search={{}}
+                    state={() => ({ newMissionDraft: crypto.randomUUID() })}
+                    onClick={() => setOpenMobile(false)}
+                  />
+                }
+              >
+                <IconPlusMedium aria-hidden="true" />
+                New mission
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={view.status !== "ready"}
+                onClick={() => addProject.open(null)}
+              >
+                <IconFolderAddLeft aria-hidden="true" />
+                Add a project
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <IconSortArrowUpDown aria-hidden="true" />
+                  Sort by
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-40">
+                  <DropdownMenuRadioGroup
+                    value={sort}
+                    onValueChange={(next: MissionSort) => changeSort(next)}
+                  >
+                    <DropdownMenuRadioItem value="project" closeOnClick>
+                      Project
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="activity" closeOnClick>
+                      Activity
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="status" closeOnClick>
+                      Status
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
             </DropdownMenuContent>
           </DropdownMenu>
           <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Start a mission"
-                  disabled={view.status !== "ready"}
-                  render={
-                    <Link
-                      to="/"
-                      search={{}}
-                      state={() => ({ newMissionDraft: crypto.randomUUID() })}
-                      onClick={() => setOpenMobile(false)}
-                    />
-                  }
-                />
-              }
-            >
-              <IconPlusMedium aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>Start a mission</TooltipContent>
-          </Tooltip>
-          <Tooltip>
             <ProjectDrawer
+              handle={addProject}
               trigger={
                 <TooltipTrigger
                   render={

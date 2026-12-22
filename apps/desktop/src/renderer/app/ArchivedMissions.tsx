@@ -87,7 +87,7 @@ export function ArchivedMissions({ view }: { view: DesktopView }) {
           </span>
           <IconChevronRight
             aria-hidden="true"
-            className="ml-auto size-1.5! transition-transform group-data-panel-open/archived-trigger:rotate-90 motion-reduce:transition-none"
+            className="ml-auto size-1.5! text-sidebar-foreground transition-transform group-data-panel-open/archived-trigger:rotate-90 motion-reduce:transition-none"
           />
         </SidebarGroupLabel>
         <PruneAllArchived

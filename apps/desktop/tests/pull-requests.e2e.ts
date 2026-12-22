@@ -359,17 +359,21 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           );
 
           const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
-          const sort = sidebar.getByRole("button", { name: /^Sort missions: / });
+          const more = sidebar.getByRole("button", {
+            name: "More actions for Missions",
+            exact: true,
+          });
+
           const byStatus = sidebar.getByRole("list", { name: "Missions by status", exact: true });
           const statusSection = (label: RegExp) =>
             byStatus
               .getByRole("listitem")
               .filter({ has: window.getByRole("button", { name: label }) });
 
-          await sort.click();
+          await more.click();
+          await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
           await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
 
-          await expect(sort).toHaveAccessibleName("Sort missions: by status");
           await expect(byStatus.getByRole("button", { name: /^Open/ })).toHaveAttribute(
             "aria-expanded",
             "true",
@@ -512,10 +516,10 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await expect(byStatus.getByRole("button", { name: /^Open/ })).toHaveCount(0);
 
-          await sort.click();
+          await more.click();
+          await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
           await window.getByRole("menuitemradio", { name: "Project", exact: true }).click();
 
-          await expect(sort).toHaveAccessibleName("Sort missions: by project");
           await expect(link).toHaveCount(0);
           expect(lookups.at(-1)).toEqual({ owner: "ada", name: "engine", branch });
 

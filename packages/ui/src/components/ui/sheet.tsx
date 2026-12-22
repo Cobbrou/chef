@@ -18,6 +18,8 @@ const SHEET_OFFSET = 2
 
 type SheetSide = "top" | "right" | "bottom" | "left"
 
+const createSheetHandle = SheetPrimitive.createHandle
+
 type SheetActions = SheetPrimitive.Root.Actions
 
 const SheetExitContext = React.createContext<React.RefObject<SheetActions | null> | null>(null)
@@ -239,4 +241,5 @@ export {
   SheetFooter,
   SheetTitle,
   SheetDescription,
+  createSheetHandle,
 }

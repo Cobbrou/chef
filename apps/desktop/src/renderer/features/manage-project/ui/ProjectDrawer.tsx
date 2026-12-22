@@ -5,6 +5,7 @@ import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import {
+  type createSheetHandle,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -25,7 +26,15 @@ import { projectImageFromFile } from "../lib/project-image";
 import type { RepositoryDraft } from "../model/draft";
 import { RepositoryPicker } from "./RepositoryPicker";
 
-export function ProjectDrawer({ project, trigger }: { project?: Project; trigger: ReactElement }) {
+export function ProjectDrawer({
+  project,
+  trigger,
+  handle,
+}: {
+  project?: Project;
+  trigger: ReactElement;
+  handle?: ReturnType<typeof createSheetHandle>;
+}) {
   const [open, setOpen] = useState(false);
   const [instant, setInstant] = useState(false);
   const [session, setSession] = useState(0);
@@ -33,10 +42,12 @@ export function ProjectDrawer({ project, trigger }: { project?: Project; trigger
 
   return (
     <Sheet
+      handle={handle}
       open={open}
       onOpenChange={(next, details) => {
         if (details.event.type.startsWith("key")) setInstant(true);
-        else if (details.reason === "outside-press") setInstant(false);
+        else if (details.reason === "outside-press" || details.reason === "imperative-action")
+          setInstant(false);
 
         current.current = { open: next, session: next ? session + 1 : session };
 
