@@ -191,7 +191,7 @@ export function MessageActions({
       role="toolbar"
       data-slot="message-actions"
       aria-label="Message actions"
-      className={`flex items-center gap-0.5 ${menuOpen ? "opacity-100" : "opacity-0"} transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none ${align === "end" ? "flex-row-reverse self-end" : "self-start"}`}
+      className={`-mt-1 flex items-center gap-0.5 ${menuOpen ? "opacity-100" : "opacity-0"} transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none ${align === "end" ? "flex-row-reverse self-end" : "self-start"}`}
     >
       <Action label={copied ? "Copied" : "Copy message"} onClick={() => void copy()}>
         {copied ? (
