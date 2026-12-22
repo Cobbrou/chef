@@ -233,3 +233,57 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     ).toBe(true);
   });
 });
+
+test("right-clicking an agent in the sidebar or Settings opens a menu that edits or deletes it", async () => {
+  await withPiDesktop(async (desktop, pi) => {
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
+    const agentRow = (name: string) => sidebar.getByRole("link", { name: new RegExp(`^${name},`) });
+    const menuItem = (name: string) => window.getByRole("menuitem", { name, exact: true });
+    const confirmDelete = (name: string) =>
+      window
+        .getByRole("alertdialog", { name: `Delete ${name}?`, exact: true })
+        .getByRole("button", { name: "Delete agent", exact: true })
+        .click();
+
+    await sidebar.getByRole("button", { name: "Agents", exact: true }).click();
+    await agentRow("Reviewer").click({ button: "right" });
+
+    await expect(menuItem("Edit agent")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("agent-sidebar-menu.png"));
+    await menuItem("Delete agent").click();
+    await confirmDelete("Reviewer");
+
+    await expect(agentRow("Reviewer")).toHaveCount(0);
+
+    await agentRow("Dev").click({ button: "right" });
+    await menuItem("Edit agent").click();
+
+    await expect(window.getByRole("form", { name: "Dev settings", exact: true })).toBeVisible();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/agents";
+    });
+
+    const agents = window.getByRole("list", { name: "Agents", exact: true });
+    const row = (name: string) => agents.getByRole("link", { name, exact: true });
+
+    await row("Lead").click({ button: "right" });
+
+    await expect(menuItem("Edit agent")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("agent-settings-menu.png"));
+    await menuItem("Delete agent").click();
+    await confirmDelete("Lead");
+
+    await expect(row("Lead")).toHaveCount(0);
+
+    await row("Dev").click({ button: "right" });
+    await menuItem("Edit agent").click();
+
+    await expect(window.getByRole("form", { name: "Dev settings", exact: true })).toBeVisible();
+  });
+});

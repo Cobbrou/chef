@@ -36,7 +36,7 @@ export function TaskList({ entry }: { entry: ThreadTasks }) {
   const done = entry.tasks.filter((task) => task.status === "done").length;
 
   return (
-    <section aria-labelledby={heading} data-slot="task-list" className="min-w-0 ps-8 text-sm">
+    <section aria-labelledby={heading} data-slot="task-list" className="min-w-0 text-sm">
       <p id={heading} className="mb-0.5 flex items-center gap-1 text-xs text-muted-foreground">
         <IconChecklist aria-hidden="true" className="size-3 shrink-0" />
         Tasks · {done} of {entry.tasks.length}
