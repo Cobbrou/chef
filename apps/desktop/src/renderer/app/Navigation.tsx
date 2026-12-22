@@ -416,7 +416,7 @@ function AgentEntry({
       >
         <ContextMenu onOpenChange={setContextMenuOpen}>
           <SidebarMenuButton
-            size="sm"
+            size="lg"
             tooltip={[agent.name, agent.title, shown && agentChatStateLabels[shown]]
               .filter(Boolean)
               .join(" · ")}
@@ -435,9 +435,12 @@ function AgentEntry({
               />
             }
           >
-            <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5" />
+            <AgentAvatarBadge
+              avatar={botAvatar(agent)}
+              className="size-8 group-data-[collapsible=icon]:ml-1 group-data-[collapsible=icon]:size-6 [&>svg]:size-full!"
+            />
             <span
-              className={`min-w-0 flex-1 truncate ${shown && shown !== "working" ? "font-semibold" : ""}`}
+              className={`min-w-0 flex-1 truncate text-sidebar-foreground ${shown && shown !== "working" ? "font-semibold" : ""}`}
             >
               {agent.name}
             </span>
@@ -468,7 +471,7 @@ function AgentEntry({
             {agentChatStateLabels[shown]}
           </span>
         )}
-        <div className="absolute top-0.5 right-1 hidden items-center group-focus-within/agent-row:flex group-hover/agent-row:flex group-data-menu-open/agent-row:flex group-data-[collapsible=icon]:hidden!">
+        <div className="absolute top-3 right-2 hidden items-center group-focus-within/agent-row:flex group-hover/agent-row:flex group-data-menu-open/agent-row:flex group-data-[collapsible=icon]:hidden!">
           <DropdownMenu onOpenChange={setDropdownOpen}>
             <Tooltip>
               <TooltipTrigger
