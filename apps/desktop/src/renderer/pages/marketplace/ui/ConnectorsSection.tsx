@@ -3,7 +3,7 @@ import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-ra
 import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
-import type { McpServer } from "@chef/domain";
+import type { MarketplaceConnector, McpServer } from "@chef/domain";
 import type { McpServerCommand } from "@chef/protocol";
 import {
   AlertDialog,
@@ -31,29 +31,28 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { Separator } from "@chef/ui/components/separator";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
+import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
-import { McpServerDialog, useMcpDialogSession } from "./McpServerDialog";
-import { SettingsPage, SettingsRow, SettingsCard } from "./SettingsLayout";
+import { address, connectorServer, serverConnector } from "../lib/connectors";
+import { matches } from "../lib/entries";
+import type { SectionSearch } from "../lib/search";
+import { ready, useMarketplaceStore } from "../model/store";
+import { ConnectorDialog, useConnectorDialogSession } from "./ConnectorDialog";
+import { ConnectorEntry } from "./ConnectorEntry";
+import { ConnectorIcon, EntryRow, EntrySection } from "./MarketplaceLayout";
+import { MarketplacePage, NothingFound } from "./MarketplacePage";
 
 type ServerAction = Exclude<McpServerCommand, { type: "list-mcp-servers" }>;
 
-export function McpSettings() {
-  const { view, connectionLost } = useDesktopState();
-
-  if (view.status !== "ready") return null;
-
-  return <McpServers servers={view.snapshot.mcpServers} offline={connectionLost} />;
-}
-
-function McpServers({ servers, offline }: { servers: ReadonlyArray<McpServer>; offline: boolean }) {
-  const adding = useMcpDialogSession();
+export function useConnectorChecks(servers: ReadonlyArray<McpServer>, offline: boolean) {
   const requested = useRef(new Set<string>());
 
   useEffect(() => {
@@ -74,47 +73,124 @@ function McpServers({ servers, offline }: { servers: ReadonlyArray<McpServer>; o
         .catch((cause: unknown) => toast.error(userMessage(cause)));
     }
   }, [servers, offline]);
+}
+
+const none: ReadonlyArray<McpServer> = [];
+
+export function MarketplaceConnectors({ search }: { search: SectionSearch }) {
+  const { view, connectionLost } = useDesktopState();
+  const adding = useConnectorDialogSession();
+  const servers = view.status === "ready" ? view.snapshot.mcpServers : none;
+
+  useConnectorChecks(servers, connectionLost);
+
+  if (view.status !== "ready") return null;
 
   return (
-    <SettingsPage
-      eyebrow="Capabilities"
-      title="MCP servers"
-      description="Give Pi tools from Model Context Protocol servers. Secrets stay on this computer."
-      actions={
-        <Button type="button" size="sm" disabled={offline} onClick={adding.show}>
-          <IconPlusMedium data-icon="inline-start" aria-hidden="true" />
-          Add server
-        </Button>
-      }
-    >
-      <McpServerDialog dialog={adding} />
-      {offline && servers.length > 0 && (
+    <>
+      <MarketplacePage
+        section="connectors"
+        search={search}
+        installedCount={servers.length}
+        add={
+          <Button type="button" disabled={connectionLost} onClick={adding.show}>
+            <IconPlusMedium data-icon="inline-start" aria-hidden="true" />
+            Add custom
+          </Button>
+        }
+        browse={({ categories, connectors }) =>
+          categories
+            .map((category) => ({
+              ...category,
+              connectors: connectors.filter((item) => item.category === category.slug),
+            }))
+            .filter((category) => category.connectors.length > 0)
+            .map((category) => (
+              <div key={category.slug} className="space-y-6">
+                <Separator />
+                <EntrySection title={category.label} count={category.connectors.length}>
+                  {category.connectors.map((connector) => (
+                    <ConnectorEntry
+                      key={connector.slug}
+                      connector={connector}
+                      server={connectorServer(connector, servers)}
+                      offline={connectionLost}
+                    />
+                  ))}
+                </EntrySection>
+              </div>
+            ))
+        }
+        installed={(query) => (
+          <Connectors servers={servers} offline={connectionLost} query={query} />
+        )}
+      />
+      <ConnectorDialog dialog={adding} />
+    </>
+  );
+}
+
+function Connectors({
+  servers,
+  offline,
+  query,
+}: {
+  servers: ReadonlyArray<McpServer>;
+  offline: boolean;
+  query: string;
+}) {
+  const listed = ready(useMarketplaceStore((state) => state.catalog))?.connectors ?? [];
+  const rows = servers
+    .map((server) => ({ server, connector: serverConnector(server, listed) }))
+    .filter(
+      ({ server, connector }) =>
+        query === "" ||
+        matches(query, server.name, connector?.name ?? "", server.description, address(server)),
+    );
+
+  if (servers.length === 0)
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="stack">
+            <IconPlugin1 />
+          </EmptyMedia>
+          <EmptyTitle>No connectors yet</EmptyTitle>
+          <EmptyDescription>
+            Connect one from Browse, or add your own MCP server with Add custom.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+
+  if (rows.length === 0)
+    return <NothingFound query={query} hint="Try another word, or add a custom connector." />;
+
+  const groups = [
+    { title: "From the Marketplace", rows: rows.filter((row) => row.connector) },
+    { title: "Added by you", rows: rows.filter((row) => !row.connector) },
+  ].filter((group) => group.rows.length > 0);
+
+  return (
+    <>
+      {offline && (
         <p role="status" className="text-sm text-muted-foreground">
-          Server status may be out of date until Chef reconnects.
+          Connector status may be out of date until Chef reconnects.
         </p>
       )}
-      {servers.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="stack">
-              <IconPlugin1 />
-            </EmptyMedia>
-            <EmptyTitle>No MCP servers yet</EmptyTitle>
-            <EmptyDescription>
-              Add a server to let Pi use its tools, like a browser, a database or an issue tracker.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <SettingsCard render={<ul aria-label="MCP servers" />}>
-          {servers.map((server) => (
-            <li key={server.name}>
-              <ServerRow server={server} offline={offline} />
-            </li>
+      {groups.map((group) => (
+        <EntrySection key={group.title} title={group.title} count={group.rows.length} layout="list">
+          {group.rows.map(({ server, connector }) => (
+            <ConnectorRow
+              key={server.name}
+              server={server}
+              connector={connector}
+              offline={offline}
+            />
           ))}
-        </SettingsCard>
-      )}
-    </SettingsPage>
+        </EntrySection>
+      ))}
+    </>
   );
 }
 
@@ -125,17 +201,22 @@ function canSignIn(server: McpServer) {
   );
 }
 
-function ServerRow({ server, offline }: { server: McpServer; offline: boolean }) {
-  const editing = useMcpDialogSession();
+export function ConnectorRow({
+  server,
+  connector,
+  offline,
+}: {
+  server: McpServer;
+  connector: MarketplaceConnector | undefined;
+  offline: boolean;
+}) {
+  const editing = useConnectorDialogSession();
   const [removing, setRemoving] = useState(false);
   const [pending, setPending] = useState<ServerAction["type"] | null>(null);
   const oauth = canSignIn(server);
   const busy = offline || pending !== null;
   const status = server.status.type;
-  const summary =
-    server.transport.type === "stdio"
-      ? [server.transport.command, ...server.transport.args].join(" ")
-      : server.transport.url;
+  const label = connector?.name ?? server.name;
 
   function run(action: ServerAction) {
     setPending(action.type);
@@ -152,104 +233,108 @@ function ServerRow({ server, offline }: { server: McpServer; offline: boolean })
   const check = () => run({ type: "check-mcp-server", name: server.name });
 
   return (
-    <SettingsRow
-      title={
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="break-all">{server.name}</span>
-          <Badge variant="outline">{server.transport.type === "stdio" ? "stdio" : "HTTP"}</Badge>
-        </span>
+    <EntryRow
+      layout="list"
+      media={<ConnectorIcon slug={connector?.slug} />}
+      name={connector?.name ?? server.name}
+      badges={
+        <Badge variant="outline">{server.transport.type === "stdio" ? "stdio" : "HTTP"}</Badge>
       }
-      description={
-        <>
-          <span className="block truncate">{server.description || summary}</span>
-          <ServerStatus
-            server={server}
-            actions={{
-              disabled: busy,
-              oauth,
-              signIn,
-              check,
-              cancel: () => run({ type: "cancel-mcp-server-sign-in", name: server.name }),
-            }}
-          />
-        </>
+      description={server.description || address(server)}
+      link={
+        connector &&
+        ((children, className) => (
+          <Link
+            to="/marketplace/connectors/$slug"
+            params={{ slug: connector.slug }}
+            className={className}
+          >
+            {children}
+          </Link>
+        ))
+      }
+      details={
+        <ConnectorStatus
+          server={server}
+          actions={{
+            disabled: busy,
+            oauth,
+            signIn,
+            check,
+            cancel: () => run({ type: "cancel-mcp-server-sign-in", name: server.name }),
+          }}
+        />
       }
     >
-      <div className="flex shrink-0 items-center gap-2">
-        <Switch
-          aria-label={`Enable ${server.name}`}
-          checked={server.enabled}
-          disabled={busy}
-          onCheckedChange={(enabled) =>
-            run({ type: "set-mcp-server-enabled", name: server.name, enabled })
+      <Switch
+        aria-label={`Enable ${label}`}
+        checked={server.enabled}
+        disabled={busy}
+        onCheckedChange={(enabled) =>
+          run({ type: "set-mcp-server-enabled", name: server.name, enabled })
+        }
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={offline}
+              aria-label={`More actions for ${label}`}
+            />
           }
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={offline}
-                aria-label={`More actions for ${server.name}`}
-              />
-            }
+        >
+          {pending === null ? (
+            <IconDotGrid1x3Horizontal aria-hidden="true" />
+          ) : (
+            <Spinner aria-hidden />
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem disabled={busy} onClick={editing.show}>
+            Edit…
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={busy || !server.enabled || status === "checking" || status === "signing-in"}
+            onClick={check}
           >
-            {pending === null ? (
-              <IconDotGrid1x3Horizontal aria-hidden="true" />
-            ) : (
-              <Spinner aria-hidden />
-            )}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem disabled={busy} onClick={editing.show}>
-              Edit…
-            </DropdownMenuItem>
+            Check connection
+          </DropdownMenuItem>
+          {server.signedIn ? (
             <DropdownMenuItem
-              disabled={busy || !server.enabled || status === "checking" || status === "signing-in"}
-              onClick={check}
-            >
-              Check connection
-            </DropdownMenuItem>
-            {server.signedIn ? (
-              <DropdownMenuItem
-                disabled={busy}
-                onClick={() => run({ type: "sign-out-mcp-server", name: server.name })}
-              >
-                Sign out
-              </DropdownMenuItem>
-            ) : (
-              oauth && (
-                <DropdownMenuItem disabled={busy || status === "signing-in"} onClick={signIn}>
-                  Sign in
-                </DropdownMenuItem>
-              )
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
               disabled={busy}
-              onClick={() => setRemoving(true)}
+              onClick={() => run({ type: "sign-out-mcp-server", name: server.name })}
             >
-              <IconTrashCan aria-hidden="true" />
-              Remove…
+              Sign out
             </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      <McpServerDialog dialog={editing} server={server} />
-      <RemoveServerDialog
+          ) : (
+            oauth && (
+              <DropdownMenuItem disabled={busy || status === "signing-in"} onClick={signIn}>
+                Sign in
+              </DropdownMenuItem>
+            )
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" disabled={busy} onClick={() => setRemoving(true)}>
+            <IconTrashCan aria-hidden="true" />
+            Remove…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConnectorDialog dialog={editing} server={server} />
+      <RemoveConnectorDialog
         key={removing ? "open" : "closed"}
         open={removing}
         onOpenChange={setRemoving}
         server={server}
       />
-    </SettingsRow>
+    </EntryRow>
   );
 }
 
-function ServerStatus({
+function ConnectorStatus({
   server,
   actions,
 }: {
@@ -339,7 +424,7 @@ function ServerStatus({
     : { text: "Off" };
 
   return (
-    <span className="mt-1 block">
+    <>
       <span className="flex flex-wrap items-center gap-2">
         <span aria-live="polite" className={view.tone === "error" ? "text-destructive" : undefined}>
           {view.text}
@@ -347,11 +432,11 @@ function ServerStatus({
         {view.action}
       </span>
       {view.detail && <span className="mt-1 block break-words">{view.detail}</span>}
-    </span>
+    </>
   );
 }
 
-function RemoveServerDialog({
+function RemoveConnectorDialog({
   open,
   onOpenChange,
   server,

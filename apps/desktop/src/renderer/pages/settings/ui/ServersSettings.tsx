@@ -45,7 +45,7 @@ export function ServersSettings() {
           </SettingsCard>
         )}
         <p className="mt-3 text-xs text-muted-foreground">
-          Projects, agents, skills, MCP servers, models and devices in Settings belong to This
+          Projects, agents, skills, connectors, models and devices in Settings belong to This
           computer. A mission always stays on the server it started on. To add a server without a
           desktop app, run <Mono>chef-daemon pair</Mono> on it.
         </p>

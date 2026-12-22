@@ -280,6 +280,10 @@ export class McpServers implements PiMcpHost {
     this.signIns.get(name)?.abort();
   }
 
+  close(): void {
+    for (const signIn of this.signIns.values()) signIn.abort();
+  }
+
   async signOut(name: string): Promise<void> {
     const stored = await this.options.database.mcpServer(name);
 
@@ -309,7 +313,7 @@ export class McpServers implements PiMcpHost {
 
             if (!server)
               errors.push(
-                `${scope.bot} uses the MCP server "${name}", which isn't set up in Settings › MCP.`,
+                `${scope.bot} uses the MCP server "${name}", which isn't set up in Marketplace › Connectors.`,
               );
             else if (!server.settings.enabled)
               errors.push(`${scope.bot} uses the MCP server "${name}", which is turned off.`);
@@ -340,7 +344,7 @@ export class McpServers implements PiMcpHost {
     return {
       ...this.hooks(),
       config: { servers: servers.flat(), errors },
-      // SAFETY: Pi opens an authorization URL only for its /mcp login command, which Chef sessions never dispatch; signing in happens from Settings › MCP, so a session never launches a browser.
+      // SAFETY: Pi opens an authorization URL only for its /mcp login command, which Chef sessions never dispatch; signing in happens from Marketplace › Connectors, so a session never launches a browser.
       openUrl: () => log.warn({ action: "mcp_session_authorization_ignored" }),
     };
   }

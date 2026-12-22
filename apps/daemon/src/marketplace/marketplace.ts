@@ -127,6 +127,7 @@ export class Marketplace {
       skills,
       packs,
       plugins: manifest.plugins,
+      connectors: manifest.connectors,
       installs: await this.installs(),
     };
   }

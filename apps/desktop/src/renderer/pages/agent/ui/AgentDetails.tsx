@@ -146,7 +146,7 @@ export function AgentDetails({
             </Fact>
             <Fact label="Works in">{availabilityText(agent, projects)}</Fact>
             <Fact label="Skills">{skillsText(agent)}</Fact>
-            <Fact label="MCP servers">
+            <Fact label="Connectors">
               {agent.mcpServers.length > 0 ? agent.mcpServers.join(", ") : "None"}
             </Fact>
             <Fact label="Added">{addedOn.format(new Date(agent.createdAt))}</Fact>
