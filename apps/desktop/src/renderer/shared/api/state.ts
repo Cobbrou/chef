@@ -27,17 +27,21 @@ export function useDesktopState() {
   return state;
 }
 
+export function busyMissionIds(
+  snapshots: ReadonlyArray<Pick<Snapshot, "activity" | "sessions">>,
+): ReadonlySet<string> {
+  return new Set(
+    snapshots.flatMap(({ activity, sessions }) => [
+      ...activity.map((entry) => entry.missionId),
+      ...sessions.flatMap((session) =>
+        session.kind === "terminal" && session.status === "running" ? [session.missionId] : [],
+      ),
+    ]),
+  );
+}
+
 export function useBusyMissionIds(): ReadonlySet<string> {
   const { view } = useDesktopState();
 
-  return new Set(
-    view.status === "ready"
-      ? [
-          ...view.snapshot.activity.map((entry) => entry.missionId),
-          ...view.snapshot.sessions.flatMap((session) =>
-            session.kind === "terminal" && session.status === "running" ? [session.missionId] : [],
-          ),
-        ]
-      : [],
-  );
+  return busyMissionIds(view.status === "ready" ? [view.snapshot] : []);
 }

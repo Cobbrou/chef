@@ -85,13 +85,7 @@ import {
 } from "../pages/marketplace";
 import { observeWorkspaceRefreshes } from "../pages/mission";
 import { SettingsNavigation } from "../pages/settings";
-import {
-  type DesktopView,
-  localServerId,
-  serverOf,
-  type ServerView,
-  useDesktopState,
-} from "../shared/api";
+import { type DesktopView, type ServerView, useDesktopState } from "../shared/api";
 import {
   activityPeriod,
   activityPeriods,
@@ -100,27 +94,9 @@ import {
 } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
+import { ArchivedMissions } from "./ArchivedMissions";
 import { MissionNavigationItem } from "./MissionNavigationItem";
-import { ServerScope } from "./ServerScope";
-
-function listedServers(servers: ReadonlyArray<ServerView>): ReadonlyArray<ServerView> {
-  return servers.filter(
-    (server) =>
-      server.snapshot !== null &&
-      (server.info.status === "connected" ||
-        server.info.status === "connecting" ||
-        server.info.status === "offline"),
-  );
-}
-
-function InServer({ id, children }: { id: string; children: ReactNode }) {
-  const { servers } = useDesktopState();
-  const serverId = serverOf(id);
-  const server =
-    serverId === localServerId ? undefined : servers.find((entry) => entry.info.id === serverId);
-
-  return server ? <ServerScope server={server}>{children}</ServerScope> : children;
-}
+import { InServer, listedServers } from "./ServerScope";
 
 function MissionTree({
   missions,
@@ -281,16 +257,22 @@ function ProjectEntry({
                 {server.name}
               </span>
             )}
-            <IconChevronRight
-              aria-hidden="true"
-              className="size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
-            />
             <span
               aria-hidden="true"
               className="hidden text-sidebar-foreground/60 tabular-nums group-data-panel-open/menu-button:inline group-data-[collapsible=icon]:hidden!"
             >
               {missions.length}
             </span>
+            {!server && (
+              <span
+                aria-hidden="true"
+                className="hidden w-12 shrink-0 group-focus-within/project-row:block group-hover/project-row:block group-data-menu-open/project-row:block group-data-[collapsible=icon]:hidden!"
+              />
+            )}
+            <IconChevronRight
+              aria-hidden="true"
+              className="ml-auto size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
+            />
           </SidebarMenuButton>
           {!server && (
             <ContextMenuContent>
@@ -299,7 +281,7 @@ function ProjectEntry({
           )}
         </ContextMenu>
         {!server && (
-          <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/project-row:flex group-hover/project-row:flex group-data-menu-open/project-row:flex group-data-[collapsible=icon]:hidden!">
+          <div className="absolute top-0.5 right-5 hidden items-center gap-0.5 group-focus-within/project-row:flex group-hover/project-row:flex group-data-menu-open/project-row:flex group-data-[collapsible=icon]:hidden!">
             {moreActions.length > 0 && (
               <DropdownMenu onOpenChange={setDropdownOpen}>
                 <Tooltip>
@@ -514,15 +496,15 @@ function AgentsGroup({ view }: { view: DesktopView }) {
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} render={<SidebarGroup />}>
-      <div className="flex items-center justify-between pr-1 group-data-[collapsible=icon]:hidden">
+      <div className="relative group-data-[collapsible=icon]:hidden">
         <SidebarGroupLabel
-          className="group/agents-trigger h-7 min-w-0 flex-1"
+          className="group/agents-trigger h-7 w-full"
           render={<CollapsibleTrigger />}
         >
           Agents
           <IconChevronRight
             aria-hidden="true"
-            className="ml-1 size-1.5! transition-transform group-data-panel-open/agents-trigger:rotate-90 motion-reduce:transition-none"
+            className="ml-auto size-1.5! transition-transform group-data-panel-open/agents-trigger:rotate-90 motion-reduce:transition-none"
           />
         </SidebarGroupLabel>
         <Tooltip>
@@ -532,6 +514,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
                 type="button"
                 variant="ghost"
                 size="icon-xs"
+                className="absolute top-0.5 right-5"
                 aria-label="Add agent"
                 render={<Link to="/settings/agents/new" onClick={() => setOpenMobile(false)} />}
               />
@@ -667,7 +650,7 @@ function MissionSectionEntry({
         </span>
         <IconChevronRight
           aria-hidden="true"
-          className="size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90"
+          className="ml-auto size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90"
         />
       </SidebarMenuButton>
       <CollapsibleContent>
@@ -988,7 +971,7 @@ function MoreNavigation() {
         <span>More</span>
         <IconChevronRight
           aria-hidden="true"
-          className="size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
+          className="ml-auto size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
         />
       </SidebarMenuButton>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
@@ -1160,11 +1143,14 @@ export function Navigation({ view }: { view: DesktopView }) {
       ) : inSettings ? (
         <SettingsNavigation pathname={pathname} />
       ) : (
-        <MainNavigation
-          view={view}
-          openProjects={openProjects}
-          onProjectOpenChange={setProjectOpen}
-        />
+        <>
+          <MainNavigation
+            view={view}
+            openProjects={openProjects}
+            onProjectOpenChange={setProjectOpen}
+          />
+          <ArchivedMissions view={view} />
+        </>
       )}
     </Sidebar>
   );

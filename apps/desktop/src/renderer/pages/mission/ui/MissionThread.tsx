@@ -36,6 +36,7 @@ import {
   type ThreadMessage,
   type ThreadState,
 } from "../../../widgets/chat-transcript";
+import { ArchivedNotice } from "./ArchivedNotice";
 import { ServerOffline } from "./ServerOffline";
 
 const isActive = (status: Delegation["status"] | "idle") =>
@@ -132,6 +133,7 @@ export function MissionThread({
   const catalog = useAccountModels(mission.agentAccountId);
 
   const active = isActive(thread.status);
+  const archived = mission.archivedAt !== null;
   const held = useMemo(
     () =>
       view.status === "ready"
@@ -276,6 +278,12 @@ export function MissionThread({
     sendInterfacePrompt.current = (text) => {
       if (thread.loading || thread.error) return;
 
+      if (archived) {
+        toast.error("This mission is archived, so it's read-only. Unarchive it to continue.");
+
+        return;
+      }
+
       if (text.length > 16384) {
         toast.error("This action's message is longer than 16,384 characters, so it wasn't sent.");
 
@@ -385,8 +393,8 @@ export function MissionThread({
           account={account}
           bots={bots}
           rootAgent={rootAgent}
-          onReply={reply}
-          onRewind={rewind}
+          onReply={archived ? undefined : reply}
+          onRewind={archived ? undefined : rewind}
           onFork={fork}
           onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
@@ -427,84 +435,94 @@ export function MissionThread({
             />
             <TeaserFruit active={active} threadId={threadId} />
           </div>
-          <div className="relative">
-            <PromptComposer
-              ref={input}
-              value={prompt}
-              onValueChange={setPrompt}
-              attachments={attachments}
-              onAttachmentsChange={setAttachments}
-              projectId={project?.id ?? null}
-              missionId={mission.id}
-              agentAccountId={mission.agentAccountId}
-              repositories={project?.repositories ?? noRepositories}
-              onSubmit={() => void send()}
-              formLabel="Send message"
-              label="Message"
-              placeholder={
-                active
-                  ? `${answerer?.name ?? "The agent"} is working. Your messages reach it as it works.`
-                  : answerer
-                    ? `Message ${answerer.name}…`
-                    : "Write a message…"
-              }
-              disabled={sending || !!thread.error}
-              blocked={thread.loading}
-              error={error}
-              contextUsage={thread.contextUsage}
-              controls={
-                <ModelSelector
-                  value={
-                    mission.agentAccountId
-                      ? {
-                          agentAccountId: mission.agentAccountId,
-                          model: selection.model,
-                        }
-                      : null
-                  }
-                  traits={selection.traits}
-                  onValueChange={(choice, _entry, traits) =>
-                    setSelection({ model: choice.model, traits })
-                  }
-                  lockedAccountId={mission.agentAccountId}
-                  placeholder="Account unavailable"
-                  disabled={sending || !mission.agentAccountId}
-                />
-              }
-              submit={
-                active || stopping ? (
-                  <>
-                    {prompt.text.trim() && (
-                      <PromptSubmit
-                        label="Send message"
-                        busy={sending}
-                        disabled={sending || !!thread.error}
-                      />
-                    )}
-                    <PromptSubmit
-                      mode="stop"
-                      label="Stop agent"
-                      busy={stopping}
-                      disabled={Boolean(stopReason)}
-                      aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
-                      onStop={() => void stop()}
-                    />
-                    {stopReason && (
-                      <span id={`stop-reason-${threadId}`} className="sr-only">
-                        {stopReason}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <PromptSubmit
-                    label="Send message"
-                    busy={sending || thread.loading}
-                    disabled={sending || thread.loading || !!thread.error}
-                  />
-                )
-              }
+          {archived ? (
+            <ArchivedNotice
+              mission={mission}
+              active={active || stopping}
+              stopping={stopping}
+              stopReason={stopReason}
+              onStop={stop}
             />
-          </div>
+          ) : (
+            <div className="relative">
+              <PromptComposer
+                ref={input}
+                value={prompt}
+                onValueChange={setPrompt}
+                attachments={attachments}
+                onAttachmentsChange={setAttachments}
+                projectId={project?.id ?? null}
+                missionId={mission.id}
+                agentAccountId={mission.agentAccountId}
+                repositories={project?.repositories ?? noRepositories}
+                onSubmit={() => void send()}
+                formLabel="Send message"
+                label="Message"
+                placeholder={
+                  active
+                    ? `${answerer?.name ?? "The agent"} is working. Your messages reach it as it works.`
+                    : answerer
+                      ? `Message ${answerer.name}…`
+                      : "Write a message…"
+                }
+                disabled={sending || !!thread.error}
+                blocked={thread.loading}
+                error={error}
+                contextUsage={thread.contextUsage}
+                controls={
+                  <ModelSelector
+                    value={
+                      mission.agentAccountId
+                        ? {
+                            agentAccountId: mission.agentAccountId,
+                            model: selection.model,
+                          }
+                        : null
+                    }
+                    traits={selection.traits}
+                    onValueChange={(choice, _entry, traits) =>
+                      setSelection({ model: choice.model, traits })
+                    }
+                    lockedAccountId={mission.agentAccountId}
+                    placeholder="Account unavailable"
+                    disabled={sending || !mission.agentAccountId}
+                  />
+                }
+                submit={
+                  active || stopping ? (
+                    <>
+                      {prompt.text.trim() && (
+                        <PromptSubmit
+                          label="Send message"
+                          busy={sending}
+                          disabled={sending || !!thread.error}
+                        />
+                      )}
+                      <PromptSubmit
+                        mode="stop"
+                        label="Stop agent"
+                        busy={stopping}
+                        disabled={Boolean(stopReason)}
+                        aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
+                        onStop={() => void stop()}
+                      />
+                      {stopReason && (
+                        <span id={`stop-reason-${threadId}`} className="sr-only">
+                          {stopReason}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <PromptSubmit
+                      label="Send message"
+                      busy={sending || thread.loading}
+                      disabled={sending || thread.loading || !!thread.error}
+                    />
+                  )
+                }
+              />
+            </div>
+          )}
         </div>
       </div>
     </section>

@@ -82,6 +82,7 @@ export function MissionChanges({
       repositoryId={workspace.repositoryId}
       label={label}
       revision={revision}
+      readOnly={mission.archivedAt !== null}
       session={sessions.find((item) => item.repositoryId === workspace.repositoryId)}
       pullRequest={pullRequests.pullRequests?.find(
         (entry) => entry.repositoryId === workspace.repositoryId,
@@ -163,6 +164,7 @@ function WorkspaceChanges({
   repositoryId,
   label,
   revision,
+  readOnly,
   session,
   pullRequest,
   onShowPullRequest,
@@ -173,6 +175,7 @@ function WorkspaceChanges({
   repositoryId: string;
   label: WorkspaceLabel | undefined;
   revision: string | undefined;
+  readOnly: boolean;
   session?: DiffSession;
   pullRequest: WorkspacePullRequest | undefined;
   onShowPullRequest(): void;
@@ -201,6 +204,7 @@ function WorkspaceChanges({
         session={session}
         label={label}
         revision={revision}
+        readOnly={readOnly}
         pullRequest={pullRequest}
         onShowPullRequest={onShowPullRequest}
         onBranchChanged={onBranchChanged}
@@ -254,6 +258,7 @@ function WorkspaceChangesView({
   session,
   label,
   revision,
+  readOnly,
   pullRequest,
   onShowPullRequest,
   onBranchChanged,
@@ -262,6 +267,7 @@ function WorkspaceChangesView({
   session: DiffSession;
   label: WorkspaceLabel | undefined;
   revision: string | undefined;
+  readOnly: boolean;
   pullRequest: WorkspacePullRequest | undefined;
   onShowPullRequest(): void;
   onBranchChanged(): void;
@@ -485,42 +491,44 @@ function WorkspaceChangesView({
                     <span className="text-xs tabular-nums text-muted-foreground">
                       {group.length}
                     </span>
-                    <div className="ml-auto flex items-center gap-1">
-                      {isStaged ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          disabled={locked}
-                          onClick={() => void act({ kind: "unstage", paths: paths(group) })}
-                        >
-                          Unstage all
-                        </Button>
-                      ) : (
-                        <>
-                          {discardable.length > 0 && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="xs"
-                              disabled={locked}
-                              onClick={() => setDiscarding(discardable)}
-                            >
-                              Discard all
-                            </Button>
-                          )}
+                    {!readOnly && (
+                      <div className="ml-auto flex items-center gap-1">
+                        {isStaged ? (
                           <Button
                             type="button"
                             variant="ghost"
                             size="xs"
                             disabled={locked}
-                            onClick={() => void act({ kind: "stage", paths: paths(group) })}
+                            onClick={() => void act({ kind: "unstage", paths: paths(group) })}
                           >
-                            Stage all
+                            Unstage all
                           </Button>
-                        </>
-                      )}
-                    </div>
+                        ) : (
+                          <>
+                            {discardable.length > 0 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                disabled={locked}
+                                onClick={() => setDiscarding(discardable)}
+                              >
+                                Discard all
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              disabled={locked}
+                              onClick={() => void act({ kind: "stage", paths: paths(group) })}
+                            >
+                              Stage all
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <ul className="divide-y overflow-hidden rounded-lg border">
                     {group.map((file) => (
@@ -533,6 +541,7 @@ function WorkspaceChangesView({
                         version={version}
                         busy={pending?.paths?.has(file.path) ?? false}
                         disabled={locked}
+                        readOnly={readOnly}
                         onOpenChange={(value) => toggle(file, value)}
                         onStage={() => void act({ kind: "stage", paths: [file.path] })}
                         onUnstage={() => void act({ kind: "unstage", paths: [file.path] })}
@@ -545,43 +554,45 @@ function WorkspaceChangesView({
             })}
           </div>
         ))}
-      <footer className="sticky bottom-0 mt-auto space-y-3 border-t bg-background pt-3">
-        {changes && (
-          <BranchCard
-            branch={changes.branch}
-            pullRequest={pullRequest}
-            pending={pending?.kind}
-            disabled={locked}
-            refresh={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Refresh changes"
-                title="Refresh changes"
-                disabled={locked}
-                onClick={() => setRefresh((value) => value + 1)}
-              >
-                <IconArrowRotateClockwise aria-hidden="true" />
-              </Button>
-            }
-            onAction={(kind) => void act({ kind })}
-            onShowPullRequest={onShowPullRequest}
-          />
-        )}
-        {changes && files.length > 0 && (
-          <CommitBox
-            missionId={missionId}
-            repositoryId={repositoryId}
-            staged={staged.length}
-            unstaged={unstaged.length}
-            branch={changes.branch}
-            pending={pending?.kind}
-            disabled={locked}
-            onCommit={(options) => act({ kind: "commit", ...options })}
-          />
-        )}
-      </footer>
+      {!readOnly && (
+        <footer className="sticky bottom-0 mt-auto space-y-3 border-t bg-background pt-3">
+          {changes && (
+            <BranchCard
+              branch={changes.branch}
+              pullRequest={pullRequest}
+              pending={pending?.kind}
+              disabled={locked}
+              refresh={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Refresh changes"
+                  title="Refresh changes"
+                  disabled={locked}
+                  onClick={() => setRefresh((value) => value + 1)}
+                >
+                  <IconArrowRotateClockwise aria-hidden="true" />
+                </Button>
+              }
+              onAction={(kind) => void act({ kind })}
+              onShowPullRequest={onShowPullRequest}
+            />
+          )}
+          {changes && files.length > 0 && (
+            <CommitBox
+              missionId={missionId}
+              repositoryId={repositoryId}
+              staged={staged.length}
+              unstaged={unstaged.length}
+              branch={changes.branch}
+              pending={pending?.kind}
+              disabled={locked}
+              onCommit={(options) => act({ kind: "commit", ...options })}
+            />
+          )}
+        </footer>
+      )}
       <DiscardDialog
         files={discarding}
         onCancel={() => setDiscarding(undefined)}

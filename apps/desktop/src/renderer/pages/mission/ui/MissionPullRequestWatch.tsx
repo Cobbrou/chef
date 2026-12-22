@@ -113,6 +113,7 @@ export function MissionPullRequestWatch({
         <Select
           items={items}
           value={choice}
+          disabled={mission.archivedAt !== null}
           onValueChange={(value) => {
             const next = items.find((item) => item.value === value)?.value;
 

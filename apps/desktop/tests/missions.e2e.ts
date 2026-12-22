@@ -4593,6 +4593,170 @@ test("Archived missions: select several missions and restore them together", asy
   });
 });
 
+test("the sidebar's Archived section starts collapsed, scrolls, opens missions read-only, and unarchives or deletes them", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const repository = path.join(desktop.dataDirectory, "archived-repository");
+    await commitFixture(repository);
+    const product = await project(window, [repository]);
+    const names = Array.from({ length: 12 }, (_, index) => `Archived ${index + 1}`);
+    const ids: string[] = [];
+
+    for (const name of names) {
+      const missionId = await start(
+        window,
+        product,
+        `Plan ${name}`,
+        name === "Archived 12" ? [product.repositories[0]!.id] : [],
+      );
+
+      await finished(window, missionId);
+      await request(window, { type: "rename-mission", missionId, name });
+      ids.push(missionId);
+    }
+
+    const opened = (await snapshot(window)).missions.find((item) => item.id === ids[11])!;
+    await writeFile(path.join(opened.workspaces[0]!.workspacePath, "NOTES.txt"), "Kept\n");
+
+    for (const missionId of ids)
+      await request(window, { type: "set-mission-archived", missionId, archived: true });
+
+    const main = window.getByRole("navigation", { name: "Main", exact: true });
+    const section = window.getByRole("navigation", { name: "Archived missions", exact: true });
+    const toggle = section.getByRole("button", { name: "Archived", exact: true });
+    const sidebar = window.locator('[data-slot="sidebar-container"]');
+    const row = (name: string) => section.getByRole("link", { name, exact: true });
+
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(section.getByRole("link")).toHaveCount(0);
+
+    const bottomGap = async () => {
+      const outer = (await sidebar.boundingBox())!;
+      const inner = (await section.boundingBox())!;
+
+      return Math.abs(outer.y + outer.height - (inner.y + inner.height));
+    };
+
+    expect(await bottomGap()).toBeLessThanOrEqual(1);
+
+    await toggle.click();
+
+    await expect(section.getByRole("link")).toHaveCount(12);
+    await expect(section.getByRole("link").first()).toHaveAccessibleName("Archived 12");
+
+    await window.setViewportSize({ width: 1100, height: 560 });
+
+    await expect(row("Archived 1")).not.toBeInViewport();
+    expect(await bottomGap()).toBeLessThanOrEqual(1);
+
+    await desktop.screenshot(test.info().outputPath("archived-expanded.png"));
+
+    await row("Archived 6").hover();
+    await window.mouse.wheel(0, 2000);
+
+    await expect(row("Archived 1")).toBeInViewport();
+    await expect(row("Archived 12")).not.toBeInViewport();
+
+    await window.mouse.wheel(0, -2000);
+    await window.setViewportSize({ width: 1280, height: 800 });
+    await row("Archived 12").click();
+
+    await expect(window.getByText("This mission is archived", { exact: true })).toBeVisible();
+    await expect(window.getByRole("article", { name: "You message", exact: true })).toBeVisible();
+    await expect(window.getByRole("combobox", { name: "Message", exact: true })).toHaveCount(0);
+
+    expect(
+      await request(window, {
+        type: "rewind-thread",
+        missionId: opened.id,
+        messageId: randomUUID(),
+      }),
+    ).toMatchObject({
+      type: "error",
+      message: "This mission is archived, so it's read-only. Unarchive it to continue.",
+    });
+
+    const panels = window.getByRole("navigation", { name: "Side panels", exact: true });
+
+    await expect(panels.getByRole("button", { name: "Terminal", exact: true })).toHaveCount(0);
+
+    await panels.getByRole("button", { name: /^Changes/ }).click();
+    const changes = window.getByRole("complementary", { name: "Changes", exact: true });
+
+    await expect(changes.getByText("NOTES.txt")).toBeVisible();
+    await expect(changes.getByRole("button", { name: /Stage|Discard|Commit|Push/ })).toHaveCount(0);
+
+    await desktop.screenshot(test.info().outputPath("archived-mission.png"));
+
+    await row("Archived 11").click();
+
+    await expect(window.getByRole("heading", { name: "Archived 11", exact: true })).toBeVisible();
+    await expect(window.getByRole("tab", { name: "Archived 12", exact: true })).toBeVisible();
+
+    await row("Archived 10").hover();
+    await section.getByRole("button", { name: "Delete Archived 10", exact: true }).click();
+    await window
+      .getByRole("alertdialog", { name: "Delete “Archived 10” permanently?" })
+      .getByRole("button", { name: "Delete permanently", exact: true })
+      .click();
+
+    await expect(row("Archived 10")).toHaveCount(0);
+    await expect
+      .poll(async () => (await snapshot(window)).missions.some((item) => item.id === ids[9]))
+      .toBe(false);
+
+    await row("Archived 11").hover();
+    await section.getByRole("button", { name: "Unarchive Archived 11", exact: true }).click();
+
+    await expect(row("Archived 11")).toHaveCount(0);
+    await expect(main.getByRole("link", { name: "Archived 11", exact: true })).toBeVisible();
+    await expect(window.getByRole("combobox", { name: "Message", exact: true })).toBeVisible();
+    expect(
+      (await snapshot(window)).missions.find((item) => item.id === ids[10])!.archivedAt,
+    ).toBeNull();
+
+    const chevrons = await sidebar
+      .locator("button[aria-expanded]:not([aria-haspopup])")
+      .evaluateAll((triggers) =>
+        triggers.map((trigger) => ({
+          label: trigger.textContent,
+          right: Math.round(
+            Array.from(trigger.querySelectorAll("svg")).at(-1)!.getBoundingClientRect().right,
+          ),
+        })),
+      );
+
+    expect(chevrons.map(({ label }) => label?.replace(/\d+$/, ""))).toEqual([
+      "More",
+      "Agents",
+      "Product",
+      "Archived",
+    ]);
+
+    expect(new Set(chevrons.map(({ right }) => right)).size).toBe(1);
+
+    await main.getByRole("button", { name: "Product", exact: true }).hover();
+    await desktop.screenshot(test.info().outputPath("chevrons.png"));
+
+    await row("Archived 12").click();
+    await section.getByRole("button", { name: "Prune all archived missions", exact: true }).click();
+    const prune = window.getByRole("alertdialog", { name: "Prune all archived missions?" });
+
+    await expect(prune).toContainText("Permanently deletes 10 missions");
+
+    await desktop.screenshot(test.info().outputPath("prune-all.png"));
+    await prune.getByRole("button", { name: "Prune all", exact: true }).click();
+
+    await expect(section.getByText("No archived missions", { exact: true })).toBeVisible();
+    await expect(window.getByText("10 archived missions pruned", { exact: true })).toBeVisible();
+    await expect(window).not.toHaveURL(new RegExp(ids[11]!));
+    expect((await snapshot(window)).missions.map((item) => item.id)).toEqual([ids[10]]);
+  });
+});
+
 test("controlled CLI: Archived missions deletes the selected missions with their worktrees and keeps running ones", async () => {
   await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "kitchen");

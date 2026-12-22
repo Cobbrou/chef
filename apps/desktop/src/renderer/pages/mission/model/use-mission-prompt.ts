@@ -25,13 +25,15 @@ export function useMissionPrompt(
   const submitting = useRef(false);
   const unavailable = connectionLost
     ? "Reconnect to message the agent."
-    : thread.loading
-      ? "Restoring the thread…"
-      : thread.error
-        ? "Restore the thread to message the agent."
-        : sending
-          ? "Sending to the agent…"
-          : undefined;
+    : mission.archivedAt !== null
+      ? "Unarchive this mission to message the agent."
+      : thread.loading
+        ? "Restoring the thread…"
+        : thread.error
+          ? "Restore the thread to message the agent."
+          : sending
+            ? "Sending to the agent…"
+            : undefined;
 
   return {
     unavailable,
