@@ -13,7 +13,7 @@ export function ArchiveSettings() {
     <SettingsPage
       eyebrow="Workspace"
       title="Archive"
-      description="Missions and projects you archived stay hidden from the sidebar until you restore or delete them."
+      description="Archived missions are read-only and stay under Archived in the sidebar. Archived projects are hidden from it until you restore them."
     >
       <ArchivedMissionsSection />
       {archivedProjects.length > 0 && (

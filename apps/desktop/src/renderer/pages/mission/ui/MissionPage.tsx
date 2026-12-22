@@ -151,7 +151,9 @@ function MissionScreen({
 
   const threadId = mission.harnessId ? mission.id : undefined;
 
-  const [panel, setPanel] = useState<MissionPanel | null>(null);
+  const archived = mission.archivedAt !== null;
+  const [chosenPanel, setPanel] = useState<MissionPanel | null>(null);
+  const panel = archived && chosenPanel === "terminal" ? null : chosenPanel;
   const [handOff, setHandOff] = useState<string | null>(null);
   const usage = useMissionThreadUsage();
   const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
@@ -203,8 +205,9 @@ function MissionScreen({
               <EmptyHeader>
                 <EmptyTitle>No conversation</EmptyTitle>
                 <EmptyDescription>
-                  This mission only holds terminal Sessions. Open its Terminal or Changes on the
-                  right.
+                  {archived
+                    ? "This mission only holds terminal Sessions. Unarchive it from the sidebar to open its Terminal."
+                    : "This mission only holds terminal Sessions. Open its Terminal or Changes on the right."}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -241,6 +244,7 @@ function MissionScreen({
         )}
         <MissionRail
           panel={panel}
+          archived={archived}
           counts={{
             activity: handOffs.delegations.length + handOffs.startedMissions.length,
             changes: changed,
