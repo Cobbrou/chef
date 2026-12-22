@@ -1,5 +1,5 @@
 import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
-import { type Bot, botAvatar, type Mission, noAgentLabel } from "@chef/domain";
+import { type Bot, botAvatar, type Mission } from "@chef/domain";
 import { Link } from "@tanstack/react-router";
 
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
@@ -22,7 +22,7 @@ export function StartedMissionRow({
       </span>
     );
 
-  const ownerLabel = `${owner?.name ?? noAgentLabel} owns this mission`;
+  const ownerLabel = owner ? `${owner.name} owns this mission` : undefined;
   const status = missionStatus(working);
 
   return (
@@ -30,7 +30,7 @@ export function StartedMissionRow({
       {owner ? (
         <AgentAvatarBadge avatar={botAvatar(owner)} label={ownerLabel} className="size-4" />
       ) : (
-        <IconCircleDashed role="img" aria-label={ownerLabel} className="size-4 shrink-0" />
+        <IconCircleDashed aria-hidden="true" className="size-4 shrink-0" />
       )}
       <Link
         to="/missions/$missionId"

@@ -11,7 +11,7 @@ const systemOf = (request: PiModelRequest) =>
 
 const persona = /You are (Lead|Dev|Reviewer|Dr\. Eggbot), /;
 
-test("the composers never pick an agent, so a mission from the home composer has no agent; right-clicking the mission and choosing Hand off gives it to an agent who answers from then on, shows the change in the mission and the agent's chat, and hands it back to No agent", async () => {
+test("the composers never pick an agent, so a mission from the home composer has no agent; right-clicking the mission and choosing Hand off gives it to an agent who answers from then on, and shows the change in the mission and the agent's chat; a mission without an owner never reads No agent", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -81,27 +81,17 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     await expect(agentControls).toHaveCount(0);
     await expect(message).toHaveAttribute("aria-placeholder", /^Write a message…/);
-    await expect(header.getByText("No agent", { exact: true })).toBeVisible();
+    await expect(window.getByText("No agent")).toHaveCount(0);
 
     const choices = window.getByRole("menuitemradio");
-    const handOff = async (name: string) => {
-      await row.click({ button: "right" });
-      await window.getByRole("menuitem", { name: "Hand off", exact: true }).click();
-
-      await expect(choices.first()).toBeVisible();
-
-      await choices.filter({ hasText: new RegExp(`^${name}`) }).click();
-
-      await expect(window.getByRole("menu")).toHaveCount(0);
-    };
 
     await row.click({ button: "right" });
     await window.getByRole("menuitem", { name: "Hand off", exact: true }).click();
 
-    await expect(choices.filter({ hasText: /^No agent/ })).toHaveAttribute("aria-checked", "true");
     await expect(choices.filter({ hasText: /^Reviewer/ })).toHaveAttribute("aria-checked", "false");
     await expect(choices.filter({ hasText: /^Dev/ })).toBeVisible();
-    await expect(window.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveCount(1);
+    await expect(window.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveCount(0);
+    await expect(window.getByText("No agent")).toHaveCount(0);
 
     await window.waitForFunction(() =>
       document.getAnimations().every((animation) => animation.playState !== "running"),
@@ -153,12 +143,20 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     await desktop.screenshot(test.info().outputPath("hand-off-agent-chat.png"));
     await row.click();
-    await handOff("No agent");
+    await window.evaluate(
+      (id) =>
+        globalThis.window.chef.request({
+          type: "hand-off-mission",
+          missionId: id,
+          ownerBotId: null,
+        }),
+      missionId,
+    );
 
     await expect(row).not.toHaveAccessibleName(/owned by/);
-    await expect(header.getByText("No agent", { exact: true })).toBeVisible();
+    await expect(window.getByText("No agent")).toHaveCount(0);
     await expect(
-      window.getByRole("note").filter({ hasText: "You handed this mission to No agent" }),
+      window.getByRole("note").filter({ hasText: "You handed this mission to Pi" }),
     ).toBeVisible();
 
     await message.click();

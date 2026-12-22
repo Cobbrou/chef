@@ -439,10 +439,13 @@ function AgentEntry({
               avatar={botAvatar(agent)}
               className="size-8 group-data-[collapsible=icon]:ml-1 group-data-[collapsible=icon]:size-6 [&>svg]:size-full!"
             />
-            <span
-              className={`min-w-0 flex-1 truncate text-sidebar-foreground ${shown && shown !== "working" ? "font-semibold" : ""}`}
-            >
-              {agent.name}
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span
+                className={`truncate text-sidebar-foreground ${shown && shown !== "working" ? "font-semibold" : ""}`}
+              >
+                {agent.name}
+              </span>
+              <span className="truncate text-xs text-muted-foreground">{agent.title}</span>
             </span>
             {shown && (
               <span

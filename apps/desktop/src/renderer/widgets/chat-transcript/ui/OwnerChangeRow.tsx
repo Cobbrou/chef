@@ -1,5 +1,5 @@
 import { IconArrowShareRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareRight";
-import { defaultAgentName, noAgentLabel } from "@chef/domain";
+import { defaultAgentName } from "@chef/domain";
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
@@ -20,7 +20,7 @@ export function ownerChangeParts(change: OwnerChange): { lead: string; trail: st
 
   return change.author.type === "bot" && change.author.botId === change.to?.botId
     ? { lead: `${who} took over`, trail: change.from ? ` from ${change.from.name}` : "" }
-    : { lead: `${who} handed`, trail: ` to ${change.to?.name ?? noAgentLabel}` };
+    : { lead: `${who} handed`, trail: ` to ${change.to?.name ?? defaultAgentName}` };
 }
 
 export const OwnerChangeRow = memo(function OwnerChangeRow({
