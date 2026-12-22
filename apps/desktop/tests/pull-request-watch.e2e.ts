@@ -8,6 +8,7 @@ import path from "node:path";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
+import { missionSidebar, openMissionTool } from "./mission-sidebar";
 import { withPiDesktop } from "./pi-fixture";
 import { lastUserText } from "./pi-model-server";
 
@@ -239,8 +240,9 @@ test("with Watch pull requests on, a failing check wakes the mission's owner, sh
         "the same failure wakes Dev once",
       ).toBe(1);
 
-      await window.getByRole("button", { name: "Mission details", exact: true }).click();
-      const details = window.getByRole("region", { name: "Mission details", exact: true });
+      await openMissionTool(window, "Changes");
+      const details = missionSidebar(window);
+      await details.getByRole("button", { name: /^Watch pull requests · / }).click();
       const watch = details.getByRole("combobox", { name: "Watch pull requests" });
 
       await expect(watch).toContainText("Default (On)");

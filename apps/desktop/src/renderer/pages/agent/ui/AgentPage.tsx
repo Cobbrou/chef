@@ -1,8 +1,20 @@
 import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
+import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
+import { IconCalendar1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCalendar1";
+import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
+import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import { IconLayoutRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLayoutRight";
-import { botAvatar, missionActivityStatuses, type Bot, type Project } from "@chef/domain";
+import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
+import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
+import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
+import { botAvatar, type Bot, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@chef/ui/components/dropdown-menu";
 import {
   Empty,
   EmptyContent,
@@ -11,23 +23,27 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@chef/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useId, useState } from "react";
 
-import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
+import { effortLabels } from "../../../entities/agent-model";
 import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { usePageTab } from "../../../shared/model";
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
-import { ActivityOverview } from "../../../widgets/activity-overview";
+import { DetailRow } from "../../../shared/ui/detail-row";
 import { ActivityLinkContext } from "../../../widgets/chat-transcript";
 import { AgentChat } from "./AgentChat";
-import { AgentDetails } from "./AgentDetails";
-
-type AgentTab = "chat" | "activity";
+import { addedText, availabilityText, useAgentModelName } from "./AgentDetails";
+import { AgentSidebar, type AgentSidebarTab } from "./AgentSidebar";
 
 function MissingAgent() {
   return (
@@ -50,59 +66,90 @@ function MissingAgent() {
   );
 }
 
-function AgentMissions({ agent }: { agent: Bot }) {
-  const { view } = useDesktopState();
-
-  if (view.status !== "ready") return null;
-  const working = missionActivityStatuses(view.snapshot.activity);
-  const missions = view.snapshot.missions
-    .filter((mission) => mission.ownerBotId === agent.id && mission.archivedAt === null)
-    .toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt));
+function AgentTitle({
+  agent,
+  projects,
+  onDelete,
+}: {
+  agent: Bot;
+  projects: ReadonlyArray<Project>;
+  onDelete(): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const model = useAgentModelName(agent);
 
   return (
-    <section
-      aria-labelledby="agent-missions"
-      className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 pt-6"
-    >
-      <h2 id="agent-missions" className="text-sm font-medium">
-        Missions
-      </h2>
-      {missions.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{agent.name} doesn’t own a mission yet.</p>
-      ) : (
-        <ul className="flex flex-col gap-2 text-sm">
-          {missions.map((mission) => {
-            const status = missionStatus(working.has(mission.id));
-
-            return (
-              <li key={mission.id} className="flex min-w-0 items-center gap-2.5">
-                <IconForkCode aria-hidden="true" className="size-4 shrink-0" />
-                <Link
-                  to="/missions/$missionId"
-                  params={{ missionId: mission.id }}
-                  className="min-w-0 flex-1 truncate underline-offset-4 hover:underline"
-                >
-                  {mission.name}
-                </Link>
-                <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                  <MissionStatusIcon status={status} />
-                  {status}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function AgentActivity({ agent, projects }: { agent: Bot; projects: ReadonlyArray<Project> }) {
-  return (
-    <ScrollArea className="flex min-h-0 flex-1 flex-col">
-      <AgentMissions agent={agent} />
-      <ActivityOverview projects={projects} agent={agent} />
-    </ScrollArea>
+    <Popover open={open} onOpenChange={setOpen}>
+      <h1 className="flex min-w-0">
+        <PopoverTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-w-0 shrink"
+              title={agent.name}
+            />
+          }
+        >
+          <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5 shrink-0" />
+          <span className="truncate font-medium text-foreground">{agent.name}</span>
+        </PopoverTrigger>
+      </h1>
+      <PopoverContent align="start" className="w-84 max-w-(--available-width)">
+        <div className="flex items-start gap-2">
+          <PopoverTitle className="my-1 min-w-0 flex-1 wrap-anywhere">{agent.name}</PopoverTitle>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />
+              }
+            >
+              <IconDotGrid1x3Horizontal aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
+              >
+                <IconSettingsSliderHor aria-hidden="true" />
+                Edit agent
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  setOpen(false);
+                  onDelete();
+                }}
+              >
+                <IconTrashCan aria-hidden="true" />
+                Delete agent
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        {agent.description && <PopoverDescription>{agent.description}</PopoverDescription>}
+        <dl>
+          <DetailRow Icon={IconBrain} label="Model">
+            <span className="truncate" title={model}>
+              {model}
+            </span>
+            {agent.effort && <span className="shrink-0">· {effortLabels[agent.effort]}</span>}
+          </DetailRow>
+          <DetailRow Icon={IconShieldCheck} label="Approvals">
+            {agent.approvalMode === "ask" ? "Asks first" : "Follows the mission"}
+          </DetailRow>
+          <DetailRow Icon={IconFolder1} label="Works in">
+            <span className="truncate" title={availabilityText(agent, projects)}>
+              {agent.availability.type === "everywhere"
+                ? "Every project"
+                : availabilityText(agent, projects)}
+            </span>
+          </DetailRow>
+          <DetailRow Icon={IconCalendar1} label="Added">
+            {addedText(agent)}
+          </DetailRow>
+        </dl>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -110,11 +157,14 @@ export function AgentPage({ agentId }: { agentId: string }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
   const pageTab = usePageTab();
-  const detailsId = useId();
-  const [tab, setTab] = useState<AgentTab>("chat");
-  const [details, setDetails] = useState(true);
+  const sidebarId = useId();
+  const [tab, setTab] = useState<AgentSidebarTab>("missions");
+  const [sidebar, setSidebar] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const openActivity = useCallback(() => setTab("activity"), []);
+  const openMissions = useCallback(() => {
+    setTab("missions");
+    setSidebar(true);
+  }, []);
 
   if (view.status !== "ready") return null;
   const agent = view.snapshot.bots.find((bot) => bot.id === agentId && bot.archivedAt === null);
@@ -123,58 +173,46 @@ export function AgentPage({ agentId }: { agentId: string }) {
   const projects = view.snapshot.projects.filter((project) => project.archivedAt === null);
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <Tabs
-        value={tab}
-        onValueChange={(value) => setTab(value === "activity" ? "activity" : "chat")}
-        className="min-h-0 min-w-0 flex-1"
-      >
-        <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-2.5 border-b px-4">
-          <AgentAvatarBadge avatar={botAvatar(agent)} className="size-6 shrink-0" />
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <h1 className="truncate text-sm font-medium">{agent.name}</h1>
-            <p className="truncate text-xs text-muted-foreground">{agent.title}</p>
-          </div>
-          <TabsList variant="line" aria-label={`${agent.name} views`}>
-            <TabsTrigger value="chat">Chat</TabsTrigger>
-            <TabsTrigger value="activity">Activity</TabsTrigger>
-          </TabsList>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Agent details"
-                  aria-expanded={details}
-                  aria-controls={details ? detailsId : undefined}
-                  onClick={() => setDetails((open) => !open)}
-                />
-              }
-            >
-              <IconLayoutRight aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>{details ? "Hide details" : "Show details"}</TooltipContent>
-          </Tooltip>
-        </header>
-        <TabsContent value="chat" keepMounted className="flex min-h-0 flex-col">
-          <ActivityLinkContext value={openActivity}>
-            <AgentChat key={agent.id} agent={agent} hidden={tab !== "chat"} />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-1 border-b px-2">
+        <AgentTitle agent={agent} projects={projects} onDelete={() => setDeleting(true)} />
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="ml-auto"
+                aria-label="Agent sidebar"
+                aria-expanded={sidebar}
+                aria-controls={sidebar ? sidebarId : undefined}
+                onClick={() => setSidebar((open) => !open)}
+              />
+            }
+          >
+            <IconLayoutRight aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>{sidebar ? "Hide sidebar" : "Show sidebar"}</TooltipContent>
+        </Tooltip>
+      </header>
+      <div className="@container relative flex min-h-0 min-w-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <ActivityLinkContext value={openMissions}>
+            <AgentChat key={agent.id} agent={agent} />
           </ActivityLinkContext>
-        </TabsContent>
-        <TabsContent value="activity" className="flex min-h-0 flex-col">
-          <AgentActivity agent={agent} projects={projects} />
-        </TabsContent>
-      </Tabs>
-      {details && (
-        <AgentDetails
-          id={detailsId}
-          agent={agent}
-          projects={projects}
-          onDelete={() => setDeleting(true)}
-        />
-      )}
+        </div>
+        {sidebar && (
+          <AgentSidebar
+            id={sidebarId}
+            agent={agent}
+            projects={projects}
+            tab={tab}
+            onTabChange={setTab}
+            onDelete={() => setDeleting(true)}
+          />
+        )}
+      </div>
       <DeleteAgentDialog
         agent={agent}
         open={deleting}

@@ -22,7 +22,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function availabilityText(agent: Bot, projects: ReadonlyArray<Project>) {
+export function availabilityText(agent: Bot, projects: ReadonlyArray<Project>) {
   const { availability } = agent;
 
   if (availability.type === "everywhere") return "Every Project, and missions outside Projects";
@@ -44,13 +44,25 @@ function skillsText(agent: Bot) {
   return skills.names.join(", ");
 }
 
-function ModelFact({ agent }: { agent: Bot }) {
+export const approvalText = (agent: Bot) =>
+  agent.approvalMode === "ask"
+    ? "Asks before every command or file edit"
+    : "Follows the mission’s approval mode";
+
+export const addedText = (agent: Bot) => addedOn.format(new Date(agent.createdAt));
+
+export function useAgentModelName(agent: Bot) {
   const { catalog } = usePiAccountModels();
-  const model = agent.model
+
+  return agent.model
     ? (catalog.all.find((item) => item.id === agent.model)?.name ?? agent.model)
     : catalog.default.model
       ? `Pi’s default, ${catalog.default.model.name}`
       : "Pi’s default model";
+}
+
+function ModelFact({ agent }: { agent: Bot }) {
+  const model = useAgentModelName(agent);
 
   return (
     <Fact label="Model">
@@ -90,41 +102,18 @@ function Instructions({ text }: { text: string }) {
 }
 
 export function AgentDetails({
-  id,
   agent,
   projects,
   onDelete,
 }: {
-  id: string;
   agent: Bot;
   projects: ReadonlyArray<Project>;
   onDelete(): void;
 }) {
   return (
-    <aside
-      id={id}
-      aria-labelledby={`${id}-title`}
-      className="flex min-h-0 w-80 shrink-0 flex-col border-l"
-    >
+    <div className="flex min-h-0 flex-1 flex-col">
       <ScrollArea className="flex min-h-0 flex-1 flex-col">
         <div className="flex flex-col gap-6 p-4">
-          <h2 id={`${id}-title`} className="text-sm font-medium">
-            About {agent.name}
-          </h2>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
-            >
-              <IconSettingsSliderHor aria-hidden="true" />
-              Edit agent
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={onDelete}>
-              <IconTrashCan aria-hidden="true" />
-              Delete agent
-            </Button>
-          </div>
           <div className="flex flex-col gap-2">
             <h3 className="text-xs text-muted-foreground">Description</h3>
             <p
@@ -139,20 +128,30 @@ export function AgentDetails({
           </div>
           <dl className="flex flex-col gap-5">
             <ModelFact agent={agent} />
-            <Fact label="Approvals">
-              {agent.approvalMode === "ask"
-                ? "Asks before every command or file edit"
-                : "Follows the mission’s approval mode"}
-            </Fact>
+            <Fact label="Approvals">{approvalText(agent)}</Fact>
             <Fact label="Works in">{availabilityText(agent, projects)}</Fact>
             <Fact label="Skills">{skillsText(agent)}</Fact>
             <Fact label="Connectors">
               {agent.mcpServers.length > 0 ? agent.mcpServers.join(", ") : "None"}
             </Fact>
-            <Fact label="Added">{addedOn.format(new Date(agent.createdAt))}</Fact>
+            <Fact label="Added">{addedText(agent)}</Fact>
           </dl>
         </div>
       </ScrollArea>
-    </aside>
+      <div className="flex shrink-0 flex-wrap gap-2 border-t p-3">
+        <Button
+          variant="outline"
+          size="sm"
+          render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
+        >
+          <IconSettingsSliderHor aria-hidden="true" />
+          Edit agent
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={onDelete}>
+          <IconTrashCan aria-hidden="true" />
+          Delete agent
+        </Button>
+      </div>
+    </div>
   );
 }

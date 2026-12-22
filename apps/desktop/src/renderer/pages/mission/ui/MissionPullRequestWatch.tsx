@@ -1,3 +1,4 @@
+import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import {
   defaultAgentName,
   type Mission,
@@ -7,6 +8,12 @@ import {
   pullRequestWakeUpLimit,
   threadWatchPullRequests,
 } from "@chef/domain";
+import { Button } from "@chef/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@chef/ui/components/collapsible";
 import {
   Select,
   SelectContent,
@@ -15,7 +22,7 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { Match } from "effect";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { missionOwner } from "../../../features/select-owner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
@@ -57,7 +64,6 @@ export function MissionPullRequestWatch({
   mission: Mission;
   project: Project | null;
 }) {
-  const id = useId();
   const { view } = useDesktopState();
   const [error, setError] = useState<string>();
   const [announcement, setAnnouncement] = useState("");
@@ -105,69 +111,78 @@ export function MissionPullRequestWatch({
   }
 
   return (
-    <section aria-labelledby={`${id}-title`} className="space-y-2">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id={`${id}-title`} className="text-sm font-medium">
-          Watch pull requests
-        </h2>
-        <Select
-          items={items}
-          value={choice}
-          disabled={mission.archivedAt !== null}
-          onValueChange={(value) => {
-            const next = items.find((item) => item.value === value)?.value;
+    <Collapsible render={<section aria-label="Watch pull requests" />}>
+      <CollapsibleTrigger
+        className="group/watch"
+        render={<Button type="button" variant="ghost" size="sm" />}
+      >
+        Watch pull requests · {watching ? "On" : "Off"}
+        <IconChevronRight
+          aria-hidden="true"
+          className="transition-transform group-data-panel-open/watch:rotate-90 motion-reduce:transition-none"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="mx-3 mt-1 mb-2 space-y-2">
+          <Select
+            items={items}
+            value={choice}
+            disabled={mission.archivedAt !== null}
+            onValueChange={(value) => {
+              const next = items.find((item) => item.value === value)?.value;
 
-            if (next) choose(next);
-          }}
-        >
-          <SelectTrigger className="w-36 shrink-0" aria-label="Watch pull requests">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {items.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {watching
-          ? `Chef checks this mission's GitHub pull requests every 2 minutes and wakes ${answerer} when a check fails, a reviewer comments or the branch conflicts.`
-          : mission.archivedAt === null
-            ? "Chef doesn't check this mission's pull requests."
-            : "Chef doesn't watch the pull requests of archived missions."}
-      </p>
-      {watching && watches.length > 0 && (
-        <ul aria-label="Pull request watch status" className="space-y-1 text-xs">
-          {watches.map((watch) => {
-            const name = project?.repositories.find(
-              (repository) => repository.id === watch.repositoryId,
-            )?.name;
+              if (next) choose(next);
+            }}
+          >
+            <SelectTrigger className="w-36 shrink-0" aria-label="Watch pull requests">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {items.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {watching
+              ? `Chef checks this mission's GitHub pull requests every 2 minutes and wakes ${answerer} when a check fails, a reviewer comments or the branch conflicts.`
+              : mission.archivedAt === null
+                ? "Chef doesn't check this mission's pull requests."
+                : "Chef doesn't watch the pull requests of archived missions."}
+          </p>
+          {watching && watches.length > 0 && (
+            <ul aria-label="Pull request watch status" className="space-y-1 text-xs">
+              {watches.map((watch) => {
+                const name = project?.repositories.find(
+                  (repository) => repository.id === watch.repositoryId,
+                )?.name;
 
-            return (
-              <li
-                key={watch.repositoryId}
-                className={
-                  watch.status === "unavailable" ? "text-destructive" : "text-muted-foreground"
-                }
-              >
-                {watches.length > 1 && name ? `${name}: ` : ""}
-                {statusText(watch)}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+                return (
+                  <li
+                    key={watch.repositoryId}
+                    className={
+                      watch.status === "unavailable" ? "text-destructive" : "text-muted-foreground"
+                    }
+                  >
+                    {watches.length > 1 && name ? `${name}: ` : ""}
+                    {statusText(watch)}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+      </CollapsibleContent>
       <p role="status" className="sr-only">
         {announcement}
       </p>
-    </section>
+    </Collapsible>
   );
 }
