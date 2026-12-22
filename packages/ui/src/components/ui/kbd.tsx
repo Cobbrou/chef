@@ -1,26 +1,109 @@
-import { cn } from "cn"
+import { useEffect, useRef, type ComponentProps, type RefObject } from "react"
 
-function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
+import { cn } from "../fluid/lib/utils"
+import { KeyCap, type KeyCapProps } from "../fluid/lib/key-cap"
+import {
+  formatShortcut,
+  hasModifier,
+  matchesShortcut,
+  parseShortcut,
+  useIsMac,
+} from "../fluid/lib/shortcut"
+
+const inTooltip =
+  "in-data-[slot=tooltip-content]:bg-background/15 in-data-[slot=tooltip-content]:text-background"
+
+type KbdProps = KeyCapProps & ComponentProps<"kbd">
+
+function Kbd({ className, tone, ...props }: KbdProps) {
   return (
-    <kbd
+    <KeyCap
       data-slot="kbd"
+      tone={tone}
       className={cn(
-        "pointer-events-none inline-flex h-5 w-fit min-w-5 items-center justify-center gap-1 rounded-sm bg-muted px-1 font-sans text-xs font-medium text-muted-foreground select-none in-data-[slot=tooltip-content]:bg-background/20 in-data-[slot=tooltip-content]:text-background dark:in-data-[slot=tooltip-content]:bg-background/10 [&_svg:not([class*='size-'])]:size-3",
-        className
+        "pointer-events-none gap-1 select-none [&_svg:not([class*='size-'])]:size-3",
+        tone === undefined && inTooltip,
+        className,
       )}
       {...props}
     />
   )
 }
 
-function KbdGroup({ className, ...props }: React.ComponentProps<"div">) {
+type KbdGroupProps = ComponentProps<"kbd"> & {
+  keys?: string | readonly string[]
+  tone?: KeyCapProps["tone"]
+}
+
+function KbdGroup({ className, keys, tone, children, ...props }: KbdGroupProps) {
+  const mac = useIsMac()
+  const caps =
+    keys === undefined ? null : typeof keys === "string" ? formatShortcut(keys, mac) : keys
   return (
     <kbd
       data-slot="kbd-group"
-      className={cn("inline-flex items-center gap-1", className)}
+      className={cn("inline-flex shrink-0 items-center gap-0.5 font-sans", className)}
       {...props}
-    />
+    >
+      {caps
+        ? caps.map((key, i) => (
+            <Kbd key={`${key}-${i}`} tone={tone}>
+              {key}
+            </Kbd>
+          ))
+        : children}
+    </kbd>
   )
 }
 
-export { Kbd, KbdGroup }
+type UseKeyboardShortcutOptions = {
+  enabled?: boolean
+  scope?: RefObject<HTMLElement | null>
+  repeat?: boolean
+}
+
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.isContentEditable
+  )
+}
+
+function useKeyboardShortcut(
+  shortcut: string | null,
+  handler: (event: KeyboardEvent) => void,
+  { enabled = true, scope, repeat = false }: UseKeyboardShortcutOptions = {},
+) {
+  const handlerRef = useRef(handler)
+  useEffect(() => {
+    handlerRef.current = handler
+  })
+
+  useEffect(() => {
+    if (!enabled || !shortcut) return
+    const parsed = parseShortcut(shortcut)
+    if (parsed.key === "") return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || (event.repeat && !repeat)) return
+      if (!matchesShortcut(event, parsed)) return
+      if (!hasModifier(parsed) && isEditable(event.target)) return
+      const active = document.activeElement
+      const scopeElement = scope?.current
+      if (scopeElement) {
+        if (!scopeElement.contains(active)) return
+      } else if (active?.closest("[data-keyboard-scope]")) {
+        return
+      }
+      event.preventDefault()
+      handlerRef.current(event)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [shortcut, enabled, scope, repeat])
+}
+
+export { Kbd, KbdGroup, useKeyboardShortcut }
+export type { KbdProps, KbdGroupProps, UseKeyboardShortcutOptions }

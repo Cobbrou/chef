@@ -3,13 +3,18 @@ import { IconExclamationTriangle } from "@central-icons-react/round-outlined-rad
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 
 const meta = {
   title: "Primitives/Alert",
   component: Alert,
-  args: { variant: "default" },
+  args: { variant: "default", contrast: "low" },
   argTypes: {
-    variant: { control: "select", options: ["default", "destructive"] },
+    variant: {
+      control: "select",
+      options: ["default", "info", "success", "warning", "destructive"],
+    },
+    contrast: { control: "inline-radio", options: ["low", "high"] },
   },
   render: (args) => (
     <Alert {...args} className="w-96">
@@ -55,3 +60,37 @@ export const TitleOnly: Story = {
     </Alert>
   ),
 };
+
+const statuses = [
+  { variant: "info", title: "Sync paused", description: "Changes sync again once you reconnect." },
+  { variant: "success", title: "Workspace ready", description: "Every repository is checked out." },
+  {
+    variant: "warning",
+    title: "Disk almost full",
+    description: "Free up space to keep recording.",
+  },
+  { variant: "destructive", title: "Push rejected", description: "The remote has newer commits." },
+] as const;
+
+export const Statuses: Story = {
+  render: (args) => (
+    <div className="flex w-96 flex-col gap-3">
+      {statuses.map((status) => (
+        <Alert key={status.variant} {...args} variant={status.variant}>
+          <AlertTitle>{status.title}</AlertTitle>
+          <AlertDescription>{status.description}</AlertDescription>
+        </Alert>
+      ))}
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    const alerts = canvas.getAllByRole("alert");
+    await expect(alerts).toHaveLength(statuses.length);
+
+    for (const [index, status] of statuses.entries()) {
+      await expect(within(alerts[index]!).getByText(status.title)).toBeVisible();
+    }
+  },
+};
+
+export const HighContrast: Story = { ...Statuses, args: { contrast: "high" } };

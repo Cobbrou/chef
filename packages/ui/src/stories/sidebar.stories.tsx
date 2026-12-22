@@ -1,5 +1,6 @@
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
 import { IconHistory } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHistory";
+import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import {
   Sidebar,
   SidebarContent,
@@ -10,8 +11,12 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
@@ -96,6 +101,86 @@ function Navigation() {
   );
 }
 
+const projectPages = ["Overview", "Members", "Billing"] as const;
+
+function NestedNavigation() {
+  const [open, setOpen] = useState(true);
+  const [page, setPage] = useState("Overview");
+
+  return (
+    <TooltipProvider>
+      <SidebarProvider>
+        <Sidebar>
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupLabel>Settings</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <nav aria-label="Settings navigation">
+                  <SidebarMenu>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        type="button"
+                        isActive={page === "General"}
+                        onClick={() => setPage("General")}
+                      >
+                        <IconSettingsGear2 aria-hidden="true" />
+                        <span>General</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => setOpen((current) => !current)}
+                      >
+                        <IconFolders aria-hidden="true" />
+                        <span>Projects</span>
+                      </SidebarMenuButton>
+                      <SidebarMenuBadge>{projectPages.length}</SidebarMenuBadge>
+                      <SidebarMenuSub open={open} aria-label="Project pages">
+                        {projectPages.map((name) => (
+                          <SidebarMenuSubItem key={name}>
+                            <SidebarMenuSubButton
+                              href={`#${name.toLowerCase()}`}
+                              isActive={page === name}
+                              aria-current={page === name ? "page" : undefined}
+                              onClick={(event) => {
+                                event.preventDefault();
+                                setPage(name);
+                              }}
+                            >
+                              <span>{name}</span>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ))}
+                      </SidebarMenuSub>
+                    </SidebarMenuItem>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        type="button"
+                        isActive={page === "Activity"}
+                        onClick={() => setPage("Activity")}
+                      >
+                        <IconHistory aria-hidden="true" />
+                        <span>Activity</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  </SidebarMenu>
+                </nav>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+        </Sidebar>
+        <SidebarInset className="min-h-115">
+          <div className="p-8">
+            <h1 className="text-xl font-semibold">{page}</h1>
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
+    </TooltipProvider>
+  );
+}
+
 const meta = {
   title: "Primitives/Sidebar",
   component: Sidebar,
@@ -114,5 +199,39 @@ export const LocalNavigation: Story = {
     await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Toggle sidebar" }));
     await expect(canvas.getByRole("status")).toHaveTextContent("Sidebar collapsed");
+  },
+};
+
+export const NestedRows: Story = {
+  render: () => <NestedNavigation />,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("link", { name: "Members" }));
+    await expect(canvas.getByRole("heading", { name: "Members" })).toBeVisible();
+    await expect(canvas.getByRole("link", { name: "Members" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    canvas.getByRole("button", { name: "General" }).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(canvas.getByRole("button", { name: "Projects" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(canvas.getByRole("link", { name: "Overview" })).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    await expect(canvas.getByRole("button", { name: "Activity" })).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    await expect(canvas.getByRole("button", { name: "General" })).toHaveFocus();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Projects" }));
+    await expect(canvas.getByRole("button", { name: "Projects" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+
+    await expect(canvas.queryByRole("link", { name: "Members" })).toBeNull();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(canvas.getByRole("button", { name: "Activity" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
   },
 };

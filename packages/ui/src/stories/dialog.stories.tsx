@@ -17,7 +17,13 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 
 type Profile = { name: string; email: string };
 
-function ProfileEditor({ showCloseButton = true }: { showCloseButton?: boolean }) {
+function ProfileEditor({
+  showCloseButton = true,
+  size = "sm",
+}: {
+  showCloseButton?: boolean;
+  size?: "sm" | "lg" | "xl";
+}) {
   const [open, setOpen] = useState(false);
   const [profile, setProfile] = useState<Profile>({
     name: "Alex Martin",
@@ -40,7 +46,7 @@ function ProfileEditor({ showCloseButton = true }: { showCloseButton?: boolean }
         }}
       >
         <DialogTrigger render={<Button variant="outline" />}>Edit profile</DialogTrigger>
-        <DialogContent showCloseButton={showCloseButton}>
+        <DialogContent showCloseButton={showCloseButton} size={size}>
           <form
             className="grid gap-4"
             onSubmit={(event) => {
@@ -86,9 +92,14 @@ function ProfileEditor({ showCloseButton = true }: { showCloseButton?: boolean }
 const meta = {
   title: "Primitives/Dialog",
   component: DialogContent,
-  args: { showCloseButton: true },
-  argTypes: { showCloseButton: { control: "boolean" } },
-  render: ({ showCloseButton }) => <ProfileEditor showCloseButton={showCloseButton} />,
+  args: { showCloseButton: true, size: "sm" },
+  argTypes: {
+    showCloseButton: { control: "boolean" },
+    size: { control: "select", options: ["sm", "lg", "xl"] },
+  },
+  render: ({ showCloseButton, size }) => (
+    <ProfileEditor showCloseButton={showCloseButton} size={size} />
+  ),
 } satisfies Meta<typeof DialogContent>;
 
 export default meta;

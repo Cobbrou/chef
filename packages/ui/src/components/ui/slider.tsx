@@ -1,17 +1,37 @@
+"use client"
+
 import { Slider as SliderPrimitive } from "@base-ui/react/slider"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import { useState, type PointerEvent } from "react"
+import { cn } from "../fluid/lib/utils"
 
 const sliderVariants = cva("", {
   variants: {
     size: {
       default: "",
-      // Tall stepped track with tick marks, after the model picker's reasoning slider.
       lg: "",
     },
   },
   defaultVariants: { size: "default" },
 })
+
+const SETTLE_CLASSES =
+  "motion-safe:transition-[inset-inline-start,bottom,width,height,background-color] motion-safe:duration-160 motion-safe:ease-out group-data-[scrubbing]/slider:transition-none"
+
+function useScrubbing() {
+  const [scrubbing, setScrubbing] = useState(false)
+  return {
+    scrubbing,
+    handlers: {
+      onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+        if (event.buttons !== 0 && !scrubbing) setScrubbing(true)
+      },
+      onPointerUp: () => setScrubbing(false),
+      onPointerCancel: () => setScrubbing(false),
+      onLostPointerCapture: () => setScrubbing(false),
+    },
+  }
+}
 
 function Slider({
   className,
@@ -26,9 +46,11 @@ function Slider({
 }: SliderPrimitive.Root.Props &
   Pick<SliderPrimitive.Thumb.Props, "getAriaValueText"> &
   VariantProps<typeof sliderVariants>) {
+  const { scrubbing, handlers } = useScrubbing()
+
   if (size === "lg") {
     return (
-      <SteppedSlider
+      <PipsSlider
         className={className}
         defaultValue={defaultValue}
         value={value}
@@ -41,16 +63,19 @@ function Slider({
     )
   }
 
-  const _values = Array.isArray(value)
-    ? value
+  const thumbCount = Array.isArray(value)
+    ? value.length
     : Array.isArray(defaultValue)
-      ? defaultValue
-      : [min, max]
+      ? defaultValue.length
+      : value !== undefined || defaultValue !== undefined
+        ? 1
+        : 2
 
   return (
     <SliderPrimitive.Root
-      className={cn("data-horizontal:w-full data-vertical:h-full", className)}
+      className={cn("group/slider data-horizontal:w-full data-vertical:h-full", className)}
       data-slot="slider"
+      data-scrubbing={scrubbing || undefined}
       defaultValue={defaultValue}
       value={value}
       min={min}
@@ -59,83 +84,132 @@ function Slider({
       thumbAlignment="edge"
       {...props}
     >
-      <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none data-disabled:opacity-50 data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col">
+      <SliderPrimitive.Control
+        {...handlers}
+        className="relative flex w-full cursor-ew-resize touch-none items-center py-2 select-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:cursor-ns-resize data-vertical:flex-col data-vertical:px-2 data-vertical:py-0"
+      >
         <SliderPrimitive.Track
           data-slot="slider-track"
-          className="relative grow overflow-hidden rounded-full bg-muted select-none data-horizontal:h-1 data-horizontal:w-full data-vertical:h-full data-vertical:w-1"
+          className="relative grow overflow-hidden rounded-full border border-border select-none data-horizontal:mx-px data-horizontal:h-[18px] data-horizontal:w-full data-vertical:my-px data-vertical:h-full data-vertical:w-[18px]"
         >
           <SliderPrimitive.Indicator
             data-slot="slider-range"
-            className="bg-primary select-none data-horizontal:h-full data-vertical:w-full"
+            className={cn(
+              "bg-selected/50 select-none data-horizontal:h-full data-vertical:w-full dark:bg-accent/40",
+              SETTLE_CLASSES,
+            )}
           />
         </SliderPrimitive.Track>
-        {Array.from({ length: _values.length }, (_, index) => (
+        {Array.from({ length: thumbCount }, (_, index) => (
           <SliderPrimitive.Thumb
             data-slot="slider-thumb"
             key={index}
+            index={index}
             getAriaValueText={getAriaValueText}
-            className="relative block size-3 shrink-0 rounded-full border border-ring bg-white ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
-          />
+            className={cn(
+              "relative flex size-5 shrink-0 items-center justify-center rounded-full outline-none select-none",
+              "has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-[color:var(--focus-ring)]",
+              "after:absolute after:-inset-2",
+              "data-disabled:pointer-events-none",
+              SETTLE_CLASSES,
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none block size-4 rounded-full bg-white shadow-sm"
+            />
+          </SliderPrimitive.Thumb>
         ))}
       </SliderPrimitive.Control>
     </SliderPrimitive.Root>
   )
 }
 
-// SAFETY: thumbAlignment="edge" keeps the thumb inside the track, so a value's centre runs from half a thumb to the far end minus half a thumb; ticks use the same span to sit under the thumb at each step.
-const THUMB_WIDTH = "1.25rem"
-
-function SteppedSlider({
+function PipsSlider({
   className,
   min,
   max,
   step,
+  value,
+  defaultValue,
   getAriaValueText,
+  onValueChange,
   ...props
 }: SliderPrimitive.Root.Props & {
   min: number
   max: number
   step: number
 } & Pick<SliderPrimitive.Thumb.Props, "getAriaValueText">) {
+  const { scrubbing, handlers } = useScrubbing()
   const steps = Math.max(1, Math.round((max - min) / step))
+  const [uncontrolled, setUncontrolled] = useState<number>([defaultValue ?? min].flat()[0] ?? min)
+  const current = value === undefined ? uncontrolled : ([value].flat()[0] ?? min)
+
   return (
     <SliderPrimitive.Root
-      className={cn("w-full", className)}
+      className={cn("group/slider w-full", className)}
       data-slot="slider"
       data-size="lg"
+      data-scrubbing={scrubbing || undefined}
       min={min}
       max={max}
       step={step}
-      thumbAlignment="edge"
+      value={value}
+      defaultValue={defaultValue}
+      onValueChange={(next, eventDetails) => {
+        onValueChange?.(next, eventDetails)
+        if (eventDetails.isCanceled) return
+        if (value === undefined) setUncontrolled([next].flat()[0] ?? min)
+      }}
+      thumbAlignment="center"
       {...props}
     >
-      <SliderPrimitive.Control className="relative flex h-9 w-full touch-none items-center select-none data-disabled:opacity-50">
+      <SliderPrimitive.Control
+        {...handlers}
+        className={cn(
+          "group/slider-control relative flex h-8 w-full cursor-ew-resize touch-none items-center overflow-hidden rounded-lg border border-border px-3 outline-1 outline-offset-2 outline-transparent select-none",
+          "motion-safe:transition-[outline-color] motion-safe:duration-80",
+          "has-[:focus-visible]:outline-[color:var(--focus-ring)]",
+          "data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        )}
+      >
         <SliderPrimitive.Track
           data-slot="slider-track"
-          className="relative h-full w-full overflow-hidden rounded-lg bg-muted select-none dark:bg-input/40"
+          className="relative h-full w-full select-none"
         >
           <SliderPrimitive.Indicator
             data-slot="slider-range"
-            className="h-full bg-primary select-none"
+            className={cn(
+              "absolute inset-y-0 bg-active select-none before:absolute before:inset-y-0 before:right-full before:w-3 before:bg-active",
+              SETTLE_CLASSES,
+            )}
           />
-          {Array.from({ length: steps + 1 }, (_, index) => (
-            <span
-              key={index}
-              aria-hidden="true"
-              data-slot="slider-tick"
-              className="pointer-events-none absolute top-1/2 h-2.5 w-px -translate-1/2 rounded-full bg-foreground/25"
-              style={{
-                left: `calc(${THUMB_WIDTH} / 2 + (100% - ${THUMB_WIDTH}) * ${index / steps})`,
-              }}
-            />
-          ))}
+          {Array.from({ length: steps + 1 }, (_, index) => {
+            const tickValue = min + index * step
+            return (
+              <span
+                key={index}
+                aria-hidden="true"
+                data-slot="slider-tick"
+                data-active={tickValue === current || undefined}
+                className="pointer-events-none absolute top-1/2 size-[5px] -translate-1/2 rounded-full bg-muted-foreground opacity-30 motion-safe:transition-opacity motion-safe:duration-80 data-active:opacity-0"
+                style={{ left: `${(index / steps) * 100}%` }}
+              />
+            )
+          })}
+          <SliderPrimitive.Thumb
+            data-slot="slider-thumb"
+            getAriaValueText={getAriaValueText}
+            className={cn(
+              "absolute top-1/2 block h-4 w-0.5 rounded-full bg-foreground/25 outline-none select-none",
+              "after:absolute after:inset-y-0 after:-inset-x-2",
+              "group-hover/slider-control:h-[18px] group-hover/slider-control:bg-foreground/50",
+              "has-[:focus-visible]:h-[18px] has-[:focus-visible]:bg-foreground",
+              "data-disabled:pointer-events-none",
+              SETTLE_CLASSES,
+            )}
+          />
         </SliderPrimitive.Track>
-        <SliderPrimitive.Thumb
-          data-slot="slider-thumb"
-          getAriaValueText={getAriaValueText}
-          style={{ width: THUMB_WIDTH }}
-          className="block h-7 shrink-0 rounded-md bg-white shadow-sm ring-ring/50 outline-hidden select-none motion-safe:transition-[box-shadow] hover:ring-3 focus-visible:ring-3 active:ring-3 disabled:pointer-events-none"
-        />
       </SliderPrimitive.Control>
     </SliderPrimitive.Root>
   )

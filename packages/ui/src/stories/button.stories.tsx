@@ -2,11 +2,20 @@ import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-str
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
+import { expect, fn, userEvent } from "storybook/test";
 
 const meta = {
   title: "Primitives/Button",
   component: Button,
-  args: { children: "Continue", variant: "default", size: "default", disabled: false },
+  args: {
+    children: "Continue",
+    variant: "default",
+    size: "default",
+    disabled: false,
+    loading: false,
+    onClick: fn(),
+  },
   argTypes: {
     variant: {
       control: "select",
@@ -17,6 +26,9 @@ const meta = {
       options: ["default", "xs", "sm", "lg", "icon", "icon-xs", "icon-sm", "icon-lg"],
     },
     disabled: { control: "boolean" },
+    loading: { control: "boolean" },
+    shortcut: { control: "text" },
+    active: { control: "boolean" },
   },
 } satisfies Meta<typeof Button>;
 
@@ -24,7 +36,16 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Playground: Story = {};
+export const Playground: Story = {
+  play: async ({ canvas, args }) => {
+    const button = canvas.getByRole("button", { name: "Continue" });
+    await userEvent.click(button);
+    await expect(args.onClick).toHaveBeenCalledTimes(1);
+    await expect(button).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onClick).toHaveBeenCalledTimes(2);
+  },
+};
 
 export const Variants: Story = {
   render: () => (
@@ -61,6 +82,9 @@ export const WithIcons: Story = {
         Continue
         <IconArrowRight data-icon="inline-end" />
       </Button>
+      <Button variant="secondary" leadingIcon={IconPlusMedium}>
+        New mission
+      </Button>
       <Button size="icon" aria-label="Add item">
         <IconPlusMedium />
       </Button>
@@ -68,4 +92,55 @@ export const WithIcons: Story = {
   ),
 };
 
-export const Disabled: Story = { args: { disabled: true, children: "Unavailable" } };
+export const WithShortcut: Story = {
+  render: () => (
+    <div className="flex items-center gap-3">
+      <Button shortcut="⌘↵">Send</Button>
+      <Button variant="outline" shortcut="Esc">
+        Cancel
+      </Button>
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("button", { name: "Send" })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Meta+Enter",
+    );
+
+    await expect(canvas.getByRole("button", { name: "Cancel" })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Escape",
+    );
+  },
+};
+
+function LoadingDemo() {
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <Button loading={saving} onClick={() => setSaving(true)}>
+      Save changes
+    </Button>
+  );
+}
+
+export const Loading: Story = {
+  render: () => <LoadingDemo />,
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole("button", { name: "Save changes" });
+    await expect(button).not.toHaveAttribute("aria-busy");
+    await userEvent.click(button);
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button).toBeDisabled();
+  },
+};
+
+export const Disabled: Story = {
+  args: { disabled: true, children: "Unavailable" },
+  play: async ({ canvas, args }) => {
+    const button = canvas.getByRole("button", { name: "Unavailable" });
+    await expect(button).toBeDisabled();
+    await userEvent.click(button, { pointerEventsCheck: 0 });
+    await expect(args.onClick).not.toHaveBeenCalled();
+  },
+};

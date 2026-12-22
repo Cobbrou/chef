@@ -1,15 +1,13 @@
 import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
-import { cn } from "cn"
+import { useShape } from "../fluid/lib/shape-context"
+import { cn } from "../fluid/lib/utils"
 
 import { Spinner } from "./spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
-type MessageAttachmentProps = Omit<
-  useRender.ComponentProps<"span">,
-  "children"
-> & {
+type MessageAttachmentProps = Omit<useRender.ComponentProps<"span">, "children"> & {
   name: string
   meta?: React.ReactNode
   media?: React.ReactNode
@@ -28,6 +26,7 @@ function MessageAttachment({
   ...props
 }: MessageAttachmentProps) {
   const hasPreview = preview != null && !pending
+  const shape = useShape()
 
   const attachment = useRender({
     defaultTagName: "span",
@@ -38,32 +37,30 @@ function MessageAttachment({
         "aria-busy": pending || undefined,
         tabIndex: hasPreview && render == null ? 0 : undefined,
         className: cn(
-          "inline-flex max-w-full min-h-5.5 items-baseline gap-1.5 rounded-md border border-border bg-background py-px ps-px pe-2 text-start align-baseline text-sm leading-5 font-normal text-foreground outline-none transition-colors duration-150 ease-out focus-visible:ring-3 focus-visible:ring-ring/50 data-pending:text-muted-foreground [&:is(button,a)]:cursor-pointer [&:is(button,a)]:hover:border-foreground/30",
-          className
+          "inline-flex max-w-full min-h-5.5 items-baseline gap-1.5 border border-border bg-background py-px ps-px pe-2 text-start align-baseline text-body text-foreground outline-none transition-[background-color,border-color,color] duration-80 focus-visible:ring-1 focus-visible:ring-ring data-pending:text-muted-foreground [&:is(button,a)]:cursor-pointer [&:is(button,a)]:hover:border-foreground/40 [&:is(button,a)]:hover:bg-hover [&:is(button,a)]:active:bg-active",
+          shape.variant === "pill"
+            ? "rounded-full"
+            : shape.variant === "sharp"
+              ? "rounded-[1px]"
+              : "rounded-md",
+          className,
         ),
         children: (
           <>
             <span
               data-slot="message-attachment-media"
               aria-hidden="true"
-              className="mt-px inline-flex size-4.5 shrink-0 self-start items-center justify-center overflow-hidden rounded-sm bg-muted text-muted-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-3.5 *:[img]:size-full *:[img]:object-cover *:[img]:outline *:[img]:-outline-offset-1 *:[img]:outline-black/10 dark:*:[img]:outline-white/10"
+              className="mt-px inline-flex size-4.5 shrink-0 self-start items-center justify-center overflow-hidden rounded-sm bg-accent text-muted-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-3.5 *:[img]:size-full *:[img]:object-cover *:[img]:outline *:[img]:-outline-offset-1 *:[img]:outline-black/10 dark:*:[img]:outline-white/10"
             >
-              {pending ? (
-                <Spinner aria-hidden="true" role={undefined} className="size-3" />
-              ) : (
-                media
-              )}
+              {pending ? <Spinner aria-hidden="true" role={undefined} className="size-3" /> : media}
             </span>
-            <span
-              data-slot="message-attachment-name"
-              className="min-w-0 wrap-anywhere"
-            >
+            <span data-slot="message-attachment-name" className="min-w-0 wrap-anywhere">
               {name}
             </span>
             {meta != null ? (
               <span
                 data-slot="message-attachment-meta"
-                className="shrink-0 text-xs text-muted-foreground tabular-nums"
+                className="shrink-0 text-caption text-muted-foreground tabular-nums"
               >
                 {meta}
               </span>
@@ -71,7 +68,7 @@ function MessageAttachment({
           </>
         ),
       },
-      props
+      props,
     ),
   })
 

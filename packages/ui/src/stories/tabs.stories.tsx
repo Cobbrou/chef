@@ -90,7 +90,15 @@ export const Settings: Story = {
   },
 };
 
-export const Line: Story = { args: { variant: "line" } };
+export const Line: Story = {
+  args: { variant: "line" },
+  play: async ({ canvas }) => {
+    const password = canvas.getByRole("tab", { name: "Password" });
+    await userEvent.click(password);
+    await expect(password).toHaveAttribute("aria-selected", "true");
+    await expect(canvas.getByRole("tabpanel", { name: "Password" })).toBeVisible();
+  },
+};
 
 export const Vertical: Story = {
   args: { orientation: "vertical" },

@@ -1,27 +1,92 @@
-import * as React from "react"
-import { cn } from "cn"
+"use client"
 
-import { Button } from "./button"
+import * as React from "react"
 import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft"
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight"
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal"
 
-function Pagination({ className, ...props }: React.ComponentProps<"nav">) {
+import { FluidHoverHighlight } from "../fluid/fluid-hover-highlight"
+import { useFluidHover } from "../fluid/hooks/use-fluid-hover"
+import { fontWeights } from "../fluid/lib/font-weight"
+import { useShape } from "../fluid/lib/shape-context"
+import { useSize } from "../fluid/lib/size-context"
+import { cn } from "../fluid/lib/utils"
+import { Button, type ButtonSize } from "./button"
+
+const TARGET_ATTR = "data-pagination-target"
+
+function isTargetDisabled(element: HTMLElement) {
+  return element.getAttribute("aria-disabled") === "true"
+}
+
+function Pagination({
+  className,
+  ref,
+  children,
+  onMouseMove,
+  onMouseEnter,
+  onMouseLeave,
+  ...props
+}: React.ComponentProps<"nav">) {
+  const navRef = React.useRef<HTMLElement | null>(null)
+  const shape = useShape()
+  const hover = useFluidHover(navRef, {
+    axis: "x",
+    gapClick: false,
+    isItemDisabled: isTargetDisabled,
+  })
+  const { registerItem } = hover
+  const registered = React.useRef<HTMLElement[]>([])
+
+  React.useLayoutEffect(() => {
+    const nav = navRef.current
+    if (!nav) return
+    const next = Array.from(nav.querySelectorAll<HTMLElement>(`[${TARGET_ATTR}]`))
+    const previous = registered.current
+    for (let i = next.length; i < previous.length; i++) registerItem(i, null)
+    next.forEach((element, i) => {
+      if (previous[i] !== element) registerItem(i, element)
+    })
+    registered.current = next
+  })
+
+  const setRef = React.useCallback(
+    (node: HTMLElement | null) => {
+      navRef.current = node
+      if (typeof ref === "function") ref(node)
+      else if (ref) ref.current = node
+    },
+    [ref],
+  )
+
   return (
     <nav
+      ref={setRef}
       role="navigation"
       aria-label="pagination"
       data-slot="pagination"
-      className={cn("mx-auto flex w-full justify-center", className)}
+      className={cn("relative mx-auto flex w-full justify-center", className)}
+      onMouseMove={(event) => {
+        onMouseMove?.(event)
+        hover.handlers.onMouseMove(event)
+      }}
+      onMouseEnter={(event) => {
+        onMouseEnter?.(event)
+        hover.handlers.onMouseEnter()
+      }}
+      onMouseLeave={(event) => {
+        onMouseLeave?.(event)
+        hover.handlers.onMouseLeave()
+      }}
       {...props}
-    />
+    >
+      <FluidHoverHighlight hover={hover} className={shape.button} />
+      {children}
+    </nav>
   )
 }
 
-function PaginationContent({
-  className,
-  ...props
-}: React.ComponentProps<"ul">) {
+function PaginationContent({ className, ...props }: React.ComponentProps<"ul">) {
   return (
     <ul
       data-slot="pagination-content"
@@ -37,30 +102,45 @@ function PaginationItem({ ...props }: React.ComponentProps<"li">) {
 
 type PaginationLinkProps = {
   isActive?: boolean
-} & Pick<React.ComponentProps<typeof Button>, "size"> &
-  React.ComponentProps<"a">
+  size?: ButtonSize | null
+} & React.ComponentProps<"a">
 
 function PaginationLink({
   className,
   isActive,
   size = "icon",
+  style,
+  children,
   ...props
 }: PaginationLinkProps) {
   return (
     <Button
       variant={isActive ? "outline" : "ghost"}
       size={size}
-      className={cn(className)}
+      className={cn(
+        "transition-[color,font-variation-settings] duration-80",
+        !isActive && "[&>[data-slot=button-surface]]:hidden",
+        "data-[fluid-hover-active]:text-foreground",
+        isActive && "text-foreground",
+        className,
+      )}
+      style={{
+        fontVariationSettings: isActive ? fontWeights.semibold : fontWeights.normal,
+        ...style,
+      }}
       nativeButton={false}
       render={
         <a
           aria-current={isActive ? "page" : undefined}
           data-slot="pagination-link"
           data-active={isActive}
+          {...{ [TARGET_ATTR]: "" }}
           {...props}
         />
       }
-    />
+    >
+      {children}
+    </Button>
   )
 }
 
@@ -73,7 +153,7 @@ function PaginationPrevious({
     <PaginationLink
       aria-label="Go to previous page"
       size="default"
-      className={cn("pl-1.5!", className)}
+      className={className}
       {...props}
     >
       <IconChevronLeft data-icon="inline-start" />
@@ -88,34 +168,29 @@ function PaginationNext({
   ...props
 }: React.ComponentProps<typeof PaginationLink> & { text?: string }) {
   return (
-    <PaginationLink
-      aria-label="Go to next page"
-      size="default"
-      className={cn("pr-1.5!", className)}
-      {...props}
-    >
+    <PaginationLink aria-label="Go to next page" size="default" className={className} {...props}>
       <span className="hidden sm:block">{text}</span>
       <IconChevronRight data-icon="inline-end" />
     </PaginationLink>
   )
 }
 
-function PaginationEllipsis({
-  className,
-  ...props
-}: React.ComponentProps<"span">) {
+function PaginationEllipsis({ className, ...props }: React.ComponentProps<"span">) {
+  const sizeClasses = useSize()
   return (
     <span
       aria-hidden
       data-slot="pagination-ellipsis"
       className={cn(
-        "flex size-8 items-center justify-center [&_svg:not([class*='size-'])]:size-4",
-        className
+        "flex items-center justify-center text-muted-foreground",
+        sizeClasses.variant === "compact"
+          ? "size-7 [&_svg:not([class*='size-'])]:size-3.5"
+          : "size-9 [&_svg:not([class*='size-'])]:size-4",
+        className,
       )}
       {...props}
     >
-      <IconDotGrid1x3Horizontal
-      />
+      <IconDotGrid1x3Horizontal />
       <span className="sr-only">More pages</span>
     </span>
   )

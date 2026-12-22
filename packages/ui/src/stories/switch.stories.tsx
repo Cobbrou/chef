@@ -67,3 +67,27 @@ export const Disabled: Story = {
     await expect(canvas.getByRole("status")).toHaveTextContent("Airplane mode off");
   },
 };
+
+export const DragToToggle: Story = {
+  play: async ({ canvas }) => {
+    const toggle = canvas.getByRole("switch", { name: "Airplane mode" });
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: toggle, coords: { clientX: 0, clientY: 0 } },
+      { target: toggle, coords: { clientX: 12, clientY: 0 } },
+      { target: toggle, coords: { clientX: 30, clientY: 0 } },
+      { keys: "[/MouseLeft]", target: toggle, coords: { clientX: 30, clientY: 0 } },
+    ]);
+
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Airplane mode on");
+
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: toggle, coords: { clientX: 30, clientY: 0 } },
+      { target: toggle, coords: { clientX: 26, clientY: 0 } },
+      { keys: "[/MouseLeft]", target: toggle, coords: { clientX: 26, clientY: 0 } },
+    ]);
+
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Airplane mode on");
+  },
+};

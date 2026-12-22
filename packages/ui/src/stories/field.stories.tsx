@@ -177,3 +177,41 @@ export const ChoiceCards: Story = {
     </FieldSet>
   ),
 };
+
+function LinkedField() {
+  const [email, setEmail] = useState("");
+  const errors = email.includes("@")
+    ? []
+    : [{ message: "Enter an email address." }, { message: "Enter an email address." }];
+
+  return (
+    <FieldGroup className="w-80">
+      <Field data-invalid={errors.length > 0}>
+        <FieldLabel htmlFor="field-linked-email">Work email</FieldLabel>
+        <Input
+          id="field-linked-email"
+          aria-invalid={errors.length > 0}
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+        <FieldDescription>We send receipts here.</FieldDescription>
+        <FieldError errors={errors} />
+      </Field>
+    </FieldGroup>
+  );
+}
+
+export const LinkedDescriptions: Story = {
+  render: () => <LinkedField />,
+  play: async ({ canvas }) => {
+    const email = canvas.getByLabelText("Work email");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Enter an email address.");
+    await expect(email).toHaveAccessibleDescription(
+      "We send receipts here. Enter an email address.",
+    );
+
+    await userEvent.type(email, "ada@example.com");
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+    await expect(email).toHaveAccessibleDescription("We send receipts here.");
+  },
+};

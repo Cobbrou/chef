@@ -1,4 +1,7 @@
+import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
+import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
+import { IconRocket } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRocket";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -7,10 +10,15 @@ import {
   CardContent,
   CardDescription,
   CardFooter,
+  CardGroup,
   CardHeader,
+  CardImage,
+  CardMedia,
   CardTitle,
 } from "@chef/ui/components/card";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
+import { expect, userEvent } from "storybook/test";
 
 const cover = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><rect width="320" height="160" fill="url(#g)"/><circle cx="250" cy="40" r="60" fill="#fff" fill-opacity="0.15"/><circle cx="60" cy="150" r="80" fill="#fff" fill-opacity="0.1"/></svg>',
@@ -19,9 +27,10 @@ const cover = `data:image/svg+xml,${encodeURIComponent(
 const meta = {
   title: "Primitives/Card",
   component: Card,
-  args: { size: "default" },
+  args: { size: "default", border: "outlined" },
   argTypes: {
     size: { control: "select", options: ["default", "sm"] },
+    border: { control: "inline-radio", options: ["none", "outlined"] },
   },
   render: (args) => (
     <Card {...args} className="w-96">
@@ -71,7 +80,7 @@ export const Small: Story = { args: { size: "sm" } };
 export const WithCover: Story = {
   render: (args) => (
     <Card {...args} className="w-80">
-      <img src={cover} alt="" className="aspect-2/1 w-full object-cover" />
+      <CardImage src={cover} />
       <CardHeader>
         <CardTitle>Design guidelines</CardTitle>
         <CardDescription>Colors, typography and spacing in one place.</CardDescription>
@@ -89,4 +98,95 @@ export const WithCover: Story = {
       </CardFooter>
     </Card>
   ),
+};
+
+const missions = [
+  {
+    id: "ship",
+    title: "Ship the release",
+    description: "Tag, changelog and notes",
+    icon: IconRocket,
+  },
+  {
+    id: "research",
+    title: "Research agents",
+    description: "Compare planning loops",
+    icon: IconBrain,
+  },
+  {
+    id: "translate",
+    title: "Localize the docs",
+    description: "Seven languages left",
+    icon: IconGlobe,
+  },
+];
+
+function MissionPicker() {
+  const [selected, setSelected] = useState<string | null>(null);
+
+  return (
+    <div className="flex w-96 flex-col gap-3">
+      <CardGroup orientation="inline" border="outlined">
+        {missions.map((mission) => (
+          <Card
+            key={mission.id}
+            label={mission.title}
+            selected={selected === mission.id}
+            onClick={() => setSelected(mission.id)}
+          >
+            <CardMedia icon={mission.icon} />
+            <CardHeader>
+              <CardTitle>{mission.title}</CardTitle>
+              <CardDescription>{mission.description}</CardDescription>
+            </CardHeader>
+          </Card>
+        ))}
+      </CardGroup>
+      <p role="status" className="text-sm text-muted-foreground">
+        {selected ? `Selected ${selected}` : "Nothing selected"}
+      </p>
+    </div>
+  );
+}
+
+export const Group: Story = {
+  render: () => <MissionPicker />,
+  play: async ({ canvas }) => {
+    const research = canvas.getByRole("button", { name: "Research agents" });
+    await expect(canvas.getByRole("status")).toHaveTextContent("Nothing selected");
+    await userEvent.click(research);
+    await expect(research).toHaveAttribute("aria-pressed", "true");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Selected research");
+    await userEvent.tab();
+    await expect(canvas.getByRole("button", { name: "Localize the docs" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Selected translate");
+    await expect(research).not.toHaveAttribute("aria-pressed");
+  },
+};
+
+function DismissibleDemo() {
+  const [open, setOpen] = useState(true);
+
+  return open ? (
+    <Card border="outlined" dismissible onDismiss={() => setOpen(false)} className="w-80">
+      <CardHeader>
+        <CardTitle>Update available</CardTitle>
+        <CardDescription>Restart Chef to install version 2.4.</CardDescription>
+      </CardHeader>
+    </Card>
+  ) : (
+    <p role="status">Dismissed</p>
+  );
+}
+
+export const Dismissible: Story = {
+  render: () => <DismissibleDemo />,
+  play: async ({ canvas }) => {
+    await userEvent.tab();
+    const dismiss = canvas.getByRole("button", { name: "Dismiss" });
+    await expect(dismiss).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Dismissed");
+  },
 };

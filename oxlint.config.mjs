@@ -41,6 +41,8 @@ export default defineConfig({
     "marketplace/packs/**",
     "packages/ui/src/components/ui/**",
     "packages/ui/src/components/agentui/**",
+    "packages/ui/src/components/fluid/**",
+    ".agents/skills/fluid-functionalism/**",
     "apps/desktop/src/renderer/shared/lib/sound/patches/**",
   ],
   overrides: [

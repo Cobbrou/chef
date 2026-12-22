@@ -6,8 +6,11 @@ import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium"
 import { IconStar } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStar"
 import { IconStar as IconStarFilled } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStar"
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
+import { fontWeights } from "../fluid/lib/font-weight"
+import { usePopupShape } from "../fluid/lib/shape-context"
 
+import { ActiveRowHighlight } from "./active-row-highlight"
 import { Badge } from "./badge"
 import { ComposerControl, type ComposerControlProps } from "./composer"
 import { Popover, PopoverContent, PopoverTrigger } from "./popover"
@@ -21,9 +24,7 @@ export interface ModelPickerProvider {
   icon?: React.ReactNode
   status?: string
   disabled?: boolean
-  /** Model the default choice resolves to, shown as "Default (name)". */
   defaultModel?: { name: string; description?: string }
-  /** Set false to omit the "Default" row, e.g. when another entry already offers the same default. */
   defaultOption?: boolean
 }
 
@@ -53,7 +54,6 @@ export interface ModelPickerProps {
   value: ModelPickerValue | null
   onValueChange(value: ModelPickerValue): void
   onFavoriteChange?(model: ModelPickerModel, favorite: boolean): void
-  /** Providers still selectable; every other provider is locked. */
   lockedProviderIds?: ReadonlyArray<string> | null
   loadingProviderIds?: ReadonlyArray<string>
   defaultModelLabel?: string
@@ -63,12 +63,9 @@ export interface ModelPickerProps {
   onOpenChange?(open: boolean): void
   footer?: React.ReactNode
   triggerProps?: ModelPickerTriggerProps
-  /** Shows a "+" button at the end of the provider rail. The picker closes before it runs. */
   onAddProvider?(): void
   addProviderLabel?: string
-  /** Muted text after the model name in the trigger, e.g. the reasoning level. */
   triggerDetail?: string
-  /** Pane beside the list for the highlighted row (e.g. its reasoning settings). Return null to hide it. */
   renderDetail?(row: ModelPickerValue): React.ReactNode
 }
 
@@ -95,7 +92,7 @@ interface Group {
 }
 
 const railItemClassName =
-  "relative inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none motion-safe:transition-colors hover:bg-popover hover:text-popover-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-popover aria-pressed:text-popover-foreground aria-pressed:shadow-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent dark:aria-pressed:bg-input/60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5"
+  "relative inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors duration-80 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring aria-pressed:bg-active aria-pressed:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
 
 function rowKey(providerId: string, modelId: string | null) {
   return JSON.stringify([providerId, modelId])
@@ -130,18 +127,13 @@ function ModelPicker({
       if (openProp === undefined) setUncontrolledOpen(next)
       onOpenChange?.(next)
     },
-    [openProp, onOpenChange]
+    [openProp, onOpenChange],
   )
 
-  const provider = value
-    ? providers.find((entry) => entry.id === value.providerId)
-    : undefined
+  const provider = value ? providers.find((entry) => entry.id === value.providerId) : undefined
   const model =
     value && value.modelId !== null
-      ? models.find(
-          (entry) =>
-            entry.providerId === value.providerId && entry.id === value.modelId
-        )
+      ? models.find((entry) => entry.providerId === value.providerId && entry.id === value.modelId)
       : undefined
   const modelLabel = !value
     ? placeholder
@@ -183,7 +175,7 @@ function ModelPicker({
         side="top"
         align="start"
         sideOffset={8}
-        className="h-96 max-h-(--available-height) w-[30rem] max-w-[calc(100vw-1rem)] flex-row gap-0 overflow-hidden rounded-xl p-0 motion-reduce:animate-none"
+        className="h-96 max-h-(--available-height) w-[30rem] max-w-[calc(100vw-1rem)] flex-row gap-0 overflow-hidden p-0"
         initialFocus={searchRef}
       >
         <ModelPickerPanel
@@ -251,13 +243,15 @@ function ModelPickerPanel({
   onSelect,
 }: PanelProps) {
   const baseId = React.useId()
+  const shape = usePopupShape()
+  const listRef = React.useRef<HTMLDivElement>(null)
   const listboxId = `${baseId}-listbox`
   const railRef = React.useRef<HTMLDivElement>(null)
   const [query, setQuery] = React.useState("")
 
   const providerById = React.useMemo(
     () => new Map(providers.map((entry) => [entry.id, entry])),
-    [providers]
+    [providers],
   )
 
   const lockReason = React.useCallback(
@@ -265,20 +259,18 @@ function ModelPickerPanel({
       lockedProviderIds !== null && !lockedProviderIds.includes(providerId)
         ? LOCKED_REASON
         : undefined,
-    [lockedProviderIds]
+    [lockedProviderIds],
   )
 
   const defaultView = () =>
     [value?.providerId, ...(lockedProviderIds ?? [])].find(
-      (id) => id !== undefined && providerById.has(id) && !lockReason(id)
+      (id) => id !== undefined && providerById.has(id) && !lockReason(id),
     ) ??
     providers[0]?.id ??
     FAVORITES
 
   const [chosenView, setView] = React.useState<string>(defaultView)
-  // Providers can be replaced while the picker is open (e.g. once models load), so a view that vanished falls back.
-  const view =
-    chosenView === FAVORITES || providerById.has(chosenView) ? chosenView : defaultView()
+  const view = chosenView === FAVORITES || providerById.has(chosenView) ? chosenView : defaultView()
 
   const providerDisabledReason = React.useCallback(
     (providerId: string) => {
@@ -288,7 +280,7 @@ function ModelPickerPanel({
       if (entry?.disabled) return entry.status ?? "Unavailable"
       return undefined
     },
-    [lockReason, providerById]
+    [lockReason, providerById],
   )
 
   const toRow = React.useCallback(
@@ -300,13 +292,10 @@ function ModelPickerPanel({
       description: entry.description,
       badges: entry.badges ?? [],
       model: entry,
-      providerName: showProvider
-        ? providerById.get(entry.providerId)?.name
-        : undefined,
-      disabledReason:
-        providerDisabledReason(entry.providerId) ?? entry.disabledReason,
+      providerName: showProvider ? providerById.get(entry.providerId)?.name : undefined,
+      disabledReason: providerDisabledReason(entry.providerId) ?? entry.disabledReason,
     }),
-    [providerById, providerDisabledReason]
+    [providerById, providerDisabledReason],
   )
 
   const groups = React.useMemo<Group[]>(() => {
@@ -325,12 +314,10 @@ function ModelPickerPanel({
               providerName: providerById.get(entry.providerId)?.name ?? "",
               favorite: entry.favorite,
             },
-            query
+            query,
           ),
         }))
-        .filter(
-          (item): item is typeof item & { score: number } => item.score !== null
-        )
+        .filter((item): item is typeof item & { score: number } => item.score !== null)
         .sort((a, b) => a.score - b.score || a.index - b.index)
       return [
         {
@@ -395,10 +382,7 @@ function ModelPickerPanel({
   ])
 
   const rows = React.useMemo(() => groups.flatMap((group) => group.rows), [groups])
-  const enabledRows = React.useMemo(
-    () => rows.filter((row) => !row.disabledReason),
-    [rows]
-  )
+  const enabledRows = React.useMemo(() => rows.filter((row) => !row.disabledReason), [rows])
   const selectedKey = value ? rowKey(value.providerId, value.modelId) : null
 
   const [chosenKey, setActiveKey] = React.useState<string | null>(null)
@@ -408,8 +392,7 @@ function ModelPickerPanel({
     return (selected ?? enabledRows[0])?.key ?? null
   }, [chosenKey, enabledRows, selectedKey])
 
-  const optionId = (key: string) =>
-    `${baseId}-option-${rows.findIndex((row) => row.key === key)}`
+  const optionId = (key: string) => `${baseId}-option-${rows.findIndex((row) => row.key === key)}`
 
   React.useEffect(() => {
     if (!activeKey) return
@@ -444,16 +427,14 @@ function ModelPickerPanel({
         note: lockReason(entry.id) ?? entry.status,
       })),
     ],
-    [providers, lockReason]
+    [providers, lockReason],
   )
 
   const focusRail = () => {
     const buttons = railRef.current?.querySelectorAll<HTMLButtonElement>(
-      "button:not([aria-disabled=true])"
+      "button:not([aria-disabled=true])",
     )
-    const pressed = railRef.current?.querySelector<HTMLButtonElement>(
-      "button[aria-pressed=true]"
-    )
+    const pressed = railRef.current?.querySelector<HTMLButtonElement>("button[aria-pressed=true]")
     ;(pressed ?? buttons?.[0])?.focus()
   }
 
@@ -472,25 +453,22 @@ function ModelPickerPanel({
     )
       return
     const buttons = Array.from(
-      railRef.current?.querySelectorAll<HTMLButtonElement>(
-        "button:not([aria-disabled=true])"
-      ) ?? []
+      railRef.current?.querySelectorAll<HTMLButtonElement>("button:not([aria-disabled=true])") ??
+        [],
     )
     if (buttons.length === 0) return
     event.preventDefault()
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    const index = buttons.findIndex((button) => button === document.activeElement)
     const next =
       event.key === "Home"
         ? 0
         : event.key === "End"
           ? buttons.length - 1
-          : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) %
-            buttons.length
+          : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length
     buttons[next]?.focus()
   }
 
   const onPanelKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    // SAFETY: while the detail card is open the picker's own Escape handling defers to it, so the panel closes the picker and claims the key before surfaces around the composer (e.g. Ask AI) see it.
     if (event.key === "Escape") {
       event.preventDefault()
       onDismiss()
@@ -534,8 +512,6 @@ function ModelPickerPanel({
       ? renderDetail({ providerId: activeRow.providerId, modelId: activeRow.modelId })
       : null
   const activeOptionId = activeKey ? optionId(activeKey) : undefined
-
-  // SAFETY: the detail card lines up with the highlighted row but clears the whole picker horizontally, so it never covers the list on either side it flips to.
   const [detailAnchor, setDetailAnchor] = React.useState<{
     getBoundingClientRect(): DOMRect
     contextElement: Element
@@ -553,7 +529,7 @@ function ModelPickerPanel({
               return new DOMRect(pickerRect.x, rowRect.y, pickerRect.width, rowRect.height)
             },
           }
-        : null
+        : null,
     )
   }, [activeOptionId, groups])
 
@@ -570,8 +546,13 @@ function ModelPickerPanel({
         aria-orientation="vertical"
         data-slot="model-picker-rail"
         onKeyDown={onRailKeyDown}
-        className="flex w-13 shrink-0 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto overscroll-contain border-r border-border/70 bg-muted/40 p-1.5 [scrollbar-width:none] dark:bg-muted/20"
+        className="relative flex w-13 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain border-r border-border/60 bg-hover p-1.5 [scrollbar-width:none]"
       >
+        <ActiveRowHighlight
+          containerRef={railRef}
+          rowSelector="[data-slot=model-picker-rail-item], [data-slot=model-picker-rail-add]"
+          className={shape.bg}
+        />
         {railEntries.map((entry, index) => {
           const providerEntry = providerById.get(entry.id)
           const pressed = !searching && view === entry.id
@@ -604,7 +585,10 @@ function ModelPickerPanel({
                       <IconStarFilled className="text-amber-500" />
                     ) : (
                       (providerEntry?.icon ?? (
-                        <span className="text-xs font-semibold">
+                        <span
+                          className="text-caption"
+                          style={{ fontVariationSettings: fontWeights.semibold }}
+                        >
                           {entry.name.slice(0, 1)}
                         </span>
                       ))
@@ -613,14 +597,14 @@ function ModelPickerPanel({
                   {loadingProviderIds.includes(entry.id) ? (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1 right-1 size-1.5 rounded-full bg-primary motion-safe:animate-pulse"
+                      className="absolute top-1 right-1 size-1.5 rounded-full bg-fluid-accent motion-safe:animate-pulse"
                     />
                   ) : null}
                 </TooltipTrigger>
                 <TooltipContent side="right">{label}</TooltipContent>
               </Tooltip>
               {entry.id === FAVORITES ? (
-                <div aria-hidden="true" className="my-0.5 h-px w-6 bg-border" />
+                <div aria-hidden="true" className="my-0.5 h-px w-6 shrink-0 bg-border" />
               ) : null}
             </React.Fragment>
           )
@@ -646,10 +630,10 @@ function ModelPickerPanel({
         ) : null}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/70 px-3">
+        <div className="group/model-search flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
           <IconMagnifyingGlass
             aria-hidden="true"
-            className="size-4 shrink-0 text-muted-foreground"
+            className="size-4 shrink-0 text-muted-foreground transition-colors duration-80 group-focus-within/model-search:text-foreground"
           />
           <input
             ref={searchRef}
@@ -670,7 +654,7 @@ function ModelPickerPanel({
               setActiveKey(null)
             }}
             onKeyDown={onSearchKeyDown}
-            className="h-full min-w-0 flex-1 bg-transparent text-sm text-popover-foreground outline-none placeholder:text-muted-foreground/70"
+            className="h-full min-w-0 flex-1 rounded-none bg-transparent text-subtitle text-foreground outline-none placeholder:text-muted-foreground"
           />
         </div>
         <div
@@ -683,20 +667,28 @@ function ModelPickerPanel({
                 ? "Favorite models"
                 : `${providerById.get(view)?.name ?? ""} models`
           }
+          ref={listRef}
           data-slot="model-picker-list"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
+          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
         >
+          <ActiveRowHighlight
+            containerRef={listRef}
+            rowSelector="[data-slot=model-picker-row]"
+            activeSelector="[data-slot=model-picker-row][data-active]"
+            followPointer={false}
+            className={shape.bg}
+          />
           {groups.map((group) => (
             <div
               key={group.id}
               role="group"
               aria-label={group.label}
-              className="flex flex-col gap-px not-first:mt-2"
+              className="flex flex-col gap-0.5 not-first:mt-2"
             >
               {group.label ? (
                 <div
                   aria-hidden="true"
-                  className="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground"
+                  className="flex h-7 items-center px-2.5 text-caption text-muted-foreground"
                 >
                   {group.label}
                 </div>
@@ -718,7 +710,7 @@ function ModelPickerPanel({
               {group.loading ? (
                 <div
                   role="status"
-                  className="flex items-center gap-2 px-2 py-2 text-sm text-muted-foreground"
+                  className="flex items-center gap-2 px-2.5 py-2 text-body text-muted-foreground"
                 >
                   <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
                   Loading models…
@@ -729,16 +721,26 @@ function ModelPickerPanel({
           {rows.length === 0 ? (
             <div
               role="status"
-              className="flex h-full min-h-24 flex-col items-center justify-center gap-1 px-4 text-center text-sm text-muted-foreground"
+              className="flex h-full min-h-24 flex-col items-center justify-center gap-1 px-4 text-center text-body text-muted-foreground"
             >
               {searching ? (
                 <>
-                  <span className="font-medium text-popover-foreground">No models found</span>
+                  <span
+                    className="text-foreground"
+                    style={{ fontVariationSettings: fontWeights.semibold }}
+                  >
+                    No models found
+                  </span>
                   <span>Try another name or provider.</span>
                 </>
               ) : view === FAVORITES ? (
                 <>
-                  <span className="font-medium text-popover-foreground">No favorites yet</span>
+                  <span
+                    className="text-foreground"
+                    style={{ fontVariationSettings: fontWeights.semibold }}
+                  >
+                    No favorites yet
+                  </span>
                   <span>Star a model to pin it here.</span>
                 </>
               ) : (
@@ -750,7 +752,7 @@ function ModelPickerPanel({
         {footer ? (
           <div
             data-slot="model-picker-footer"
-            className="flex shrink-0 items-center gap-2 border-t border-border/70 px-2 py-1.5 text-sm"
+            className="flex shrink-0 items-center gap-2 border-t border-border/60 px-2 py-1.5 text-body"
           >
             {footer}
           </div>
@@ -760,7 +762,6 @@ function ModelPickerPanel({
         open={detail !== null && detailAnchor !== null}
         modal={false}
         onOpenChange={(next, details) => {
-          // SAFETY: the card only closes with the picker; Escape it claims (focus outside the panel) dismisses the picker too. Outside presses stay with the picker, which knows clicks inside the list are not outside.
           if (!next && details.reason === "escape-key") onDismiss()
         }}
       >
@@ -774,7 +775,7 @@ function ModelPickerPanel({
           alignOffset={-6}
           initialFocus={false}
           finalFocus={false}
-          className="max-h-(--available-height) w-64 gap-0 overflow-y-auto overscroll-contain rounded-xl p-0 motion-reduce:animate-none"
+          className="max-h-(--available-height) w-64 gap-0 overflow-y-auto overscroll-contain p-0"
         >
           {detail}
         </PopoverContent>
@@ -800,15 +801,17 @@ function ModelPickerRow({
   onSelect(): void
   onFavoriteChange?(model: ModelPickerModel, favorite: boolean): void
 }) {
+  const shape = usePopupShape()
   const disabled = Boolean(row.disabledReason)
   const { model } = row
   const secondary = row.disabledReason ?? row.providerName ?? row.description
   return (
     <div
       role="none"
+      data-slot="model-picker-row"
       data-active={active || undefined}
       data-disabled={disabled || undefined}
-      className="group/row relative flex items-center rounded-lg motion-safe:transition-colors data-active:bg-muted dark:data-active:bg-muted/60"
+      className={cn("group/row relative flex items-center", shape.item)}
     >
       <div
         id={id}
@@ -825,11 +828,21 @@ function ModelPickerRow({
       >
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span id={`${id}-label`} className="truncate text-sm font-medium text-popover-foreground">
+            <span
+              id={`${id}-label`}
+              className="truncate text-body text-foreground transition-[font-variation-settings] duration-80"
+              style={{
+                fontVariationSettings: selected ? fontWeights.semibold : fontWeights.normal,
+              }}
+            >
               {row.label}
             </span>
             {row.badges.map((badge) => (
-              <Badge key={badge} variant="secondary" className="h-4 px-1.5 text-[0.625rem] uppercase">
+              <Badge
+                key={badge}
+                variant="secondary"
+                className="h-4 px-1.5 text-[0.625rem] uppercase"
+              >
                 {badge}
               </Badge>
             ))}
@@ -838,8 +851,8 @@ function ModelPickerRow({
             <div
               id={`${id}-description`}
               className={cn(
-                "truncate text-xs text-muted-foreground",
-                row.disabledReason && "italic"
+                "truncate text-caption text-muted-foreground transition-colors duration-80 group-data-active/row:text-foreground/70",
+                row.disabledReason && "italic",
               )}
             >
               {secondary}
@@ -847,7 +860,7 @@ function ModelPickerRow({
           ) : null}
         </div>
         {selected ? (
-          <IconCheckmark1Small aria-hidden="true" className="size-4 shrink-0 text-popover-foreground" />
+          <IconCheckmark1Small aria-hidden="true" className="size-4 shrink-0 text-foreground" />
         ) : null}
       </div>
       {model && onFavoriteChange ? (
@@ -859,9 +872,9 @@ function ModelPickerRow({
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onFavoriteChange(model, !model.favorite)}
           className={cn(
-            "me-1 inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground/60 outline-none motion-safe:transition-colors hover:bg-popover hover:text-popover-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:text-amber-500 dark:hover:bg-input/60",
+            "me-1 inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground/60 outline-none transition-[color,background-color,opacity] duration-80 hover:bg-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring active:bg-active aria-pressed:text-amber-500",
             !model.favorite &&
-              "opacity-0 group-hover/row:opacity-100 group-data-active/row:opacity-100 focus-visible:opacity-100"
+              "opacity-0 group-hover/row:opacity-100 group-data-active/row:opacity-100 focus-visible:opacity-100",
           )}
         >
           {model.favorite ? (

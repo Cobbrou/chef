@@ -1,3 +1,4 @@
+import { FluidProvider } from "@chef/ui/fluid/provider";
 import { withThemeByClassName } from "@storybook/addon-themes";
 import type { Preview } from "@storybook/react-vite";
 
@@ -5,6 +6,11 @@ import "@chef/ui/styles.css";
 
 const preview: Preview = {
   decorators: [
+    (Story) => (
+      <FluidProvider>
+        <Story />
+      </FluidProvider>
+    ),
     withThemeByClassName({
       themes: { light: "", dark: "dark" },
       defaultTheme: "light",

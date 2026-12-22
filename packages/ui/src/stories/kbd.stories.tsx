@@ -2,6 +2,7 @@ import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-
 import { Button } from "@chef/ui/components/button";
 import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect } from "storybook/test";
 
 const meta = {
   title: "Primitives/Kbd",
@@ -74,4 +75,24 @@ export const InButton: Story = {
       </KbdGroup>
     </Button>
   ),
+};
+
+export const FromShortcutString: Story = {
+  render: () => (
+    <dl className="grid w-72 grid-cols-2 items-center gap-x-6 gap-y-3 text-sm">
+      <dt>Command palette</dt>
+      <dd className="justify-self-end">
+        <KbdGroup keys="mod+shift+p" data-testid="palette" />
+      </dd>
+      <dt>Next page</dt>
+      <dd className="justify-self-end">
+        <KbdGroup keys={["Page Down"]} data-testid="next-page" />
+      </dd>
+    </dl>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId("palette").querySelectorAll("[data-slot=kbd]")).toHaveLength(3);
+    await expect(canvas.getByTestId("palette")).toHaveTextContent(/P$/);
+    await expect(canvas.getByTestId("next-page")).toHaveTextContent("Page Down");
+  },
 };

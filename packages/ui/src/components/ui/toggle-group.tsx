@@ -3,87 +3,149 @@
 import * as React from "react"
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group"
-import { type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
 
-import { toggleVariants } from "./toggle"
+import { cn } from "../fluid/lib/utils"
+import { useShape } from "../fluid/lib/shape-context"
+import { FluidHoverHighlight } from "../fluid/fluid-hover-highlight"
+import { HeldBackgrounds, composeHandlers, useFluidStrip } from "./fluid-strip"
+import { ToggleCore, type ToggleVariantProps } from "./toggle-core"
+
+type ToggleGroupOrientation = "horizontal" | "vertical"
 
 const ToggleGroupContext = React.createContext<
-  VariantProps<typeof toggleVariants> & {
+  ToggleVariantProps & {
     spacing?: number
-    orientation?: "horizontal" | "vertical"
+    orientation?: ToggleGroupOrientation
   }
 >({
-  size: "default",
+  size: undefined,
   variant: "default",
-  spacing: 2,
+  spacing: 0.5,
   orientation: "horizontal",
 })
 
+const ITEM_SELECTOR = "[data-slot=toggle-group-item]"
+const GROUP_SELECTOR = "[data-slot=toggle-group]"
+const HELD_ATTRIBUTES = ["aria-pressed", "data-pressed"] as const
+const isPressed = (element: HTMLElement) => element.getAttribute("aria-pressed") === "true"
+
+function assignRef<T>(target: React.Ref<T> | undefined, node: T | null) {
+  if (typeof target === "function") target(node)
+  else if (target) target.current = node
+}
+
 function ToggleGroup({
   className,
+  style,
   variant,
   size,
-  spacing = 2,
+  spacing = 0.5,
   orientation = "horizontal",
+  multiple,
+  ref,
   children,
+  onMouseEnter,
+  onMouseMove,
+  onMouseLeave,
+  onClick,
   ...props
 }: ToggleGroupPrimitive.Props &
-  VariantProps<typeof toggleVariants> & {
+  ToggleVariantProps & {
     spacing?: number
-    orientation?: "horizontal" | "vertical"
+    orientation?: ToggleGroupOrientation
   }) {
+  const shape = useShape()
+  const strip = useFluidStrip<HTMLDivElement>({
+    itemSelector: ITEM_SELECTOR,
+    containerSelector: GROUP_SELECTOR,
+    heldAttributes: HELD_ATTRIBUTES,
+    isHeld: isPressed,
+    axis: orientation === "vertical" ? "y" : "x",
+  })
+  const { setRef: setStripRef } = strip
+  const setRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      setStripRef(node)
+      assignRef(ref, node)
+    },
+    [ref, setStripRef],
+  )
+  const outline = variant === "outline"
+  const frameRadius =
+    shape.variant === "pill"
+      ? 9999
+      : shape.variant === "sharp"
+        ? shape.bgRadius
+        : shape.bgRadius + 5
+  const ownStyle: React.CSSProperties = {
+    gap: `calc(var(--spacing) * ${spacing})`,
+    ...(outline ? { borderRadius: frameRadius } : null),
+  }
+  const context = React.useMemo(
+    () => ({ variant, size, spacing, orientation }),
+    [variant, size, spacing, orientation],
+  )
+
   return (
     <ToggleGroupPrimitive
+      ref={setRef}
       data-slot="toggle-group"
       data-variant={variant}
       data-size={size}
       data-spacing={spacing}
       orientation={orientation}
       data-orientation={orientation}
-      style={{ "--gap": spacing } as React.CSSProperties}
-      className={cn(
-        "group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-lg data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-vertical:flex-col data-vertical:items-stretch",
-        className
-      )}
+      multiple={multiple}
+      style={
+        typeof style === "function"
+          ? (state) => ({ ...ownStyle, ...style(state) })
+          : { ...ownStyle, ...style }
+      }
+      className={(state) =>
+        cn(
+          "group/toggle-group relative flex w-fit flex-row items-center data-vertical:flex-col data-vertical:items-stretch",
+          outline && "border border-border p-1",
+          typeof className === "function" ? className(state) : className,
+        )
+      }
+      onMouseEnter={composeHandlers(onMouseEnter, strip.handlers.onMouseEnter)}
+      onMouseMove={composeHandlers(onMouseMove, strip.handlers.onMouseMove)}
+      onMouseLeave={composeHandlers(onMouseLeave, strip.handlers.onMouseLeave)}
+      onClick={composeHandlers(onClick, strip.handlers.onClick)}
       {...props}
     >
-      <ToggleGroupContext.Provider
-        value={{ variant, size, spacing, orientation }}
-      >
-        {children}
-      </ToggleGroupContext.Provider>
+      <HeldBackgrounds
+        items={strip.heldItems}
+        glide={!multiple}
+        slot="toggle-group-pressed"
+        className={shape.button}
+      />
+      <FluidHoverHighlight
+        rect={strip.highlightRect}
+        session={strip.session}
+        className={shape.button}
+      />
+      <ToggleGroupContext.Provider value={context}>{children}</ToggleGroupContext.Provider>
     </ToggleGroupPrimitive>
   )
 }
 
 function ToggleGroupItem({
-  className,
-  children,
   variant = "default",
-  size = "default",
+  size,
   ...props
-}: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
+}: TogglePrimitive.Props & ToggleVariantProps) {
   const context = React.useContext(ToggleGroupContext)
 
   return (
-    <TogglePrimitive
+    <ToggleCore
       data-slot="toggle-group-item"
-      data-variant={context.variant || variant}
-      data-size={context.size || size}
       data-spacing={context.spacing}
-      className={cn(
-        "shrink-0 group-data-[spacing=0]/toggle-group:rounded-none group-data-[spacing=0]/toggle-group:px-2 focus:z-10 focus-visible:z-10 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-end]:pr-1.5 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-start]:pl-1.5 group-data-horizontal/toggle-group:data-[spacing=0]:first:rounded-l-lg group-data-vertical/toggle-group:data-[spacing=0]:first:rounded-t-lg group-data-horizontal/toggle-group:data-[spacing=0]:last:rounded-r-lg group-data-vertical/toggle-group:data-[spacing=0]:last:rounded-b-lg group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:border-l-0 group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:border-t-0 group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-l group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-t",
-        toggleVariants({
-          variant: context.variant || variant,
-          size: context.size || size,
-        }),
-        className
-      )}
+      grouped
+      variant={context.variant || variant}
+      size={context.size || size}
       {...props}
-    >
-      {children}
-    </TogglePrimitive>
+    />
   )
 }
 

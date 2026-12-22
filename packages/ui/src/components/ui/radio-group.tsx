@@ -2,34 +2,75 @@
 
 import { Radio as RadioPrimitive } from "@base-ui/react/radio"
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group"
-import { cn } from "cn"
+import { AnimatePresence, motion } from "motion/react"
+import { SizeProvider, useSize, type SizeVariant } from "../fluid/lib/size-context"
+import { spring } from "../fluid/lib/springs"
+import { cn } from "../fluid/lib/utils"
 
-function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
-  return (
+function RadioGroup({
+  className,
+  size,
+  ...props
+}: RadioGroupPrimitive.Props & { size?: SizeVariant }) {
+  const group = (
     <RadioGroupPrimitive
       data-slot="radio-group"
       className={cn("grid w-full gap-2", className)}
       {...props}
     />
   )
+  return size ? <SizeProvider size={size}>{group}</SizeProvider> : group
 }
 
 function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
+  const compact = useSize().variant === "compact"
+
   return (
     <RadioPrimitive.Root
       data-slot="radio-group-item"
       className={cn(
-        "group/radio-group-item peer relative flex aspect-square size-4 shrink-0 rounded-full border border-input outline-none group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-input after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 aria-invalid:aria-checked:border-primary dark:bg-input/30 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground group-has-[:focus-visible]/field-label:data-checked:border-primary dark:data-checked:bg-primary",
-        className
+        "group/radio-group-item peer relative flex aspect-square shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-solid border-border bg-transparent outline-none",
+        "transition-[border-color] duration-80",
+        "after:absolute after:-inset-x-3 after:-inset-y-2",
+        "hover:not-data-checked:border-foreground/40 focus-visible:not-data-checked:border-foreground/40 group-hover/field:not-data-checked:border-foreground/40",
+        "data-checked:border-transparent",
+        "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)] group-has-[:focus-visible]/field-label:ring-0",
+        "aria-invalid:border-destructive/50",
+        "data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        compact ? "size-3.5" : "size-4",
+        className,
       )}
       {...props}
     >
       <RadioPrimitive.Indicator
         data-slot="radio-group-indicator"
-        className="flex size-4 items-center justify-center"
-      >
-        <span className="absolute top-1/2 left-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-foreground" />
-      </RadioPrimitive.Indicator>
+        keepMounted
+        render={(indicatorProps, state) => (
+          <span
+            {...indicatorProps}
+            className="pointer-events-none absolute inset-0 flex items-center justify-center"
+          >
+            <AnimatePresence initial={false}>
+              {state.checked && (
+                <motion.span
+                  className="flex items-center justify-center"
+                  initial={{ opacity: 0, scale: 0.3 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.3, transition: { duration: 0.04 } }}
+                  transition={spring.fast}
+                >
+                  <span
+                    className={cn(
+                      "block rounded-full bg-foreground",
+                      compact ? "size-[7px]" : "size-2",
+                    )}
+                  />
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </span>
+        )}
+      />
     </RadioPrimitive.Root>
   )
 }
