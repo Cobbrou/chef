@@ -563,6 +563,7 @@ export type MissionOrigin = typeof MissionOrigin.Type;
 
 export const Mission = Schema.Struct({
   id: MissionId,
+  number: Schema.optional(Schema.Int),
   // SAFETY: null marks a Mission started outside any Project; it has no Repositories, so it never gets workspaces.
   projectId: Schema.NullOr(ProjectId),
   harnessId: Schema.NullOr(HarnessId),

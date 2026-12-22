@@ -29,6 +29,7 @@ import {
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
 import { legacyNamesScript } from "./legacy-names";
+import { missionSidebar, missionTitle, openMissionTool } from "./mission-sidebar";
 import { fixtureGenerations, fixtureReply, piAccount, withPiDesktop } from "./pi-fixture";
 import {
   failAfterPartial,
@@ -311,14 +312,7 @@ function workspaceEntries(directory: string) {
   );
 }
 
-// SAFETY: Changes and Terminal open in the mission's side panel from the rail on its right edge.
-async function addPane(window: Page, title: "Changes" | "Terminal") {
-  const button = window
-    .getByRole("navigation", { name: "Side panels", exact: true })
-    .getByRole("button", { name: new RegExp(`^${title}(, \\d+)?$`) });
-
-  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
-}
+const addPane = openMissionTool;
 
 function fileDisclosure(scope: Locator, filename: string, staged = false) {
   const trigger = scope.getByRole("button", {
@@ -501,13 +495,13 @@ test("Mission header shows the mission's name with no conversation picker and id
       await expect(stop).toHaveCount(0);
 
       if (count === 0) {
-        await header.getByRole("button", { name: "Mission details", exact: true }).click();
+        await missionTitle(window).click();
 
         await expect(workspaces).toHaveCount(0);
 
         await window.keyboard.press("Escape");
       } else {
-        await header.getByRole("button", { name: "Mission details", exact: true }).click();
+        await missionTitle(window).click();
 
         for (const workspace of mission.workspaces) {
           const branch = git(workspace.workspacePath, "branch", "--show-current");
@@ -951,7 +945,7 @@ test("Mission changes read external edits from the selected workspace and never 
     await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
     diff = await openFileDiff(changes, "scroll-boundary.txt");
 
-    const changesPane = window.getByRole("complementary", { name: "Changes", exact: true });
+    const changesPane = missionSidebar(window);
     const gitChanges = changesPane.getByRole("region", { name: "Git changes", exact: true });
     const chatPane = window.getByRole("region", { name: "Mission conversation", exact: true });
     const transcript = chatPane.getByRole("region", {
@@ -1734,7 +1728,7 @@ for (const repositoryCount of [1, 2]) {
 
       async function showTerminal() {
         await addPane(window, "Terminal");
-        const pane = window.getByRole("complementary", { name: "Terminal", exact: true });
+        const pane = window.getByRole("region", { name: "Terminal panel", exact: true });
 
         await expect(pane).toBeVisible();
 
@@ -1762,7 +1756,7 @@ for (const repositoryCount of [1, 2]) {
       await showTerminal();
       const terminal = () => window.getByRole("textbox", { name: "Terminal input", exact: true });
       const terminalPane = () =>
-        window.getByRole("complementary", { name: "Terminal", exact: true });
+        window.getByRole("region", { name: "Terminal panel", exact: true });
 
       await expect(terminal()).toBeEnabled();
 
@@ -4099,9 +4093,7 @@ test("Mission Refresh preserves Git inspection errors but uses only global Recon
     }, missionId);
 
     const workspace = window.getByRole("region", { name: "Mission workspaces", exact: true });
-    const workspacesTrigger = window
-      .locator("header")
-      .getByRole("button", { name: "Mission details", exact: true });
+    const workspacesTrigger = missionTitle(window);
 
     const refresh = workspace.getByRole("button", { name: "Refresh", exact: true });
     const draft = window.getByRole("combobox", { name: "Message", exact: true });
@@ -4679,13 +4671,10 @@ test("the sidebar's Archived section starts collapsed, scrolls, opens missions r
       message: "This mission is archived, so it's read-only. Unarchive it to continue.",
     });
 
-    const panels = window.getByRole("navigation", { name: "Side panels", exact: true });
+    await openMissionTool(window, "Changes");
+    const changes = missionSidebar(window);
 
-    await expect(panels.getByRole("button", { name: "Terminal", exact: true })).toHaveCount(0);
-
-    await panels.getByRole("button", { name: /^Changes/ }).click();
-    const changes = window.getByRole("complementary", { name: "Changes", exact: true });
-
+    await expect(changes.getByRole("button", { name: "Terminal", exact: true })).toHaveCount(0);
     await expect(changes.getByText("NOTES.txt")).toBeVisible();
     await expect(changes.getByRole("button", { name: /Stage|Discard|Commit|Push/ })).toHaveCount(0);
 

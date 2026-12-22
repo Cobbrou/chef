@@ -92,7 +92,7 @@ function EarlierMessages({
   );
 }
 
-export function AgentChat({ agent, hidden }: { agent: Bot; hidden: boolean }) {
+export function AgentChat({ agent }: { agent: Bot }) {
   const { view, connectionLost } = useDesktopState();
   const bots = view.status === "ready" ? view.snapshot.bots : [];
   const record =
@@ -140,9 +140,7 @@ export function AgentChat({ agent, hidden }: { agent: Bot; hidden: boolean }) {
   const fromBottom = useRef<number | null>(null);
   const marked = useRef<string | undefined>(undefined);
   const readKey =
-    !hidden && record && isThreadUnread(record)
-      ? `${record.id}@${record.lastActivityAt}`
-      : undefined;
+    record && isThreadUnread(record) ? `${record.id}@${record.lastActivityAt}` : undefined;
 
   useEffect(() => {
     mounted.current = true;
@@ -440,7 +438,7 @@ export function AgentChat({ agent, hidden }: { agent: Bot; hidden: boolean }) {
                   ? `${agent.name} is working. Your messages reach it as it works.`
                   : `Message ${agent.name}…`
             }
-            autoFocus={!hidden}
+            autoFocus
             disabled={sending || archived}
             blocked={chat.loading}
             error={error}

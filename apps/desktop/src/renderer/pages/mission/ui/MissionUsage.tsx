@@ -1,3 +1,4 @@
+import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -6,18 +7,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
-import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@chef/ui/components/popover";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { PopoverDescription, PopoverTitle } from "@chef/ui/components/popover";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties, type Ref } from "react";
 
 import type { MissionUsageSummary } from "../../../widgets/chat-transcript";
 
@@ -96,23 +89,95 @@ function AmountWithMutedSubCents({ cost }: { cost: number }) {
 
 const swatches = ["bg-chart-2", "bg-chart-1", "bg-chart-4", "bg-chart-3", "bg-chart-5"];
 
+type MissionUsageLoad = {
+  usage: MissionUsageSummary;
+  loading: boolean;
+  error: string | undefined;
+};
+
+function usageState({ usage, loading, error }: MissionUsageLoad) {
+  const partial = usage.partial || loading || !!error;
+
+  return {
+    partial,
+    amount: usage.costUsd === null ? "Cost unavailable" : costLabel(usage.costUsd),
+    state: error ? "Stale" : loading ? "Loading" : partial ? "Partial" : null,
+  };
+}
+
+const compactTokens = new Intl.NumberFormat(locale, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+export function missionTokens({ tokens }: MissionUsageSummary): string | null {
+  const counts = Object.values(tokens ?? {}).filter((count) => count !== null);
+
+  return counts.length === 0
+    ? null
+    : compactTokens.format(counts.reduce((total, count) => total + count, 0));
+}
+
+export function MissionCostButton({
+  ref,
+  onClick,
+  ...load
+}: MissionUsageLoad & { ref: Ref<HTMLButtonElement>; onClick(): void }) {
+  const { usage, loading, error } = load;
+  const { amount, state } = usageState(load);
+  const restoring = loading && !error;
+
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="-mr-3"
+      aria-label={
+        restoring
+          ? "Mission usage: loading"
+          : `Mission usage: ${amount}${state ? `, ${state.toLowerCase()}` : ""}`
+      }
+      title="Reported API-equivalent estimate, not your subscription invoice"
+      onClick={onClick}
+    >
+      {restoring ? (
+        <Skeleton aria-hidden="true" className="h-3.5 w-14" />
+      ) : (
+        <span className="text-foreground tabular-nums">
+          {usage.costUsd === null ? (
+            amount
+          ) : (
+            <>
+              ≈ <Cost cost={usage.costUsd} />
+            </>
+          )}
+        </span>
+      )}
+      {!restoring && state && <span>· {state}</span>}
+      <IconChevronRight aria-hidden="true" />
+    </Button>
+  );
+}
+
 const metricRow = "flex justify-between gap-3";
 
-export function MissionUsage({
+export function MissionUsageDetails({
   usage,
   modelNames,
   loading,
   error,
+  onBack,
 }: {
   usage: MissionUsageSummary;
   modelNames: ReadonlyMap<string, string>;
   loading: boolean;
   error: string | undefined;
+  onBack(): void;
 }) {
-  const partial = usage.partial || loading || !!error;
-  const amount = usage.costUsd === null ? "Cost unavailable" : costLabel(usage.costUsd);
-  const state = error ? "Stale" : loading ? "Loading" : partial ? "Partial" : null;
-  const restoring = loading && !error;
+  const back = useRef<HTMLButtonElement>(null);
+  const { partial, amount, state } = usageState({ usage, loading, error });
   const models = usage.modelCosts
     .map((model, index) => ({
       ...model,
@@ -121,196 +186,173 @@ export function MissionUsage({
     .sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1));
 
   const pricedTotal = models.reduce((sum, model) => sum + (model.costUsd ?? 0), 0);
+  useEffect(() => back.current?.focus(), []);
+
   const showShares = pricedTotal > 0 && models.filter((model) => model.costUsd).length > 1;
 
   return (
-    <Popover>
-      <PopoverTrigger
-        render={<Button type="button" variant="ghost" size="sm" />}
-        aria-label={
-          restoring
-            ? "Mission usage: loading"
-            : `Mission usage: ${amount}${state ? `, ${state.toLowerCase()}` : ""}`
-        }
-        title="Reported API-equivalent estimate, not your subscription invoice"
-      >
-        {restoring ? (
-          <Skeleton aria-hidden="true" className="h-3.5 w-14" />
-        ) : (
-          <>
-            <span className="tabular-nums motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200">
-              {usage.costUsd === null ? (
-                amount
-              ) : (
-                <>
-                  ≈ <Cost cost={usage.costUsd} />
-                </>
-              )}
-            </span>
-            {state && <span>· {state}</span>}
-          </>
-        )}
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        className="max-h-(--available-height) w-80 max-w-(--available-width)"
-        style={{ "--number-flow-mask-width": 0 } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
-      >
-        <ScrollArea className="-m-2.5 flex min-h-0 flex-col">
-          <div className="space-y-3 p-4">
-            <PopoverHeader>
-              <PopoverTitle>Mission usage</PopoverTitle>
-              <PopoverDescription>API-equivalent estimate · USD</PopoverDescription>
-            </PopoverHeader>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <p
-                  className={
-                    usage.costUsd === null
-                      ? "text-lg font-semibold"
-                      : "text-3xl/none font-semibold tracking-tight tabular-nums"
-                  }
-                >
-                  {usage.costUsd === null ? (
-                    amount
-                  ) : (
-                    <AmountWithMutedSubCents cost={usage.costUsd} />
-                  )}
-                </p>
-                {state && <Badge variant="secondary">{state}</Badge>}
-              </div>
-              {(partial || usage.costUsd === null) && (
-                <p role="status" className="text-xs text-pretty text-muted-foreground">
-                  {error
-                    ? "History could not sync. Showing last reported usage."
-                    : loading
-                      ? "Loading history. Totals may be incomplete."
-                      : usage.costUsd === null
-                        ? "No cost reported. Missing usage is not zero."
-                        : "Some queries have no complete report."}
-                </p>
+    <div
+      style={{ "--number-flow-mask-width": 0 } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
+    >
+      <div className="space-y-3 p-4">
+        <div className="flex items-center gap-1">
+          <Button
+            ref={back}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="-ml-1.5"
+            aria-label="Back to mission details"
+            onClick={onBack}
+          >
+            <IconChevronLeft aria-hidden="true" />
+          </Button>
+          <PopoverTitle>Mission usage</PopoverTitle>
+        </div>
+        <PopoverDescription>API-equivalent estimate · USD</PopoverDescription>
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p
+              className={
+                usage.costUsd === null
+                  ? "text-lg font-semibold"
+                  : "text-3xl/none font-semibold tracking-tight tabular-nums"
+              }
+            >
+              {usage.costUsd === null ? amount : <AmountWithMutedSubCents cost={usage.costUsd} />}
+            </p>
+            {state && <Badge variant="secondary">{state}</Badge>}
+          </div>
+          {(partial || usage.costUsd === null) && (
+            <p role="status" className="text-xs text-pretty text-muted-foreground">
+              {error
+                ? "History could not sync. Showing last reported usage."
+                : loading
+                  ? "Loading history. Totals may be incomplete."
+                  : usage.costUsd === null
+                    ? "No cost reported. Missing usage is not zero."
+                    : "Some queries have no complete report."}
+            </p>
+          )}
+        </div>
+      </div>
+      {models.length > 0 && (
+        <div className="space-y-3 border-t border-border/60 p-4">
+          <p className="text-xs font-medium text-muted-foreground">Cost by model</p>
+          {showShares && (
+            <div aria-hidden="true" className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
+              {models.map(
+                (model) =>
+                  !!model.costUsd && (
+                    <div
+                      key={model.model}
+                      className={`min-w-1 grow-(--share) rounded-full transition-all duration-300 ease-out motion-reduce:transition-none ${model.swatch}`}
+                      style={{ "--share": model.costUsd / pricedTotal } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
+                    />
+                  ),
               )}
             </div>
-          </div>
-          {models.length > 0 && (
-            <div className="space-y-3 border-t border-border/60 p-4">
-              <p className="text-xs font-medium text-muted-foreground">Cost by model</p>
-              {showShares && (
-                <div aria-hidden="true" className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
-                  {models.map(
-                    (model) =>
-                      !!model.costUsd && (
-                        <div
-                          key={model.model}
-                          className={`min-w-1 grow-(--share) rounded-full transition-all duration-300 ease-out motion-reduce:transition-none ${model.swatch}`}
-                          style={{ "--share": model.costUsd / pricedTotal } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
-                        />
-                      ),
+          )}
+          <dl className="space-y-2">
+            {models.map((model) => (
+              <div key={model.model} className="flex items-start justify-between gap-3">
+                <dt className="flex min-w-0 items-start gap-2">
+                  {showShares && (
+                    <span
+                      aria-hidden="true"
+                      className={`mt-1.5 size-2 shrink-0 rounded-full ${model.swatch}`}
+                    />
                   )}
-                </div>
-              )}
-              <dl className="space-y-2">
-                {models.map((model) => (
-                  <div key={model.model} className="flex items-start justify-between gap-3">
-                    <dt className="flex min-w-0 items-start gap-2">
-                      {showShares && (
-                        <span
-                          aria-hidden="true"
-                          className={`mt-1.5 size-2 shrink-0 rounded-full ${model.swatch}`}
-                        />
-                      )}
-                      <span className="min-w-0 wrap-anywhere" title={model.model}>
-                        {modelNames.get(model.model) ?? model.model}
-                      </span>
-                    </dt>
+                  <span className="min-w-0 wrap-anywhere" title={model.model}>
+                    {modelNames.get(model.model) ?? model.model}
+                  </span>
+                </dt>
+                <dd className="shrink-0 text-right tabular-nums">
+                  {showShares && model.costUsd !== null && (
+                    <span className="mr-2 text-xs text-muted-foreground">
+                      <Share share={model.costUsd / pricedTotal} />
+                    </span>
+                  )}
+                  {model.costUsd === null ? (
+                    <span className="text-muted-foreground">Unavailable</span>
+                  ) : (
+                    <Cost cost={model.costUsd} />
+                  )}
+                  {model.partial && model.costUsd !== null && (
+                    <span className="block text-xs text-muted-foreground">Partial</span>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+      <div className="border-t border-border/60 p-1.5">
+        <Collapsible>
+          <CollapsibleTrigger
+            className="w-full"
+            render={<Button type="button" variant="ghost" size="sm" />}
+          >
+            <span className="flex flex-1 items-center justify-between gap-2">
+              More info
+              <IconChevronRight
+                aria-hidden="true"
+                className="size-4 shrink-0 transition-transform duration-200 ease-out in-data-panel-open:rotate-90 motion-reduce:transition-none"
+              />
+            </span>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="space-y-4 px-2.5 pt-2 pb-2.5">
+              <dl className="space-y-1.5">
+                {(
+                  [
+                    ["Input tokens", usage.tokens?.inputTokens],
+                    ["Output tokens", usage.tokens?.outputTokens],
+                    ["Cache read tokens", usage.tokens?.cacheReadTokens],
+                    ["Cache write tokens", usage.tokens?.cacheWriteTokens],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className={metricRow}>
+                    <dt className="text-muted-foreground">{label}</dt>
                     <dd className="shrink-0 text-right tabular-nums">
-                      {showShares && model.costUsd !== null && (
-                        <span className="mr-2 text-xs text-muted-foreground">
-                          <Share share={model.costUsd / pricedTotal} />
-                        </span>
-                      )}
-                      {model.costUsd === null ? (
-                        <span className="text-muted-foreground">Unavailable</span>
+                      {value == null ? (
+                        "Unavailable"
                       ) : (
-                        <Cost cost={model.costUsd} />
-                      )}
-                      {model.partial && model.costUsd !== null && (
-                        <span className="block text-xs text-muted-foreground">Partial</span>
+                        <NumberFlow value={value} locales={locale} />
                       )}
                     </dd>
                   </div>
                 ))}
-              </dl>
-            </div>
-          )}
-          <div className="border-t border-border/60 p-1.5">
-            <Collapsible>
-              <CollapsibleTrigger
-                className="w-full"
-                render={<Button type="button" variant="ghost" size="sm" />}
-              >
-                <span className="flex flex-1 items-center justify-between gap-2">
-                  More info
-                  <IconChevronRight
-                    aria-hidden="true"
-                    className="size-4 shrink-0 transition-transform duration-200 ease-out in-data-panel-open:rotate-90 motion-reduce:transition-none"
-                  />
-                </span>
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <div className="space-y-4 px-2.5 pt-2 pb-2.5">
-                  <dl className="space-y-1.5">
-                    {(
-                      [
-                        ["Input tokens", usage.tokens?.inputTokens],
-                        ["Output tokens", usage.tokens?.outputTokens],
-                        ["Cache read tokens", usage.tokens?.cacheReadTokens],
-                        ["Cache write tokens", usage.tokens?.cacheWriteTokens],
-                      ] as const
-                    ).map(([label, value]) => (
-                      <div key={label} className={metricRow}>
-                        <dt className="text-muted-foreground">{label}</dt>
-                        <dd className="shrink-0 text-right tabular-nums">
-                          {value == null ? (
-                            "Unavailable"
-                          ) : (
-                            <NumberFlow value={value} locales={locale} />
-                          )}
-                        </dd>
-                      </div>
-                    ))}
-                    <div className={`${metricRow} border-t border-border/60 pt-1.5`}>
-                      <dt className="text-muted-foreground">Query duration</dt>
-                      <dd className="shrink-0 text-right tabular-nums">
-                        <Duration duration={usage.durationMs} />
-                      </dd>
-                    </div>
-                    <div className={metricRow}>
-                      <dt className="text-muted-foreground">API duration</dt>
-                      <dd className="shrink-0 text-right tabular-nums">
-                        <Duration duration={usage.apiDurationMs} />
-                      </dd>
-                    </div>
-                  </dl>
-                  <div className="space-y-2 text-xs/relaxed text-pretty text-muted-foreground">
-                    <p>SDK-reported estimate, not a subscription invoice or an amount owed.</p>
-                    <p>
-                      Includes preparation and delegated agents. Resumed session totals are counted
-                      once. Durations sum queries, not elapsed mission time.
-                    </p>
-                    <p>
-                      {usage.reportedQueries} of {usage.queryCount} known queries reported across{" "}
-                      {usage.runCount} {usage.runCount === 1 ? "run" : "runs"}.
-                      {usage.tokensPartial ? " Token counts may be incomplete." : ""} Missing
-                      reports cannot be reconstructed and are not zero.
-                    </p>
-                  </div>
+                <div className={`${metricRow} border-t border-border/60 pt-1.5`}>
+                  <dt className="text-muted-foreground">Query duration</dt>
+                  <dd className="shrink-0 text-right tabular-nums">
+                    <Duration duration={usage.durationMs} />
+                  </dd>
                 </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </div>
-        </ScrollArea>
-      </PopoverContent>
-    </Popover>
+                <div className={metricRow}>
+                  <dt className="text-muted-foreground">API duration</dt>
+                  <dd className="shrink-0 text-right tabular-nums">
+                    <Duration duration={usage.apiDurationMs} />
+                  </dd>
+                </div>
+              </dl>
+              <div className="space-y-2 text-xs/relaxed text-pretty text-muted-foreground">
+                <p>SDK-reported estimate, not a subscription invoice or an amount owed.</p>
+                <p>
+                  Includes preparation and delegated agents. Resumed session totals are counted
+                  once. Durations sum queries, not elapsed mission time.
+                </p>
+                <p>
+                  {usage.reportedQueries} of {usage.queryCount} known queries reported across{" "}
+                  {usage.runCount} {usage.runCount === 1 ? "run" : "runs"}.
+                  {usage.tokensPartial ? " Token counts may be incomplete." : ""} Missing reports
+                  cannot be reconstructed and are not zero.
+                </p>
+              </div>
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
+    </div>
   );
 }

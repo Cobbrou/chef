@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { missionTitle } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
 
@@ -71,10 +72,6 @@ test("the composers never pick an agent, so a mission from the home composer has
     if (!missionId) throw new Error("Expected the mission route");
 
     const message = window.getByRole("combobox", { name: "Message", exact: true });
-    const header = window
-      .locator("header")
-      .filter({ has: window.getByRole("heading", { level: 1 }) });
-
     const row = window
       .getByRole("navigation", { name: "Main", exact: true })
       .locator(`a[href$="/missions/${missionId}"]`);
@@ -103,7 +100,13 @@ test("the composers never pick an agent, so a mission from the home composer has
     await expect(window.getByRole("menu")).toHaveCount(0);
 
     await expect(row).toHaveAccessibleName(/, owned by Reviewer$/);
-    await expect(header.getByRole("link", { name: "Owner: Reviewer", exact: true })).toBeVisible();
+
+    await missionTitle(window).click();
+
+    await expect(window.getByRole("link", { name: "Owner: Reviewer", exact: true })).toBeVisible();
+
+    await window.keyboard.press("Escape");
+
     await expect(
       window.getByRole("note").filter({ hasText: "You handed this mission to Reviewer" }),
     ).toBeVisible();
@@ -131,7 +134,8 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     await desktop.screenshot(test.info().outputPath("hand-off-thread.png"));
 
-    await header.getByRole("link", { name: "Owner: Reviewer", exact: true }).click();
+    await missionTitle(window).click();
+    await window.getByRole("link", { name: "Owner: Reviewer", exact: true }).click();
 
     await expect(
       window.getByRole("heading", { level: 1, name: "Reviewer", exact: true }),

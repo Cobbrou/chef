@@ -948,6 +948,14 @@ export class NewerDatabaseError extends Error {
   }
 }
 
+const nextMissionNumber = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const [given] = yield* sql<{ last: number }>`UPDATE mission_numbers SET last = last + 1
+    RETURNING last`;
+
+  return given!.last;
+});
+
 const readThreadSettings = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const [thread] = yield* sql<{
@@ -2387,6 +2395,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!missionColumns.includes("parent_mission_id"))
               yield* sql`ALTER TABLE missions ADD COLUMN parent_mission_id TEXT`;
 
+            if (!missionColumns.includes("number"))
+              yield* sql`ALTER TABLE missions ADD COLUMN number INTEGER`;
+
             // SAFETY: a run's checkpoint is where its engine session stood when it ended, so rewinding the thread can resume the session there. Version 13 dropped the column with the engines that wrote it; Pi writes it again. Idempotent and after every versioned step, so no earlier step drops it again and it never competes for a version number with another branch.
             const runColumnsNow = (yield* sql<{
               name: string;
@@ -2405,6 +2416,31 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             if (!threadNameColumns.includes("bot_id"))
               yield* sql`ALTER TABLE threads ADD COLUMN bot_id TEXT`;
+
+            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS missions_number ON missions (number)`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS mission_numbers (
+              singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+              last INTEGER NOT NULL
+            )`;
+
+            yield* sql`INSERT OR IGNORE INTO mission_numbers (singleton, last) VALUES (1, 0)`;
+
+            yield* sql`UPDATE missions
+              SET number = (SELECT last FROM mission_numbers) + unnumbered.position
+              FROM (
+                SELECT missions.id, ROW_NUMBER() OVER (
+                  ORDER BY COALESCE(
+                    (SELECT NULLIF(created_at, '') FROM threads WHERE threads.id = missions.id),
+                    last_activity_at
+                  ), missions.rowid
+                ) AS position
+                FROM missions WHERE number IS NULL
+              ) AS unnumbered
+              WHERE missions.id = unnumbered.id`;
+
+            yield* sql`UPDATE mission_numbers
+              SET last = MAX(last, COALESCE((SELECT MAX(number) FROM missions), 0))`;
 
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS threads_agent_chat
               ON threads (bot_id) WHERE mission_id IS NULL`;
@@ -3038,6 +3074,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           const missions = yield* sql<{
             id: string;
+            number: number;
             projectId: string | null;
             name: string;
             mode: string;
@@ -3057,7 +3094,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             startedFromBotId: string | null;
             watchPullRequests: number | null;
           }>`
-            SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
+            SELECT id, number, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, effort_auto AS effortAuto,
               approval_mode AS approvalMode, approval_yolo AS approvalYolo,
               last_activity_at AS lastActivityAt,
@@ -4148,7 +4185,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   yield* sql`INSERT INTO missions
                 (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
                   approval_yolo, layout_json, last_activity_at, last_read_at, archived_at, parent_mission_id,
-                  owner_bot_id, started_from_mission_id, started_from_bot_id)
+                  owner_bot_id, started_from_mission_id, started_from_bot_id, number)
               VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
                 ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0},
                 ${yolo ? "auto" : mission.approvalMode}, ${yolo ? 1 : 0},
@@ -4156,7 +4193,8 @@ export async function openDatabase(filename: string): Promise<Database> {
                 ${mission.archivedAt}, ${mission.parentMissionId},
                 (SELECT id FROM bots WHERE id = ${mission.ownerBotId} AND archived_at IS NULL),
                 ${mission.startedFrom?.type === "mission" ? mission.startedFrom.missionId : null},
-                ${mission.startedFrom?.type === "agent-chat" ? mission.startedFrom.botId : null})`;
+                ${mission.startedFrom?.type === "agent-chat" ? mission.startedFrom.botId : null},
+                ${yield* nextMissionNumber})`;
 
                   yield* saveWorkspaces(mission);
                 } else {
@@ -5235,14 +5273,14 @@ export async function openDatabase(filename: string): Promise<Database> {
                 yield* sql`INSERT INTO missions
                   (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
                     approval_yolo, layout_json, last_activity_at, last_read_at, archived_at, parent_mission_id,
-                    owner_bot_id, started_from_mission_id, started_from_bot_id)
+                    owner_bot_id, started_from_mission_id, started_from_bot_id, number)
                   VALUES (${fork.id}, ${fork.projectId}, ${fork.name}, ${fork.mode}, ${fork.harnessId},
                     ${fork.agentAccountId}, ${fork.model}, ${fork.effort}, ${fork.effortAuto ? 1 : 0},
                     ${yolo ? "auto" : fork.approvalMode}, ${yolo ? 1 : 0},
                     ${legacyLayoutJson}, ${fork.lastActivityAt}, ${fork.lastReadAt},
                     NULL, ${fork.parentMissionId},
                     (SELECT id FROM bots WHERE id = ${fork.ownerBotId} AND archived_at IS NULL),
-                    NULL, NULL)`;
+                    NULL, NULL, ${yield* nextMissionNumber})`;
 
                 yield* saveWorkspaces(fork);
                 yield* ensurePrimaryThread(fork.id);

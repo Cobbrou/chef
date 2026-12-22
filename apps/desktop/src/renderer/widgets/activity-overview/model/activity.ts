@@ -20,7 +20,7 @@ export type Highlights = {
   busiestWeekday: { label: string; prompts: number } | null;
 };
 
-const heatmapWeeks = 53;
+export const heatmapWeeks = 53;
 const monthLabel = new Intl.DateTimeFormat("en-US", { month: "short" });
 const monthYearLabel = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" });
 const weekdayLabel = new Intl.DateTimeFormat("en-US", { weekday: "long" });
@@ -109,9 +109,13 @@ function level(prompts: number, busiest: number): HeatmapCell["level"] {
   return share <= 0.25 ? 1 : share <= 0.5 ? 2 : share <= 0.75 ? 3 : 4;
 }
 
-export function heatmap(days: ReadonlyArray<ActivityDay>, now = new Date()): Heatmap {
+export function heatmap(
+  days: ReadonlyArray<ActivityDay>,
+  shownWeeks = heatmapWeeks,
+  now = new Date(),
+): Heatmap {
   const today = startOfDay(now);
-  const first = addDays(startOfWeek(today), -7 * (heatmapWeeks - 1));
+  const first = addDays(startOfWeek(today), -7 * (shownWeeks - 1));
   const prompts = new Map(days.map((day) => [day.date, day.prompts]));
   let busiest = 0;
   let total = 0;
@@ -125,7 +129,7 @@ export function heatmap(days: ReadonlyArray<ActivityDay>, now = new Date()): Hea
   const weeks: Array<Array<HeatmapCell | null>> = [];
   const months: Array<{ label: string; week: number }> = [];
 
-  for (let week = 0; week < heatmapWeeks; week++) {
+  for (let week = 0; week < shownWeeks; week++) {
     const monday = addDays(first, week * 7);
     const cells: Array<HeatmapCell | null> = [];
 
