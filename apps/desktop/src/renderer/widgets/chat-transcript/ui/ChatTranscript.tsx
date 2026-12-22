@@ -61,6 +61,7 @@ import { OwnerChangeRow } from "./OwnerChangeRow";
 import { PullRequestWakeUpRow } from "./PullRequestWakeUpRow";
 import { TaskList } from "./TaskList";
 import { Message } from "./thread-transcript";
+import { transcriptIndent, type TranscriptIndent, TranscriptRow } from "./TranscriptRow";
 import { UserMessageText } from "./UserMessageText";
 
 export type ChatThread = ThreadProjection & {
@@ -91,10 +92,12 @@ function AssistantMarkdown({
 
 const TranscriptInterface = memo(function TranscriptInterface({
   entry,
+  indent,
   continued,
   onPrompt,
 }: {
   entry: ThreadInterface;
+  indent: TranscriptIndent;
   continued: boolean;
   onPrompt(prompt: string): void;
 }) {
@@ -102,34 +105,42 @@ const TranscriptInterface = memo(function TranscriptInterface({
 
   if (entry.status === "withdrawn")
     return (
-      <p className="offscreen-entry text-sm text-muted-foreground">
-        {entry.title ? `“${entry.title}” couldn't be shown.` : "This interface couldn't be shown."}
-      </p>
+      <TranscriptRow indent={indent}>
+        <p className="offscreen-entry text-sm text-muted-foreground">
+          {entry.title
+            ? `“${entry.title}” couldn't be shown.`
+            : "This interface couldn't be shown."}
+        </p>
+      </TranscriptRow>
     );
 
   return (
-    <div className="offscreen-entry flex w-full min-w-0 items-start gap-2.5">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        {continued ? null : (
-          <p className="text-xs font-normal text-muted-foreground">{entry.title || "Interface"}</p>
-        )}
-        <Elevated offset={2} shadowLevel={2} className="relative w-full min-w-0 rounded-2xl p-3">
-          <div className={expanded ? "" : "max-h-112 overflow-y-auto"}>
-            <GenerativeUiBlock
-              title={entry.title}
-              program={entry.program}
-              streaming={entry.status === "streaming"}
-              onPrompt={onPrompt}
-            />
-          </div>
-        </Elevated>
-        {entry.status === "shown" && (
-          <Button variant="ghost" size="sm" onClick={() => setExpanded((open) => !open)}>
-            {expanded ? "Collapse" : "Expand"}
-          </Button>
-        )}
+    <TranscriptRow indent={indent} align="edge">
+      <div className="offscreen-entry flex w-full min-w-0 items-start gap-2.5">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+          {continued ? null : (
+            <p className="text-xs font-normal text-muted-foreground">
+              {entry.title || "Interface"}
+            </p>
+          )}
+          <Elevated offset={2} shadowLevel={2} className="relative w-full min-w-0 rounded-2xl p-3">
+            <div className={expanded ? "" : "max-h-112 overflow-y-auto"}>
+              <GenerativeUiBlock
+                title={entry.title}
+                program={entry.program}
+                streaming={entry.status === "streaming"}
+                onPrompt={onPrompt}
+              />
+            </div>
+          </Elevated>
+          {entry.status === "shown" && (
+            <Button variant="ghost" size="sm" onClick={() => setExpanded((open) => !open)}>
+              {expanded ? "Collapse" : "Expand"}
+            </Button>
+          )}
+        </div>
       </div>
-    </div>
+    </TranscriptRow>
   );
 });
 
@@ -141,48 +152,60 @@ function noticeParts(text: string): { source: string | null; body: string } {
   return source && body ? { source, body } : { source: null, body: text };
 }
 
-const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: ThreadNotice }) {
+const TranscriptNotice = memo(function TranscriptNotice({
+  notice,
+  indent,
+}: {
+  notice: ThreadNotice;
+  indent: TranscriptIndent;
+}) {
   const [open, setOpen] = useState(false);
 
   if (notice.level === "error")
     return (
-      <Alert variant="destructive">
-        <IconExclamationTriangle aria-hidden="true" />
-        <AlertDescription>
-          <p className="whitespace-pre-wrap break-words">{notice.text}</p>
-        </AlertDescription>
-      </Alert>
+      <TranscriptRow indent={indent} align="edge">
+        <Alert variant="destructive">
+          <IconExclamationTriangle aria-hidden="true" />
+          <AlertDescription>
+            <p className="whitespace-pre-wrap break-words">{notice.text}</p>
+          </AlertDescription>
+        </Alert>
+      </TranscriptRow>
     );
 
   if (notice.fromChef)
     return (
-      <p className="flex items-start gap-2 text-sm text-muted-foreground">
-        <IconCircleInfo aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <span className="min-w-0 break-words">{notice.text}</span>
-      </p>
+      <TranscriptRow indent={indent}>
+        <p className="flex items-start gap-2 text-sm text-muted-foreground">
+          <IconCircleInfo aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0 break-words">{notice.text}</span>
+        </p>
+      </TranscriptRow>
     );
 
   const { source, body } = noticeParts(notice.text);
   const kind = notice.level === "warning" ? "a warning" : "a note";
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} role="status">
-      <Marker render={<CollapsibleTrigger />}>
-        <MarkerIcon>
-          {notice.level === "warning" ? <IconExclamationTriangle /> : <IconCircleInfo />}
-        </MarkerIcon>
-        <MarkerContent>
-          {source ?? "An extension"} reported {kind}
-        </MarkerContent>
-        <MarkerIcon>{open ? <IconChevronDownSmall /> : <IconChevronRightSmall />}</MarkerIcon>
-      </Marker>
-      <CollapsibleContent>
-        <Marker>
-          <MarkerIcon />
-          <MarkerContent className="whitespace-pre-wrap">{body}</MarkerContent>
+    <TranscriptRow indent={indent}>
+      <Collapsible open={open} onOpenChange={setOpen} role="status">
+        <Marker render={<CollapsibleTrigger />}>
+          <MarkerIcon>
+            {notice.level === "warning" ? <IconExclamationTriangle /> : <IconCircleInfo />}
+          </MarkerIcon>
+          <MarkerContent>
+            {source ?? "An extension"} reported {kind}
+          </MarkerContent>
+          <MarkerIcon>{open ? <IconChevronDownSmall /> : <IconChevronRightSmall />}</MarkerIcon>
         </Marker>
-      </CollapsibleContent>
-    </Collapsible>
+        <CollapsibleContent>
+          <Marker>
+            <MarkerIcon />
+            <MarkerContent className="whitespace-pre-wrap">{body}</MarkerContent>
+          </Marker>
+        </CollapsibleContent>
+      </Collapsible>
+    </TranscriptRow>
   );
 });
 
@@ -378,6 +401,19 @@ export const ChatTranscript = memo(function ChatTranscript({
 
   const ownerChanged = thread.entries.findLastIndex((entry) => entry.kind === "owner-changed");
   const answererAt = (index: number) => (index > ownerChanged ? rootAgent : null);
+  const handOffs = thread.entries.flatMap((entry, index) =>
+    entry.kind === "owner-changed" && entry.missionId === missionId
+      ? [{ index, from: entry.from }]
+      : [],
+  );
+
+  const indentAt = (index: number) => {
+    const next = handOffs.find((handOff) => handOff.index > index);
+
+    return transcriptIndent(next ? next.from : rootAgent);
+  };
+
+  const latestIndent = transcriptIndent(rootAgent);
   const switches = interlocutorSwitches(thread.entries, agentLabel, bots, answererAt);
 
   const responseIssue = Match.value(thread.status).pipe(
@@ -411,24 +447,25 @@ export const ChatTranscript = memo(function ChatTranscript({
       {transcriptBlocks(thread.entries, handOffItem).map((block) => {
         if (block.kind === "hand-offs")
           return (
-            <div key={block.id} className="ps-8">
+            <TranscriptRow key={block.id} indent={indentAt(block.index)}>
               <HandOffs items={block.items} />
-            </div>
+            </TranscriptRow>
           );
 
         if (block.kind === "exchange")
           return (
-            <div key={block.exchange.id} className="ps-8">
+            <TranscriptRow key={block.exchange.id} indent={indentAt(block.index)}>
               <AgentExchangeBlock
                 exchange={block.exchange}
                 recipient={answererAt(block.index)}
                 missionId={missionId}
                 bots={bots}
               />
-            </div>
+            </TranscriptRow>
           );
 
         const { entry, index } = block;
+        const indent = indentAt(index);
 
         const switched = switches.get(entry.id);
         const rendered = Match.value(entry).pipe(
@@ -443,7 +480,7 @@ export const ChatTranscript = memo(function ChatTranscript({
                   activity={answered}
                   agentLabel={agentLabel}
                   bots={bots}
-                  indent={answered.agent && answered.agent.botId !== null ? "avatar" : "bubble"}
+                  indent={activity.agent ? transcriptIndent(activity.agent) : indent}
                 />
               );
             },
@@ -452,41 +489,47 @@ export const ChatTranscript = memo(function ChatTranscript({
               <TranscriptInterface
                 key={entry.id}
                 entry={entry}
+                indent={indent}
                 continued={followsPi(thread.entries[index - 1], entry)}
                 onPrompt={onPrompt}
               />
             ),
-            notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
+            notice: (notice) => (
+              <TranscriptNotice key={notice.id} notice={notice} indent={indent} />
+            ),
             "owner-changed": (change) => (
-              <OwnerChangeRow
-                key={change.id}
-                change={change}
-                inMission={change.missionId === missionId}
-              />
+              <TranscriptRow key={change.id} indent={indent}>
+                <OwnerChangeRow change={change} inMission={change.missionId === missionId} />
+              </TranscriptRow>
             ),
             "started-mission": () => null,
             "agent-message": (entry) => (
-              <div key={entry.id} className="ps-8">
+              <TranscriptRow key={entry.id} indent={indent}>
                 <AgentMessageRow entry={entry} bots={bots} />
-              </div>
+              </TranscriptRow>
             ),
             "agent-learned": (learned) => (
-              <div key={learned.id} className="ps-8">
+              <TranscriptRow key={learned.id} indent={indent}>
                 <AgentLearnedRow entry={learned} />
-              </div>
+              </TranscriptRow>
             ),
-            tasks: (tasks) => <TaskList key={tasks.id} entry={tasks} />,
+            tasks: (tasks) => (
+              <TranscriptRow key={tasks.id} indent={indent}>
+                <TaskList entry={tasks} />
+              </TranscriptRow>
+            ),
             message: (message) => {
               const live = active && !message.complete;
 
               if (message.author.type === "chef" && message.context?.pullRequests?.length)
                 return (
-                  <PullRequestWakeUpRow
-                    key={message.id}
-                    wakeUps={message.context.pullRequests}
-                    answerer={answererAt(index)?.name ?? agentLabel}
-                    text={message.text}
-                  />
+                  <TranscriptRow key={message.id} indent={indent}>
+                    <PullRequestWakeUpRow
+                      wakeUps={message.context.pullRequests}
+                      answerer={answererAt(index)?.name ?? agentLabel}
+                      text={message.text}
+                    />
+                  </TranscriptRow>
                 );
 
               return message.role === "assistant" && !message.text && live ? null : (
@@ -560,67 +603,71 @@ export const ChatTranscript = memo(function ChatTranscript({
       {thread.statusMessage &&
         thread.status !== "awaiting-approval" &&
         !responseIssue &&
-        !thread.error &&
-        (thread.status === "preparing" ? (
-          <p className="flex min-h-7 items-center gap-1.5 ps-8 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
-            <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
-            <ThinkingShimmer>{thread.statusMessage}</ThinkingShimmer>
-          </p>
-        ) : (
-          <p className="text-sm break-words">{thread.statusMessage}</p>
-        ))}
+        !thread.error && (
+          <TranscriptRow indent={latestIndent}>
+            {thread.status === "preparing" ? (
+              <p className="flex min-h-7 items-center gap-1.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
+                <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+                <ThinkingShimmer>{thread.statusMessage}</ThinkingShimmer>
+              </p>
+            ) : (
+              <p className="text-sm break-words">{thread.statusMessage}</p>
+            )}
+          </TranscriptRow>
+        )}
       {!connectionLost && !thread.loading && (responseIssue || thread.error) && (
-        <Alert variant="destructive">
-          <IconExclamationTriangle aria-hidden="true" />
-          <AlertTitle>
-            <h2>{thread.error ? "Conversation history unavailable" : responseIssue}</h2>
-          </AlertTitle>
-          <AlertDescription>
-            <p>
-              {thread.error
-                ? "Retry loading the transcript before sending another message."
-                : thread.status === "interrupted"
-                  ? "The response was interrupted. Send a message to continue."
-                  : "Review the error details, then send a message when ready."}
-            </p>
-            {(thread.statusMessage || thread.error) && (
-              <details>
-                <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
-                  Error details
-                </summary>
-                <ScrollArea
-                  className="mt-2 flex max-h-40 flex-col break-words"
-                  viewportProps={{
-                    role: "region",
-                    "aria-label": "Technical error details",
-                  }}
-                >
-                  {thread.statusMessage && (
-                    <pre className="font-mono whitespace-pre-wrap break-words">
-                      {thread.statusMessage}
-                    </pre>
-                  )}
-                  {thread.error && thread.error !== thread.statusMessage && (
-                    <pre className="font-mono whitespace-pre-wrap break-words">{thread.error}</pre>
-                  )}
-                </ScrollArea>
-              </details>
-            )}
-            {thread.error && (
-              <Button type="button" variant="outline" size="sm" onClick={thread.retry}>
-                Retry thread
-              </Button>
-            )}
-          </AlertDescription>
-        </Alert>
+        <TranscriptRow indent={latestIndent} align="edge">
+          <Alert variant="destructive">
+            <IconExclamationTriangle aria-hidden="true" />
+            <AlertTitle>
+              <h2>{thread.error ? "Conversation history unavailable" : responseIssue}</h2>
+            </AlertTitle>
+            <AlertDescription>
+              <p>
+                {thread.error
+                  ? "Retry loading the transcript before sending another message."
+                  : thread.status === "interrupted"
+                    ? "The response was interrupted. Send a message to continue."
+                    : "Review the error details, then send a message when ready."}
+              </p>
+              {(thread.statusMessage || thread.error) && (
+                <details>
+                  <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
+                    Error details
+                  </summary>
+                  <ScrollArea
+                    className="mt-2 flex max-h-40 flex-col break-words"
+                    viewportProps={{
+                      role: "region",
+                      "aria-label": "Technical error details",
+                    }}
+                  >
+                    {thread.statusMessage && (
+                      <pre className="font-mono whitespace-pre-wrap break-words">
+                        {thread.statusMessage}
+                      </pre>
+                    )}
+                    {thread.error && thread.error !== thread.statusMessage && (
+                      <pre className="font-mono whitespace-pre-wrap break-words">
+                        {thread.error}
+                      </pre>
+                    )}
+                  </ScrollArea>
+                </details>
+              )}
+              {thread.error && (
+                <Button type="button" variant="outline" size="sm" onClick={thread.retry}>
+                  Retry thread
+                </Button>
+              )}
+            </AlertDescription>
+          </Alert>
+        </TranscriptRow>
       )}
       {thread.approvals.map((approval) => (
-        <ApprovalRequest
-          key={approval.approvalId}
-          missionId={missionId}
-          threadId={threadId}
-          approval={approval}
-        />
+        <TranscriptRow key={approval.approvalId} indent={latestIndent} align="edge">
+          <ApprovalRequest missionId={missionId} threadId={threadId} approval={approval} />
+        </TranscriptRow>
       ))}
     </MessageScroller>
   );
