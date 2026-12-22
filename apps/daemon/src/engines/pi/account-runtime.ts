@@ -19,6 +19,9 @@ import { modelsWithAssumedWindow } from "./context-windows";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
+import type { ProviderAccounts } from "./provider-accounts";
+import { refreshProviderUsage } from "./provider-usage";
+import { RequestRouter, type RunHost } from "./request-router";
 import type { PiExtensionsHost, PiRuntime } from "./runtime";
 import {
   type PiModel,
@@ -132,19 +135,21 @@ const scopeSkills =
     ),
   });
 
-// SAFETY: every model request of a session (turns, compaction, summaries, cache warming) goes through the runtime's streamSimple, so the stall watchdog wraps it here instead of replacing the agent's stream function, whose identity Pi uses to resolve OAuth for summaries.
-function watchRuntimeStalls(runtime: ModelRuntime, watch: StallWatch): void {
+// SAFETY: every model request of a session (turns, compaction, summaries, cache warming) goes through the runtime's streamSimple, so account and model fallbacks and the stall watchdog wrap it here instead of replacing the agent's stream function, whose identity Pi uses to resolve OAuth for summaries. The watchdog times each attempt; a wait for a quota to reset is no attempt.
+function guardRequests(runtime: ModelRuntime, router: RequestRouter, watch: StallWatch): void {
   const streamSimple = runtime.streamSimple.bind(runtime);
 
   runtime.streamSimple = (model, context, options) =>
-    watch.apis.has(model.api)
-      ? watchStalls(
-          model,
-          options?.signal,
-          (signal) => streamSimple(model, context, { ...options, signal }),
-          watch,
-        )
-      : streamSimple(model, context, options);
+    router.stream(model, options, (target, request) =>
+      watch.apis.has(target.api)
+        ? watchStalls(
+            target,
+            request.signal,
+            (signal) => streamSimple(target, context, { ...request, signal }),
+            watch,
+          )
+        : streamSimple(target, context, request),
+    );
 }
 
 export class PiAccountRuntime {
@@ -155,11 +160,30 @@ export class PiAccountRuntime {
     | undefined;
 
   private readonly providerOwners = new Map<string, string>();
+  private router: RequestRouter | undefined;
+  readonly providerAccounts: ProviderAccounts;
 
   constructor(
     private readonly runtime: PiRuntime,
     readonly agentAccountId: string,
-  ) {}
+  ) {
+    this.providerAccounts = runtime.providerAccounts(agentAccountId);
+  }
+
+  attachRun(sessionId: string, host: RunHost): () => void {
+    return this.router?.attach(sessionId, host) ?? (() => undefined);
+  }
+
+  async syncProvider(providerId: string): Promise<void> {
+    await (await this.models()).refresh({ allowNetwork: false, providers: [providerId] });
+    this.providerAccounts.touch();
+  }
+
+  async refreshUsage(): Promise<void> {
+    await refreshProviderUsage(await this.models(), this.providerAccounts, (providerId) =>
+      this.runtime.credentials(this.agentAccountId).read(providerId),
+    );
+  }
 
   // SAFETY: catalogs come from Pi's bundled data, the optional models.json, Chef's discovered models and the providers enabled user extensions register; allowModelNetwork stays off so opening the runtime never reaches the network.
   async models(): Promise<ModelRuntime> {
@@ -400,7 +424,9 @@ export class PiAccountRuntime {
     });
 
     discovery.capture(modelRuntime);
-    watchRuntimeStalls(modelRuntime, this.runtime.stallWatch);
+
+    this.router = new RequestRouter(modelRuntime, this.providerAccounts);
+    guardRequests(modelRuntime, this.router, this.runtime.stallWatch);
 
     for (const provider of this.runtime.nativeProviders)
       modelRuntime.registerNativeProvider(provider);

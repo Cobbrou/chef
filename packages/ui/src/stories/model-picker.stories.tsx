@@ -1,6 +1,5 @@
 import { IconAsterisk } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAsterisk";
 import { IconOpenai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenai";
-import { Button } from "@chef/ui/components/button";
 import {
   Composer,
   ComposerFooter,
@@ -11,11 +10,11 @@ import {
 import { ComposerEditor } from "@chef/ui/components/composer-editor";
 import {
   ModelPicker,
+  ModelPickerAction,
   type ModelPickerModel,
   type ModelPickerProvider,
   type ModelPickerValue,
 } from "@chef/ui/components/model-picker";
-import { Slider } from "@chef/ui/components/slider";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -40,14 +39,13 @@ const initialModels: ReadonlyArray<ModelPickerModel> = [
     name: "Claude Sonnet 4.5",
     description: "Best balance for everyday coding",
     favorite: true,
-    badges: ["New"],
   },
   {
     id: "claude-haiku-4-5",
     providerId: "anthropic",
     name: "Claude Haiku 4.5",
     description: "Fast and lightweight",
-    favorite: false,
+    favorite: true,
   },
   {
     id: "gpt-5",
@@ -62,7 +60,6 @@ const initialModels: ReadonlyArray<ModelPickerModel> = [
     name: "GPT-5 Codex",
     description: "Tuned for agentic coding",
     favorite: false,
-    badges: ["Codex"],
   },
   {
     id: "gpt-5-pro",
@@ -83,24 +80,30 @@ const initialModels: ReadonlyArray<ModelPickerModel> = [
 
 interface DemoProps {
   initialValue: ModelPickerValue | null;
+  favorites?: boolean;
+  effort?: boolean;
   lockedProviderIds?: ReadonlyArray<string> | null;
   loadingProviderIds?: ReadonlyArray<string>;
-  detail?: boolean;
 }
 
 const levels = ["Low", "Medium", "High"];
 
 function ModelPickerDemo({
   initialValue,
+  favorites = true,
+  effort = true,
   lockedProviderIds,
   loadingProviderIds,
-  detail = false,
 }: DemoProps) {
   const [level, setLevel] = useState(1);
   const [value, setValue] = useState(initialValue);
-  const [models, setModels] = useState(initialModels);
+  const [models, setModels] = useState(() =>
+    initialModels.map((model) => ({ ...model, favorite: favorites && model.favorite })),
+  );
+
   const [submits, setSubmits] = useState(0);
   const [addRequests, setAddRequests] = useState(0);
+  const cycle = () => setLevel((current) => (current + 1) % levels.length);
 
   return (
     <div className="flex w-full max-w-2xl flex-col gap-3 pt-96">
@@ -108,7 +111,7 @@ function ModelPickerDemo({
         {value
           ? `Selected: ${value.providerId} / ${value.modelId ?? "default"}`
           : "Nothing selected"}
-        {` · Submits: ${submits} · Add provider requests: ${addRequests}`}
+        {` · Submits: ${submits} · Add models requests: ${addRequests}`}
       </p>
       <Composer
         render={
@@ -125,54 +128,31 @@ function ModelPickerDemo({
           <ComposerFooterStart>
             <ModelPicker
               providers={providers}
-              models={models}
+              models={models.map((model) => ({
+                ...model,
+                detail: effort ? levels[level] : undefined,
+              }))}
               value={value}
               onValueChange={setValue}
-              onFavoriteChange={(model, favorite) =>
-                setModels((current) =>
-                  current.map((entry) =>
-                    entry.providerId === model.providerId && entry.id === model.id
-                      ? { ...entry, favorite }
-                      : entry,
-                  ),
-                )
+              onFavoritesReorder={async (order) =>
+                setModels((current) => [
+                  ...order.map((model) => ({ ...model })),
+                  ...current.filter((model) => !model.favorite),
+                ])
               }
               lockedProviderIds={lockedProviderIds}
               loadingProviderIds={loadingProviderIds}
-              onAddProvider={() => setAddRequests((count) => count + 1)}
-              triggerDetail={detail ? levels[level] : undefined}
-              renderDetail={
-                detail
-                  ? (row) => (
-                      <div className="flex flex-col gap-3 p-3 text-sm">
-                        <span className="font-medium">
-                          {models.find(
-                            (entry) =>
-                              entry.providerId === row.providerId && entry.id === row.modelId,
-                          )?.name ?? "Default"}
-                        </span>
-                        <span id="demo-reasoning">Reasoning · {levels[level]}</span>
-                        <Slider
-                          size="lg"
-                          aria-labelledby="demo-reasoning"
-                          min={0}
-                          max={levels.length - 1}
-                          step={1}
-                          value={[level]}
-                          getAriaValueText={(_formatted, next) => levels[next] ?? ""}
-                          onValueChange={(next) => {
-                            setValue(row);
-                            setLevel([next].flat()[0] ?? 0);
-                          }}
-                        />
-                      </div>
-                    )
-                  : undefined
-              }
-              footer={
-                <Button variant="ghost" size="xs">
-                  Manage providers
-                </Button>
+              onAddModels={() => setAddRequests((count) => count + 1)}
+              onEdit={() => undefined}
+              triggerDetail={effort ? levels[level] : undefined}
+              onCycleEffort={effort ? cycle : undefined}
+              options={
+                effort ? (
+                  <ModelPickerAction onClick={cycle}>
+                    <span className="flex-1">Effort</span>
+                    <span className="text-muted-foreground">{levels[level]}</span>
+                  </ModelPickerAction>
+                ) : undefined
               }
             />
           </ComposerFooterStart>
@@ -217,22 +197,22 @@ export const KeyboardSelection: Story = {
       "Model: Anthropic, Claude Sonnet 4.5",
     );
 
-    await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await expect(trigger).toHaveAttribute("type", "button");
-    await expect(page.getByRole("status")).toHaveTextContent("Submits: 0");
-    await expect(dialog.getByRole("button", { name: "Anthropic (API key)" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    const options = () => dialog.getAllByRole("option").map((option) => option.textContent);
 
     await expect(dialog.getByRole("option", { name: "Claude Sonnet 4.5" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
 
+    await expect(options()).toHaveLength(4);
+    await expect(dialog.queryByRole("option", { name: "Claude Opus 4.1" })).not.toBeInTheDocument();
+
     await userEvent.keyboard("{ArrowDown}");
-    const active = dialog.getByRole("option", { name: "Claude Haiku 4.5" });
-    await expect(search).toHaveAttribute("aria-activedescendant", active.id);
+    await expect(search).toHaveAttribute(
+      "aria-activedescendant",
+      dialog.getByRole("option", { name: "Claude Haiku 4.5" }).id,
+    );
+
     await userEvent.keyboard("{ArrowDown}");
     await expect(search).toHaveAttribute(
       "aria-activedescendant",
@@ -240,13 +220,10 @@ export const KeyboardSelection: Story = {
     );
 
     await userEvent.keyboard("{ArrowUp}{Enter}");
-
     await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(trigger).toHaveFocus());
     await expect(trigger).toHaveAccessibleName("Model: Anthropic, Claude Haiku 4.5");
-    await expect(page.getByRole("status")).toHaveTextContent(
-      "Selected: anthropic / claude-haiku-4-5",
-    );
+    await expect(page.getByRole("status")).toHaveTextContent("Submits: 0");
   },
 };
 
@@ -262,8 +239,10 @@ export const SearchAcrossProviders: Story = {
       expect(dialog.queryByRole("option", { name: /Claude/ })).not.toBeInTheDocument(),
     );
 
-    await expect(dialog.getByRole("option", { name: "GPT-5 Codex" })).toBeInTheDocument();
     await expect(dialog.getByRole("option", { name: "GPT-5" })).toBeInTheDocument();
+    await expect(dialog.getByRole("option", { name: "GPT-5 Pro" })).toHaveAccessibleDescription(
+      /Requires a Pro plan/,
+    );
 
     await userEvent.keyboard("{Control>}a{/Control}zzzz");
     await expect(await dialog.findByText("No models found")).toBeInTheDocument();
@@ -274,57 +253,64 @@ export const SearchAcrossProviders: Story = {
   },
 };
 
-export const FavoritesAndDefault: Story = {
+export const ReorderFavorites: Story = {
+  play: async ({ canvasElement }) => {
+    const { dialog } = await openPicker(canvasElement, "Model: Anthropic, Claude Sonnet 4.5");
+    const names = () =>
+      dialog
+        .getAllByRole("option", { name: /^Claude/ })
+        .map((option) => option.textContent?.match(/^Claude \w+/)?.[0]);
+
+    await expect(names()).toEqual(["Claude Sonnet", "Claude Haiku"]);
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(() => expect(names()).toEqual(["Claude Haiku", "Claude Sonnet"]));
+    await expect(dialog.getByRole("status")).toHaveTextContent(
+      "Claude Sonnet 4.5 moved to position 2 of 2.",
+    );
+  },
+};
+
+export const Shortcuts: Story = {
   play: async ({ canvasElement }) => {
     const { dialog, page, trigger } = await openPicker(
       canvasElement,
       "Model: Anthropic, Claude Sonnet 4.5",
     );
 
-    await userEvent.click(dialog.getByRole("button", { name: "Codex" }));
-    const favorite = dialog.getByRole("button", { name: "Favorite GPT-5 Codex" });
-    await expect(favorite).toHaveAttribute("aria-pressed", "false");
-    await userEvent.click(favorite);
-    await expect(dialog.getByRole("button", { name: "Unfavorite GPT-5 Codex" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    await userEvent.keyboard("{Control>}{Shift>}/{/Shift}{/Control}");
+    await expect(trigger).toHaveAccessibleDescription("High");
+    await userEvent.click(dialog.getByRole("button", { name: "Cycle effort" }));
+    await expect(trigger).toHaveAccessibleDescription("Low");
+
+    const mac = /mac/i.test(navigator.platform);
+    await userEvent.keyboard(
+      mac ? "{Control>}{Meta>}2{/Meta}{/Control}" : "{Control>}{Alt>}2{/Alt}{/Control}",
     );
 
-    await userEvent.click(dialog.getByRole("button", { name: "Favorites" }));
-    const favorites = within(dialog.getByRole("listbox", { name: "Favorite models" }));
-    await expect(favorites.getByRole("option", { name: "GPT-5 Codex" })).toBeInTheDocument();
-    await expect(favorites.getByRole("option", { name: "Claude Sonnet 4.5" })).toBeInTheDocument();
-    await expect(
-      favorites.queryByRole("option", { name: "Claude Haiku 4.5" }),
-    ).not.toBeInTheDocument();
-
-    await userEvent.click(dialog.getByRole("button", { name: "Codex" }));
-    await userEvent.click(dialog.getByRole("option", { name: "Default (GPT-5)" }));
     await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
-    await expect(page.getByRole("status")).toHaveTextContent("Selected: codex / default");
     await expect(trigger).toHaveAccessibleName("Model: Codex, Default (GPT-5)");
   },
 };
 
-export const AddProvider: Story = {
+export const AddModels: Story = {
   play: async ({ canvasElement }) => {
-    const { dialog, page, search, trigger } = await openPicker(
-      canvasElement,
-      "Model: Anthropic, Claude Sonnet 4.5",
-    );
+    const { dialog, page } = await openPicker(canvasElement, "Model: Anthropic, Claude Sonnet 4.5");
 
-    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-    await expect(dialog.getByRole("button", { name: "Anthropic (API key)" })).toHaveFocus();
-    await userEvent.keyboard("{End}");
-    const add = dialog.getByRole("button", { name: "Add provider" });
-    await expect(add).toHaveFocus();
-    await expect(add).toHaveAttribute("tabindex", "-1");
-
+    await userEvent.tab();
+    await expect(dialog.getByRole("button", { name: "Add models" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
-    await expect(page.getByRole("status")).toHaveTextContent("Add provider requests: 1");
-    await expect(trigger).toHaveAccessibleName("Model: Anthropic, Claude Sonnet 4.5");
-    await expect(search).not.toBeInTheDocument();
+    await expect(page.getByRole("status")).toHaveTextContent("Add models requests: 1");
+  },
+};
+
+export const NoFavorites: Story = {
+  args: { favorites: false, effort: false },
+  play: async ({ canvasElement }) => {
+    const { dialog } = await openPicker(canvasElement, "Model: Anthropic, Claude Sonnet 4.5");
+
+    await expect(dialog.getAllByRole("option")).toHaveLength(9);
+    await expect(dialog.queryByRole("button", { name: "Cycle effort" })).not.toBeInTheDocument();
   },
 };
 
@@ -332,89 +318,29 @@ export const LockedProvider: Story = {
   args: {
     initialValue: { providerId: "codex", modelId: "gpt-5" },
     lockedProviderIds: ["codex", "openrouter"],
-    loadingProviderIds: ["codex"],
   },
   play: async ({ canvasElement }) => {
-    const { dialog, search } = await openPicker(canvasElement, "Model: Codex, GPT-5");
-    const claude = dialog.getByRole("button", { name: "Anthropic (Locked to this mission)" });
-    await expect(claude).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(claude);
-    await expect(dialog.getByRole("listbox", { name: "Codex models" })).toBeInTheDocument();
-    await expect(dialog.getByRole("status")).toHaveTextContent("Loading models…");
-    await expect(dialog.getByRole("option", { name: "GPT-5 Pro" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    const { dialog, page, trigger } = await openPicker(canvasElement, "Model: Codex, GPT-5");
 
-    await userEvent.click(dialog.getByRole("button", { name: "OpenRouter" }));
-    const openrouter = within(dialog.getByRole("listbox", { name: "OpenRouter models" }));
-    await expect(openrouter.getByRole("option", { name: "Kimi K2" })).not.toHaveAttribute(
-      "aria-disabled",
-    );
-
-    await expect(openrouter.queryByRole("option", { name: /^Default/ })).not.toBeInTheDocument();
-
-    await userEvent.click(search);
-    await userEvent.keyboard("opus");
-    const opus = dialog.getByRole("option", { name: "Claude Opus 4.1" });
-    await expect(opus).toHaveAttribute("aria-disabled", "true");
-    await expect(opus).toHaveAccessibleDescription("Locked to this mission");
-    await userEvent.click(opus);
-    await expect(dialog.getByRole("combobox", { name: "Search models" })).toBeVisible();
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "Selected: codex / gpt-5",
-    );
+    await expect(dialog.queryByRole("option", { name: "Default" })).not.toBeInTheDocument();
+    const locked = dialog.getByRole("option", { name: "Claude Haiku 4.5" });
+    await expect(locked).toHaveAttribute("aria-disabled", "true");
+    await expect(locked).toHaveAccessibleDescription(/Locked to this mission/);
+    await userEvent.click(locked);
+    await expect(page.getByRole("dialog", { name: "Choose model" })).toBeVisible();
 
     await userEvent.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(canvasElement.ownerDocument.body.querySelector("[role=dialog]")).toBeNull(),
-    );
-
-    await waitFor(() =>
-      expect(
-        within(canvasElement).getByRole("button", { name: "Model: Codex, GPT-5" }),
-      ).toHaveFocus(),
-    );
+    await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await expect(trigger).toHaveAccessibleName("Model: Codex, GPT-5");
   },
 };
 
-export const DetailPane: Story = {
-  args: { detail: true },
+export const Loading: Story = {
+  args: { initialValue: null, loadingProviderIds: ["pending"] },
   play: async ({ canvasElement }) => {
-    const trigger = within(canvasElement).getByRole("button", {
-      name: "Model: Anthropic, Claude Sonnet 4.5",
-    });
+    const { dialog } = await openPicker(canvasElement, "Select model");
 
-    await expect(trigger).toHaveAccessibleDescription("Medium");
-
-    const { page } = await openPicker(canvasElement, "Model: Anthropic, Claude Sonnet 4.5");
-    const pane = () =>
-      within(
-        canvasElement.ownerDocument.querySelector<HTMLElement>("[data-slot=model-picker-detail]")!,
-      );
-
-    await waitFor(() => expect(pane().getByText("Claude Sonnet 4.5")).toBeVisible());
-    await userEvent.keyboard("{ArrowDown}");
-    await waitFor(() => expect(pane().getByText("Claude Haiku 4.5")).toBeVisible());
-
-    const slider = pane().getByRole("slider");
-    await userEvent.click(slider);
-    await userEvent.keyboard("{End}");
-    await expect(slider).toHaveAttribute("aria-valuetext", "High");
-    await expect(page.getByRole("dialog", { name: "Choose model" })).toBeVisible();
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "Selected: anthropic / claude-haiku-4-5",
-    );
-
-    await userEvent.click(pane().getByText("Claude Haiku 4.5"));
-    await userEvent.click(page.getByRole("button", { name: "Favorite Claude Opus 4.1" }));
-
-    await expect(page.getByRole("dialog", { name: "Choose model" })).toBeVisible();
-
-    await userEvent.keyboard("{Escape}");
-
-    await waitFor(() =>
-      expect(page.queryByRole("dialog", { name: "Choose model" })).not.toBeInTheDocument(),
-    );
+    await expect(dialog.getByText("Loading models…")).toBeVisible();
   },
 };

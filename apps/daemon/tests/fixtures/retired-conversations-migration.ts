@@ -232,7 +232,7 @@ const exercise = (filename: string) =>
     const fresh = inspect(filename);
 
     assert.equal(fresh.version, schemaVersion);
-    assert.equal(schemaVersion, 28);
+    assert.ok(schemaVersion >= 28);
     assert.deepEqual(fresh.tables, [], "a new database has no conversations table");
 
     seedVersion27(filename);

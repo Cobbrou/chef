@@ -154,6 +154,14 @@ const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: Th
       </Alert>
     );
 
+  if (notice.fromChef)
+    return (
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        <IconCircleInfo aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span className="min-w-0 break-words">{notice.text}</span>
+      </p>
+    );
+
   const { source, body } = noticeParts(notice.text);
   const kind = notice.level === "warning" ? "a warning" : "a note";
 

@@ -265,6 +265,31 @@ export const ModelPreference = Schema.Struct({
 
 export type ModelPreference = typeof ModelPreference.Type;
 
+export const modelFallbackLimit = 16;
+
+export const ModelFallback = Schema.Struct({
+  model: ModelId,
+  effort: Schema.NullOr(EffortLevel),
+});
+
+export type ModelFallback = typeof ModelFallback.Type;
+
+export const ModelFallbacks = Schema.Struct({
+  models: Schema.Array(ModelFallback).check(Schema.isMaxLength(modelFallbackLimit)),
+  switchAccounts: Schema.Boolean,
+  switchModels: Schema.Boolean,
+  billedLast: Schema.Boolean,
+});
+
+export type ModelFallbacks = typeof ModelFallbacks.Type;
+
+export const defaultModelFallbacks: ModelFallbacks = {
+  models: [],
+  switchAccounts: true,
+  switchModels: true,
+  billedLast: true,
+};
+
 export const AgentAccountSettings = Schema.Struct({
   agentAccountId: UUID,
   models: Schema.Array(ModelPreference).check(Schema.isMaxLength(256)),
@@ -274,6 +299,7 @@ export const AgentAccountSettings = Schema.Struct({
   defaultEffortAuto: Schema.optional(Schema.Boolean),
   // SAFETY: the highest level Auto may resolve to for this provider; absent means defaultAutoEffortCeiling (xhigh), keeping Auto one tier below max unless a provider opts in.
   autoEffortCeiling: Schema.optional(EffortLevel),
+  fallbacks: Schema.optional(ModelFallbacks),
   titleModel: Schema.NullOr(ModelId),
 });
 
@@ -418,6 +444,8 @@ export const ModelProviderLoginMethod = Schema.Literals(["oauth", "api_key"]);
 
 export type ModelProviderLoginMethod = typeof ModelProviderLoginMethod.Type;
 
+export const ProviderAccountId = UUID;
+
 export const AgentAccountLoginPrompt = Schema.Struct({
   id: Schema.String,
   kind: Schema.Literals(["text", "secret", "select", "manual_code"]),
@@ -438,6 +466,7 @@ export const AgentAccountProviderLogin = Schema.Struct({
   providerId: ModelProviderId,
   providerName: Schema.String,
   method: ModelProviderLoginMethod,
+  accountId: Schema.optional(ProviderAccountId),
   prompt: Schema.NullOr(AgentAccountLoginPrompt),
   instructions: Schema.NullOr(Schema.String),
   deviceCode: Schema.NullOr(
@@ -459,6 +488,40 @@ export const AgentAccountLogin = Schema.Struct({
 
 export type AgentAccountLogin = typeof AgentAccountLogin.Type;
 
+export const ProviderAccountName = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(64),
+);
+
+export const ProviderUsageWindow = Schema.Struct({
+  label: Schema.String,
+  usedPercent: Schema.Number,
+  resetsAt: Schema.NullOr(Schema.Number),
+});
+
+export type ProviderUsageWindow = typeof ProviderUsageWindow.Type;
+
+export const ProviderUsage = Schema.Struct({
+  windows: Schema.Array(ProviderUsageWindow),
+  readAt: Schema.Number,
+});
+
+export type ProviderUsage = typeof ProviderUsage.Type;
+
+export const ProviderAccount = Schema.Struct({
+  id: ProviderAccountId,
+  name: Schema.String,
+  method: ModelProviderLoginMethod,
+  plan: Schema.NullOr(Schema.String),
+  hint: Schema.NullOr(Schema.String),
+  state: Schema.Literals(["ready", "used-up", "signed-out", "paused"]),
+  usedUpUntil: Schema.NullOr(Schema.Number),
+  billed: Schema.Boolean,
+  usage: Schema.NullOr(ProviderUsage),
+});
+
+export type ProviderAccount = typeof ProviderAccount.Type;
+
 export const AgentAccountProvider = Schema.Struct({
   id: ModelProviderId,
   name: Schema.String,
@@ -469,6 +532,7 @@ export const AgentAccountProvider = Schema.Struct({
   authType: Schema.NullOr(ModelProviderLoginMethod),
   source: Schema.NullOr(Schema.String),
   signedIn: Schema.Boolean,
+  accounts: Schema.optional(Schema.Array(ProviderAccount)),
 });
 
 export type AgentAccountProvider = typeof AgentAccountProvider.Type;
@@ -1687,6 +1751,7 @@ export const ThreadEvent = Schema.Union([
     type: Schema.Literal("notice"),
     level: Schema.Literals(["info", "warning", "error"]),
     text: Schema.String,
+    source: Schema.optional(Schema.Literal("chef")),
   }),
   Schema.Struct({
     ...ThreadIdentity,

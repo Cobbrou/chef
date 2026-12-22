@@ -1,13 +1,11 @@
 import type { SnapshotAgentAccount } from "@chef/protocol";
-import { Button } from "@chef/ui/components/button";
 import {
   ModelPicker,
   type ModelPickerModel,
   type ModelPickerProvider,
   type ModelPickerTriggerProps,
-  type ModelPickerValue,
 } from "@chef/ui/components/model-picker";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -35,7 +33,7 @@ import {
   type ModelChoice,
   type ModelTraits,
 } from "../model/selection";
-import { ReasoningPane, reasoningLabel } from "./ReasoningPane";
+import { EffortOption, effortLabel, effortStops, effortTraits } from "./EffortOption";
 
 export function ModelSelector({
   value,
@@ -48,9 +46,10 @@ export function ModelSelector({
   triggerProps,
   accountFilter,
   defaultOption,
+  exclude,
 }: {
   value: ModelChoice | null;
-  // SAFETY: surfaces that set reasoning elsewhere (agent settings) omit traits, so the picker shows no reasoning pane.
+  // SAFETY: surfaces that set reasoning elsewhere (agent settings) omit traits, so the picker shows no effort option.
   traits?: ModelTraits;
   // SAFETY: a surface that cannot apply Auto (e.g. Ask AI drafts, which store no effortAuto) sets this false so Auto is never offered or kept.
   allowAuto?: boolean;
@@ -60,7 +59,8 @@ export function ModelSelector({
   disabled?: boolean;
   triggerProps?: ModelPickerTriggerProps;
   accountFilter?: (account: SnapshotAgentAccount) => boolean;
-  defaultOption?: { label: string; name?: string; description: string };
+  defaultOption?: { label: string; name?: string };
+  exclude?: ReadonlyArray<string>;
 }) {
   const { view } = useDesktopState();
   const {
@@ -70,7 +70,6 @@ export function ModelSelector({
     loadAccountModels,
     accountProviders,
     loadAccountProviders,
-    refreshAccounts,
   } = useEnvironmentStore();
 
   const navigate = useNavigate();
@@ -101,7 +100,8 @@ export function ModelSelector({
   const shown = (agentAccountId: string) =>
     (catalogs.get(agentAccountId) ?? []).filter(
       (item) =>
-        item.enabled || (value?.agentAccountId === agentAccountId && item.id === value.model),
+        (item.enabled && !exclude?.includes(item.id)) ||
+        (value?.agentAccountId === agentAccountId && item.id === value.model),
     );
 
   const defaults = new Map(
@@ -133,6 +133,31 @@ export function ModelSelector({
     ]),
   );
 
+  const autoAvailable = (agentAccountId: string) =>
+    allowAuto && (accountModels[agentAccountId]?.models?.hasClassifier ?? false);
+
+  // SAFETY: Default carries the account's default level only on the Default row; an explicit model starts from no level.
+  const reasoningDefaults = (choice: ModelChoice) => {
+    const fallback = defaults.get(choice.agentAccountId);
+
+    return choice.model === null && fallback
+      ? { effort: fallback.effort, auto: fallback.effortAuto }
+      : { effort: null, auto: false };
+  };
+
+  const rowEffort = (choice: ModelChoice, model: VisibleModel | undefined) => {
+    if (!traits) return undefined;
+    const auto = autoAvailable(choice.agentAccountId);
+    const label = effortLabel(
+      model,
+      supportedTraits(model, traits, auto),
+      reasoningDefaults(choice),
+      auto,
+    );
+
+    return label === "Default" ? undefined : label;
+  };
+
   const providers: ModelPickerProvider[] = entries.flatMap((entry) => {
     const account = accountById.get(entry.agentAccountId);
 
@@ -153,17 +178,13 @@ export function ModelSelector({
           <ProviderMark providerId={entry.modelProviderId} name={name} />
         ),
       ...states.get(account.id),
-      defaultOption: entry.carriesDefault,
-      defaultModel:
-        defaultOption ??
-        (fallback?.id
-          ? {
-              name: fallback.model?.name ?? fallback.id,
-              description: fallback.configured
-                ? "Default set in Model settings"
-                : `Use ${harnessName(account.harnessId)}'s default model`,
-            }
-          : undefined),
+      defaultOption: entry.carriesDefault && exclude === undefined,
+      defaultModel: {
+        name: defaultOption
+          ? defaultOption.name
+          : (fallback?.model?.name ?? fallback?.id ?? undefined),
+        detail: rowEffort({ agentAccountId: account.id, model: null }, fallback?.model),
+      },
     };
   });
 
@@ -182,8 +203,8 @@ export function ModelSelector({
         name: item.name,
         description:
           item.description && item.description !== provider ? item.description : undefined,
+        detail: rowEffort({ agentAccountId: account.id, model: item.id }, item),
         favorite: item.favorite,
-        badges: item.custom ? ["Custom"] : undefined,
       };
     });
   });
@@ -208,36 +229,29 @@ export function ModelSelector({
     }
   }, [wanted, loadAccountModels, loadAccountProviders]);
 
-  async function favorite(model: ModelPickerModel, next: boolean) {
-    const agentAccountId = entryById.get(model.providerId)?.agentAccountId;
-
-    if (!agentAccountId) return;
-    const current = catalogs.get(agentAccountId) ?? [];
-
+  async function reorderFavorites(favorites: ReadonlyArray<ModelPickerModel>) {
     try {
-      await desktop.request({
-        type: "set-agent-account-models",
-        agentAccountId,
-        models: modelPreferences(
-          current.map((item) => (item.id === model.id ? { ...item, favorite: next } : item)),
-        ),
-      });
+      for (const [agentAccountId, current] of catalogs) {
+        const moved = favorites
+          .filter((model) => entryById.get(model.providerId)?.agentAccountId === agentAccountId)
+          .flatMap((model) => current.find((item) => item.id === model.id) ?? []);
+
+        if (moved.length < 2) continue;
+        const slots = new Set(moved.map((item) => item.id));
+        const queue = moved.values();
+
+        await desktop.request({
+          type: "set-agent-account-models",
+          agentAccountId,
+          models: modelPreferences(
+            current.map((item) => (slots.has(item.id) ? (queue.next().value ?? item) : item)),
+          ),
+        });
+      }
     } catch (cause) {
-      toast.error(`Couldn't update favorite models. ${userMessage(cause)}`);
+      toast.error(`Couldn't reorder favorite models. ${userMessage(cause)}`);
     }
   }
-
-  const autoAvailable = (agentAccountId: string) =>
-    allowAuto && (accountModels[agentAccountId]?.models?.hasClassifier ?? false);
-
-  // SAFETY: Default carries the account's default level only on the Default row; an explicit model starts from no level.
-  const reasoningDefaults = (choice: ModelChoice) => {
-    const fallback = defaults.get(choice.agentAccountId);
-
-    return choice.model === null && fallback
-      ? { effort: fallback.effort, auto: fallback.effortAuto }
-      : { effort: null, auto: false };
-  };
 
   const resolve = (providerId: string, modelId: string | null) => {
     const agentAccountId = entryById.get(providerId)?.agentAccountId;
@@ -254,10 +268,19 @@ export function ModelSelector({
     };
   };
 
-  const isSelected = (choice: ModelChoice) =>
-    value?.agentAccountId === choice.agentAccountId && value.model === choice.model;
-
   const selected = value ? resolve(choiceEntryId(value, entries), value.model) : undefined;
+  const effort =
+    selected && traits && selected.model && selected.model.effortLevels.length > 0
+      ? {
+          model: selected.model,
+          value: traits,
+          defaults: reasoningDefaults(selected.choice),
+          autoAvailable: autoAvailable(selected.choice.agentAccountId),
+          allowAuto,
+          onValueChange: (next: ModelTraits) =>
+            onValueChange(selected.choice, selected.model, next),
+        }
+      : undefined;
 
   return (
     <ModelPicker
@@ -279,45 +302,17 @@ export function ModelSelector({
         );
       }}
       triggerDetail={
-        selected && traits
-          ? reasoningLabel(
-              selected.model,
-              traits,
-              reasoningDefaults(selected.choice),
-              autoAvailable(selected.choice.agentAccountId),
-            )
-          : undefined
+        effort && effortLabel(effort.model, effort.value, effort.defaults, effort.autoAvailable)
       }
-      renderDetail={
-        traits
-          ? (next: ModelPickerValue) => {
-              const row = resolve(next.providerId, next.modelId);
-
-              if (!row) return null;
-              const auto = autoAvailable(row.choice.agentAccountId);
-              const rowTraits = isSelected(row.choice)
-                ? traits
-                : supportedTraits(row.model, traits, auto);
-
-              const providerEntry = providers.find((entry) => entry.id === next.providerId);
-
-              return (
-                <ReasoningPane
-                  name={row.model?.name ?? (next.modelId === null ? "Default model" : next.modelId)}
-                  icon={providerEntry?.icon}
-                  model={row.model}
-                  value={rowTraits}
-                  defaults={reasoningDefaults(row.choice)}
-                  autoAvailable={auto}
-                  allowAuto={allowAuto}
-                  disabled={disabled}
-                  onValueChange={(nextTraits) => onValueChange(row.choice, row.model, nextTraits)}
-                />
-              );
-            }
-          : undefined
+      options={effort && <EffortOption {...effort} />}
+      onCycleEffort={
+        effort &&
+        (() => {
+          const { stops, index } = effortStops(effort);
+          effort.onValueChange(effortTraits(stops[(index + 1) % stops.length] ?? "default"));
+        })
       }
-      onFavoriteChange={(model, next) => void favorite(model, next)}
+      onFavoritesReorder={reorderFavorites}
       lockedProviderIds={
         lockedAccountId
           ? entries
@@ -336,34 +331,12 @@ export function ModelSelector({
       triggerProps={
         value ? triggerProps : { "aria-label": `Model: ${placeholder}`, ...triggerProps }
       }
-      onAddProvider={
-        lockedAccountId === undefined
-          ? () => void navigate({ to: "/settings/models/connections" })
-          : undefined
+      onAddModels={() =>
+        void navigate({
+          to: models.length === 0 ? "/settings/models" : "/settings/models/available",
+        })
       }
-      footer={
-        <>
-          {!onModelSettings && (
-            <Button variant="ghost" size="sm" render={<Link to="/settings/models" />}>
-              Model settings
-            </Button>
-          )}
-          {lockedAccountId === undefined && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={accounts.some((account) => accountStatuses[account.id]?.loading)}
-              onClick={() => {
-                setOpen(false);
-                refreshAccounts();
-              }}
-            >
-              Refresh providers
-            </Button>
-          )}
-        </>
-      }
+      onEdit={onModelSettings ? undefined : () => void navigate({ to: "/settings/models" })}
     />
   );
 }

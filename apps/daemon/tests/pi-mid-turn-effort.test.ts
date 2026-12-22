@@ -8,18 +8,11 @@ import path from "node:path";
 import { Effect, Exit, Option, Schema, Stream } from "effect";
 
 import type { EngineEvent } from "../src/engines/engine";
-import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
 import { PiRuntime } from "../src/engines/pi/runtime";
 import { openPiSession } from "../src/engines/pi/session";
 import { attempt, runPromise } from "../src/shared/errors";
 import { SecretStore } from "../src/shared/secrets";
-
-const noCredentials: PiCredentialDatabase = {
-  piCredential: async () => null,
-  piCredentialTypes: async () => [],
-  savePiCredential: async () => false,
-  deletePiCredential: async () => undefined,
-};
+import { noProviderAccounts } from "./no-provider-accounts";
 
 const ResponsesRequest = Schema.Struct({
   reasoning: Schema.optional(Schema.Struct({ effort: Schema.optional(Schema.String) })),
@@ -137,7 +130,7 @@ async function openWire(
 
   const runtime = new PiRuntime({
     dataDirectory,
-    database: noCredentials,
+    database: noProviderAccounts,
     secrets: new SecretStore({
       directory: dataDirectory,
       backend: "file",

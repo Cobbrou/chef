@@ -10,7 +10,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { withDesktop } from "./desktop-fixture";
 import { recordModelWire, type WireRequest } from "./model-wire-recorder";
-import { chooseReasoning } from "./pi-fixture";
+import { chooseEffort } from "./pi-fixture";
 
 const JEV_API_KEY = process.env.JEV_API_KEY;
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
@@ -398,18 +398,16 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
         const option = picker.getByRole("option", { name: route.modelName, exact: true });
-        const provider = picker.getByRole("button", { name: new RegExp(`^${route.providerName}`) });
 
-        await expect(option.or(provider).first()).toBeVisible({ timeout: 60_000 });
+        await expect(option).toBeVisible({ timeout: 60_000 });
 
-        if (!(await option.isVisible())) await provider.click();
         await option.click();
 
         await expect(harness).toHaveAccessibleName(
           `Model: ${route.providerName}, ${route.modelName}`,
         );
 
-        await chooseReasoning(window, form, "Auto");
+        await chooseEffort(window, form, "Auto");
         await capture();
 
         await expect(harness).toHaveAccessibleDescription("Auto");

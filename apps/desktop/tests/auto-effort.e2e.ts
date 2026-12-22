@@ -40,9 +40,9 @@ test("Auto effort: the classifier model picks a level per message in a real thre
     await model.click();
 
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    const auto = window
-      .getByRole("dialog", { name: "Model details", exact: true })
-      .getByRole("switch", { name: "Auto", exact: true });
+    const auto = window.getByRole("menuitemradio", { name: "Auto", exact: true });
+
+    await picker.getByRole("button", { name: /^Effort/ }).click();
 
     await expect(auto).toBeVisible();
 

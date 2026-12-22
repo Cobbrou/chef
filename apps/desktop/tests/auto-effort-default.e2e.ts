@@ -38,7 +38,7 @@ test("An Auto account default effort shows as Auto on the New mission composer",
     });
 
     const settings = window.getByRole("tabpanel", { name: "Settings" });
-    const effortSetting = settings.getByLabel("Effort", { exact: true });
+    const effortSetting = settings.getByLabel("Effort for Fixture Opus", { exact: true });
 
     await expect(effortSetting).toBeVisible({ timeout: 60_000 });
 
@@ -62,11 +62,14 @@ test("An Auto account default effort shows as Auto on the New mission composer",
 
     await model.click();
 
+    await window.getByRole("button", { name: "Effort Auto", exact: true }).click();
+
     await expect(
-      window.getByRole("dialog", { name: "Model details", exact: true }).getByRole("slider"),
-    ).toHaveAttribute("aria-valuetext", "Default (Auto)");
+      window.getByRole("menuitemradio", { name: "Default (Auto)", exact: true }),
+    ).toBeChecked();
 
     await pause(window);
+    await window.keyboard.press("Escape");
     await window.keyboard.press("Escape");
   });
 });

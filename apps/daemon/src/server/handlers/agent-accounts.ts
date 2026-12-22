@@ -7,6 +7,9 @@ const types = [
   "agent-account-models",
   "agent-account-providers",
   "sign-out-agent-account-provider",
+  "refresh-provider-usage",
+  "update-provider-account",
+  "order-provider-accounts",
   "agent-account-status",
   "start-agent-account-login",
   "answer-agent-account-login-prompt",
@@ -15,6 +18,7 @@ const types = [
   "set-agent-account-default",
   "set-agent-account-title-model",
   "set-agent-account-auto-effort-ceiling",
+  "set-agent-account-fallbacks",
 ] as const;
 
 export const isAgentAccountCommand = commandsOf(types);
@@ -35,12 +39,36 @@ export const agentAccountCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
     if (
       command.type === "agent-account-providers" ||
-      command.type === "sign-out-agent-account-provider"
+      command.type === "sign-out-agent-account-provider" ||
+      command.type === "refresh-provider-usage" ||
+      command.type === "update-provider-account" ||
+      command.type === "order-provider-accounts"
     ) {
-      const providers = yield* attempt(() =>
-        command.type === "agent-account-providers"
-          ? accounts.providers(command.agentAccountId)
-          : accounts.signOutProvider(command.agentAccountId, command.providerId),
+      const providers = yield* Match.value(command).pipe(
+        Match.when({ type: "agent-account-providers" }, ({ agentAccountId }) =>
+          attempt(() => accounts.providers(agentAccountId)),
+        ),
+        Match.when({ type: "refresh-provider-usage" }, ({ agentAccountId }) =>
+          attempt(() => accounts.refreshUsage(agentAccountId)),
+        ),
+        Match.when(
+          { type: "sign-out-agent-account-provider" },
+          ({ agentAccountId, providerId, accountId }) =>
+            attempt(() => accounts.signOutProvider(agentAccountId, providerId, accountId)),
+        ),
+        Match.when(
+          { type: "update-provider-account" },
+          ({ agentAccountId, accountId, name, paused }) =>
+            attempt(() =>
+              accounts.updateProviderAccount(agentAccountId, accountId, { name, paused }),
+            ),
+        ),
+        Match.when(
+          { type: "order-provider-accounts" },
+          ({ agentAccountId, providerId, accountIds }) =>
+            attempt(() => accounts.orderProviderAccounts(agentAccountId, providerId, accountIds)),
+        ),
+        Match.exhaustive,
       );
 
       send({ id, type: "agent-account-providers", providers });
@@ -61,8 +89,8 @@ export const agentAccountCommand: Handler<CommandOf<(typeof types)[number]>> = (
       command.type === "cancel-agent-account-login"
     ) {
       const login = yield* Match.value(command).pipe(
-        Match.when({ type: "start-agent-account-login" }, ({ agentAccountId, provider }) =>
-          attempt(() => logins.start(agentAccountId, provider)),
+        Match.when({ type: "start-agent-account-login" }, ({ agentAccountId, provider, account }) =>
+          attempt(() => logins.start(agentAccountId, { ...provider, account })),
         ),
         Match.when(
           { type: "answer-agent-account-login-prompt" },
@@ -93,6 +121,8 @@ export const agentAccountCommand: Handler<CommandOf<(typeof types)[number]>> = (
       );
     } else if (command.type === "set-agent-account-title-model") {
       yield* attempt(() => accounts.setTitleModel(command.agentAccountId, command.model));
+    } else if (command.type === "set-agent-account-fallbacks") {
+      yield* attempt(() => accounts.setFallbacks(command.agentAccountId, command.fallbacks));
     } else {
       yield* attempt(() => accounts.setAutoEffortCeiling(command.agentAccountId, command.ceiling));
     }

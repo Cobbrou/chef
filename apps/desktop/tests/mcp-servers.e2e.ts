@@ -96,7 +96,6 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
 
     await thread.getByRole("button", { name: /^Model: / }).click();
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    await picker.getByRole("button", { name: /^Local Lab/ }).click();
     await picker.getByRole("option", { name: /^Tiny Local/ }).click();
 
     await expect(thread.getByRole("button", { name: /^Model: Local Lab/ })).toBeVisible();

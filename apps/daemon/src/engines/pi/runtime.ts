@@ -6,14 +6,15 @@ import type { SecretStore } from "../../shared/secrets";
 import { skillLocation } from "../../skills/catalog";
 import type { SkillSources, SkillStates } from "../../skills/discovery";
 import { PiAccountRuntime } from "./account-runtime";
-import { type PiCredentialDatabase, ChefCredentialStore } from "./credential-store";
+import { ChefCredentialStore } from "./credential-store";
 import type { PiMcpHost } from "./mcp";
+import { type ProviderAccountDatabase, ProviderAccounts } from "./provider-accounts";
 import { openPiDirectory, PiUnavailableError } from "./sdk";
 import { defaultStallWatch, type StallWatch } from "./stream-watchdog";
 
 export interface PiRuntimeOptions {
   readonly dataDirectory: string;
-  readonly database: PiCredentialDatabase;
+  readonly database: ProviderAccountDatabase;
   readonly secrets: SecretStore;
   readonly nativeProviders?: ReadonlyArray<Provider>;
   readonly mcp?: PiMcpHost;
@@ -55,6 +56,7 @@ export class PiRuntime {
   readonly extensions: PiExtensionsHost | undefined;
   readonly stallWatch: StallWatch;
   private readonly accounts = new Map<string, PiAccountRuntime>();
+  private readonly providerAccountsOf = new Map<string, ProviderAccounts>();
 
   constructor(private readonly options: PiRuntimeOptions) {
     const { root, agentDir } = openPiDirectory(options.dataDirectory);
@@ -89,8 +91,23 @@ export class PiRuntime {
     return account;
   }
 
+  providerAccounts(agentAccountId: string): ProviderAccounts {
+    let accounts = this.providerAccountsOf.get(agentAccountId);
+
+    if (!accounts) {
+      accounts = new ProviderAccounts(this.options.database, agentAccountId);
+      this.providerAccountsOf.set(agentAccountId, accounts);
+    }
+
+    return accounts;
+  }
+
   credentials(agentAccountId: string): CredentialStore {
-    return new ChefCredentialStore(this.options.database, this.options.secrets, agentAccountId);
+    return new ChefCredentialStore(
+      this.options.database,
+      this.options.secrets,
+      this.providerAccounts(agentAccountId),
+    );
   }
 
   // SAFETY: a resume token is a session file in Chef's own session directory; anything else (a Pi CLI session in ~/.pi) is refused, never opened.

@@ -15,21 +15,13 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect, Exit, Option, Stream } from "effect";
 
-import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
 import { PiRuntime } from "../src/engines/pi/runtime";
 import { openPiSession } from "../src/engines/pi/session";
 import { attempt, runPromise } from "../src/shared/errors";
 import { SecretStore } from "../src/shared/secrets";
 import { skillLocation } from "../src/skills/catalog";
 import { createSkill } from "../src/skills/documents";
-
-// SAFETY: the faux provider needs no credentials, so sessions never read or write this store.
-const noCredentials: PiCredentialDatabase = {
-  piCredential: async () => null,
-  piCredentialTypes: async () => [],
-  savePiCredential: async () => false,
-  deletePiCredential: async () => undefined,
-};
+import { noProviderAccounts } from "./no-provider-accounts";
 
 const decoy = (name: string) =>
   `---\nname: ${name}\ndescription: ${name.toUpperCase()}-SKILL\n---\nDo not load ${name}.\n`;
@@ -115,7 +107,7 @@ test("a Pi session loads Chef's, the project's and the user's skills, minus the 
 
           const runtime = new PiRuntime({
             dataDirectory,
-            database: noCredentials,
+            database: noProviderAccounts,
             secrets: new SecretStore({
               directory: dataDirectory,
               backend: "file",
@@ -233,7 +225,7 @@ test("a session loads only the skills its scope allows, built-in and project ski
 
           const runtime = new PiRuntime({
             dataDirectory,
-            database: noCredentials,
+            database: noProviderAccounts,
             secrets: new SecretStore({
               directory: dataDirectory,
               backend: "file",

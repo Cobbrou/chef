@@ -124,6 +124,7 @@ export type ThreadNotice = {
   runId: string;
   level: "info" | "warning" | "error";
   text: string;
+  fromChef?: boolean;
 };
 
 export type OwnerChange = {
@@ -938,6 +939,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           runId: event.runId,
           level: event.level,
           text: event.text,
+          fromChef: event.source === "chef",
         });
         break;
     }

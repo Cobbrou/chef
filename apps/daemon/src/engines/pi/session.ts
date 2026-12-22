@@ -430,6 +430,36 @@ export const openPiSession = (
       };
     }
 
+    if (extensions)
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          pi.attachRun(session.sessionId, {
+            notify: (text) =>
+              Queue.offerUnsafe(
+                queue,
+                Envelope.Event({ event: { type: "notice", level: "info", text, source: "chef" } }),
+              ),
+            ask: async (question, options, signal) => {
+              const decision = await bridge.ask({
+                toolName: "Spending",
+                input: JSON.stringify({ question }),
+                questions: [
+                  {
+                    question,
+                    options: options.map((label) => ({ label, description: "" })),
+                    multiSelect: false,
+                  },
+                ],
+                signal: signal ?? new AbortController().signal,
+              });
+
+              return decision.decision === "deny" ? undefined : decision.answers?.[question];
+            },
+          }),
+        ),
+        (detach) => Effect.sync(detach),
+      );
+
     const resolved = session.model;
     // SAFETY: with no provider the SDK returns an "unknown/unknown" placeholder model, so the chosen model must be one Pi can actually reach.
     const reachable = resolved

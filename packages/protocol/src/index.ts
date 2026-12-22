@@ -52,6 +52,9 @@ import {
   AgentAccountModels,
   ModelProviderId,
   ModelProviderLoginMethod,
+  ModelFallbacks,
+  ProviderAccountId,
+  ProviderAccountName,
   AgentAccountSettings,
   ModelId,
   LocalTool,
@@ -366,6 +369,11 @@ export const SnapshotCommand = Schema.Union([
     agentAccountId: UUID,
     ceiling: Schema.NullOr(EffortLevel),
   }),
+  Schema.Struct({
+    type: Schema.Literal("set-agent-account-fallbacks"),
+    agentAccountId: UUID,
+    fallbacks: ModelFallbacks,
+  }),
 ]);
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
@@ -559,6 +567,12 @@ export const AgentAccountLoginCommand = Schema.Union([
     type: Schema.Literal("start-agent-account-login"),
     agentAccountId: UUID,
     provider: Schema.Struct({ providerId: ModelProviderId, method: ModelProviderLoginMethod }),
+    account: Schema.optional(
+      Schema.Union([
+        Schema.Struct({ type: Schema.Literal("existing"), id: ProviderAccountId }),
+        Schema.Struct({ type: Schema.Literal("new"), name: ProviderAccountName }),
+      ]),
+    ),
   }),
   Schema.Struct({
     type: Schema.Literal("answer-agent-account-login-prompt"),
@@ -580,6 +594,24 @@ export const AgentAccountProvidersCommand = Schema.Union([
     type: Schema.Literal("sign-out-agent-account-provider"),
     agentAccountId: UUID,
     providerId: ModelProviderId,
+    accountId: Schema.optional(ProviderAccountId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("refresh-provider-usage"),
+    agentAccountId: UUID,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("update-provider-account"),
+    agentAccountId: UUID,
+    accountId: ProviderAccountId,
+    name: Schema.optional(ProviderAccountName),
+    paused: Schema.optional(Schema.Boolean),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("order-provider-accounts"),
+    agentAccountId: UUID,
+    providerId: ModelProviderId,
+    accountIds: Schema.Array(ProviderAccountId),
   }),
 ]);
 
@@ -1178,12 +1210,16 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-agent-account-default": "admin",
   "set-agent-account-title-model": "admin",
   "set-agent-account-auto-effort-ceiling": "admin",
+  "set-agent-account-fallbacks": "admin",
   "set-rephrase-settings": "admin",
   "set-thread-settings": "admin",
   "start-agent-account-login": "admin",
   "answer-agent-account-login-prompt": "admin",
   "cancel-agent-account-login": "admin",
   "sign-out-agent-account-provider": "admin",
+  "refresh-provider-usage": "admin",
+  "update-provider-account": "admin",
+  "order-provider-accounts": "admin",
   "create-skill": "admin",
   "update-skill": "admin",
   "delete-skill": "admin",

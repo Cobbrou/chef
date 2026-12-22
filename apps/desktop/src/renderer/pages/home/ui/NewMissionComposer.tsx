@@ -101,12 +101,12 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
             "This provider is unavailable. Refresh providers to try again.")
           : selectedStatus?.authentication === "required"
             ? (selectedStatus.message ??
-              "Sign in to a model provider in Settings → Models → API keys & sign-ins, then refresh providers.")
+              "Sign in to a model provider in Settings → Models, then refresh providers.")
             : selectedStatus?.authentication === "unknown"
               ? (selectedStatus.message ??
                 "Sign-in is unverified. Check this account's connection before starting.")
               : !selectedAccount && !accountsLoading
-                ? "Choose an available provider. Connect one in Settings → Models → API keys & sign-ins, then refresh providers."
+                ? "Choose an available provider. Connect one in Settings → Models, then refresh providers."
                 : undefined));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);
@@ -233,7 +233,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     if (selectedStatus.authentication === "required")
       return fail(
         selectedStatus.message ??
-          "Sign in to a model provider in Settings → Models → API keys & sign-ins, then refresh providers.",
+          "Sign in to a model provider in Settings → Models, then refresh providers.",
         "account",
       );
 
@@ -445,11 +445,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 >
                   Refresh providers
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  render={<Link to="/settings/models/connections" />}
-                >
+                <Button variant="outline" size="sm" render={<Link to="/settings/models" />}>
                   Open Model settings
                 </Button>
               </div>
