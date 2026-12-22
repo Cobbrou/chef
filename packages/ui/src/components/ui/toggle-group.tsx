@@ -42,6 +42,7 @@ function ToggleGroup({
   spacing = 0.5,
   orientation = "horizontal",
   multiple,
+  wrap = false,
   ref,
   children,
   onMouseEnter,
@@ -53,6 +54,7 @@ function ToggleGroup({
   ToggleVariantProps & {
     spacing?: number
     orientation?: ToggleGroupOrientation
+    wrap?: boolean
   }) {
   const shape = useShape()
   const strip = useFluidStrip<HTMLDivElement>({
@@ -60,7 +62,7 @@ function ToggleGroup({
     containerSelector: GROUP_SELECTOR,
     heldAttributes: HELD_ATTRIBUTES,
     isHeld: isPressed,
-    axis: orientation === "vertical" ? "y" : "x",
+    axis: wrap ? "xy" : orientation === "vertical" ? "y" : "x",
   })
   const { setRef: setStripRef } = strip
   const setRef = React.useCallback(
@@ -104,6 +106,7 @@ function ToggleGroup({
       className={(state) =>
         cn(
           "group/toggle-group relative flex w-fit flex-row items-center data-vertical:flex-col data-vertical:items-stretch",
+          wrap && "max-w-full flex-wrap",
           outline && "border border-border p-1",
           typeof className === "function" ? className(state) : className,
         )

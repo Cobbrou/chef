@@ -23,7 +23,7 @@ import { ModelSelector } from "../../../features/select-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { useEnvironmentStore } from "../../../shared/model";
-import { SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsSection, SettingsCard } from "./SettingsLayout";
 
 const CLI = "cli";
 const AUTO = "auto";
@@ -177,7 +177,7 @@ export function AccountDefaultSettings({
 
   return (
     <SettingsSection title="Default model">
-      <div className={settingsCard}>
+      <SettingsCard>
         <div className="flex items-center gap-3 px-3 py-2.5">
           <div className="min-w-0 flex-1">
             <label id={`${id}-model-label`} htmlFor={`${id}-model`} className="block text-sm">
@@ -310,7 +310,7 @@ export function AccountDefaultSettings({
             </div>
           </div>
         )}
-      </div>
+      </SettingsCard>
       {error && (
         <p role="alert" className="mt-2 text-xs text-destructive">
           {error}

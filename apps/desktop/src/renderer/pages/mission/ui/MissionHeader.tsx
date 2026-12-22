@@ -1,5 +1,5 @@
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { noAgentLabel, type Mission } from "@chef/domain";
+import type { Mission } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Popover,
@@ -100,14 +100,7 @@ function MissionOwnerLink({ mission }: { mission: Mission }) {
   const { view } = useDesktopState();
   const owner = view.status === "ready" ? missionOwner(mission, view.snapshot.bots) : undefined;
 
-  if (!owner)
-    return (
-      <span className="flex shrink-0 items-center gap-1.5 px-2 text-sm text-muted-foreground">
-        <OwnerIcon owner={undefined} className="size-4" />
-        <span className="sr-only">Owner: </span>
-        <span>{noAgentLabel}</span>
-      </span>
-    );
+  if (!owner) return null;
 
   return (
     <Tooltip>

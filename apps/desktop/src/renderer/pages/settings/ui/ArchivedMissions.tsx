@@ -18,7 +18,7 @@ import { desktop, useBusyMissionIds, useDesktopState, userMessage } from "../../
 import { plural } from "../../../shared/lib/plural";
 import { DeleteArchivedMissions } from "./DeleteArchivedMissions";
 import { PruneArchivedMissions } from "./PruneArchivedMissions";
-import { settingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
+import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
 
 const absoluteDate = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -125,7 +125,7 @@ export function ArchivedMissionsSection() {
             onPendingChange={setPending}
             onClear={() => setSelection(new Set())}
           />
-          <ul aria-label="Archived missions" className={settingsCard}>
+          <SettingsCard render={<ul aria-label="Archived missions" />}>
             {archived.map(({ mission, at }) => (
               <li key={mission.id}>
                 <ArchivedMissionRow
@@ -143,7 +143,7 @@ export function ArchivedMissionsSection() {
                 />
               </li>
             ))}
-          </ul>
+          </SettingsCard>
         </div>
       )}
     </SettingsSection>

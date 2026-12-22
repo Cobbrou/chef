@@ -16,7 +16,7 @@ import { effortLabels } from "../../../entities/agent-model";
 import { ModelSelector, useAccountModels } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
-import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
 
 const DEFAULT = "default";
 
@@ -115,7 +115,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
   return (
     <>
       <SettingsSection title="Composer" description="How Rephrase shows up while you write.">
-        <div className={settingsCard}>
+        <SettingsCard>
           <SettingsRow
             icon={<IconMagicWand />}
             title="Rephrase prompts"
@@ -140,13 +140,13 @@ function RephraseForm({ settings }: { settings: Settings }) {
               onCheckedChange={(includeImages) => void persist({ includeImages })}
             />
           </SettingsRow>
-        </div>
+        </SettingsCard>
       </SettingsSection>
       <SettingsSection
         title="Model"
         description="A fast model keeps rephrasing quick. Default follows Pi's default model."
       >
-        <div className={settingsCard}>
+        <SettingsCard>
           <SettingsRow
             title={<span id={`${id}-model-label`}>Model</span>}
             description="The model that rewrites prompts."
@@ -188,7 +188,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
               )}
             </SettingsRow>
           )}
-        </div>
+        </SettingsCard>
       </SettingsSection>
       <SettingsSection
         title="Instructions"

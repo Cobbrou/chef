@@ -16,11 +16,10 @@ import {
   type ThreadSettings as Settings,
 } from "@chef/domain";
 import { Switch } from "@chef/ui/components/switch";
-import { Toggle } from "@chef/ui/components/toggle";
-import { type ComponentType, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsRow, SettingsSection, SettingsCard, SettingsChoice } from "./SettingsLayout";
 
 const approvals = [
   {
@@ -72,42 +71,6 @@ const interfaces = [
   },
 ] as const;
 
-function ToggleGroup<Value extends string>({
-  label,
-  value,
-  options,
-  onChoose,
-}: {
-  label: string;
-  value: Value;
-  options: ReadonlyArray<{
-    value: Value;
-    label: string;
-    icon: ComponentType<{ "aria-hidden"?: boolean | "true" }>;
-  }>;
-  onChoose(next: Value): void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex shrink-0 gap-0.5 rounded-lg border bg-background p-0.5"
-    >
-      {options.map(({ value: option, label: text, icon: Icon }) => (
-        <Toggle
-          key={option}
-          size="sm"
-          pressed={value === option}
-          onPressedChange={() => onChoose(option)}
-        >
-          <Icon aria-hidden="true" />
-          {text}
-        </Toggle>
-      ))}
-    </div>
-  );
-}
-
 export function ThreadSettings({ settings }: { settings: Settings }) {
   const [error, setError] = useState<string>();
   const [announcement, setAnnouncement] = useState("");
@@ -157,45 +120,45 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
         title="Permissions"
         description="How much agents can do without asking you first."
       >
-        <div className={settingsCard}>
+        <SettingsCard>
           <SettingsRow
             icon={<IconShield />}
             title="Approve agent actions"
             description={approval.description}
           >
-            <ToggleGroup
+            <SettingsChoice
               label="Approve agent actions"
               value={approvalMode}
               options={approvals}
               onChoose={chooseApproval}
             />
           </SettingsRow>
-        </div>
+        </SettingsCard>
       </SettingsSection>
       <SettingsSection
         title="Interfaces"
         description="Whether agents can answer with charts, tables, forms and other interactive interfaces."
       >
-        <div className={settingsCard}>
+        <SettingsCard>
           <SettingsRow
             icon={<IconChart3 />}
             title="Show interfaces"
             description={generativeUi.description}
           >
-            <ToggleGroup
+            <SettingsChoice
               label="Show interfaces"
               value={interfaceMode}
               options={interfaces}
               onChoose={chooseInterfaces}
             />
           </SettingsRow>
-        </div>
+        </SettingsCard>
       </SettingsSection>
       <SettingsSection
         title="Pull requests"
         description="Whether Chef keeps an eye on the GitHub pull requests of your missions."
       >
-        <div className={settingsCard}>
+        <SettingsCard>
           <SettingsRow
             icon={<IconPullRequest />}
             title="Watch pull requests"
@@ -214,7 +177,7 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
               }
             />
           </SettingsRow>
-        </div>
+        </SettingsCard>
       </SettingsSection>
       {error && (
         <p role="alert" className="text-sm text-destructive">

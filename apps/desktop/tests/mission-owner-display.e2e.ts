@@ -142,7 +142,7 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
     await window.mouse.move(0, 0);
 
     await expect(header.getByRole("link", { name: /^Owner: / })).toHaveCount(0);
-    await expect(header.getByText("No agent", { exact: true })).toBeVisible();
+    await expect(header.getByText("No agent")).toHaveCount(0);
 
     await settled(window);
     await desktop.screenshot(test.info().outputPath("mission-no-owner.png"));

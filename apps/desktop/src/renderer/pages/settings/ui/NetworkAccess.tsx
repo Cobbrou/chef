@@ -35,7 +35,7 @@ import {
   stopListeningWarning,
 } from "../model/devices";
 import { Mono, StatusDot, Tag } from "./device-parts";
-import { settingsCard } from "./SettingsLayout";
+import { SettingsCard } from "./SettingsLayout";
 
 function FieldError({ id, children }: { id: string; children: string }) {
   return (
@@ -255,7 +255,7 @@ export function NetworkAccess({
 
   return (
     <>
-      <div className={settingsCard} data-testid="network-access">
+      <SettingsCard data-testid="network-access">
         <div className="flex min-h-14 items-center gap-3 px-4 py-3">
           <span
             aria-hidden="true"
@@ -428,7 +428,7 @@ export function NetworkAccess({
         )}
         {((listener.state === "listening" && !fromEnvironment) || problem?.field === "port") &&
           portRow}
-      </div>
+      </SettingsCard>
       {!on && (
         <p className="mt-3 text-xs text-muted-foreground">
           The phone needs the Chef app, and NetBird or Tailscale on the same network. Without an

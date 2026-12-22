@@ -17,7 +17,7 @@ import { remoteLabel, repositorySummary } from "../lib/repositories";
 import { BaseBranchSetting } from "./BaseBranchSetting";
 import { ProjectMenu, setProjectArchived } from "./ProjectActions";
 import { RelocateRepositoryDialog } from "./RelocateRepositoryDialog";
-import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
 
 const providerNames = {
   github: "GitHub",
@@ -133,15 +133,15 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
         }
       >
         {project.repositories.length === 0 ? (
-          <div className={settingsCard}>
+          <SettingsCard>
             <SettingsRow
               icon={<IconFolder1 />}
               title="No repositories yet"
               description="Add an existing local repository or clone one from Git."
             />
-          </div>
+          </SettingsCard>
         ) : (
-          <ul aria-label="Project repositories" className={settingsCard}>
+          <SettingsCard render={<ul aria-label="Project repositories" />}>
             {project.repositories.map((repository) => (
               <li key={repository.id}>
                 <SettingsRow
@@ -168,7 +168,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
                 </SettingsRow>
               </li>
             ))}
-          </ul>
+          </SettingsCard>
         )}
       </SettingsSection>
     </SettingsPage>

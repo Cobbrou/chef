@@ -70,7 +70,7 @@ function WorkspaceRow({ repository, workspace, pullRequest }: WorkspaceEntry) {
       href={request.url}
       target="_blank"
       rel="noreferrer"
-      className="flex items-start gap-2 rounded-md px-1.5 py-1 outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex items-start gap-2 rounded-md px-1.5 py-1 outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
     >
       {details}
       <IconArrowUpRight
