@@ -2046,6 +2046,20 @@ export const MarketplacePlugin = Schema.Struct({
 
 export type MarketplacePlugin = typeof MarketplacePlugin.Type;
 
+export const MarketplaceConnector = Schema.Struct({
+  slug: MarketplaceSlug,
+  name: Schema.NonEmptyString,
+  summary: Schema.NonEmptyString,
+  description: McpServerSettings.fields.description,
+  category: MarketplaceSlug,
+  author: Schema.NonEmptyString,
+  url: McpHttpTransport.fields.url,
+  signIn: Schema.Boolean,
+  setup: Schema.optional(Schema.NonEmptyString),
+});
+
+export type MarketplaceConnector = typeof MarketplaceConnector.Type;
+
 export const MarketplaceManifest = Schema.Struct({
   schemaVersion: Schema.Literal(1),
   catalogVersion: Schema.NonEmptyString,
@@ -2061,7 +2075,7 @@ export const MarketplaceManifest = Schema.Struct({
   skills: Schema.Array(MarketplaceSkillEntry),
   packs: Schema.Array(MarketplacePackEntry),
   plugins: Schema.Array(MarketplacePlugin),
-  apps: Schema.Array(Schema.Unknown),
+  connectors: Schema.Array(MarketplaceConnector),
 });
 
 export type MarketplaceManifest = typeof MarketplaceManifest.Type;
@@ -2121,6 +2135,7 @@ export const MarketplaceCatalog = Schema.Struct({
   skills: Schema.Array(MarketplaceSkill),
   packs: Schema.Array(MarketplacePack),
   plugins: Schema.Array(MarketplacePlugin),
+  connectors: Schema.Array(MarketplaceConnector),
   installs: Schema.Array(MarketplaceInstall),
 });
 

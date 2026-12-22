@@ -15,15 +15,17 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
+import { connectorMatches, connectorServer } from "../lib/connectors";
 import { agentMatches, pluginMatches, skillEntries, skillMatches } from "../lib/entries";
 import type { SectionSearch } from "../lib/search";
 import { ready, useMarketplaceStore } from "../model/store";
 import { AgentEntry } from "./AgentEntry";
+import { ConnectorEntry } from "./ConnectorEntry";
 import { EntrySection, Loaded } from "./MarketplaceLayout";
 import { PluginEntry } from "./PluginEntry";
 import { SkillEntryRow } from "./SkillEntryRow";
 
-export type Section = "agents" | "skills" | "plugins";
+export type Section = "agents" | "skills" | "connectors" | "plugins";
 
 const sections: Record<Section, { title: string; description: string }> = {
   agents: {
@@ -34,6 +36,10 @@ const sections: Record<Section, { title: string; description: string }> = {
     title: "Skills",
     description:
       "Instructions your agents load when a task needs them. Call one with / in the composer.",
+  },
+  connectors: {
+    title: "Connectors",
+    description: "Connect the tools and services your agents work with. Each one is an MCP server.",
   },
   plugins: {
     title: "Plug-ins",
@@ -82,6 +88,9 @@ export function MarketplacePage({
   const { searched, refreshCatalog } = useMarketplaceStore.getState();
   const { title, description } = sections[section];
   const tab = search.view ?? "browse";
+  const searchLabel =
+    tab === "browse" ? "Search the Marketplace" : `Search installed ${title.toLowerCase()}`;
+
   const typed = query.trim();
 
   useEffect(() => {
@@ -126,16 +135,8 @@ export function MarketplacePage({
             role="searchbox"
             value={query}
             spellCheck={false}
-            aria-label={
-              tab === "browse"
-                ? "Search the Marketplace"
-                : `Search installed ${title.toLowerCase()}`
-            }
-            placeholder={
-              tab === "browse"
-                ? "Search the Marketplace"
-                : `Search installed ${title.toLowerCase()}`
-            }
+            aria-label={searchLabel}
+            placeholder={searchLabel}
             onChange={(event) => searched(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape" && query) {
@@ -176,6 +177,9 @@ function SearchResults({
   section: Section;
 }) {
   const plugins = ready(useMarketplaceStore((state) => state.plugins));
+  const { view, connectionLost } = useDesktopState();
+  const servers = view.status === "ready" ? view.snapshot.mcpServers : [];
+  const connectors = catalog.connectors.filter((item) => connectorMatches(query, item));
   const agents = catalog.agents.filter((agent) => agentMatches(query, agent));
   const skills = skillEntries(catalog).filter((entry) => skillMatches(query, entry));
   const found = catalog.plugins.filter((plugin) => pluginMatches(query, plugin));
@@ -195,6 +199,18 @@ function SearchResults({
         ))}
       </EntrySection>
     ),
+    connectors: connectors.length > 0 && (
+      <EntrySection key="connectors" title="Connectors" count={connectors.length}>
+        {connectors.map((connector) => (
+          <ConnectorEntry
+            key={connector.slug}
+            connector={connector}
+            server={connectorServer(connector, servers)}
+            offline={connectionLost}
+          />
+        ))}
+      </EntrySection>
+    ),
     plugins: found.length > 0 && (
       <EntrySection key="plugins" title="Plug-ins" count={found.length}>
         {found.map((plugin) => (
@@ -204,14 +220,21 @@ function SearchResults({
     ),
   };
 
-  if (agents.length + skills.length + found.length === 0) return <NothingFound query={query} />;
+  if (agents.length + skills.length + connectors.length + found.length === 0)
+    return <NothingFound query={query} />;
 
-  const order: ReadonlyArray<Section> = ["agents", "skills", "plugins"];
+  const order: ReadonlyArray<Section> = ["agents", "skills", "connectors", "plugins"];
 
   return [section, ...order.filter((item) => item !== section)].map((item) => groups[item]);
 }
 
-export function NothingFound({ query }: { query: string }) {
+export function NothingFound({
+  query,
+  hint = "Try another word, or add your own from npm, Git or a folder.",
+}: {
+  query: string;
+  hint?: string;
+}) {
   return (
     <div className="rounded-lg border border-dashed">
       <Empty>
@@ -220,9 +243,7 @@ export function NothingFound({ query }: { query: string }) {
             <IconMagnifyingGlass />
           </EmptyMedia>
           <EmptyTitle>Nothing matches “{query}”</EmptyTitle>
-          <EmptyDescription>
-            Try another word, or add your own from npm, Git or a folder.
-          </EmptyDescription>
+          <EmptyDescription>{hint}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button

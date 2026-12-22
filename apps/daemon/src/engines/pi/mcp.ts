@@ -225,9 +225,11 @@ export const mcpRunTools = [
   "tool_search",
 ] as const;
 
-// SAFETY: Pi's notices point at its /mcp command, which Chef never dispatches; Settings › MCP is where Chef users fix a server.
+// SAFETY: Pi's notices point at its /mcp command, which Chef never dispatches; Marketplace › Connectors is where Chef users fix a server.
 export const chefMcpNotice = (text: string) =>
   text
     .split("\n")
-    .map((line) => (line.trim().startsWith("Run /mcp") ? "Open Settings › MCP to fix it." : line))
+    .map((line) =>
+      line.trim().startsWith("Run /mcp") ? "Open Marketplace › Connectors to fix it." : line,
+    )
     .join("\n");

@@ -1,10 +1,11 @@
-import type { MarketplaceKind, MarketplacePlugin } from "@chef/domain";
+import type { MarketplaceConnector, MarketplaceKind, MarketplacePlugin } from "@chef/domain";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { useMarketplaceStore } from "./store";
 
-export const entryKey = (kind: MarketplaceKind | "plugin", slug: string) => `${kind}:${slug}`;
+export const entryKey = (kind: MarketplaceKind | "plugin" | "connector", slug: string) =>
+  `${kind}:${slug}`;
 
 const report = (title: string) => (cause: unknown) => {
   toast.error(title, { description: userMessage(cause) });
@@ -62,6 +63,39 @@ export const installPlugin = ({ slug, origin }: MarketplacePlugin) => {
       report(`Couldn’t install ${slug}`),
     );
 };
+
+const signIn = (name: string) => desktop.mcpServer({ type: "sign-in-mcp-server", name });
+
+export const connect = (connector: MarketplaceConnector) =>
+  useMarketplaceStore
+    .getState()
+    .track(entryKey("connector", connector.slug), async () => {
+      await desktop.mcpServer({
+        type: "create-mcp-server",
+        name: connector.slug,
+        description: connector.summary,
+        transport: { type: "http", url: connector.url, headers: [] },
+        exposure: "codemode",
+        enabled: true,
+      });
+
+      if (connector.signIn) await signIn(connector.slug);
+    })
+    .catch(report(`Couldn’t connect ${connector.name}`));
+
+export const reconnect = (
+  connector: MarketplaceConnector,
+  server: string,
+  type: "sign-in-mcp-server" | "check-mcp-server",
+) =>
+  useMarketplaceStore
+    .getState()
+    .track(entryKey("connector", connector.slug), async () => {
+      await (type === "sign-in-mcp-server"
+        ? signIn(server)
+        : desktop.mcpServer({ type, name: server }));
+    })
+    .catch(report(`Couldn’t connect ${connector.name}`));
 
 export const updatePlugins = (sources: ReadonlyArray<string>, label: string) =>
   useMarketplaceStore
