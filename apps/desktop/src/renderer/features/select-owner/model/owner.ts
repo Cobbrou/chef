@@ -1,9 +1,5 @@
 import type { Bot, Mission } from "@chef/domain";
 
-export const noOwnerKey = "none";
-
-export const ownerKey = (botId: string | null) => botId ?? noOwnerKey;
-
 export function missionOwner<B extends Pick<Bot, "id" | "archivedAt">>(
   mission: Pick<Mission, "ownerBotId">,
   bots: ReadonlyArray<B>,
