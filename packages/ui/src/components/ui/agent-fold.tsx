@@ -109,7 +109,7 @@ function FoldBody({
       {present ? (
         <motion.div
           className="overflow-hidden"
-          initial={skipEnter ? false : { height: 0 }}
+          initial={skipEnter || snap ? false : { height: 0 }}
           animate={{ height: open ? "auto" : 0 }}
           transition={
             snap
