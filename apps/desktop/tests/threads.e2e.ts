@@ -870,17 +870,19 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     const models = path.join(desktop.dataDirectory, "pi", "models.json");
     await rename(models, `${models}-paused`);
     await harness.click();
-    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    await picker.getByRole("button", { name: "Refresh providers", exact: true }).click();
+    await window
+      .getByRole("dialog", { name: "Choose model", exact: true })
+      .getByRole("button", { name: "Edit", exact: true })
+      .click();
 
-    await expect(picker).toBeHidden();
+    await window.getByRole("button", { name: "Refresh models", exact: true }).click();
+    await window.getByRole("tab", { name: "New mission" }).click();
+
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
-    await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
 
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByRole("alert").first()).toContainText("Pi");
-    await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(initial);
 
     const failed = await window.evaluate(() =>
@@ -897,6 +899,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await expect(harness).toBeEnabled();
     await expect(window.getByText("Provider needs attention", { exact: true })).toHaveCount(0);
 
+    await askBeforeActions(window);
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
 

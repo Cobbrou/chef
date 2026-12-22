@@ -12,7 +12,6 @@ async function request(window: Page, command: Command): Promise<Reply> {
 const engines = [
   {
     name: "Pi",
-    provider: /^Local Lab/,
     version: /Pi v/,
     models: ["Local One", "Local Two"],
     chosen: "Local Two",
@@ -110,8 +109,6 @@ test("Every self-managed engine lists its own models in Model settings and the p
         name: "Choose model",
         exact: true,
       });
-
-      await picker.getByRole("button", { name: engine.provider }).click();
 
       for (const model of engine.models)
         await expect(picker.getByRole("option", { name: new RegExp(`^${model}`) })).toBeVisible();

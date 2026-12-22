@@ -771,25 +771,13 @@ test("Ask AI runs with the model, effort and attachments chosen in its composer"
 
       await selector.click();
 
-      const reasoning = window
-        .getByRole("dialog", { name: "Model details", exact: true })
-        .getByRole("slider");
+      await picker.getByRole("button", { name: "Effort Default", exact: true }).click();
 
-      await expect(
-        window
-          .getByRole("dialog", { name: "Model details", exact: true })
-          .getByRole("switch", { name: "Auto", exact: true }),
-      ).toHaveCount(0);
+      await expect(window.getByRole("menuitemradio", { name: /^Auto/ })).toHaveCount(0);
 
-      await reasoning.focus();
-      await reasoning.press("End");
+      await window.getByRole("menuitemradio", { name: "High", exact: true }).click();
 
-      for (let step = 0; step < 8; step += 1) {
-        if ((await reasoning.getAttribute("aria-valuetext")) === "High") break;
-        await reasoning.press("ArrowLeft");
-      }
-
-      await expect(reasoning).toHaveAttribute("aria-valuetext", "High");
+      await expect(picker.getByRole("button", { name: "Effort High", exact: true })).toBeVisible();
 
       await window.keyboard.press("Escape");
 

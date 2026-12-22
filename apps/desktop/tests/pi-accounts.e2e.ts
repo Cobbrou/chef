@@ -75,7 +75,6 @@ test("Pi runs on its own providers and answers a Mission in auto", async () => {
       exact: true,
     });
 
-    await picker.getByRole("button", { name: /^Local Lab/ }).click();
     await picker.getByRole("option", { name: /^Tiny Local/ }).click();
 
     await expect(form.getByRole("button", { name: /^Model: Local Lab/ })).toBeVisible();

@@ -41,15 +41,14 @@ test("Without a classifier model, Auto is shown disabled in the composer and pro
 
     await model.click();
 
-    const details = window.getByRole("dialog", { name: "Model details", exact: true });
+    await window.getByRole("button", { name: "Effort Default", exact: true }).click();
 
-    await expect(details.getByRole("slider")).toHaveAttribute("aria-valuetext", "Default");
-    await expect(details.getByRole("switch", { name: "Auto", exact: true })).toBeDisabled();
     await expect(
-      details.getByText("Link a classifier model to enable", { exact: true }),
-    ).toBeVisible();
+      window.getByRole("menuitemradio", { name: "Auto — link a classifier model", exact: true }),
+    ).toBeDisabled();
 
     await shot("disabled-01-composer-auto-disabled.png");
+    await window.keyboard.press("Escape");
     await window.keyboard.press("Escape");
 
     await window.evaluate(() => {

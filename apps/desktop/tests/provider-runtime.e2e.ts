@@ -6,7 +6,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { openMoreLink } from "./desktop-fixture";
-import { chooseReasoning, piAccount, piFixtureModel, withPiDesktop } from "./pi-fixture";
+import { chooseEffort, piAccount, piFixtureModel, withPiDesktop } from "./pi-fixture";
 import {
   images,
   isResumed,
@@ -175,11 +175,18 @@ test("Provider model settings reach the next Run and survive restart", async () 
 
       const options = dialog.getByRole("option");
 
-      await expect(options).toHaveCount(3);
+      await expect(options).toHaveCount(2);
       await expect(options.nth(0)).toHaveAccessibleName("Default (Fixture Opus)");
       await expect(options.nth(1)).toHaveAccessibleName("Fixture Haiku");
-      await expect(options.nth(2)).toHaveAccessibleName("My Custom");
 
+      const search = dialog.getByRole("combobox", { name: "Search models" });
+
+      await search.fill("custom");
+
+      await expect(options).toHaveCount(1);
+      await expect(options.first()).toHaveAccessibleName("My Custom");
+
+      await search.fill("");
       await dialog.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
       await window.getByLabel("Prompt", { exact: true }).fill("Use the configured runtime");
       await window.getByRole("button", { name: "Start mission", exact: true }).click();
@@ -266,9 +273,7 @@ test("The provider default model and effort drive runs that keep Default", async
 
       await trigger.click();
 
-      await expect(
-        window.getByRole("dialog", { name: "Model details", exact: true }).getByRole("slider"),
-      ).toHaveAttribute("aria-valuetext", "Default (High)");
+      await expect(window.getByRole("button", { name: "Effort High", exact: true })).toBeVisible();
 
       await window.keyboard.press("Escape");
       await form.getByLabel("Prompt", { exact: true }).fill("Use the provider default");
@@ -347,24 +352,65 @@ test("The title model setting names new Missions with its own model", async () =
         "Title model Model: Fixture Lab, Same as default model (Fixture Opus)",
       );
 
-      await defaults.getByRole("button", { name: /^Model / }).click();
       const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
 
-      await picker.getByRole("option", { name: "Fixture Haiku", exact: true }).hover();
-      await picker.getByRole("button", { name: "Favorite Fixture Haiku", exact: true }).click();
-
-      await expect(
-        picker.getByRole("button", { name: "Unfavorite Fixture Haiku", exact: true }),
-      ).toBeVisible();
-
-      await window.keyboard.press("Escape");
-
-      await expect(picker).toHaveCount(0);
-
       await titleModel.click();
-      await picker.getByRole("button", { name: "Favorites", exact: true }).click();
+      await picker.getByRole("button", { name: "Add models", exact: true }).click();
 
-      await expect(picker.getByRole("option")).toHaveText([/^Fixture Haiku/]);
+      for (const name of ["Fixture Opus", "Fixture Haiku"]) {
+        await window.getByRole("button", { name: `Favorite ${name}`, exact: true }).click();
+
+        await expect(
+          window.getByRole("list", { name: "Favorites", exact: true }).getByText(name),
+        ).toBeVisible();
+      }
+
+      await window.getByRole("link", { name: "Defaults", exact: true }).click();
+      await titleModel.click();
+
+      const choices = picker.getByRole("option");
+
+      await expect(choices).toHaveText([
+        /Same as default model/,
+        /Fixture OpusFixture Lab/,
+        /Fixture HaikuFixture Lab/,
+      ]);
+
+      const handle = await picker.locator('[data-slot="model-picker-handle"]').last().boundingBox();
+
+      const target = await choices.nth(1).boundingBox();
+
+      if (!handle || !target) throw new Error("Expected two reorderable favorites");
+      await window.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+      await window.mouse.down();
+      await window.mouse.move(handle.x + handle.width / 2, target.y + 4, { steps: 12 });
+
+      await expect(choices).toHaveText([
+        /Same as default model/,
+        /Fixture HaikuFixture Lab/,
+        /Fixture OpusFixture Lab/,
+      ]);
+
+      await window.mouse.up();
+
+      await expect
+        .poll(async () => {
+          const reply = await request(window, { type: "snapshot" });
+
+          return reply.type === "snapshot"
+            ? reply.snapshot.agentAccountSettings
+                .find((item) => item.agentAccountId === account.id)
+                ?.models.filter((model) => model.favorite)
+                .map((model) => model.id)
+            : undefined;
+        })
+        .toEqual(["fixture/fixture-haiku", "fixture/fixture-opus"]);
+
+      await expect(choices).toHaveText([
+        /Same as default model/,
+        /Fixture HaikuFixture Lab/,
+        /Fixture OpusFixture Lab/,
+      ]);
 
       await desktop.screenshot(test.info().outputPath("title-model-favorites.png"));
       await picker.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
@@ -673,24 +719,6 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
       await expect(dialog.getByRole("option", { name: "Fixture Opus", exact: true })).toBeVisible();
 
-      await dialog.getByRole("button", { name: "Favorite Fixture Opus", exact: true }).click();
-
-      await expect
-        .poll(async () => {
-          const reply = await request(window, { type: "snapshot" });
-
-          return reply.type === "snapshot"
-            ? reply.snapshot.agentAccountSettings
-                .find((item) => item.agentAccountId === account.id)
-                ?.models.find((model) => model.id === "fixture/fixture-opus")?.favorite
-            : undefined;
-        })
-        .toBe(true);
-
-      await dialog.getByRole("button", { name: "Favorites", exact: true }).click();
-
-      await expect(dialog.getByRole("option", { name: "Fixture Opus", exact: true })).toBeVisible();
-
       await shot("composer-model-picker-light");
       await window.keyboard.press("Escape");
 
@@ -700,12 +728,10 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
       await expect(picker).toHaveAccessibleDescription("Default");
 
-      await chooseReasoning(window, form, "High");
+      await chooseEffort(window, form, "High");
       await picker.click();
 
-      await expect(
-        window.getByRole("dialog", { name: "Model details", exact: true }).getByRole("slider"),
-      ).toHaveAttribute("aria-valuetext", "High");
+      await expect(window.getByRole("button", { name: "Effort High", exact: true })).toBeVisible();
 
       await shot("composer-traits-menu-light");
       await window.keyboard.press("Escape");
@@ -797,8 +823,8 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await picker.click();
 
       await expect(
-        window.getByRole("dialog", { name: "Model details", exact: true }).getByRole("slider"),
-      ).toHaveAttribute("aria-valuetext", "Default");
+        window.getByRole("button", { name: "Effort Default", exact: true }),
+      ).toBeVisible();
 
       await shot("composer-traits-menu-dark");
       await window.keyboard.press("Escape");

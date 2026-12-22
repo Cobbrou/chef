@@ -194,7 +194,6 @@ export function AccountDefaultSettings({
               defaultOption={{
                 label: `${harness} default`,
                 name: harnessDefault?.name,
-                description: `Let ${harness} choose the model`,
               }}
               placeholder="Select model"
               disabled={saving}
@@ -299,7 +298,6 @@ export function AccountDefaultSettings({
                 defaultOption={{
                   label: "Same as default model",
                   name: fallback.model?.name ?? fallback.id ?? harnessLabel,
-                  description: "Follows the default model above",
                 }}
                 placeholder="Select model"
                 disabled={saving}

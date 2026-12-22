@@ -167,7 +167,6 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
       exact: true,
     });
 
-    await picker.getByRole("button", { name: /^Local Lab/ }).click();
     await picker.getByRole("option", { name: /^Lab Model/ }).click();
 
     await expect(form.getByRole("button", { name: /^Model: / })).toContainText("Lab Model");
