@@ -394,7 +394,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await choosePi(window, form);
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
 
@@ -767,14 +767,22 @@ test("Ask AI runs with the model, effort and attachments chosen in its composer"
 
       await choosePi(window, ask, "Fixture Sonnet");
 
-      const traits = ask.getByRole("button", { name: /^Model options: / });
+      await expect(selector).toHaveAccessibleDescription("Default");
 
-      await expect(traits).toHaveAccessibleName("Model options: Default effort");
+      await selector.click();
 
-      await traits.click();
+      await picker.getByRole("button", { name: "Effort Default", exact: true }).click();
+
+      await expect(window.getByRole("menuitemradio", { name: /^Auto/ })).toHaveCount(0);
+
       await window.getByRole("menuitemradio", { name: "High", exact: true }).click();
 
-      await expect(traits).toHaveAccessibleName("Model options: High effort");
+      await expect(picker.getByRole("button", { name: "Effort High", exact: true })).toBeVisible();
+
+      await window.keyboard.press("Escape");
+
+      await expect(picker).toHaveCount(0);
+      await expect(selector).toHaveAccessibleDescription("High");
 
       const instruction = ask.getByRole("combobox", { name: "Instruction", exact: true });
       await instruction.fill("List the jars ");

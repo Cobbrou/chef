@@ -13,7 +13,7 @@ async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after approval", async () => {
+test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls after approval", async () => {
   test.skip(process.platform === "win32", "The fixture MCP server is started with a POSIX node");
   test.setTimeout(150_000);
 
@@ -40,13 +40,21 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
     const window = await desktop.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
-    await window.getByRole("link", { name: "MCP servers", exact: true }).click();
+    await desktop.resize(1440, 960);
+    await window
+      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("link", { name: "Marketplace", exact: true })
+      .click();
 
-    await expect(window.getByRole("heading", { name: "MCP servers", level: 1 })).toBeVisible();
+    await window
+      .getByRole("navigation", { name: "Marketplace", exact: true })
+      .getByRole("link", { name: "Connectors", exact: true })
+      .click();
 
-    await window.getByRole("button", { name: "Add server", exact: true }).click();
-    const form = window.getByRole("form", { name: "Add MCP server", exact: true });
+    await expect(window.getByRole("heading", { name: "Connectors", level: 1 })).toBeVisible();
+
+    await window.getByRole("button", { name: "Add custom", exact: true }).click();
+    const form = window.getByRole("form", { name: "Add connector", exact: true });
 
     await form.getByLabel("Name", { exact: true }).fill("pantry-tools");
     await form.getByRole("radio", { name: "Local command (stdio)", exact: true }).check();
@@ -57,12 +65,14 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
     await form.getByLabel("Value", { exact: true }).fill(secret);
     await form.getByLabel("Tool exposure", { exact: true }).click();
     await window.getByRole("option", { name: "Direct", exact: true }).click();
-    await form.getByRole("button", { name: "Add server", exact: true }).click();
+    await form.getByRole("button", { name: "Add connector", exact: true }).click();
 
     await expect(form).toHaveCount(0);
 
+    await window.getByRole("tab", { name: /^Installed/ }).click();
+
     const row = window
-      .getByRole("list", { name: "MCP servers", exact: true })
+      .getByRole("list", { name: "Added by you", exact: true })
       .getByRole("listitem")
       .filter({ hasText: "pantry-tools" });
 
@@ -82,7 +92,22 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
       env: ["MCP_SECRET"],
     });
 
-    await desktop.screenshot(test.info().outputPath("mcp-settings.png"));
+    await desktop.screenshot(test.info().outputPath("connectors.png"));
+
+    await window.evaluate(() => {
+      location.hash = "/settings/mcp";
+    });
+
+    await expect(window).toHaveURL(/#\/marketplace\/connectors/);
+    await expect(row).toBeVisible();
+
+    await window.getByRole("searchbox", { name: "Search installed connectors" }).fill("zzz");
+
+    await expect(window.getByText("Nothing matches “zzz”")).toBeVisible();
+
+    await window.getByRole("button", { name: "Clear search", exact: true }).click();
+
+    await expect(row).toBeVisible();
 
     const created = await request(window, { type: "create-project", name: "Pantry", sources: [] });
 
@@ -96,7 +121,6 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
 
     await thread.getByRole("button", { name: /^Model: / }).click();
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    await picker.getByRole("button", { name: /^Local Lab/ }).click();
     await picker.getByRole("option", { name: /^Tiny Local/ }).click();
 
     await expect(thread.getByRole("button", { name: /^Model: Local Lab/ })).toBeVisible();
@@ -104,7 +128,7 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
     await setApprovalMode(window, "ask");
 
     await thread.getByLabel("Prompt", { exact: true }).fill(prompt);
-    await thread.getByRole("button", { name: "Start thread", exact: true }).click();
+    await thread.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
 

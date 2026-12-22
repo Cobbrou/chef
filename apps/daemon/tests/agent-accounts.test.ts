@@ -9,19 +9,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { AgentAccount, ThreadEvent, TerminalSession, MissionLayout, UUID } from "@chef/domain";
+import { AgentAccount, ThreadEvent, TerminalSession, UUID } from "@chef/domain";
 import { Snapshot } from "@chef/protocol";
 import { Effect, Schema, Struct } from "effect";
 
 import { removeClaudeProfileDirectories } from "../src/agents/accounts";
 import { attempt, runPromise } from "../src/shared/errors";
 import { runNodeDaemonFixture } from "./node-daemon";
+import { externalFlags } from "./node-externals";
 
 const StoredSnapshot = Snapshot.mapFields(
   Struct.omit([
     "projectsDirectory",
     "activity",
-    "promptQueues",
+    "chatActivity",
+    "waitingApprovals",
     "draftAssists",
     "mcpServers",
     "revision",
@@ -59,7 +61,6 @@ const Proof = Schema.Struct({
       executionId: UUID,
       cwd: Schema.String,
       events: Schema.Array(ThreadEvent),
-      layout: MissionLayout,
     }),
     initial: StoredSnapshot,
     nativeSession: NativeSession,
@@ -96,8 +97,7 @@ beforeAll(async () => {
             "--target=node",
             "--format=esm",
             `--outfile=${path.join(directory, "agent-accounts.mjs")}`,
-            "--external",
-            "better-sqlite3",
+            ...externalFlags(),
           ]);
 
           await symlink(
@@ -149,7 +149,6 @@ describe("the Pi account", () => {
         model: null,
         effort: null,
         mode: "checkout",
-        layout: seeded.layout,
         workspaces: [
           {
             repositoryId: seeded.repositoryId,
@@ -165,7 +164,6 @@ describe("the Pi account", () => {
     ).toMatchObject({
       harnessId: null,
       agentAccountId: null,
-      layout: seeded.layout,
     });
 
     expect(proof.legacy.nativeSession).toBeNull();

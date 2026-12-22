@@ -3,7 +3,13 @@ import { createHash } from "node:crypto";
 import { Effect, Exit, Option, Scope } from "effect";
 
 import type { EngineDriver, EngineError, EngineSession, OpenSessionInput } from "../engines/engine";
-import type { AgentConsult, AgentEffortControl, AgentToolReply } from "./request";
+import type {
+  AgentEffortControl,
+  AgentMissions,
+  AgentMessages,
+  AgentSubagents,
+  AgentToolReply,
+} from "./request";
 
 // SAFETY: an unused session still holds its MCP server processes and its transcript in memory, so it closes after this long without a turn.
 const defaultIdleMs = 10 * 60_000;
@@ -13,7 +19,7 @@ const defaultCapacity = 8;
 
 export interface SessionOwner {
   readonly threadId: string;
-  readonly missionId: string;
+  readonly missionId: string | null;
   readonly agent?: string;
 }
 
@@ -22,14 +28,16 @@ export interface SessionKeep extends SessionOwner {
 }
 
 interface RunBindings {
-  agents?: AgentConsult;
   effortControl?: AgentEffortControl;
+  missions?: AgentMissions;
+  messages?: AgentMessages;
+  subagents?: AgentSubagents;
 }
 
 interface Entry {
   readonly key: string;
   readonly threadId: string;
-  readonly missionId: string;
+  readonly missionId: string | null;
   readonly fingerprint: string;
   readonly scope: Scope.Closeable;
   readonly bindings: RunBindings;
@@ -48,13 +56,30 @@ const tokenOf = (session: EngineSession) =>
 
 const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text, isError: true });
 
-// SAFETY: the ask_agent and effort tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
-const forwardedAgents = (bindings: RunBindings, agents: AgentConsult): AgentConsult => ({
-  description: agents.description,
-  roster: agents.roster,
-  ask: (agent, message, signal, callId) =>
-    bindings.agents?.ask(agent, message, signal, callId) ??
-    ended("The run that could ask agents has ended."),
+// SAFETY: the effort, create_mission, messaging and sub-agent tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
+
+const forwardedMissions = (bindings: RunBindings): AgentMissions => ({
+  start: (request) =>
+    bindings.missions?.start(request) ?? ended("The run that could start Missions has ended."),
+  handOff: (request) =>
+    bindings.missions?.handOff(request) ?? ended("The run that could hand off Missions has ended."),
+  takeOver: (request) =>
+    bindings.missions?.takeOver(request) ??
+    ended("The run that could take over Missions has ended."),
+});
+
+const forwardedMessages = (bindings: RunBindings): AgentMessages => ({
+  toAgent: (request) =>
+    bindings.messages?.toAgent(request) ?? ended("The run that could message agents has ended."),
+  toMission: (request) =>
+    bindings.messages?.toMission(request) ??
+    ended("The run that could message Missions has ended."),
+});
+
+const forwardedSubagents = (bindings: RunBindings): AgentSubagents => ({
+  run: (tasks, callId, signal) =>
+    bindings.subagents?.run(tasks, callId, signal) ??
+    ended("The run that could start sub-agents has ended."),
 });
 
 const keyOf = (owner: SessionOwner) =>
@@ -81,13 +106,18 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         mcp: input.mcp ?? null,
         skills: input.skills ?? null,
         agentManager: input.agentManager !== undefined,
+        missions: input.missions !== undefined,
+        messages: input.messages !== undefined,
+        subagents: input.subagents !== undefined,
+        rules: input.rules !== undefined,
+        agentSkills: input.agentSkills ?? null,
         systemPrompt: input.systemPrompt ?? null,
         instructions: input.instructions ?? null,
+        interfaces: input.interfaces
+          ? { reference: input.interfaces.reference, limit: input.interfaces.limit }
+          : null,
         tools: input.tools ?? null,
         schema: input.schema ?? null,
-        agents: input.agents
-          ? { description: input.agents.description, roster: input.agents.roster }
-          : null,
         effortControl: input.effortControl !== undefined,
         messaging: input.messaging ?? false,
       }),
@@ -166,8 +196,10 @@ export class LiveSessions {
       const session = yield* driver
         .openSession({
           ...input,
-          agents: input.agents && forwardedAgents(entry.bindings, input.agents),
           effortControl: input.effortControl && forwardedEffortControl(entry.bindings),
+          missions: input.missions && forwardedMissions(entry.bindings),
+          messages: input.messages && forwardedMessages(entry.bindings),
+          subagents: input.subagents && forwardedSubagents(entry.bindings),
         })
         .pipe(Scope.provide(entry.scope));
 
@@ -184,7 +216,11 @@ export class LiveSessions {
   discardMissions(missionIds: ReadonlyArray<string>): Promise<void> {
     const wanted = new Set(missionIds);
 
-    return this.retire([...this.entries.values()].filter((entry) => wanted.has(entry.missionId)));
+    return this.retire(
+      [...this.entries.values()].filter(
+        (entry) => entry.missionId !== null && wanted.has(entry.missionId),
+      ),
+    );
   }
 
   // SAFETY: what an engine loads when it opens a session (MCP servers, extensions, skills) changed; every session reopens before its next run so the run sees the change.
@@ -202,8 +238,10 @@ export class LiveSessions {
     clearTimeout(entry.timer);
     entry.timer = undefined;
     entry.leased = true;
-    entry.bindings.agents = input.agents;
     entry.bindings.effortControl = input.effortControl;
+    entry.bindings.missions = input.missions;
+    entry.bindings.messages = input.messages;
+    entry.bindings.subagents = input.subagents;
   }
 
   private usable(entry: Entry): Effect.Effect<EngineSession | undefined> {
@@ -219,8 +257,10 @@ export class LiveSessions {
   private release(entry: Entry): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       entry.leased = false;
-      entry.bindings.agents = undefined;
       entry.bindings.effortControl = undefined;
+      entry.bindings.missions = undefined;
+      entry.bindings.messages = undefined;
+      entry.bindings.subagents = undefined;
 
       const keep =
         !this.closed &&

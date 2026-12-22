@@ -27,85 +27,46 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate(() => {
-      location.hash = "/settings/models/connections";
+      location.hash = "/settings/models";
     });
 
-    const card = window.getByRole("region", {
-      name: "Model providers",
-      exact: true,
-    });
-
-    await expect(
-      window.getByRole("heading", { level: 1, name: "API keys & sign-ins" }),
-    ).toBeVisible();
-
-    await expect(card).toContainText("Pi has no model provider yet", {
+    await expect(window.getByRole("heading", { level: 1, name: "Models" })).toBeVisible();
+    await expect(window.getByText("Connect your first account", { exact: true })).toBeVisible({
       timeout: 20_000,
     });
 
-    const providers = card.getByRole("list", {
-      name: "Model providers",
-      exact: true,
-    });
+    await desktop.screenshot(test.info().outputPath("no-accounts.png"));
 
-    const lab = providers.getByRole("listitem", {
-      name: "Local Lab",
-      exact: true,
-    });
+    const add = window.getByRole("button", { name: "Add account", exact: true });
+    const dialog = window.getByRole("dialog");
+    const key = dialog.getByLabel("Enter API key", { exact: true });
+    const choose = async (provider: string) => {
+      await dialog.getByRole("combobox", { name: "Provider", exact: true }).fill(provider);
+      await window.getByRole("option", { name: provider, exact: true }).click();
+    };
 
-    await expect(providers.getByRole("listitem").nth(1)).toBeVisible({
-      timeout: 20_000,
-    });
+    await add.click();
+    await choose("Anthropic");
 
-    const anthropic = providers.getByRole("listitem", {
-      name: "Anthropic",
-      exact: true,
-    });
-
-    await card.getByLabel("Search providers", { exact: true }).fill("Anthropic");
-
-    await expect(
-      anthropic.getByRole("button", {
-        name: "Add API key for Anthropic",
-        exact: true,
-      }),
-    ).toBeVisible();
-
-    await expect(
-      anthropic.getByRole("button", {
-        name: "Sign in to Anthropic",
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(dialog.getByRole("radio")).toHaveCount(2);
+    await expect(dialog.getByRole("radio", { name: "Use an API key" })).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("anthropic-provider.png"));
 
-    await card.getByLabel("Search providers", { exact: true }).fill("Local Lab");
+    await choose("Local Lab");
 
-    await expect(lab).toBeVisible();
-    await expect(providers.getByRole("listitem")).toHaveCount(1);
-    await expect(lab).toContainText("Not set up");
-    await expect(
-      lab.getByRole("button", { name: "Sign out of Local Lab", exact: true }),
-    ).toHaveCount(0);
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
 
-    const addKey = lab.getByRole("button", {
-      name: "Add API key for Local Lab",
-      exact: true,
-    });
-
-    const key = lab.getByLabel("Enter API key", { exact: true });
-
-    await addKey.click();
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
 
     await expect(key).toBeVisible({ timeout: 20_000 });
 
-    await lab.getByRole("button", { name: "Cancel sign-in", exact: true }).click();
+    await dialog.getByRole("button", { name: "Cancel sign-in", exact: true }).click();
 
     await expect(key).toHaveCount(0, { timeout: 20_000 });
-    await expect(lab).toContainText("Not set up");
 
-    await addKey.click();
+    await dialog.getByLabel("Name", { exact: true }).fill("Bench");
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
 
     await expect(key).toBeVisible({ timeout: 20_000 });
     await expect(key).toHaveAttribute("type", "password");
@@ -113,21 +74,14 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
 
     await key.fill(secret);
     await desktop.screenshot(test.info().outputPath("api-key-prompt.png"));
-    await lab.getByRole("button", { name: "Continue", exact: true }).click();
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
 
-    await expect(lab).toContainText("Configured · API key saved in Chef", {
-      timeout: 20_000,
-    });
+    await expect(dialog).toHaveCount(0, { timeout: 20_000 });
 
-    await expect(key).toHaveCount(0);
-    await expect(lab.getByRole("alert")).toHaveCount(0);
-    await expect(
-      lab.getByRole("button", { name: "Sign out of Local Lab", exact: true }),
-    ).toBeVisible();
+    const lab = window.getByRole("region", { name: "Local Lab", exact: true });
+    const bench = lab.getByRole("listitem", { name: "Bench", exact: true });
 
-    await expect(card).toContainText("Pi can use Local Lab", {
-      timeout: 20_000,
-    });
+    await expect(bench).toContainText("API key");
 
     await expect(window.locator("body")).not.toContainText(secret, {
       useInnerText: true,
@@ -167,13 +121,12 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
       exact: true,
     });
 
-    await picker.getByRole("button", { name: /^Local Lab/ }).click();
     await picker.getByRole("option", { name: /^Lab Model/ }).click();
 
     await expect(form.getByRole("button", { name: /^Model: / })).toContainText("Lab Model");
 
     await form.getByLabel("Prompt", { exact: true }).fill("Answer from the local lab");
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
@@ -192,22 +145,18 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
     await desktop.screenshot(test.info().outputPath("pi-thread.png"));
 
     await window.evaluate(() => {
-      location.hash = "/settings/models/connections";
+      location.hash = "/settings/models";
     });
 
-    await expect(card).toBeVisible();
+    await bench.getByRole("button", { name: "More actions for Bench", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Remove account", exact: true }).click();
+    await window
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Remove account", exact: true })
+      .click();
 
-    await card.getByLabel("Search providers", { exact: true }).fill("Local Lab");
-
-    await expect(lab).toContainText("Configured · API key saved in Chef");
-
-    await lab.getByRole("button", { name: "Sign out of Local Lab", exact: true }).click();
-
-    await expect(lab).toContainText("Not set up", { timeout: 20_000 });
-    await expect(
-      lab.getByRole("button", { name: "Sign out of Local Lab", exact: true }),
-    ).toHaveCount(0);
-
-    await desktop.screenshot(test.info().outputPath("provider-signed-out.png"));
+    await expect(window.getByText("Connect your first account", { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
   }).finally(() => server.close());
 });

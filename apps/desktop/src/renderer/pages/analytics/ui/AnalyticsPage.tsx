@@ -8,6 +8,7 @@ import { IconPencilSparkle } from "@central-icons-react/round-outlined-radius-3-
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import type { GenerationKind, Spending } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { Card, CardContent, CardDescription, CardHeader } from "@chef/ui/components/card";
 import {
   Empty,
   EmptyContent,
@@ -16,6 +17,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@chef/ui/components/item";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import NumberFlow from "@number-flow/react";
 import { Link } from "@tanstack/react-router";
@@ -63,7 +71,7 @@ const kinds: Record<
     label: "Sub-agents",
     icon: IconAgents,
     swatch: "bg-chart-5",
-    describe: (count) => `${plural(count, "mission")} handed off`,
+    describe: (count) => `${plural(count, "sub-agent")} started`,
   },
   rephrase: {
     label: "Rephrasing",
@@ -252,11 +260,15 @@ function Breakdown({ spending }: { spending: Spending }) {
 
 function Fact({ label, value, note }: { label: string; value: ReactNode; note: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-muted/60 p-4">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="truncate text-lg/tight font-semibold tracking-tight tabular-nums">{value}</dd>
-      <dd className="truncate text-xs text-muted-foreground">{note}</dd>
-    </div>
+    <Card border="outlined" role="group" aria-label={label}>
+      <CardHeader>
+        <CardDescription>{label}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <p className="truncate text-lg/tight font-semibold tracking-tight tabular-nums">{value}</p>
+        <p className="mt-1 truncate text-xs text-muted-foreground">{note}</p>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -269,7 +281,7 @@ function NiceToKnow({ spending }: { spending: Spending }) {
       <h2 id="analytics-facts" className="text-sm font-medium">
         Nice to know
       </h2>
-      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Fact
           label="A typical mission"
           value={known.averageMissionUsd === null ? "—" : money(known.averageMissionUsd)}
@@ -294,22 +306,20 @@ function NiceToKnow({ spending }: { spending: Spending }) {
           value={plural(known.pagesWritten, "page")}
           note={`${counts.format(spending.tokens.outputTokens)} output tokens`}
         />
-      </dl>
+      </div>
       {priciest && (
-        <Link
-          to="/missions/$missionId"
-          params={{ missionId: priciest.missionId }}
-          data-pressable
-          className="flex items-center justify-between gap-3 rounded-xl border border-border/60 p-4 focus-visible:outline-2 focus-visible:outline-ring"
+        <Item
+          variant="outline"
+          render={<Link to="/missions/$missionId" params={{ missionId: priciest.missionId }} />}
         >
-          <span className="min-w-0">
-            <span className="block text-xs text-muted-foreground">Priciest mission</span>
-            <span className="block truncate text-sm font-medium">{priciest.name}</span>
-          </span>
-          <span className="shrink-0 text-sm font-medium tabular-nums">
-            {money(priciest.costUsd)}
-          </span>
-        </Link>
+          <ItemContent className="min-w-0">
+            <ItemDescription>Priciest mission</ItemDescription>
+            <ItemTitle>{priciest.name}</ItemTitle>
+          </ItemContent>
+          <ItemActions>
+            <span className="tabular-nums">{money(priciest.costUsd)}</span>
+          </ItemActions>
+        </Item>
       )}
     </section>
   );

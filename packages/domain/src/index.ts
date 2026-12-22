@@ -265,6 +265,31 @@ export const ModelPreference = Schema.Struct({
 
 export type ModelPreference = typeof ModelPreference.Type;
 
+export const modelFallbackLimit = 16;
+
+export const ModelFallback = Schema.Struct({
+  model: ModelId,
+  effort: Schema.NullOr(EffortLevel),
+});
+
+export type ModelFallback = typeof ModelFallback.Type;
+
+export const ModelFallbacks = Schema.Struct({
+  models: Schema.Array(ModelFallback).check(Schema.isMaxLength(modelFallbackLimit)),
+  switchAccounts: Schema.Boolean,
+  switchModels: Schema.Boolean,
+  billedLast: Schema.Boolean,
+});
+
+export type ModelFallbacks = typeof ModelFallbacks.Type;
+
+export const defaultModelFallbacks: ModelFallbacks = {
+  models: [],
+  switchAccounts: true,
+  switchModels: true,
+  billedLast: true,
+};
+
 export const AgentAccountSettings = Schema.Struct({
   agentAccountId: UUID,
   models: Schema.Array(ModelPreference).check(Schema.isMaxLength(256)),
@@ -274,6 +299,7 @@ export const AgentAccountSettings = Schema.Struct({
   defaultEffortAuto: Schema.optional(Schema.Boolean),
   // SAFETY: the highest level Auto may resolve to for this provider; absent means defaultAutoEffortCeiling (xhigh), keeping Auto one tier below max unless a provider opts in.
   autoEffortCeiling: Schema.optional(EffortLevel),
+  fallbacks: Schema.optional(ModelFallbacks),
   titleModel: Schema.NullOr(ModelId),
 });
 
@@ -299,26 +325,81 @@ export const defaultRephraseSettings: RephraseSettings = {
   instructions: "",
 };
 
-export const PromptDelivery = Schema.Literals(["queue", "steer"]);
+export const GenerativeUiMode = Schema.Literals(["off", "when-asked", "auto"]);
 
-export type PromptDelivery = typeof PromptDelivery.Type;
+export type GenerativeUiMode = typeof GenerativeUiMode.Type;
 
 export const ThreadSettings = Schema.Struct({
-  busyDelivery: PromptDelivery,
   // SAFETY: settings saved before this field existed decode without it; absent means "auto", the mode every new thread already started in.
   approvalMode: Schema.optional(ApprovalMode),
+  // SAFETY: settings saved before generative UI existed decode without it; absent means "when-asked".
+  generativeUi: Schema.optional(GenerativeUiMode),
+  watchPullRequests: Schema.optional(Schema.Boolean),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
 
 export const defaultThreadSettings: ThreadSettings = {
-  busyDelivery: "queue",
   approvalMode: "auto",
+  generativeUi: "when-asked",
 };
 
 export function threadApprovalMode(settings: ThreadSettings): ApprovalMode {
   return settings.approvalMode ?? "auto";
 }
+
+export function threadGenerativeUi(settings: ThreadSettings): GenerativeUiMode {
+  return settings.generativeUi ?? "when-asked";
+}
+
+export function threadWatchPullRequests(settings: ThreadSettings): boolean {
+  return settings.watchPullRequests ?? false;
+}
+
+// SAFETY: an interface is an OpenUI Lang program the agent showed through Chef's show_ui tool; the daemon validates it and enforces these limits before it reaches a thread.
+export const interfaceProgramLimit = 32768;
+
+export const interfaceTitleLimit = 120;
+
+export const interfacesPerReply = 2;
+
+export const openuiReferenceToolName = "openui_reference";
+
+export const showUiToolName = "show_ui";
+
+export const updateTasksToolName = "update_tasks";
+
+export const subagentToolName = "run_subagents";
+
+export const subagentTaskLimit = 16_000;
+
+export const subagentAnswerLimit = 8_000;
+
+export const subagentParallelLimit = 4;
+
+// SAFETY: Chef's own presentation tools; a thread shows what they produce, never them as agent work.
+export const presentationToolNames: ReadonlySet<string> = new Set([
+  openuiReferenceToolName,
+  showUiToolName,
+  updateTasksToolName,
+]);
+
+export const agentTaskTitleLimit = 200;
+
+export const agentTaskLimit = 50;
+
+export const AgentTaskStatus = Schema.Literals(["pending", "in-progress", "done"]);
+
+export type AgentTaskStatus = typeof AgentTaskStatus.Type;
+
+export const AgentTask = Schema.Struct({
+  title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(agentTaskTitleLimit)),
+  status: AgentTaskStatus,
+});
+
+export type AgentTask = typeof AgentTask.Type;
+
+export const AgentTasks = Schema.Array(AgentTask).check(Schema.isMaxLength(agentTaskLimit));
 
 export const AgentModel = Schema.Struct({
   id: ModelId,
@@ -363,6 +444,8 @@ export const ModelProviderLoginMethod = Schema.Literals(["oauth", "api_key"]);
 
 export type ModelProviderLoginMethod = typeof ModelProviderLoginMethod.Type;
 
+export const ProviderAccountId = UUID;
+
 export const AgentAccountLoginPrompt = Schema.Struct({
   id: Schema.String,
   kind: Schema.Literals(["text", "secret", "select", "manual_code"]),
@@ -383,6 +466,7 @@ export const AgentAccountProviderLogin = Schema.Struct({
   providerId: ModelProviderId,
   providerName: Schema.String,
   method: ModelProviderLoginMethod,
+  accountId: Schema.optional(ProviderAccountId),
   prompt: Schema.NullOr(AgentAccountLoginPrompt),
   instructions: Schema.NullOr(Schema.String),
   deviceCode: Schema.NullOr(
@@ -404,6 +488,40 @@ export const AgentAccountLogin = Schema.Struct({
 
 export type AgentAccountLogin = typeof AgentAccountLogin.Type;
 
+export const ProviderAccountName = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(64),
+);
+
+export const ProviderUsageWindow = Schema.Struct({
+  label: Schema.String,
+  usedPercent: Schema.Number,
+  resetsAt: Schema.NullOr(Schema.Number),
+});
+
+export type ProviderUsageWindow = typeof ProviderUsageWindow.Type;
+
+export const ProviderUsage = Schema.Struct({
+  windows: Schema.Array(ProviderUsageWindow),
+  readAt: Schema.Number,
+});
+
+export type ProviderUsage = typeof ProviderUsage.Type;
+
+export const ProviderAccount = Schema.Struct({
+  id: ProviderAccountId,
+  name: Schema.String,
+  method: ModelProviderLoginMethod,
+  plan: Schema.NullOr(Schema.String),
+  hint: Schema.NullOr(Schema.String),
+  state: Schema.Literals(["ready", "used-up", "signed-out", "paused"]),
+  usedUpUntil: Schema.NullOr(Schema.Number),
+  billed: Schema.Boolean,
+  usage: Schema.NullOr(ProviderUsage),
+});
+
+export type ProviderAccount = typeof ProviderAccount.Type;
+
 export const AgentAccountProvider = Schema.Struct({
   id: ModelProviderId,
   name: Schema.String,
@@ -414,6 +532,7 @@ export const AgentAccountProvider = Schema.Struct({
   authType: Schema.NullOr(ModelProviderLoginMethod),
   source: Schema.NullOr(Schema.String),
   signedIn: Schema.Boolean,
+  accounts: Schema.optional(Schema.Array(ProviderAccount)),
 });
 
 export type AgentAccountProvider = typeof AgentAccountProvider.Type;
@@ -435,122 +554,16 @@ export type MissionWorkspace = typeof MissionWorkspace.Type;
 
 export const ThreadId = UUID;
 
-// SAFETY: a thread pane without a threadId shows the Mission's primary thread, whose id is the Mission id.
-export const MissionPane = Schema.Struct({
-  id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  kind: Schema.Literals(["thread", "terminal", "changes", "pull-request"]),
-  repositoryId: Schema.NullOr(UUID),
-  sessionId: Schema.NullOr(UUID),
-  threadId: Schema.optional(ThreadId),
-});
+export const MissionOrigin = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
+  Schema.Struct({ type: Schema.Literal("agent-chat"), botId: BotId }),
+]);
 
-export type MissionPane = typeof MissionPane.Type;
-
-export function paneThreadId(pane: MissionPane, missionId: string): string {
-  return pane.threadId ?? missionId;
-}
-
-export const MissionPaneGroup = Schema.Struct({
-  id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  tabIds: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(64))).check(
-    Schema.isMaxLength(32),
-  ),
-  activeTabId: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
-});
-
-export type MissionPaneGroup = typeof MissionPaneGroup.Type;
-
-export const MissionSplit = Schema.Struct({
-  id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  orientation: Schema.Literals(["horizontal", "vertical"]),
-  first: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  second: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  ratio: Schema.Number.check(Schema.isBetween({ minimum: 10, maximum: 90 })),
-});
-
-export type MissionSplit = typeof MissionSplit.Type;
-
-export const MissionLayout = Schema.Struct({
-  rootId: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
-  panes: Schema.Array(MissionPane).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
-  groups: Schema.Array(MissionPaneGroup).check(Schema.isMaxLength(32)),
-  splits: Schema.Array(MissionSplit).check(Schema.isMaxLength(31)),
-}).check(
-  Schema.makeFilter(
-    (layout) => {
-      const nodes = new Set([...layout.groups, ...layout.splits].map((node) => node.id));
-      const tabs = new Set(layout.panes.map((pane) => pane.id));
-      const grouped = layout.groups.flatMap((group) => group.tabIds);
-
-      if (nodes.size !== layout.groups.length + layout.splits.length) return false;
-      if (tabs.size !== layout.panes.length || new Set(grouped).size !== grouped.length)
-        return false;
-
-      if (grouped.some((id) => !tabs.has(id))) return false;
-      if (
-        layout.groups.some(
-          (group) => group.activeTabId !== null && !group.tabIds.includes(group.activeTabId),
-        )
-      )
-        return false;
-
-      const threads = layout.panes.flatMap((pane) =>
-        pane.kind === "thread" ? [pane.threadId ?? null] : [],
-      );
-
-      if (new Set(threads).size !== threads.length) return false;
-      const sessions = layout.panes.flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []));
-
-      if (new Set(sessions).size !== sessions.length) return false;
-      const changes = layout.panes.flatMap((pane) =>
-        pane.kind === "changes" && pane.repositoryId ? [pane.repositoryId] : [],
-      );
-
-      if (new Set(changes).size !== changes.length) return false;
-      if (
-        layout.panes.some(
-          (pane) =>
-            (pane.kind === "thread" && (pane.repositoryId !== null || pane.sessionId !== null)) ||
-            (pane.kind !== "thread" && pane.threadId !== undefined) ||
-            (pane.kind !== "terminal" && pane.sessionId !== null) ||
-            (pane.sessionId !== null && pane.repositoryId === null),
-        )
-      )
-        return false;
-
-      const visited = new Set<string>();
-      const splits = new Map(layout.splits.map((split) => [split.id, split]));
-      const visit = (id: string): boolean => {
-        const split = splits.get(id);
-
-        if (!nodes.has(id) || visited.has(id)) return false;
-        visited.add(id);
-
-        return !split || (visit(split.first) && visit(split.second));
-      };
-
-      return (
-        (layout.rootId === null || visit(layout.rootId)) &&
-        layout.splits.every((split) => visited.has(split.id))
-      );
-    },
-    {
-      message: "Expected a valid Mission pane tree with unique Session and thread identities",
-    },
-  ),
-);
-
-export type MissionLayout = typeof MissionLayout.Type;
-
-export const defaultMissionLayout: MissionLayout = {
-  rootId: "thread",
-  panes: [{ id: "thread", kind: "thread", repositoryId: null, sessionId: null }],
-  groups: [{ id: "thread", tabIds: ["thread"], activeTabId: "thread" }],
-  splits: [],
-};
+export type MissionOrigin = typeof MissionOrigin.Type;
 
 export const Mission = Schema.Struct({
   id: MissionId,
+  number: Schema.optional(Schema.Int),
   // SAFETY: null marks a Mission started outside any Project; it has no Repositories, so it never gets workspaces.
   projectId: Schema.NullOr(ProjectId),
   harnessId: Schema.NullOr(HarnessId),
@@ -563,26 +576,35 @@ export const Mission = Schema.Struct({
   name: Schema.NonEmptyString,
   mode: Schema.Literals(["worktree", "checkout"]),
   workspaces: Schema.Array(MissionWorkspace),
-  layout: MissionLayout,
   lastActivityAt: Schema.String,
   lastReadAt: Schema.NullOr(Schema.String),
   archivedAt: Schema.NullOr(Schema.String),
+  // SAFETY: the Mission whose agent started this one with create_mission; null for a Mission the user started, or once its parent is deleted.
+  parentMissionId: Schema.NullOr(MissionId),
+  ownerBotId: Schema.NullOr(BotId),
+  startedFrom: Schema.NullOr(MissionOrigin),
+  watchPullRequests: Schema.optional(Schema.NullOr(Schema.Boolean)),
 });
 
 export type Mission = typeof Mission.Type;
 
-export const defaultMissionName = "New mission";
+export function missionWatchesPullRequests(
+  mission: Pick<Mission, "watchPullRequests" | "archivedAt" | "harnessId">,
+  settings: ThreadSettings,
+): boolean {
+  return (
+    mission.archivedAt === null &&
+    mission.harnessId !== null &&
+    (mission.watchPullRequests ?? threadWatchPullRequests(settings))
+  );
+}
 
-// SAFETY: null means the thread was never named; the UI then numbers it. Generated names only fill a null name, so a user's rename is never overwritten.
-export const ThreadName = Schema.NonEmptyString.check(
-  Schema.isPattern(/\S/),
-  Schema.isMaxLength(100),
-);
+export const defaultMissionName = "New mission";
 
 export const Thread = Schema.Struct({
   id: ThreadId,
-  missionId: MissionId,
-  name: Schema.NullOr(ThreadName),
+  missionId: Schema.NullOr(MissionId),
+  botId: Schema.NullOr(BotId),
   createdAt: Schema.String,
   lastActivityAt: Schema.String,
   lastReadAt: Schema.NullOr(Schema.String),
@@ -607,6 +629,8 @@ export const PullRequestCheck = Schema.Struct({
   name: Schema.String,
   state: Schema.Literals(["pending", "success", "failure", "skipped"]),
   url: Schema.NullOr(Schema.String),
+  stage: Schema.optional(Schema.String),
+  seconds: Schema.optional(Schema.Number),
 });
 
 export type PullRequestCheck = typeof PullRequestCheck.Type;
@@ -618,6 +642,12 @@ export type GitHubBranch = typeof GitHubBranch.Type;
 export const PullRequestMergeMethod = Schema.Literals(["squash", "merge", "rebase"]);
 
 export type PullRequestMergeMethod = typeof PullRequestMergeMethod.Type;
+
+export const PullRequestReview = Schema.NullOr(
+  Schema.Literals(["approved", "changes-requested", "review-required"]),
+);
+
+export type PullRequestReview = typeof PullRequestReview.Type;
 
 export const PullRequest = Schema.Struct({
   number: Schema.Int,
@@ -644,6 +674,7 @@ export const PullRequest = Schema.Struct({
   deletions: Schema.Int,
   changedFiles: Schema.Int,
   checks: Schema.Array(PullRequestCheck),
+  review: PullRequestReview,
 });
 
 export type PullRequest = typeof PullRequest.Type;
@@ -671,30 +702,133 @@ export const WorkspacePullRequest = Schema.Struct({
 
 export type WorkspacePullRequest = typeof WorkspacePullRequest.Type;
 
+export const pullRequestWatchIntervalMs = 2 * 60 * 1000;
+
+export const pullRequestWakeUpLimit = 5;
+
+export const pullRequestWakeUpBatch = 20;
+
+export const PullRequestWakeUp = Schema.Struct({
+  wakeUpId: UUID,
+  repository: Schema.String,
+  number: Schema.Int,
+  url: Schema.String,
+  checks: Schema.Array(Schema.String),
+  changesRequested: Schema.Boolean,
+  comments: Schema.Int,
+  conflict: Schema.NullOr(Schema.String),
+});
+
+export type PullRequestWakeUp = typeof PullRequestWakeUp.Type;
+
+const quantity = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+export function pullRequestWakeUpParts(
+  wakeUp: Omit<PullRequestWakeUp, "wakeUpId">,
+): ReadonlyArray<string> {
+  const reference = `#${wakeUp.number}`;
+
+  return [
+    ...(wakeUp.checks.length
+      ? [
+          `CI failed on ${reference}: ${wakeUp.checks.slice(0, 3).join(", ")}${wakeUp.checks.length > 3 ? ` and ${wakeUp.checks.length - 3} more` : ""}`,
+        ]
+      : []),
+    ...(wakeUp.changesRequested
+      ? [`Changes requested on ${reference}`]
+      : wakeUp.comments > 0
+        ? [`${quantity(wakeUp.comments, "new review comment")} on ${reference}`]
+        : []),
+    ...(wakeUp.conflict === null ? [] : [`${reference} conflicts with ${wakeUp.conflict}`]),
+  ];
+}
+
+export const pullRequestWakeUpSummary = (wakeUp: Omit<PullRequestWakeUp, "wakeUpId">): string =>
+  pullRequestWakeUpParts(wakeUp).join("; ");
+
+export const PullRequestWatchStatus = Schema.Literals([
+  "waiting",
+  "watching",
+  "paused",
+  "ended",
+  "unavailable",
+  "unsupported",
+]);
+
+export type PullRequestWatchStatus = typeof PullRequestWatchStatus.Type;
+
+export const PullRequestWatch = Schema.Struct({
+  missionId: MissionId,
+  repositoryId: UUID,
+  status: PullRequestWatchStatus,
+  message: Schema.NullOr(Schema.String),
+  pullRequest: Schema.NullOr(Schema.Struct({ number: Schema.Int, url: Schema.String })),
+  wakeUps: Schema.Int,
+  lastWakeUp: Schema.NullOr(
+    Schema.Struct({ id: UUID, summary: Schema.String, createdAt: Schema.String }),
+  ),
+});
+
+export type PullRequestWatch = typeof PullRequestWatch.Type;
+
 export const ForgeItemRelation = Schema.Literals(["review-requested", "assigned", "authored"]);
 
 export type ForgeItemRelation = typeof ForgeItemRelation.Type;
 
+export const ForgeItemKind = Schema.Literals(["pull-request", "issue"]);
+
+export type ForgeItemKind = typeof ForgeItemKind.Type;
+
+export const ForgeItemState = Schema.Literals(["open", "merged", "closed"]);
+
+export type ForgeItemState = typeof ForgeItemState.Type;
+
+export const ForgeRepositoryTarget = Schema.Struct({
+  provider: ForgeProvider,
+  hostname: ForgeHostname,
+  repository: Schema.String.check(
+    Schema.isMaxLength(512),
+    Schema.isPattern(/^[^/\s?#%]+(?:\/[^/\s?#%]+)+$/),
+  ),
+});
+
+export type ForgeRepositoryTarget = typeof ForgeRepositoryTarget.Type;
+
+export const ForgeItemTarget = Schema.Struct({
+  ...ForgeRepositoryTarget.fields,
+  kind: ForgeItemKind,
+  number: Schema.Int.check(Schema.isGreaterThan(0)),
+});
+
+export type ForgeItemTarget = typeof ForgeItemTarget.Type;
+
+export const ForgeLabel = Schema.Struct({ name: Schema.String, color: Schema.String });
+
+export type ForgeLabel = typeof ForgeLabel.Type;
+
 export const ForgeItem = Schema.Struct({
-  kind: Schema.Literals(["pull-request", "issue"]),
+  kind: ForgeItemKind,
   provider: ForgeProvider,
   hostname: ForgeHostname,
   repository: Schema.String,
   projectId: Schema.NullOr(ProjectId),
   number: Schema.Int,
+  state: ForgeItemState,
+  missionIds: Schema.Array(MissionId),
+  conflicting: Schema.Boolean,
   title: Schema.String,
   body: Schema.String,
   url: Schema.String,
   author: Schema.NullOr(Schema.String),
   draft: Schema.Boolean,
-  labels: Schema.Array(Schema.Struct({ name: Schema.String, color: Schema.String })),
+  labels: Schema.Array(ForgeLabel),
   comments: Schema.Int,
   createdAt: Schema.String,
   updatedAt: Schema.String,
   relations: Schema.Array(ForgeItemRelation),
   branch: Schema.NullOr(Schema.String),
   checks: Schema.NullOr(Schema.Literals(["pending", "success", "failure"])),
-  review: Schema.NullOr(Schema.Literals(["approved", "changes-requested", "review-required"])),
+  review: PullRequestReview,
 });
 
 export type ForgeItem = typeof ForgeItem.Type;
@@ -712,6 +846,260 @@ export const ForgeItems = Schema.Struct({
 });
 
 export type ForgeItems = typeof ForgeItems.Type;
+
+export const ForgeItemScope = Schema.Struct({
+  involving: Schema.Boolean,
+  state: Schema.Literals(["open", "closed"]),
+});
+
+export type ForgeItemScope = typeof ForgeItemScope.Type;
+
+const forgeEntry = {
+  id: Schema.String,
+  author: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+};
+
+export const ForgeReviewVerdict = Schema.Literals([
+  "approved",
+  "changes-requested",
+  "commented",
+  "dismissed",
+]);
+
+export type ForgeReviewVerdict = typeof ForgeReviewVerdict.Type;
+
+export const ForgeThreadComment = Schema.Struct({ ...forgeEntry, body: Schema.String });
+
+export type ForgeThreadComment = typeof ForgeThreadComment.Type;
+
+export const ForgeEventKind = Schema.Literals([
+  "committed",
+  "labeled",
+  "unlabeled",
+  "assigned",
+  "unassigned",
+  "review-requested",
+  "closed",
+  "reopened",
+  "merged",
+  "ready",
+  "draft",
+  "force-pushed",
+  "renamed",
+  "milestoned",
+  "referenced",
+  "note",
+]);
+
+export type ForgeEventKind = typeof ForgeEventKind.Type;
+
+export const ForgeTimelineEntry = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("comment"),
+    ...forgeEntry,
+    role: Schema.NullOr(Schema.String),
+    body: Schema.String,
+    reactions: Schema.Int,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("review"),
+    ...forgeEntry,
+    verdict: ForgeReviewVerdict,
+    body: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread"),
+    ...forgeEntry,
+    path: Schema.NullOr(Schema.String),
+    line: Schema.NullOr(Schema.Int),
+    side: Schema.Literals(["old", "new"]),
+    diff: Schema.NullOr(Schema.String),
+    outdated: Schema.Boolean,
+    resolved: Schema.Boolean,
+    resolvable: Schema.Boolean,
+    comments: Schema.Array(ForgeThreadComment),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("event"),
+    ...forgeEntry,
+    event: ForgeEventKind,
+    detail: Schema.NullOr(Schema.String),
+    label: Schema.NullOr(ForgeLabel),
+  }),
+]);
+
+export type ForgeTimelineEntry = typeof ForgeTimelineEntry.Type;
+
+export const ForgeReviewer = Schema.Struct({
+  name: Schema.String,
+  state: Schema.Literals(["waiting", "approved", "changes-requested", "commented"]),
+});
+
+export type ForgeReviewer = typeof ForgeReviewer.Type;
+
+export const ForgeCommit = Schema.Struct({
+  sha: Schema.String,
+  title: Schema.String,
+  author: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  url: Schema.NullOr(Schema.String),
+});
+
+export type ForgeCommit = typeof ForgeCommit.Type;
+
+export const ForgeLinkedItem = Schema.Struct({
+  ...ForgeItemTarget.fields,
+  title: Schema.String,
+  state: ForgeItemState,
+  draft: Schema.Boolean,
+  url: Schema.String,
+});
+
+export type ForgeLinkedItem = typeof ForgeLinkedItem.Type;
+
+export const ForgeItemMission = Schema.Struct({ missionId: MissionId, startedAt: Schema.String });
+
+export type ForgeItemMission = typeof ForgeItemMission.Type;
+
+export const ForgeItemDetail = Schema.Struct({
+  ...ForgeItemTarget.fields,
+  projectId: Schema.NullOr(ProjectId),
+  repositoryId: Schema.NullOr(UUID),
+  state: ForgeItemState,
+  title: Schema.String,
+  body: Schema.String,
+  url: Schema.String,
+  author: Schema.NullOr(Schema.String),
+  role: Schema.NullOr(Schema.String),
+  reactions: Schema.Int,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  labels: Schema.Array(ForgeLabel),
+  assignees: Schema.Array(Schema.String),
+  milestone: Schema.NullOr(Schema.String),
+  participants: Schema.Array(Schema.String),
+  linked: Schema.Array(ForgeLinkedItem),
+  missions: Schema.Array(ForgeItemMission),
+  comments: Schema.Int,
+  timeline: Schema.Array(ForgeTimelineEntry),
+  timelineTruncated: Schema.Boolean,
+  viewer: Schema.Struct({
+    name: Schema.String,
+    canWrite: Schema.Boolean,
+    canEdit: Schema.Boolean,
+    canComment: Schema.Boolean,
+  }),
+  pullRequest: Schema.NullOr(
+    Schema.Struct({
+      ...PullRequest.fields,
+      headRepository: Schema.NullOr(Schema.String),
+      commits: Schema.Array(ForgeCommit),
+      commitCount: Schema.Int,
+      reviewers: Schema.Array(ForgeReviewer),
+      approvals: Schema.NullOr(
+        Schema.Struct({ given: Schema.Int, required: Schema.NullOr(Schema.Int) }),
+      ),
+      pipeline: Schema.NullOr(
+        Schema.Struct({ id: Schema.String, url: Schema.NullOr(Schema.String) }),
+      ),
+    }),
+  ),
+});
+
+export type ForgeItemDetail = typeof ForgeItemDetail.Type;
+
+export const ForgeItemFile = Schema.Struct({
+  path: Schema.String,
+  originalPath: Schema.NullOr(Schema.String),
+  status: Schema.Literals(["added", "modified", "deleted", "renamed"]),
+  additions: Schema.Int,
+  deletions: Schema.Int,
+  patch: Schema.NullOr(Schema.String),
+});
+
+export type ForgeItemFile = typeof ForgeItemFile.Type;
+
+export const ForgeRepositoryChoices = Schema.Struct({
+  defaultBranch: Schema.NullOr(Schema.String),
+  branches: Schema.Array(Schema.String),
+  labels: Schema.Array(ForgeLabel),
+  people: Schema.Array(Schema.String),
+  milestones: Schema.Array(Schema.String),
+  template: Schema.NullOr(Schema.String),
+});
+
+export type ForgeRepositoryChoices = typeof ForgeRepositoryChoices.Type;
+
+export const ForgeComparison = Schema.Struct({
+  commits: Schema.Array(ForgeCommit),
+  commitCount: Schema.Int,
+  files: Schema.Int,
+  additions: Schema.Int,
+  deletions: Schema.Int,
+  missionId: Schema.NullOr(MissionId),
+  unpublished: Schema.Boolean,
+});
+
+export type ForgeComparison = typeof ForgeComparison.Type;
+
+export const forgeReviewCommentLimit = 100;
+
+const forgeText = Schema.String.check(Schema.isMaxLength(65536));
+
+const forgeNames = Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(255))).check(
+  Schema.isMaxLength(100),
+);
+
+export const ForgeReviewComment = Schema.Struct({
+  path: Schema.NonEmptyString,
+  originalPath: Schema.NullOr(Schema.NonEmptyString),
+  line: Schema.Int.check(Schema.isGreaterThan(0)),
+  otherLine: Schema.NullOr(Schema.Int),
+  side: Schema.Literals(["old", "new"]),
+  body: forgeText,
+});
+
+export type ForgeReviewComment = typeof ForgeReviewComment.Type;
+
+export const ForgeItemAction = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("comment"), body: forgeText }),
+  Schema.Struct({
+    type: Schema.Literal("reply"),
+    threadId: Schema.NonEmptyString,
+    body: forgeText,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("resolve-thread"),
+    threadId: Schema.NonEmptyString,
+    resolved: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("set-open"), open: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("mark-ready") }),
+  Schema.Struct({ type: Schema.Literal("edit"), title: Schema.String, body: forgeText }),
+  Schema.Struct({ type: Schema.Literal("set-labels"), labels: forgeNames }),
+  Schema.Struct({ type: Schema.Literal("set-assignees"), assignees: forgeNames }),
+  Schema.Struct({ type: Schema.Literal("set-reviewers"), reviewers: forgeNames }),
+  Schema.Struct({
+    type: Schema.Literal("set-milestone"),
+    milestone: Schema.NullOr(Schema.NonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("review"),
+    verdict: Schema.Literals(["comment", "approve", "request-changes"]),
+    body: forgeText,
+    headCommit: Schema.NonEmptyString,
+    comments: Schema.Array(ForgeReviewComment).check(Schema.isMaxLength(forgeReviewCommentLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("merge"),
+    headCommit: Schema.NonEmptyString,
+    method: PullRequestMergeMethod,
+  }),
+  Schema.Struct({ type: Schema.Literal("retry-checks") }),
+]);
+
+export type ForgeItemAction = typeof ForgeItemAction.Type;
 
 export const ChangedFile = Schema.Struct({
   path: Schema.NonEmptyString,
@@ -798,6 +1186,7 @@ export const Author = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("pi") }),
   Schema.Struct({ type: Schema.Literal("bot"), botId: BotId, name: BotName }),
+  Schema.Struct({ type: Schema.Literal("chef") }),
 ]);
 
 export type Author = typeof Author.Type;
@@ -808,13 +1197,14 @@ export function sameAuthor(left: Author, right: Author): boolean {
       person: ({ personId }) => right.type === "person" && right.personId === personId,
       pi: () => right.type === "pi",
       bot: ({ botId }) => right.type === "bot" && right.botId === botId,
+      chef: () => right.type === "chef",
     }),
   );
 }
 
 // SAFETY: every thread item may name its author, so a message or an action (an approval, a rewind, a cancel) by anyone is stored and replayed without a new event shape. Absent means the item's implicit author: a message falls back to its role (see messageAuthor), any other item to whoever drives its run.
 const ThreadIdentity = {
-  missionId: MissionId,
+  missionId: Schema.NullOr(MissionId),
   runId: UUID,
   sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   createdAt: Schema.String,
@@ -840,6 +1230,14 @@ export const MissionActivity = Schema.Struct({
 });
 
 export type MissionActivity = typeof MissionActivity.Type;
+
+export const AgentChatActivity = Schema.Struct({
+  botId: BotId,
+  threadId: ThreadId,
+  status: MissionActivity.fields.status,
+});
+
+export type AgentChatActivity = typeof AgentChatActivity.Type;
 
 const activityRank = { preparing: 0, running: 1, "awaiting-approval": 2 } as const;
 
@@ -876,6 +1274,20 @@ export const ApprovalQuestion = Schema.Struct({
 
 export type ApprovalQuestion = typeof ApprovalQuestion.Type;
 
+export const WaitingApproval = Schema.Struct({
+  missionId: MissionId,
+  threadId: ThreadId,
+  approvalId: Schema.String,
+  toolName: Schema.String,
+  input: Schema.String,
+  questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+  alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
+  reason: Schema.optional(Schema.NonEmptyString),
+  requestedAt: Schema.String,
+});
+
+export type WaitingApproval = typeof WaitingApproval.Type;
+
 export const ApprovalRule = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("command-prefix"),
@@ -909,6 +1321,15 @@ export const RunUsage = Schema.Struct({
 });
 
 export type RunUsage = typeof RunUsage.Type;
+
+const ContextTokens = Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0));
+
+export const ContextUsage = Schema.Struct({
+  usedTokens: ContextTokens,
+  contextWindow: ContextTokens,
+});
+
+export type ContextUsage = typeof ContextUsage.Type;
 
 export const GenerationKind = Schema.Literals([
   "reply",
@@ -954,11 +1375,17 @@ export const ToolOperation = Schema.Struct({
 
 export type ToolOperation = typeof ToolOperation.Type;
 
+export const toolPayloadLimit = 8_000;
+
+const ToolPayload = Schema.String.check(Schema.isMaxLength(toolPayloadLimit));
+
 export const ToolActivity = Schema.Struct({
   callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
   toolName: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
   status: Schema.Literals(["pending", "running", "completed", "failed"]),
   operation: ToolOperation,
+  input: Schema.optional(ToolPayload),
+  output: Schema.optional(ToolPayload),
 });
 
 export type ToolActivity = typeof ToolActivity.Type;
@@ -1020,6 +1447,13 @@ export const SkillSource = Schema.Union([
   Schema.Struct({ type: Schema.Literal("chef") }),
   Schema.Struct({ type: Schema.Literal("local") }),
   Schema.Struct({ type: Schema.Literal("skills.sh"), origin: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("marketplace"), entry: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("user") }),
+  Schema.Struct({
+    type: Schema.Literal("project"),
+    projectId: Schema.String,
+    projectName: Schema.String,
+  }),
 ]);
 
 export type SkillSource = typeof SkillSource.Type;
@@ -1028,6 +1462,7 @@ export const InstalledSkill = Schema.Struct({
   ...Skill.fields,
   source: SkillSource,
   directory: Schema.String,
+  enabled: Schema.Boolean,
 });
 
 export type InstalledSkill = typeof InstalledSkill.Type;
@@ -1053,17 +1488,37 @@ export const SkillsSource = Schema.String.check(
   Schema.isMaxLength(2048),
 );
 
+export const PiPackageSource = Schema.String.check(
+  Schema.isPattern(/^\S+$/),
+  Schema.isMaxLength(2048),
+);
+
 export const PiExtensionEntry = Schema.Struct({
   name: Schema.String,
   path: Schema.String,
   enabled: Schema.Boolean,
+  source: Schema.NullOr(Schema.String),
+  builtin: Schema.Boolean,
 });
 
 export type PiExtensionEntry = typeof PiExtensionEntry.Type;
 
+export const PiPackage = Schema.Struct({
+  source: Schema.String,
+  local: Schema.Boolean,
+  version: Schema.NullOr(Schema.String),
+  pinned: Schema.Boolean,
+  updateAvailable: Schema.Boolean,
+});
+
+export type PiPackage = typeof PiPackage.Type;
+
 export const PiExtensionCatalog = Schema.Struct({
   directory: Schema.String,
+  agentDirectory: Schema.String,
   extensions: Schema.Array(PiExtensionEntry),
+  packages: Schema.Array(PiPackage),
+  updatesCheckedAt: Schema.NullOr(Schema.String),
 });
 
 export type PiExtensionCatalog = typeof PiExtensionCatalog.Type;
@@ -1077,6 +1532,13 @@ export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
   Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
   Schema.Struct({
+    type: Schema.Literal("forge-item"),
+    ...ForgeItemTarget.fields,
+    title: Schema.String.check(Schema.isMaxLength(1024)),
+    state: ForgeItemState,
+    draft: Schema.Boolean,
+  }),
+  Schema.Struct({
     type: Schema.Literal("message"),
     messageId: UUID,
     role: Schema.Literals(["user", "assistant"]),
@@ -1088,26 +1550,6 @@ export const MentionTarget = Schema.Union([
 ]);
 
 export type MentionTarget = typeof MentionTarget.Type;
-
-function mentionedBotIds(mentions: ReadonlyArray<{ target: MentionTarget }>): string[] {
-  return [
-    ...new Set(mentions.flatMap(({ target }) => (target.type === "bot" ? [target.botId] : []))),
-  ];
-}
-
-export function addressedAgents(context: {
-  readonly mentions: ReadonlyArray<{ target: MentionTarget }>;
-  readonly recipients?: ReadonlyArray<Recipient>;
-}): { pi: boolean; botIds: string[] } {
-  const botIds = new Set(mentionedBotIds(context.mentions));
-  let pi = context.mentions.some(({ target }) => target.type === "pi");
-
-  for (const recipient of context.recipients ?? [])
-    if (recipient.type === "pi") pi = true;
-    else botIds.add(recipient.botId);
-
-  return { pi: pi || botIds.size === 0, botIds: [...botIds] };
-}
 
 export function mentionedRepositoryId(target: MentionTarget): string | null {
   return target.type === "repository" || target.type === "file" || target.type === "folder"
@@ -1132,41 +1574,71 @@ export const Recipient = Schema.Union([
 
 export type Recipient = typeof Recipient.Type;
 
-export const recipientLimit = 16;
+export const MissionReportKind = Schema.Literals(["done", "failed", "waiting"]);
+
+export type MissionReportKind = typeof MissionReportKind.Type;
+
+export const missionWaitingReportMs = 2 * 60 * 1000;
+
+export const missionReportDetailLimit = 4000;
+
+export const missionReportLimit = 50;
+
+export const ReportedMission = Schema.Struct({
+  reportId: UUID,
+  missionId: MissionId,
+  name: Schema.String,
+  kind: MissionReportKind,
+});
+
+export type ReportedMission = typeof ReportedMission.Type;
+
+export const MissionReport = Schema.Struct({
+  id: UUID,
+  missionId: MissionId,
+  missionName: Schema.String,
+  botId: BotId,
+  kind: MissionReportKind,
+  detail: Schema.NullOr(Schema.String.check(Schema.isMaxLength(missionReportDetailLimit))),
+  createdAt: Schema.String,
+});
+
+export type MissionReport = typeof MissionReport.Type;
 
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
-  recipients: Schema.optional(Schema.Array(Recipient).check(Schema.isMaxLength(recipientLimit))),
+  reports: Schema.optional(
+    Schema.Array(ReportedMission).check(Schema.isMaxLength(missionReportLimit)),
+  ),
+  pullRequests: Schema.optional(
+    Schema.Array(PullRequestWakeUp).check(Schema.isMaxLength(pullRequestWakeUpBatch)),
+  ),
 });
 
 export type MessageContext = typeof MessageContext.Type;
 
 export function messageContext(
-  requested: Pick<MessageContext, "mentions" | "recipients">,
+  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests">,
   attachments: MessageContext["attachments"],
 ): MessageContext {
   const context = { mentions: requested.mentions, attachments };
+  const reported = requested.reports?.length ? { ...context, reports: requested.reports } : context;
 
-  return requested.recipients?.length ? { ...context, recipients: requested.recipients } : context;
+  return requested.pullRequests?.length
+    ? { ...reported, pullRequests: requested.pullRequests }
+    : reported;
 }
 
-export const QueuedPrompt = Schema.Struct({
+export const HeldMessage = Schema.Struct({
   id: UUID,
+  missionId: Schema.NullOr(MissionId),
+  threadId: ThreadId,
   prompt: Schema.String,
   context: MessageContext,
 });
 
-export type QueuedPrompt = typeof QueuedPrompt.Type;
-
-export const PromptQueue = Schema.Struct({
-  missionId: MissionId,
-  threadId: ThreadId,
-  paused: Schema.Boolean,
-  prompts: Schema.Array(QueuedPrompt),
-});
-
-export type PromptQueue = typeof PromptQueue.Type;
+export type HeldMessage = typeof HeldMessage.Type;
 
 export const DraftId = UUID;
 
@@ -1315,10 +1787,38 @@ export const McpServerSettings = Schema.Struct({
 
 export type McpServerSettings = typeof McpServerSettings.Type;
 
+export const MarketplaceSlug = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
+  Schema.isMaxLength(64),
+);
+
+export type MarketplaceSlug = typeof MarketplaceSlug.Type;
+
+export const ConnectorLink = Schema.Struct({
+  slug: MarketplaceSlug,
+  url: McpServerUrl,
+  signIn: Schema.Boolean,
+  description: McpServerSettings.fields.description,
+});
+
+export type ConnectorLink = typeof ConnectorLink.Type;
+
+export const ConnectorUpdate = ConnectorLink.mapFields(Struct.pick(["url", "signIn"]));
+
+export type ConnectorUpdate = typeof ConnectorUpdate.Type;
+
 export const McpServer = Schema.Struct({
   ...McpServerSettings.fields,
   signedIn: Schema.Boolean,
   status: McpServerStatus,
+  connector: Schema.optional(
+    Schema.Struct({
+      slug: MarketplaceSlug,
+      signIn: Schema.Boolean,
+      edited: Schema.Boolean,
+      update: Schema.NullOr(ConnectorUpdate),
+    }),
+  ),
 });
 
 export type McpServer = typeof McpServer.Type;
@@ -1345,6 +1845,59 @@ export const Bot = Schema.Struct({
 });
 
 export type Bot = typeof Bot.Type;
+
+export const AgentChangeKind = Schema.Literals(["rule", "memory", "skill"]);
+
+export type AgentChangeKind = typeof AgentChangeKind.Type;
+
+export const agentRuleLimit = 300;
+
+export const agentChangeSummaryLimit = 300;
+
+export const agentMemoryFileLimit = 64 * 1024;
+
+export const agentMemoryFileCountLimit = 500;
+
+export const AgentMemoryName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/),
+  Schema.isMaxLength(128),
+);
+
+export const AgentMemoryFile = Schema.Struct({
+  name: AgentMemoryName,
+  content: Schema.NullOr(Schema.String.check(Schema.isMaxLength(agentMemoryFileLimit))),
+  updatedAt: Schema.String,
+});
+
+export type AgentMemoryFile = typeof AgentMemoryFile.Type;
+
+const AgentChangeLine = {
+  kind: AgentChangeKind,
+  created: Schema.Boolean,
+  target: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
+  summary: Schema.String.check(Schema.isMaxLength(agentChangeSummaryLimit)),
+};
+
+export const AgentChange = Schema.Struct({
+  id: UUID,
+  botId: BotId,
+  ...AgentChangeLine,
+  before: Schema.NullOr(Schema.String),
+  after: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  undoneAt: Schema.NullOr(Schema.String),
+});
+
+export type AgentChange = typeof AgentChange.Type;
+
+export function agentChangeLabel(change: Pick<AgentChange, "kind" | "created">): string {
+  return Match.value(change.kind).pipe(
+    Match.when("rule", () => "Rule"),
+    Match.when("memory", () => "Memory"),
+    Match.when("skill", () => (change.created ? "New skill" : "Skill")),
+    Match.exhaustive,
+  );
+}
 
 export function botAvailableIn(
   bot: Pick<Bot, "availability" | "archivedAt">,
@@ -1390,10 +1943,65 @@ export const AgentReference = Schema.Struct({ botId: Schema.NullOr(BotId), name:
 
 export type AgentReference = typeof AgentReference.Type;
 
-// SAFETY: a child run is a delegated mission when its kind is absent, a mentioned agent's public reply, or an agent consulting another one, which the chat folds away as an internal discussion.
-export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult"]);
+export const OwnerReference = Schema.Struct({ botId: BotId, name: BotName });
+
+export type OwnerReference = typeof OwnerReference.Type;
+
+export const handOffNoteLimit = 4000;
+
+export const HandOffNote = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(handOffNoteLimit),
+);
+
+export const PendingHandOff = Schema.Struct({
+  author: Author,
+  from: Schema.NullOr(OwnerReference),
+  note: HandOffNote,
+});
+
+export type PendingHandOff = typeof PendingHandOff.Type;
+
+// SAFETY: a child run is a delegated mission when its kind is absent, a mentioned agent's public reply, a consult between agents, or a sub-agent working on one task for the run that started it; consults are no longer started, but older threads still record them.
+export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult", "subagent"]);
 
 export type ChildRunKind = typeof ChildRunKind.Type;
+
+export const AgentMessageTarget = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("agent"), botId: BotId, name: BotName }),
+  Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
+]);
+
+export type AgentMessageTarget = typeof AgentMessageTarget.Type;
+
+export const AgentMessageStop = Schema.Literals(["exchange", "repeat", "rate"]);
+
+export type AgentMessageStop = typeof AgentMessageStop.Type;
+
+export const agentMessageTextLimit = 16_000;
+
+export const agentMessageLimits = {
+  exchange: 4,
+  rate: 20,
+  rateWindowMs: 5 * 60_000,
+} as const;
+
+export function agentMessageStopReason(stop: AgentMessageStop): string {
+  return Match.value(stop).pipe(
+    Match.when(
+      "exchange",
+      () =>
+        `they already sent ${agentMessageLimits.exchange} messages back and forth in this exchange`,
+    ),
+    Match.when("repeat", () => "the same message was already sent in this exchange"),
+    Match.when(
+      "rate",
+      () =>
+        `they already sent ${agentMessageLimits.rate} messages to each other in the last ${agentMessageLimits.rateWindowMs / 60_000} minutes`,
+    ),
+    Match.exhaustive,
+  );
+}
 
 export function messageAuthor(event: {
   readonly role: "user" | "assistant";
@@ -1417,6 +2025,11 @@ export const ThreadEvent = Schema.Union([
     phase: Schema.Literals(["metadata", "response", "delegation"]),
     sessionId: Schema.NullOr(Schema.String),
     report: Schema.NullOr(RunUsage),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("context-usage"),
+    usage: Schema.NullOr(ContextUsage),
   }),
   Schema.Struct({
     ...ThreadIdentity,
@@ -1464,6 +2077,7 @@ export const ThreadEvent = Schema.Union([
     type: Schema.Literal("notice"),
     level: Schema.Literals(["info", "warning", "error"]),
     text: Schema.String,
+    source: Schema.optional(Schema.Literal("chef")),
   }),
   Schema.Struct({
     ...ThreadIdentity,
@@ -1495,6 +2109,70 @@ export const ThreadEvent = Schema.Union([
     requesterRunId: Schema.optional(UUID),
     // SAFETY: the requester's ask_agent tool call this consult answers, so the chain of thought shows the exchange in that step.
     requesterCallId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface-started"),
+    callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+    title: Schema.optional(Schema.String.check(Schema.isMaxLength(interfaceTitleLimit))),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface-delta"),
+    callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface"),
+    interfaceId: UUID,
+    // SAFETY: names the streamed draft this validated program replaces; absent when nothing streamed.
+    callId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
+    title: Schema.NonEmptyString.check(Schema.isMaxLength(interfaceTitleLimit)),
+    program: Schema.NonEmptyString.check(Schema.isMaxLength(interfaceProgramLimit)),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface-withdrawn"),
+    callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("mission-started"),
+    startedMissionId: MissionId,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("agent-message"),
+    sender: AgentReference,
+    target: AgentMessageTarget,
+    ask: Schema.Boolean,
+    text: Schema.optional(Schema.String.check(Schema.isMaxLength(agentMessageTextLimit))),
+    stopped: Schema.optional(AgentMessageStop),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("owner-changed"),
+    changedMissionId: MissionId,
+    from: Schema.NullOr(OwnerReference),
+    to: Schema.NullOr(OwnerReference),
+    note: Schema.optional(HandOffNote),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("agent-learned"),
+    changeId: UUID,
+    ...AgentChangeLine,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("agent-change-undone"),
+    changeId: UUID,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("tasks-updated"),
+    tasks: AgentTasks,
   }),
   Schema.Struct({
     ...ThreadIdentity,
@@ -1624,3 +2302,210 @@ export const ForgeRepository = Schema.Struct({
 });
 
 export type ForgeRepository = typeof ForgeRepository.Type;
+
+export const MarketplaceCategory = Schema.Struct({
+  slug: MarketplaceSlug,
+  label: Schema.NonEmptyString,
+});
+
+export type MarketplaceCategory = typeof MarketplaceCategory.Type;
+
+const MarketplaceEntry = Schema.Struct({
+  slug: MarketplaceSlug,
+  summary: Schema.NonEmptyString,
+  description: Schema.String,
+  category: MarketplaceSlug,
+  version: Schema.NonEmptyString,
+  author: Schema.NonEmptyString,
+  license: Schema.NonEmptyString,
+  default: Schema.optional(Schema.Boolean),
+});
+
+export const MarketplaceUpstream = Schema.Struct({
+  repository: Schema.String.check(Schema.isPattern(/^https:\/\/\S+$/)),
+  commit: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
+  path: Schema.String,
+});
+
+export type MarketplaceUpstream = typeof MarketplaceUpstream.Type;
+
+const MarketplaceSkillEntry = Schema.Struct({
+  ...MarketplaceEntry.fields,
+  upstream: Schema.optional(MarketplaceUpstream),
+});
+
+const MarketplacePackEntry = Schema.Struct({
+  ...MarketplaceSkillEntry.fields,
+  sections: Schema.Array(
+    Schema.Struct({ label: Schema.NonEmptyString, prefix: Schema.optional(Schema.String) }),
+  ),
+});
+
+const MarketplaceAgentEntry = Schema.Struct({
+  ...MarketplaceEntry.fields,
+  name: BotName,
+  title: Bot.fields.title,
+  avatar: AgentAvatarId,
+  requires: Schema.Array(MarketplaceSlug),
+  focused: Schema.Boolean,
+  builtinSkills: Schema.Array(SkillName),
+});
+
+export const MarketplacePlugin = Schema.Struct({
+  slug: MarketplaceSlug,
+  summary: Schema.NonEmptyString,
+  description: Schema.String,
+  license: Schema.NonEmptyString,
+  author: Schema.NonEmptyString,
+  origin: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("builtin"), extension: Schema.NonEmptyString }),
+    Schema.Struct({ type: Schema.Literal("package"), source: PiPackageSource }),
+  ]),
+});
+
+export type MarketplacePlugin = typeof MarketplacePlugin.Type;
+
+export const MarketplaceConnector = Schema.Struct({
+  slug: MarketplaceSlug,
+  name: Schema.NonEmptyString,
+  summary: Schema.NonEmptyString.check(Schema.isMaxLength(mcpDescriptionLimit)),
+  description: McpServerSettings.fields.description,
+  category: MarketplaceSlug,
+  author: Schema.NonEmptyString,
+  url: McpHttpTransport.fields.url,
+  signIn: Schema.Boolean,
+  setup: Schema.optional(Schema.NonEmptyString),
+  registry: Schema.optional(Schema.NonEmptyString),
+  logo: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/)),
+  ),
+});
+
+export type MarketplaceConnector = typeof MarketplaceConnector.Type;
+
+export const CatalogTimestamp = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+);
+
+export const ConnectorListing = Schema.Struct({
+  updatedAt: CatalogTimestamp,
+  categories: Schema.Array(MarketplaceCategory),
+  connectors: Schema.Array(MarketplaceConnector),
+  retired: Schema.Array(MarketplaceConnector),
+});
+
+export type ConnectorListing = typeof ConnectorListing.Type;
+
+export const ConnectorUpdates = Schema.Struct({
+  automatic: Schema.Boolean,
+  revision: Schema.String,
+});
+
+export type ConnectorUpdates = typeof ConnectorUpdates.Type;
+
+export const MarketplaceManifest = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  catalogVersion: Schema.NonEmptyString,
+  categories: Schema.Array(MarketplaceCategory),
+  agents: Schema.Array(
+    Schema.Struct({
+      ...MarketplaceAgentEntry.fields,
+      succeeds: Schema.optional(
+        Schema.Struct({ name: BotName, digests: Schema.Array(Schema.String) }),
+      ),
+    }),
+  ),
+  skills: Schema.Array(MarketplaceSkillEntry),
+  packs: Schema.Array(MarketplacePackEntry),
+  plugins: Schema.Array(MarketplacePlugin),
+  connectorsUpdatedAt: CatalogTimestamp,
+  connectors: Schema.Array(MarketplaceConnector),
+});
+
+export type MarketplaceManifest = typeof MarketplaceManifest.Type;
+
+export const MarketplaceAgent = Schema.Struct({
+  ...MarketplaceAgentEntry.fields,
+  instructions: Bot.fields.instructions,
+});
+
+export type MarketplaceAgent = typeof MarketplaceAgent.Type;
+
+export const MarketplaceSkill = Schema.Struct({
+  ...MarketplaceSkillEntry.fields,
+  files: Schema.Array(Schema.String),
+});
+
+export type MarketplaceSkill = typeof MarketplaceSkill.Type;
+
+export const MarketplacePack = Schema.Struct({
+  ...MarketplacePackEntry.fields,
+  skills: Schema.Array(Skill),
+});
+
+export type MarketplacePack = typeof MarketplacePack.Type;
+
+export const MarketplaceKind = Schema.Literals(["agent", "skill", "pack"]);
+
+export type MarketplaceKind = typeof MarketplaceKind.Type;
+
+export const MarketplaceAgentField = Schema.Literals(["title", "description", "instructions"]);
+
+export type MarketplaceAgentField = typeof MarketplaceAgentField.Type;
+
+export const MarketplaceInstall = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    slug: MarketplaceSlug,
+    version: Schema.String,
+    botId: BotId,
+    edited: Schema.Array(MarketplaceAgentField),
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["skill", "pack"]),
+    slug: MarketplaceSlug,
+    version: Schema.String,
+    skills: Schema.Array(SkillName),
+    edited: Schema.Array(SkillName),
+  }),
+]);
+
+export type MarketplaceInstall = typeof MarketplaceInstall.Type;
+
+export const MarketplaceCatalog = Schema.Struct({
+  version: Schema.String,
+  categories: Schema.Array(MarketplaceCategory),
+  agents: Schema.Array(MarketplaceAgent),
+  skills: Schema.Array(MarketplaceSkill),
+  packs: Schema.Array(MarketplacePack),
+  plugins: Schema.Array(MarketplacePlugin),
+  connectors: Schema.Array(MarketplaceConnector),
+  retiredConnectors: Schema.optional(Schema.Array(MarketplaceConnector)),
+  installs: Schema.Array(MarketplaceInstall),
+});
+
+export type MarketplaceCatalog = typeof MarketplaceCatalog.Type;
+
+export const StoredMarketplaceInstall = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    slug: MarketplaceSlug,
+    version: Schema.String,
+    botId: BotId,
+    baseline: Schema.NullOr(
+      Schema.Struct({
+        title: Schema.String,
+        description: Schema.String,
+        instructions: Schema.String,
+      }),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["skill", "pack"]),
+    slug: MarketplaceSlug,
+    version: Schema.String,
+    digests: Schema.Record(Schema.String, Schema.String),
+  }),
+]);
+
+export type StoredMarketplaceInstall = typeof StoredMarketplaceInstall.Type;

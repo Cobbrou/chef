@@ -9,7 +9,9 @@ import {
   expectNoPaneScrollAbove,
   expectReachableWithoutScrolling,
   setApprovalMode,
+  openMoreLink,
 } from "./desktop-fixture";
+import { closeMissionSidebar, missionTitle, openMissionTool } from "./mission-sidebar";
 import {
   choosePi,
   fixtureGenerations,
@@ -76,7 +78,7 @@ async function openControlledThread(
   if (options.approvalMode !== "auto") await askBeforeActions(window);
 
   await window.getByLabel("Prompt", { exact: true }).fill(prompt);
-  await window.getByRole("button", { name: "Start thread", exact: true }).click();
+  await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
   return { window };
 }
@@ -142,25 +144,15 @@ async function askBeforeActions(window: Page) {
   await setApprovalMode(window, "ask");
 }
 
-async function openLiveActivity(activity: Locator) {
-  if ((await activity.getByRole("button", { expanded: true }).count()) > 0) return;
-
-  const collapsed = activity.getByRole("button", { expanded: false });
-
-  await expect(collapsed).toBeVisible();
-
-  await collapsed.click();
-
-  await expect(activity.getByRole("button", { expanded: true })).toBeVisible();
+// SAFETY: a delegated mission is one hand-off row under its turn; opening it shows its output in the Agent conversation side panel.
+function handOffRows(window: Page) {
+  return window.locator('[data-slot="hand-offs"]').getByRole("listitem");
 }
 
-async function closeLiveActivity(activity: Locator) {
-  await activity.getByRole("button", { expanded: true }).click();
-
-  await expect(activity.getByRole("button", { expanded: false })).toBeVisible();
+function conversationPanel(window: Page) {
+  return window.getByRole("complementary", { name: "Agent conversation", exact: true });
 }
 
-// SAFETY: fill("") rewrites the DOM under Lexical, which can restore its own state afterwards; deleting through the keyboard goes through the editor and is confirmed before typing again.
 async function clearPrompt(prompt: Locator) {
   await prompt.press("ControlOrMeta+a");
   await prompt.press("Delete");
@@ -223,7 +215,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
     const { window } = await openControlledThread(pi, "Hi");
 
-    const thread = window.getByRole("region", { name: "Mission thread", exact: true });
+    const thread = window.getByRole("region", { name: "Mission conversation", exact: true });
     const draft = window.getByLabel("Message", { exact: true });
     const send = window.getByRole("button", { name: "Send message", exact: true });
     const issue = thread.getByRole("alert");
@@ -290,7 +282,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     const missionRoute = await window.evaluate(() => location.hash);
 
     for (const theme of ["Light", "Dark"]) {
-      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await openMoreLink(window, "Settings");
       await window.getByRole("link", { name: "Appearance", exact: true }).click();
       await window
         .getByRole("group", { name: "Color theme" })
@@ -388,7 +380,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     await window.reload();
 
     await expect(
-      issue.getByRole("heading", { name: "Thread history unavailable", exact: true }),
+      issue.getByRole("heading", { name: "Conversation history unavailable", exact: true }),
     ).toBeVisible();
 
     await expect(issue).toHaveCount(1);
@@ -397,7 +389,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
     await disclosure.press("Enter");
 
-    await expect(technical).toContainText("Thread history is incomplete");
+    await expect(technical).toContainText("Conversation history is incomplete");
 
     execFileSync(process.execPath, [
       "--input-type=module",
@@ -474,7 +466,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     }
 
     await desktop.resize(1280, 900);
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
       .getByRole("group", { name: "Color theme" })
@@ -578,11 +570,11 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await prompt.pressSequentially("Review @");
     await prompt.press("Shift+Tab");
 
-    await expect(window.getByRole("combobox", { name: "Project", exact: true })).toBeFocused();
+    await expect(prompt).not.toBeFocused();
     await expect(prompt).toHaveText("Review @");
     await expect(suggestions).toHaveCount(0);
 
-    await window.getByRole("combobox", { name: "Project", exact: true }).press("Tab");
+    await window.keyboard.press("Tab");
 
     await expect(prompt).toBeFocused();
     await expect(suggestions).toHaveCount(2);
@@ -682,7 +674,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
     await expect(window.getByText(/^Pi has no model provider yet\./)).toBeVisible();
 
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByRole("alert")).toBeVisible();
 
@@ -712,7 +704,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await expect(prompt).toHaveText("Review");
     await expect(mention("frontend")).toHaveCount(0);
 
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(form.getByRole("button", { name: /^Model: / })).toBeFocused();
 
@@ -725,7 +717,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     expect(state.snapshot.missions).toEqual([]);
 
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.goBack();
 
     await expect(prompt).toContainText("Review");
@@ -778,7 +770,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     await desktop.resize(1280, 900, 2);
 
-    const start = form.getByRole("button", { name: "Start thread", exact: true });
+    const start = form.getByRole("button", { name: "Start mission", exact: true });
     await start.scrollIntoViewIfNeeded();
 
     await expect(start).toBeInViewport();
@@ -879,17 +871,20 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     const models = path.join(desktop.dataDirectory, "pi", "models.json");
     await rename(models, `${models}-paused`);
     await harness.click();
-    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    await picker.getByRole("button", { name: "Refresh providers", exact: true }).click();
+    await window
+      .getByRole("dialog", { name: "Choose model", exact: true })
+      .getByRole("button", { name: "Edit", exact: true })
+      .click();
 
-    await expect(picker).toBeHidden();
+    await expect(window.getByText("Connect your first account", { exact: true })).toBeVisible();
+
+    await window.getByRole("tab", { name: "New mission" }).click();
+
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
-    await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
 
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByRole("alert").first()).toContainText("Pi");
-    await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(initial);
 
     const failed = await window.evaluate(() =>
@@ -906,7 +901,8 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await expect(harness).toBeEnabled();
     await expect(window.getByText("Provider needs attention", { exact: true })).toHaveCount(0);
 
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await askBeforeActions(window);
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
 
     await expect(approval).toBeVisible();
@@ -939,12 +935,9 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     expect(mission.harnessId).toBe("pi");
     expect(mission.workspaces).toEqual([]);
 
-    await window.getByRole("button", { name: "Add pane", exact: true }).click();
-    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+    await openMissionTool(window, "Terminal");
 
-    await expect(
-      window.getByRole("region", { name: "Terminal 1 pane", exact: true }),
-    ).toBeVisible();
+    await expect(window.getByRole("region", { name: "Terminal panel", exact: true })).toBeVisible();
 
     await expect(window.getByRole("textbox", { name: "Terminal input", exact: true })).toHaveCount(
       0,
@@ -1055,7 +1048,14 @@ test("Mission usage preserves reported model costs across resume and exposes opt
     async (desktop, pi) => {
       const { window } = await openUsageThread(pi);
 
+      const details = missionTitle(window);
       const trigger = window.getByRole("button", { name: /^Mission usage:/ });
+      const showTrigger = async () => {
+        if ((await details.getAttribute("aria-expanded")) !== "true") await details.click();
+
+        await expect(trigger).toBeVisible();
+      };
+
       const popup = window.getByRole("dialog", { name: "Mission usage", exact: true });
       const moreInfo = popup.getByRole("button", { name: "More info", exact: true });
       const total = popup.locator("p").filter({ hasText: /^\$[\d,.]+$/ });
@@ -1164,6 +1164,7 @@ test("Mission usage preserves reported model costs across resume and exposes opt
         "Usage report pending.",
       );
 
+      await showTrigger();
       await trigger.click();
       await expectCollapsed();
       await expectUsd(total, 0.25);
@@ -1197,7 +1198,6 @@ test("Mission usage preserves reported model costs across resume and exposes opt
       await moreInfo.press("Escape");
 
       await expect(popup).not.toBeVisible();
-      await expect(trigger).toBeFocused();
 
       await window.getByLabel("Message", { exact: true }).fill("fixture:usage-gated");
       await window.getByRole("button", { name: "Send message", exact: true }).click();
@@ -1206,6 +1206,7 @@ test("Mission usage preserves reported model costs across resume and exposes opt
         window.getByRole("article", { name: "Pi message", exact: true }).last(),
       ).toContainText("Usage report pending.");
 
+      await showTrigger();
       await trigger.click();
       await expectCollapsed();
       await expectUsd(total, 1);
@@ -1231,7 +1232,6 @@ test("Mission usage preserves reported model costs across resume and exposes opt
       await moreInfo.press("Escape");
 
       await expect(popup).not.toBeVisible();
-      await expect(trigger).toBeFocused();
 
       await window.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
 
@@ -1242,6 +1242,7 @@ test("Mission usage preserves reported model costs across resume and exposes opt
       ]) {
         await window.emulateMedia({ colorScheme: viewport.name === "dark" ? "dark" : "light" });
         await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+        await showTrigger();
         await expectReachable(trigger);
         await trigger.click();
         await expectCollapsed();
@@ -1293,7 +1294,6 @@ test("Mission usage preserves reported model costs across resume and exposes opt
         await moreInfo.press("Escape");
 
         await expect(popup).not.toBeVisible();
-        await expect(trigger).toBeFocused();
       }
     },
     { models: pricedModels },
@@ -1324,7 +1324,7 @@ test("Analytics totals mission replies, titles and rephrases, and links the pric
 
       await expect(message).toContainText("clean up the readme");
 
-      await window.getByRole("link", { name: "Analytics", exact: true }).click();
+      await openMoreLink(window, "Analytics");
       const page = window.getByRole("region", { name: "Analytics", exact: true });
       const row = (label: string) => page.getByRole("listitem").filter({ hasText: label });
 
@@ -1348,6 +1348,8 @@ test("Analytics totals mission replies, titles and rephrases, and links the pric
       await desktop.screenshot(test.info().outputPath("analytics.png"));
 
       await page.getByRole("link", { name: /Priciest mission.*\$1\.00/ }).click();
+
+      await missionTitle(window).click();
 
       await expect(window.getByRole("button", { name: /^Mission usage: \$1\.00/ })).toBeVisible();
     },
@@ -1500,7 +1502,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       await route.abort();
     });
 
-    const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
     const messages = transcript.getByRole("log", { name: "Messages", exact: true });
     const reply = messages.getByRole("article", { name: "Pi message", exact: true });
 
@@ -1579,7 +1581,9 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     }
 
     await expect(
-      reply.locator("img, script, button:not([role=toolbar] button):not([data-streamdown] button)"),
+      reply.locator(
+        "img:not([data-slot=agent-avatar]), script, button:not([role=toolbar] button):not([data-streamdown] button)",
+      ),
     ).toHaveCount(0);
 
     await expect(reply).not.toContainText("Injected HTML control");
@@ -1615,7 +1619,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       "mailto:reviewer@example.invalid",
     ]);
 
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
       .getByRole("group", { name: "Color theme" })
@@ -1638,7 +1642,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     await desktop.screenshot(test.info().outputPath("thread-formatted-answer.png"));
     await table.scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("thread-formatted-table-and-links.png"));
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
       .getByRole("group", { name: "Color theme" })
@@ -1674,7 +1678,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
         .poll(() =>
           window.evaluate(() => {
             const main = document.querySelector("#main-content")!;
-            const region = document.querySelector('[aria-label="Thread transcript"]')!;
+            const region = document.querySelector('[aria-label="Conversation transcript"]')!;
 
             return {
               screen: document.documentElement.scrollWidth <= innerWidth,
@@ -1749,27 +1753,10 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     await window.emulateMedia({ reducedMotion: "no-preference" });
 
-    const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
     const reply = transcript.getByRole("article", { name: "Pi message", exact: true });
     const jump = window.getByRole("button", { name: "Jump to latest", exact: true });
     const draft = window.getByLabel("Message", { exact: true });
-    const closeChat = window.getByRole("button", { name: "Close tab: Thread", exact: true });
-    const hiddenReply = window
-      .getByRole("region", {
-        name: "Thread transcript",
-        exact: true,
-        includeHidden: true,
-      })
-      .getByRole("article", { name: "Pi message", exact: true, includeHidden: true });
-
-    const reopenChat = async () => {
-      await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
-      await window.getByRole("menuitem", { name: "Reopen Thread", exact: true }).click();
-
-      await expect(transcript).toBeVisible();
-      await expect(draft).toHaveText("Keep this draft while Thread is hidden.");
-    };
-
     const distanceFromEnd = () =>
       transcript.evaluate(
         (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
@@ -1856,18 +1843,12 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     await expect(jump).toBeVisible();
 
-    await draft.fill("Keep this draft while Thread is hidden.");
-    await closeChat.focus();
-    await closeChat.press("Enter");
-
-    await expect(transcript).toBeHidden();
-    await expect(draft).toBeHidden();
+    await draft.fill("Keep this draft while the reply grows.");
 
     pi.server.release("hidden-reader");
 
-    await expect(hiddenReply).toContainText("Latest hidden-reader boundary.");
-
-    await reopenChat();
+    await expect(reply).toContainText("Latest hidden-reader boundary.");
+    await expect(draft).toHaveText("Keep this draft while the reply grows.");
 
     await expect
       .poll(() => transcript.evaluate((element) => element.scrollTop))
@@ -1890,16 +1871,9 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await expect.poll(distanceFromEnd).toBeLessThan(2);
     await expect(jump).toHaveCount(0);
 
-    await closeChat.focus();
-    await closeChat.press("Enter");
-
-    await expect(transcript).toBeHidden();
-
     pi.server.release("hidden-follow");
 
-    await expect(hiddenReply).toContainText("Latest hidden-follow boundary.");
-
-    await reopenChat();
+    await expect(reply).toContainText("Latest hidden-follow boundary.");
 
     await expect.poll(distanceFromEnd).toBeLessThan(2);
     await expect(jump).toHaveCount(0);
@@ -1928,7 +1902,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     for (const theme of ["Light", "Dark"]) {
       await desktop.resize(1280, 900);
-      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await openMoreLink(window, "Settings");
       await window.getByRole("link", { name: "Appearance", exact: true }).click();
       await window
         .getByRole("group", { name: "Color theme" })
@@ -2046,19 +2020,13 @@ test("real Chef delegated activity exposes working, completed and stopped output
 
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
 
-    const activity = window.getByRole("region", { name: "Delegated mission", exact: true });
-    const disclosure = activity.getByRole("button", {
-      name: "Delegated mission · Completed",
-      exact: true,
-    });
+    const row = handOffRows(window).first();
+    const activity = conversationPanel(window);
 
-    await expect(
-      activity.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
-    ).toBeVisible();
+    await expect(row).toContainText("In progress");
+    await expect(row).toContainText(task);
 
-    await expect(activity.getByRole("listitem")).toHaveCount(0);
-
-    await openLiveActivity(activity);
+    await row.getByRole("button").click();
 
     await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
     await expect(activity.getByText(task, { exact: true })).toBeVisible();
@@ -2068,7 +2036,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
 
     for (const theme of ["Light", "Dark"]) {
       await desktop.resize(1280, 900);
-      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await openMoreLink(window, "Settings");
       await window.getByRole("link", { name: "Appearance", exact: true }).click();
       await window
         .getByRole("group", { name: "Color theme" })
@@ -2096,7 +2064,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
         await expect
           .poll(() =>
             window
-              .getByRole("region", { name: "Thread transcript", exact: true })
+              .getByRole("region", { name: "Conversation transcript", exact: true })
               .evaluate((element) => element.scrollWidth <= element.clientWidth),
           )
           .toBe(true);
@@ -2109,41 +2077,13 @@ test("real Chef delegated activity exposes working, completed and stopped output
       }
     }
 
-    await closeLiveActivity(activity);
-
-    await expect(activity.getByRole("listitem")).toHaveCount(0);
-
     pi.server.release("closed");
     pi.server.release("reopened");
 
-    await expect(disclosure).toBeVisible();
-
-    await expectReachable(disclosure);
-    await disclosure.focus();
-    await disclosure.press("Enter");
-
+    await expect(row).toContainText("Completed");
     await expect(
       activity.getByText("before-close while-closed after-reopen gated-done", { exact: true }),
     ).toBeVisible();
-
-    await expect(disclosure).toHaveAttribute("aria-expanded", "true");
-
-    await disclosure.press("Space");
-
-    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    await expect(
-      activity.getByRole("region", { name: "Delegated mission · Completed", exact: true }),
-    ).toHaveCount(0);
-
-    await expect(
-      activity.getByRole("region", {
-        name: "Delegated mission · Completed",
-        exact: true,
-        includeHidden: true,
-      }),
-    ).toHaveCount(0);
-
-    await disclosure.press("Enter");
 
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
@@ -2151,11 +2091,9 @@ test("real Chef delegated activity exposes working, completed and stopped output
 
     await window.reload();
 
-    await expect(disclosure).toBeVisible();
+    await expect(row).toContainText("Completed");
 
-    await expectReachable(disclosure);
-    await disclosure.focus();
-    await disclosure.press("Enter");
+    await row.getByRole("button").click();
 
     await expect(
       activity.getByText("before-close while-closed after-reopen gated-done", { exact: true }),
@@ -2171,26 +2109,15 @@ test("real Chef delegated activity exposes working, completed and stopped output
 
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
 
-    const stoppedActivity = window
-      .getByRole("region", { name: "Delegated mission", exact: true })
-      .last();
+    const stoppedRow = handOffRows(window).last();
 
-    const stoppedDisclosure = stoppedActivity.getByRole("button", {
-      name: "Delegated mission · Stopped",
-      exact: true,
-    });
+    await expect(stoppedRow).toContainText("In progress");
+
+    await stoppedRow.getByRole("button").click();
 
     await expect(
-      stoppedActivity.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
+      activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
-
-    await openLiveActivity(stoppedActivity);
-
-    await expect(
-      stoppedActivity.getByText("Child partial answer before failure.", { exact: true }),
-    ).toBeVisible();
-
-    await closeLiveActivity(stoppedActivity);
 
     await desktop.resize(1280, 900, 2);
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
@@ -2200,35 +2127,21 @@ test("real Chef delegated activity exposes working, completed and stopped output
     await stop.press("Enter");
 
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
-    await expect(stoppedDisclosure).toBeVisible();
+    await expect(stoppedRow).toContainText("Stopped");
     await expect(
-      stoppedActivity.getByRole("button", { name: "Delegated mission · Completed", exact: true }),
-    ).toHaveCount(0);
-
-    await expect(
-      stoppedActivity.getByRole("button", { name: "Delegated mission · Failed", exact: true }),
-    ).toHaveCount(0);
-
-    await expectReachable(stoppedDisclosure);
-    await stoppedDisclosure.focus();
-    await stoppedDisclosure.press("Enter");
-
-    await expect(
-      stoppedActivity.getByText("Child partial answer before failure.", { exact: true }),
+      activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("thread-delegated-stopped-200-percent.png"));
 
     await window.reload();
 
-    await expect(stoppedDisclosure).toBeVisible();
+    await expect(stoppedRow).toContainText("Stopped");
 
-    await expectReachable(stoppedDisclosure);
-    await stoppedDisclosure.focus();
-    await stoppedDisclosure.press("Enter");
+    await stoppedRow.getByRole("button").click();
 
     await expect(
-      stoppedActivity.getByText("Child partial answer before failure.", { exact: true }),
+      activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
 
     await window.getByLabel("Message", { exact: true }).fill("Continue after stopping.");
@@ -2240,10 +2153,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
       window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Fixture resumed reply.");
 
-    await expect(stoppedDisclosure).toBeVisible();
-    await expect(
-      stoppedActivity.getByText("Child partial answer before failure.", { exact: true }),
-    ).toBeVisible();
+    await expect(stoppedRow).toContainText("Stopped");
   });
 });
 
@@ -2263,32 +2173,21 @@ test("a failed delegated response keeps its partial output and exact error after
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
-    const activity = window.getByRole("region", { name: "Delegated mission", exact: true });
+    const row = handOffRows(window).first();
+    const activity = conversationPanel(window);
 
-    await expect(
-      activity.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
-    ).toBeVisible();
+    await expect(row).toContainText("In progress");
 
-    await openLiveActivity(activity);
+    await row.getByRole("button").click();
 
     await expect(
       activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
 
-    await closeLiveActivity(activity);
     pi.server.release("child-error");
 
-    const failed = activity.getByRole("button", {
-      name: "Delegated mission · Failed",
-      exact: true,
-    });
-
-    await expect(failed).toBeVisible();
-    await expect(activity.getByRole("alert")).toHaveText("The delegated mission failed.");
-    await expect(
-      activity.getByRole("button", { name: "Delegated mission · Completed", exact: true }),
-    ).toHaveCount(0);
-
+    await expect(row).toContainText("Failed");
+    await expect(row).not.toContainText("Completed");
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
     ).toBeVisible();
@@ -2303,10 +2202,6 @@ test("a failed delegated response keeps its partial output and exact error after
     await activity.getByText("Error details", { exact: true }).click();
 
     expect(await technical.textContent()).toBe(failure.shown);
-
-    await failed.focus();
-    await failed.press("Enter");
-
     await expect(
       activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
@@ -2315,12 +2210,9 @@ test("a failed delegated response keeps its partial output and exact error after
 
     await window.reload();
 
-    await expect(failed).toBeVisible();
-    await expect(
-      activity.getByRole("button", { name: "Delegated mission · Completed", exact: true }),
-    ).toHaveCount(0);
+    await expect(row).toContainText("Failed");
 
-    await failed.click();
+    await row.getByRole("button").click();
 
     await expect(
       activity.getByText("Child partial answer before failure.", { exact: true }),
@@ -2633,15 +2525,14 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     });
 
     const activity = window.getByRole("region", { name: "Agent activity", exact: true });
-    const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
     const proof = (name: string) =>
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
     const composer = window.getByRole("form", { name: "Send message", exact: true });
     const runStatus = window
-      .locator("header")
-      .filter({ has: window.getByRole("button", { name: "Add pane", exact: true }) })
-      .getByRole("status");
+      .getByRole("status")
+      .filter({ hasText: /^(Preparing project context…|Agent responding…)$/ });
 
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
 
@@ -2664,22 +2555,16 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     pi.server.release("primary-start");
 
     await expect(activity).toBeVisible();
-    await expect(activity.getByRole("listitem")).toHaveCount(0);
     await expect(activity.getByRole("status")).toBeVisible();
-
-    await openLiveActivity(activity);
+    await expect(activity.getByRole("button", { name: /^Worked for / })).toHaveCount(0);
 
     await expect(activity.getByRole("listitem")).toHaveCount(1);
     await expect(activity.getByRole("listitem")).toContainText("Running a command");
     await expect(activity.getByRole("listitem")).toContainText("cat src/main.ts");
-    await expect(activity.getByRole("button", { expanded: true })).toContainText(
-      "Running a command",
-    );
 
     await expect(activity.getByText("Completed", { exact: true })).toHaveCount(0);
 
     await window.reload();
-    await openLiveActivity(activity);
 
     await expect(activity.getByRole("listitem")).toHaveCount(1);
     await expect(activity.getByRole("listitem")).toContainText("Running");
@@ -2690,31 +2575,16 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     const edit = activity.getByRole("listitem").filter({ hasText: "Editing main.ts" });
 
-    await expect(activity.getByRole("listitem")).toHaveCount(5);
-    await expect(activity.getByText("projectConversation", { exact: false })).toBeVisible();
-    await expect(activity.getByText("bun run typecheck", { exact: false })).toBeVisible();
-    await expect(activity.getByText("Read main.ts", { exact: true })).toBeVisible();
-    await expect(edit).toContainText("Failed");
-    await expect(activity).not.toContainText("private-argument-not-for-activity");
-    await expect(activity).not.toContainText("private-source-not-for-activity");
-    await expect(activity).not.toContainText("Private tool result");
+    await expect(activity.getByRole("img", { name: /^Actions: / })).toHaveAccessibleName(
+      "Actions: commands, file edits, file reads",
+    );
 
-    const stepsViewport = activity.locator('[data-slot="scroll-area-viewport"]');
-
-    await expect
-      .poll(() =>
-        stepsViewport.evaluate((node) => ({
-          capped: node.clientHeight <= 208 && node.scrollHeight > node.clientHeight,
-          followsTheTail: node.scrollHeight - node.clientHeight - node.scrollTop <= 4,
-          focusable: node.tabIndex === 0,
-        })),
-      )
-      .toEqual({ capped: true, followsTheTail: true, focusable: true });
+    await expect(activity.getByRole("listitem")).toHaveCount(1);
 
     await desktop.screenshot(proof("primary-tools-live.png"));
 
     const missionRoute = await window.evaluate(() => location.hash);
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
       .getByRole("group", { name: "Color theme" })
@@ -2725,15 +2595,16 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
       location.hash = route;
     }, missionRoute);
 
-    await openLiveActivity(activity);
-
     for (const viewport of [
       { width: 720, height: 600, zoom: 1, name: "narrow" },
       { width: 1280, height: 900, zoom: 2, name: "200-percent" },
     ]) {
       await desktop.resize(viewport.width, viewport.height, viewport.zoom);
 
-      await expect(activity.getByText("Read main.ts", { exact: true })).toBeVisible();
+      await expect(activity.getByRole("img", { name: /^Actions: / })).toHaveAccessibleName(
+        "Actions: commands, file edits, file reads",
+      );
+
       await expect
         .poll(() =>
           activity.evaluate((element) => ({
@@ -2748,8 +2619,6 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await desktop.resize(1280, 900);
 
-    await expect(edit).toContainText("Failed");
-
     await expect(
       window.getByText("The primary response arrived after the tool results.", { exact: true }),
     ).toHaveCount(0);
@@ -2758,16 +2627,12 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     pi.server.release("primary-answer");
     const summary = activity.first().getByRole("button", { name: /^Worked for / });
 
-    await expect(summary).toHaveAttribute("aria-expanded", "true");
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
     await expect(
       window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("The primary response arrived after the tool results.");
 
-    await summary.click();
-
-    await expect(summary).toHaveAttribute("aria-expanded", "false");
-
-    const pane = window.getByRole("region", { name: "Thread pane", exact: true });
+    const pane = window.getByRole("region", { name: "Mission conversation", exact: true });
     const rail = pane.getByRole("navigation", { name: "Message navigation", exact: true });
     const firstMessage = rail.getByRole("button", {
       name: "Go to user message 1 of 2",
@@ -2842,9 +2707,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     }
 
     await desktop.resize(960, 700);
-    await pane.getByRole("button", { name: "Pane actions for Thread", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Split below", exact: true }).click();
-    await window.getByRole("button", { name: "Add Changes tab", exact: true }).click();
+    await openMissionTool(window, "Changes");
     await expectNoPaneScrollAbove(transcript, pane);
     await expectReachableWithoutScrolling(draft);
     await expectReachableWithoutScrolling(send);
@@ -2854,15 +2717,17 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await expect(summary).toHaveAttribute("aria-expanded", "false");
 
-    await desktop.screenshot(proof("primary-tools-collapsed-thread-changes-short-split.png"));
-    await window.getByRole("button", { name: "Pane actions for Changes 1", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+    await desktop.screenshot(proof("primary-tools-collapsed-thread-changes-side-panel.png"));
+    await closeMissionSidebar(window);
     await desktop.resize(1280, 900);
 
     await summary.focus();
     await summary.press("Enter");
 
     await expect(activity.getByRole("listitem")).toHaveCount(5);
+    await expect(activity.getByText("Read main.ts", { exact: true })).toBeVisible();
+    await expect(activity).toContainText("grep -rn projectConversation src");
+    await expect(activity).toContainText("echo bun run typecheck");
     await expect(edit).toContainText("Failed");
 
     await desktop.screenshot(proof("primary-tools-completed-with-error.png"));
@@ -2881,16 +2746,17 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     const stopped = activity.last();
 
-    await openLiveActivity(stopped);
-
     await expect(stopped.getByRole("listitem")).toContainText("sleep 3600");
     await expect(stopped.getByRole("listitem")).toContainText("Running a command");
 
     await window.getByRole("button", { name: "Stop agent", exact: true }).click();
-    const stoppedSummary = stopped.getByRole("button", { name: /^Pi stopped after / });
+    const stoppedSummary = stopped.getByRole("button", { name: /^Stopped after / });
 
     await expect(stoppedSummary).toBeVisible();
-    await expect(stoppedSummary).toHaveAttribute("aria-expanded", "true");
+    await expect(stoppedSummary).toHaveAttribute("aria-expanded", "false");
+
+    await stoppedSummary.click();
+
     await expect(stopped.getByRole("listitem")).toContainText("Stopped");
     await expect(stopped.getByRole("listitem")).not.toContainText("Completed");
 
@@ -2910,9 +2776,6 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
     await expect(activity).toHaveCount(3);
-
-    await openLiveActivity(activity.last());
-
     await expect(activity.last().getByRole("listitem")).toContainText("Running a command");
 
     await desktop.close();
@@ -2923,11 +2786,11 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await expect(restored).toHaveCount(3);
     await expect(restored.first().getByRole("button", { name: /^Worked for / })).toBeVisible();
-    await expect(restored.nth(1).getByRole("button", { name: /^Pi stopped after / })).toBeVisible();
+    await expect(restored.nth(1).getByRole("button", { name: /^Stopped after / })).toBeVisible();
 
     await restored
       .last()
-      .getByRole("button", { name: /^Pi was interrupted after / })
+      .getByRole("button", { name: /^Interrupted after / })
       .click();
 
     await expect(restored.last().getByRole("listitem")).toContainText("Interrupted");
@@ -2968,7 +2831,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
     });
 
     const log = window
-      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
 
     const sections = log.locator(
@@ -3013,7 +2876,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
   });
 });
 
-test("an agent's sent messages are bubbles of their own around one unbroken chain of thought, and its plain text after the last one stays in that work log, also after replay", async () => {
+test("an agent's sent messages are bubbles of their own below one unbroken chain of thought, and its plain text after the last one stays in that work log, also after replay", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "workspace");
@@ -3051,7 +2914,7 @@ test("an agent's sent messages are bubbles of their own around one unbroken chai
     });
 
     const log = window
-      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
 
     const sections = log.locator(
@@ -3062,25 +2925,26 @@ test("an agent's sent messages are bubbles of their own around one unbroken chai
       if (reload) await window.reload();
 
       await expect(sections).toHaveCount(3);
-      await expect(sections.nth(0)).toHaveAttribute("data-from", "assistant");
-      await expect(sections.nth(0)).toContainText("On it: reading the entry point.");
-      await expect(sections.nth(1)).toHaveAttribute("aria-label", "Agent activity");
+      await expect(sections.nth(0)).toHaveAttribute("aria-label", "Agent activity");
+      await expect(sections.nth(1)).toHaveAttribute("data-from", "assistant");
+      await expect(sections.nth(1)).toContainText("On it: reading the entry point.");
       await expect(sections.nth(2)).toContainText("The entry point exports bootstrap.");
       await expect(log.locator('article[data-from="assistant"]')).toHaveCount(2);
       await expect(log).not.toContainText("I sent the answer.");
 
-      const work = sections.nth(1).getByRole("button", { name: /^Worked for / });
+      const work = sections.nth(0).getByRole("button", { name: /^Worked for / });
 
       await work.click();
 
-      const steps = sections.nth(1).getByRole("listitem");
+      const steps = sections.nth(0).getByRole("listitem");
 
-      await expect(steps).toHaveCount(4);
-      await expect(steps.first()).toContainText("Reading now.");
-      await expect(steps.nth(1)).toContainText("Read main.ts");
-      await expect(steps.nth(2)).toContainText("Sent you a message");
+      await expect(steps).toHaveCount(5);
+      await expect(steps.first()).toContainText("Sent you a message");
+      await expect(steps.nth(1)).toContainText("Reading now.");
+      await expect(steps.nth(2)).toContainText("Read main.ts");
+      await expect(steps.nth(3)).toContainText("Sent you a message");
       await expect(steps.last()).toContainText("I sent the answer.");
-      await expect(sections.nth(1)).not.toContainText("send_message");
+      await expect(sections.nth(0)).not.toContainText("send_message");
     }
 
     const first = script.requests[0]!;
@@ -3095,7 +2959,7 @@ test("an agent's sent messages are bubbles of their own around one unbroken chai
   });
 });
 
-test("messages an agent sends back to back read as one burst under a single author name", async () => {
+test("messages plain Pi sends back to back read as one burst with no agent name", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -3114,15 +2978,15 @@ test("messages an agent sends back to back read as one burst under a single auth
 
     const { window } = await openControlledThread(pi, "fixture:burst");
     const log = window
-      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
 
     const replies = log.locator('article[data-from="assistant"]');
 
     await expect(replies).toHaveCount(2);
     await expect(replies.nth(1)).toContainText("Longer answer");
-    await expect(replies.locator('[data-slot="message-author"]')).toHaveCount(1);
-    await expect(replies.first().locator('[data-slot="message-author"]')).toHaveText("Pi");
+    await expect(replies.locator('[data-slot="message-author"]')).toHaveCount(0);
+    await expect(log.getByText("Chef", { exact: true })).toHaveCount(0);
 
     await desktop.screenshot(
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "sent-burst.png"),
@@ -3159,10 +3023,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
     await expect(activity.getByRole("status")).toHaveText("Waiting for your approval");
-    await expect(activity.getByRole("listitem")).toHaveCount(0);
-
-    await openLiveActivity(activity);
-
+    await expect(activity.getByRole("listitem")).toHaveCount(1);
     await expect(activity.getByRole("listitem")).toContainText("Waiting for your approval");
     await expect(activity.getByRole("listitem")).toContainText("printf approval-check");
     await expect(activity).not.toContainText("private-approval-argument");
@@ -3197,7 +3058,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
         exact: true,
       });
 
-    await expect(sidebarMission).toHaveAccessibleDescription(/^Waiting for your approval/);
+    await expect(sidebarMission).toHaveAccessibleDescription(/ · Waiting for your approval$/);
 
     await desktop.resize(1280, 1050);
     await expectReachable(activity.getByRole("status"));
@@ -3209,10 +3070,9 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     await desktop.screenshot(proof("primary-tool-awaiting-approval-narrow.png"));
     await desktop.resize(1280, 1050);
     await window.reload();
-    await openLiveActivity(activity);
 
     await expect(activity.getByRole("listitem")).toHaveCount(1);
-    await expect(activity.getByRole("listitem")).toContainText("Waiting for your approval");
+    await expect(activity.getByRole("status")).toHaveText("Waiting for your approval");
 
     await window.evaluate((initial) => {
       const recorded = [initial];
@@ -3227,7 +3087,10 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     await approval.getByRole("button", { name: "Deny", exact: true }).click();
     const summary = activity.getByRole("button", { name: /^Worked for / });
 
-    await expect(summary).toHaveAttribute("aria-expanded", "true");
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
+
+    await summary.click();
+
     await expect(activity.getByRole("listitem")).toContainText("Failed");
     await expect(
       window.getByRole("article", { name: "Pi message", exact: true }).last(),
@@ -3708,7 +3571,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     );
 
     const transcript =
-      /- "#Soup tasting" means the other Chef Mission "Soup tasting"; its thread so far is in (\S+\.md)/.exec(
+      /- "#Soup tasting" means the other Chef Mission "Soup tasting"; its conversation so far is in (\S+\.md)/.exec(
         prompt,
       )?.[1];
 

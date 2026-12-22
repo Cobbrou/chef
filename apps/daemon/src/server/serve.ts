@@ -1,6 +1,7 @@
 import { chmod } from "node:fs/promises";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { openDatabase } from "@chef/database";
 import type { Snapshot } from "@chef/protocol";
@@ -11,19 +12,28 @@ import { AgentAccountLogins } from "../agents/account-logins";
 import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/accounts";
 import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
-import { PiExtensions } from "../engines/pi/extensions";
+import type { DaemonConfig } from "../cli/options";
+import { builtinExtensionsDirectory, PiExtensions } from "../engines/pi/extensions";
 import { PiRuntime } from "../engines/pi/runtime";
+import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
 import { CookAssistant } from "../generation/cook-assistant";
 import { DraftAssistant } from "../generation/draft-assistant";
+import { PullRequestWriter } from "../generation/pull-request-text";
 import { PromptRephraser } from "../generation/rephrase";
+import { ConnectorCatalog } from "../marketplace/connectors";
+import { Marketplace } from "../marketplace/marketplace";
+import { marketplaceDirectory, readMarketplace } from "../marketplace/source";
 import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
+import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
 import { RepositoryError } from "../projects/repositories";
-import { bootListenAddress, remoteAuthConfig } from "../remote/auth-config";
+import { remoteAuthConfig } from "../remote/auth-config";
 import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
+import { skillLocation } from "../skills/catalog";
+import { daemonHome } from "../skills/context";
 import { TerminalManager } from "../terminals/terminal-manager";
 import { ThreadManager } from "../threads/thread-manager";
 import { openConnections } from "./connections";
@@ -35,15 +45,18 @@ import { displayedProjectsDirectory, snapshotReader } from "./snapshot";
 import { SnapshotFeed } from "./snapshot-feed";
 import { recoverSocket, closeServer, listen } from "./unix-socket";
 
+function watchInterval(value: string | undefined): number | undefined {
+  const parsed = Number(value);
+
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 export const serve = (
   scope: Scope.Closeable,
-  dataDir: string,
-  socketPath: string,
-  projectsDir: string,
+  { dataDir, socketPath, projectsDir, listen: listenAddress }: DaemonConfig,
 ) =>
   Effect.gen(function* () {
     const remoteAuth = remoteAuthConfig(process.env);
-    const bootAddress = bootListenAddress(process.env);
     yield* recoverSocket(socketPath);
     const database = yield* attempt(() => openDatabase(join(dataDir, "chef.sqlite")));
     yield* Scope.addFinalizer(
@@ -95,7 +108,17 @@ export const serve = (
       hasSealedSecrets: () => store.hasSealedSecrets(),
     });
 
-    const piExtensions = new PiExtensions({ dataDirectory: dataDir, database: store });
+    const piExtensions = new PiExtensions({
+      dataDirectory: dataDir,
+      builtinDirectory: builtinExtensionsDirectory(dirname(fileURLToPath(import.meta.url))),
+      database: store,
+    });
+
+    void piExtensions
+      .checkForUpdates()
+      .catch((cause: unknown) =>
+        log.warn({ action: "pi_package_update_check_failed", error: String(cause) }),
+      );
 
     const sessions = new LiveSessions();
     const refreshSessions = () =>
@@ -103,7 +126,44 @@ export const serve = (
         .refresh()
         .catch((cause: unknown) => reportError("thread_sessions_refresh_failed", cause));
 
-    const mcpServers = new McpServers({
+    const bots = new Bots(store);
+    const catalogDirectory = marketplaceDirectory(dirname(fileURLToPath(import.meta.url)));
+
+    const source = catalogDirectory
+      ? yield* attempt(() => readMarketplace(catalogDirectory)).pipe(
+          Effect.catch((cause) =>
+            Effect.sync(() => {
+              reportError("marketplace_catalog_failed", cause);
+
+              return null;
+            }),
+          ),
+        )
+      : null;
+
+    const connectors: ConnectorCatalog = new ConnectorCatalog({
+      database: store,
+      bundled: source?.manifest ?? null,
+      follow: () => mcpServers.followCatalog(),
+      changed: () =>
+        void snapshots.changed().catch((cause: unknown) => reportError("connectors_failed", cause)),
+      url: process.env.CHEF_CONNECTOR_CATALOG_URL || undefined,
+      intervalMs: watchInterval(process.env.CHEF_CONNECTOR_CATALOG_INTERVAL_MS),
+    });
+
+    yield* attempt(() => connectors.open());
+
+    const marketplace = new Marketplace({
+      database: store,
+      bots,
+      location: skillLocation(dataDir),
+      source,
+      connectors,
+    });
+
+    const mcpServers: McpServers = new McpServers({
+      connectors,
+      focusedAgents: () => marketplace.focusedAgents(),
       database: store,
       secrets,
       dataDirectory: dataDir,
@@ -121,12 +181,13 @@ export const serve = (
         secrets,
         mcp: mcpServers,
         extensions: piExtensions,
+        skills: { home: daemonHome(), states: () => store.skillStates() },
       }),
     );
 
-    const bots = new Bots(store);
-
-    yield* attempt(() => bots.seed());
+    yield* attempt(() => marketplace.start()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("marketplace_start_failed", cause))),
+    );
 
     const logins = new AgentAccountLogins(accounts, (login) =>
       broadcast({ type: "agent-account-login-changed", login }),
@@ -145,6 +206,15 @@ export const serve = (
     );
 
     yield* attempt(() => threads.sweepAttachments());
+    const pullRequestWatcher = new PullRequestWatcher({
+      database: store,
+      source: watchWorkspace,
+      wake: (missionId) => threads.wakeUp(missionId),
+      snapshotChanged: () => snapshots.changed(),
+      reportError: (cause) => reportError("pull_request_watch_failed", cause),
+      intervalMs: watchInterval(process.env.CHEF_PULL_REQUEST_WATCH_INTERVAL_MS),
+    });
+
     const rephraser = new PromptRephraser(store, dataDir, accounts, threads);
     const draftAssistant = new DraftAssistant(store, dataDir, accounts, threads, {
       changed: async () => broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
@@ -152,6 +222,7 @@ export const serve = (
     });
 
     const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
+    const pullRequestTexts = new PullRequestWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
     const readSnapshot = snapshotReader({
@@ -160,6 +231,7 @@ export const serve = (
       threads,
       draftAssistant,
       mcpServers,
+      connectors,
       projectsDirectory: displayedProjectsDirectory(projectsDir),
     });
 
@@ -175,10 +247,13 @@ export const serve = (
       terminals,
       mcpServers,
       piExtensions,
+      marketplace,
+      connectors,
       refreshSessions,
       rephraser,
       draftAssistant,
       commitMessages,
+      pullRequestTexts,
       cookAssistant,
       remote,
       deletion: missionDeletion(
@@ -189,7 +264,9 @@ export const serve = (
         (missionIds) => sessions.discardMissions(missionIds),
       ),
       refreshMission: missionRefresher(store, shutdownController.signal),
+      pullRequestWatcher,
       broadcast,
+      snapshotChanged: () => snapshots.changed(),
       readSnapshot,
     };
 
@@ -210,7 +287,20 @@ export const serve = (
 
     yield* Scope.addFinalizer(
       scope,
+      Effect.promise(() => pullRequestWatcher.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
       Effect.promise(() => logins.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => {
+        connectors.close();
+        mcpServers.close();
+      }),
     );
 
     // SAFETY: finalizers run last-in first-out, so this lifts the throttle before Runs and terminals stop and wait for their last snapshots.
@@ -227,6 +317,7 @@ export const serve = (
         rephraser.close();
         const draftJobs = draftAssistant.close();
         commitMessages.close();
+        pullRequestTexts.close();
         cookAssistant.close();
 
         return draftJobs;
@@ -244,7 +335,7 @@ export const serve = (
     yield* attempt(() => listen(server, socketPath));
     yield* attempt(() => chmod(socketPath, 0o600));
 
-    yield* attempt(() => listener.boot(bootAddress));
+    yield* attempt(() => listener.boot(listenAddress));
     const tcp = listener.status();
 
     if (tcp.state !== "off")
@@ -257,7 +348,15 @@ export const serve = (
         staticTokenScopes: remoteAuth.staticToken?.scopes.join(",") ?? "",
       });
 
+    connectors.start();
     log.info({ action: "Chef daemon ready" });
+
+    // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.
+    yield* attempt(() => threads.recover()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("thread_recovery_failed", cause))),
+    );
+
+    pullRequestWatcher.start();
 
     let stopping: Promise<void> | undefined;
     const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));

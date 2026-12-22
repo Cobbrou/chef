@@ -10,6 +10,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { withDesktop } from "./desktop-fixture";
 import { recordModelWire, type WireRequest } from "./model-wire-recorder";
+import { chooseEffort } from "./pi-fixture";
 
 const JEV_API_KEY = process.env.JEV_API_KEY;
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
@@ -368,16 +369,6 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
       await window.emulateMedia({ reducedMotion: "reduce" });
 
-      expect(
-        (
-          await request(window, {
-            type: "set-thread-settings",
-            settings: { busyDelivery: "steer" },
-          })
-        ).type,
-        "messages sent while the agent works steer its running turn",
-      ).toBe("snapshot");
-
       const repository = await seedCrawlerRepository(path.join(desktop.directory, "crawler"));
       const created = await request(window, {
         type: "create-project",
@@ -407,28 +398,23 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
         const option = picker.getByRole("option", { name: route.modelName, exact: true });
-        const provider = picker.getByRole("button", { name: new RegExp(`^${route.providerName}`) });
 
-        await expect(option.or(provider).first()).toBeVisible({ timeout: 60_000 });
+        await expect(option).toBeVisible({ timeout: 60_000 });
 
-        if (!(await option.isVisible())) await provider.click();
         await option.click();
 
         await expect(harness).toHaveAccessibleName(
           `Model: ${route.providerName}, ${route.modelName}`,
         );
 
-        const effort = form.getByRole("button", { name: /^Model options:/ });
-
-        await effort.click();
+        await chooseEffort(window, form, "Auto");
         await capture();
-        await window.getByRole("menuitemradio", { name: "Auto", exact: true }).click();
 
-        await expect(effort).toHaveText("Auto");
+        await expect(harness).toHaveAccessibleDescription("Auto");
 
         await form.getByLabel("Prompt", { exact: true }).fill(prompt);
         await capture();
-        await form.getByRole("button", { name: "Start thread", exact: true }).click();
+        await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
         await expect(window).toHaveURL(/#\/missions\//);
 

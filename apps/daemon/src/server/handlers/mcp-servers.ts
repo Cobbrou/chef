@@ -13,12 +13,15 @@ const types = [
   "sign-in-mcp-server",
   "cancel-mcp-server-sign-in",
   "sign-out-mcp-server",
+  "connect-connector",
+  "accept-connector-update",
+  "set-connector-updates",
 ] as const;
 
 export const isMcpServerCommand = commandsOf(types);
 
 export const mcpServerCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { mcpServers },
+  { mcpServers, connectors },
   { id, send },
   command,
 ) =>
@@ -45,6 +48,12 @@ export const mcpServerCommand: Handler<CommandOf<(typeof types)[number]>> = (
       yield* attempt(() => mcpServers.signIn(command.name));
     } else if (command.type === "cancel-mcp-server-sign-in") {
       mcpServers.cancelSignIn(command.name);
+    } else if (command.type === "connect-connector") {
+      yield* attempt(() => mcpServers.connect(command.slug));
+    } else if (command.type === "accept-connector-update") {
+      yield* attempt(() => mcpServers.acceptUpdate(command.name, command.update));
+    } else if (command.type === "set-connector-updates") {
+      yield* attempt(() => connectors.setAutomatic(command.automatic));
     } else {
       yield* attempt(() => mcpServers.signOut(command.name));
     }

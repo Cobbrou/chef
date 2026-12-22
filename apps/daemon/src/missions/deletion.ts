@@ -16,6 +16,8 @@ export const busyMissionIds = (snapshot: Snapshot) =>
     ),
   ]);
 
+const missionFolders = ["conversations", "mission-mentions", "forge-mentions"];
+
 type Deleted = { missionIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> };
 
 export function missionDeletion(
@@ -26,7 +28,7 @@ export function missionDeletion(
   closeSessions: (missionIds: ReadonlyArray<string>) => Promise<void>,
 ) {
   const trash = new Trash(
-    ["worktrees", "conversations", "attachments"].map((folder) => join(dataDir, folder)),
+    ["worktrees", "attachments", ...missionFolders].map((folder) => join(dataDir, folder)),
     shutdown,
     (cause) => reportError("trash_cleanup_failed", cause),
   );
@@ -91,7 +93,9 @@ export function missionDeletion(
           ...deleted.attachmentIds.map((attachmentId) =>
             join(dataDir, "attachments", attachmentId),
           ),
-          ...deleted.missionIds.map((missionId) => join(dataDir, "conversations", missionId)),
+          ...deleted.missionIds.flatMap((missionId) =>
+            missionFolders.map((folder) => join(dataDir, folder, missionId)),
+          ),
         ],
         (path) =>
           attempt(() => trash.move(path)).pipe(

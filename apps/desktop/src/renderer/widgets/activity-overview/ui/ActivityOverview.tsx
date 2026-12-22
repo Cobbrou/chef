@@ -17,6 +17,7 @@ import { desktop, useDesktopState } from "../../../shared/api";
 import {
   compareWithSameStretchOfPreviousPeriod,
   heatmap,
+  heatmapWeeks,
   highlights,
   parseDay,
   type HeatmapCell,
@@ -29,6 +30,7 @@ const periods: Record<Period, { label: string; previous: string }> = {
   month: { label: "This month", previous: "last month" },
 };
 
+const compactWeeks = 18;
 const allProjects = "all";
 const counts = new Intl.NumberFormat("en-US");
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -83,11 +85,11 @@ const metrics = (
 ];
 
 const levels: Record<HeatmapCell["level"], string> = {
-  0: "bg-foreground/[0.06]",
-  1: "bg-chart-1 dark:bg-chart-5",
-  2: "bg-chart-2 dark:bg-chart-4",
-  3: "bg-chart-3 dark:bg-chart-2",
-  4: "bg-chart-5 dark:bg-chart-1",
+  0: "bg-chart-ramp-0",
+  1: "bg-chart-ramp-1",
+  2: "bg-chart-ramp-2",
+  3: "bg-chart-ramp-3",
+  4: "bg-chart-ramp-4",
 };
 
 type Load =
@@ -168,7 +170,7 @@ function Stat({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 sm:border-s sm:ps-5 sm:first:border-s-0 sm:first:ps-0">
+    <div className="flex min-w-0 flex-col gap-1 @xl:border-s @xl:ps-5 @xl:first:border-s-0 @xl:first:ps-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="text-2xl font-semibold tracking-tight tabular-nums">{value}</dd>
       <dd className="min-h-4">{children}</dd>
@@ -179,19 +181,22 @@ function Stat({
 function ActivityHeatmap({
   days,
   recipient,
+  weeks,
 }: {
   days: ReadonlyArray<ActivityDay>;
   recipient: string;
+  weeks: number;
 }) {
-  const map = heatmap(days);
+  const map = heatmap(days, weeks);
+  const span = weeks === heatmapWeeks ? "year" : `${weeks} weeks`;
   const monthLabels = new Map(map.months.map((month) => [month.week, month.label]));
   const [hovered, setHovered] = useState<{ date: string; prompts: number } | null>(null);
 
   const summary = hovered
     ? `${plural(hovered.prompts, "prompt")}${recipient} on ${fullDay.format(parseDay(hovered.date))}`
     : map.total === 0
-      ? `No prompts${recipient} in the last year yet`
-      : `${plural(map.total, "prompt")}${recipient} in the last year`;
+      ? `No prompts${recipient} in the last ${span} yet`
+      : `${plural(map.total, "prompt")}${recipient} in the last ${span}`;
 
   return (
     <div className="flex flex-col gap-3">
@@ -207,7 +212,7 @@ function ActivityHeatmap({
       </div>
       <div
         role="img"
-        aria-label={`Prompts per day for the last 53 weeks. ${summary}.`}
+        aria-label={`Prompts per day for the last ${weeks} weeks. ${summary}.`}
         className="flex flex-col gap-1.5"
       >
         <div aria-hidden="true" className="flex gap-2 text-xs text-muted-foreground">
@@ -271,7 +276,7 @@ function Highlights({ days }: { days: ReadonlyArray<ActivityDay> }) {
   const facts = highlights(days);
 
   return (
-    <dl className="grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-x-5 gap-y-6 @xl:grid-cols-4">
       <Stat label="Current streak" value={plural(facts.currentStreak, "day")}>
         <p className="text-xs text-muted-foreground">
           {facts.currentStreakStart
@@ -299,9 +304,11 @@ function Highlights({ days }: { days: ReadonlyArray<ActivityDay> }) {
 export function ActivityOverview({
   projects,
   agent,
+  compact = false,
 }: {
   projects: ReadonlyArray<Project>;
   agent?: Agent;
+  compact?: boolean;
 }) {
   const { view } = useDesktopState();
   const [period, setPeriod] = useState<Period>("week");
@@ -321,7 +328,7 @@ export function ActivityOverview({
     <section
       aria-labelledby="activity-overview"
       aria-busy={load.status === "loading"}
-      className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 pt-6 pb-8"
+      className={`@container mx-auto flex w-full max-w-3xl flex-col gap-8 pb-8 ${compact ? "px-4 pt-4" : "px-6 pt-6"}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="activity-overview" className="text-sm font-medium">
@@ -381,7 +388,7 @@ export function ActivityOverview({
           </Button>
         </div>
       )}
-      <dl className="grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-5 gap-y-6 @xl:grid-cols-4">
         {metrics(agent).map((metric) => (
           <Stat
             key={metric.key}
@@ -408,7 +415,11 @@ export function ActivityOverview({
       </dl>
       {load.days && (
         <>
-          <ActivityHeatmap days={load.days} recipient={agent ? ` to ${agent.name}` : ""} />
+          <ActivityHeatmap
+            days={load.days}
+            recipient={agent ? ` to ${agent.name}` : ""}
+            weeks={compact ? compactWeeks : heatmapWeeks}
+          />
           <Highlights days={load.days} />
         </>
       )}

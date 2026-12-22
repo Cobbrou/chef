@@ -47,17 +47,6 @@ export interface AgentToolReply {
 
 export const refuse = (text: string): AgentToolReply => ({ text, isError: true });
 
-export interface AgentConsult {
-  description: string;
-  roster: readonly string[];
-  ask(
-    agent: string,
-    message: string,
-    signal: AbortSignal | undefined,
-    callId: string,
-  ): Promise<AgentToolReply>;
-}
-
 export type AgentSettings = Pick<
   Bot,
   | "name"
@@ -77,8 +66,70 @@ export interface AgentManager {
   create(
     settings: Pick<AgentSettings, "name" | "title"> & Partial<AgentSettings>,
   ): Promise<AgentToolReply>;
-  update(agent: string, patch: Partial<AgentSettings>): Promise<AgentToolReply>;
+  update(agent: string, patch: Partial<AgentSettings>, caller?: string): Promise<AgentToolReply>;
   remove(agent: string): Promise<AgentToolReply>;
+}
+
+export interface AgentModelRequest {
+  readonly model?: string;
+  readonly effort?: EffortLevel | "auto";
+}
+
+export interface AgentMissionRequest extends AgentModelRequest {
+  readonly prompt: string;
+  readonly projectId?: string | null;
+  readonly subMission: boolean;
+  readonly owner?: string | null;
+}
+
+// SAFETY: starts a Mission on behalf of the run that holds it, in a Mission or an agent chat; a sub-mission takes that run's Mission as its parent. projectId undefined keeps the starting Mission's Project and null starts it without one; owner undefined keeps the default owner and null starts it with no agent.
+export interface AgentHandOffRequest extends AgentModelRequest {
+  readonly mission?: string;
+  readonly agent: string;
+  readonly note: string;
+}
+
+export interface AgentTakeOverRequest {
+  readonly mission?: string;
+  readonly note: string;
+}
+
+export interface AgentMissions {
+  start(request: AgentMissionRequest): Promise<AgentToolReply>;
+  handOff(request: AgentHandOffRequest): Promise<AgentToolReply>;
+  takeOver(request: AgentTakeOverRequest): Promise<AgentToolReply>;
+}
+
+export interface AgentMessageRequest {
+  readonly message: string;
+}
+
+export interface AgentRules {
+  add(rule: string): Promise<AgentToolReply>;
+}
+
+export interface AgentMessages {
+  toAgent(request: AgentMessageRequest & { agent: string; ask: boolean }): Promise<AgentToolReply>;
+  toMission(request: AgentMessageRequest & { mission: string }): Promise<AgentToolReply>;
+}
+
+export interface AgentSubagentTask {
+  readonly task: string;
+  readonly readOnly: boolean;
+}
+
+export interface AgentSubagents {
+  run(
+    tasks: ReadonlyArray<AgentSubagentTask>,
+    callId: string,
+    signal: AbortSignal | undefined,
+  ): Promise<AgentToolReply>;
+}
+
+export interface AgentInterfaces {
+  readonly reference: string;
+  readonly limit: number;
+  readonly validate: (program: string) => string | undefined;
 }
 
 export interface AgentEffortControl {
@@ -118,12 +169,17 @@ export interface AgentRequest {
   onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   tools?: readonly string[];
-  agents?: AgentConsult;
+  interfaces?: AgentInterfaces;
   effortControl?: AgentEffortControl;
   messaging?: boolean;
   mcp?: McpScope;
   skills?: BotSkills;
   agentManager?: AgentManager;
+  missions?: AgentMissions;
+  messages?: AgentMessages;
+  subagents?: AgentSubagents;
+  rules?: AgentRules;
+  agentSkills?: string;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;
 }

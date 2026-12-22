@@ -13,10 +13,10 @@ import { Textarea } from "@chef/ui/components/textarea";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { effortLabels } from "../../../entities/agent-model";
-import { useAccountModels } from "../../../features/select-model";
+import { ModelSelector, useAccountModels } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
-import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
 
 const DEFAULT = "default";
 
@@ -73,18 +73,6 @@ function RephraseForm({ settings }: { settings: Settings }) {
     }
   }
 
-  const models = catalog.all.filter((model) => model.enabled || model.id === settings.model);
-  const modelItems = [
-    {
-      value: DEFAULT,
-      label: catalog.default.model ? `Default (${catalog.default.model.name})` : "Default",
-    },
-    ...models.map((model) => ({ value: model.id, label: model.name })),
-    ...(settings.model && !models.some((model) => model.id === settings.model)
-      ? [{ value: settings.model, label: settings.model }]
-      : []),
-  ];
-
   const selectedModel =
     settings.model === null
       ? catalog.default.model
@@ -127,7 +115,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
   return (
     <>
       <SettingsSection title="Composer" description="How Rephrase shows up while you write.">
-        <div className={settingsCard}>
+        <SettingsCard>
           <SettingsRow
             icon={<IconMagicWand />}
             title="Rephrase prompts"
@@ -152,29 +140,38 @@ function RephraseForm({ settings }: { settings: Settings }) {
               onCheckedChange={(includeImages) => void persist({ includeImages })}
             />
           </SettingsRow>
-        </div>
+        </SettingsCard>
       </SettingsSection>
       <SettingsSection
         title="Model"
         description="A fast model keeps rephrasing quick. Default follows Pi's default model."
       >
-        <div className={settingsCard}>
-          <SettingsRow title="Model" description="The model that rewrites prompts.">
-            {select("Model", "model", modelItems, settings.model ?? DEFAULT, (value) => {
-              const model = value === null || value === DEFAULT ? null : value;
-              const next = catalog.all.find(
-                (item) => item.id === (model ?? catalog.default.model?.id),
-              );
-
-              if (model !== settings.model)
-                void persist({
-                  model,
-                  effort:
-                    settings.effort && next?.effortLevels.includes(settings.effort)
-                      ? settings.effort
-                      : null,
-                });
-            })}
+        <SettingsCard>
+          <SettingsRow
+            title={<span id={`${id}-model-label`}>Model</span>}
+            description="The model that rewrites prompts."
+          >
+            <div className="flex w-64 max-w-1/2 shrink-0 justify-end">
+              <ModelSelector
+                value={account ? { agentAccountId: account.id, model: settings.model } : null}
+                onValueChange={({ model }, next) => {
+                  if (model !== settings.model)
+                    void persist({
+                      model,
+                      effort:
+                        settings.effort && next?.effortLevels.includes(settings.effort)
+                          ? settings.effort
+                          : null,
+                    });
+                }}
+                placeholder="Pi account unavailable"
+                disabled={saving || !settings.enabled || !account}
+                triggerProps={{
+                  id: `${id}-model`,
+                  "aria-labelledby": `${id}-model-label ${id}-model`,
+                }}
+              />
+            </div>
           </SettingsRow>
           {levels.length > 0 && (
             <SettingsRow title="Effort" description="Lower effort answers faster.">
@@ -191,7 +188,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
               )}
             </SettingsRow>
           )}
-        </div>
+        </SettingsCard>
       </SettingsSection>
       <SettingsSection
         title="Instructions"

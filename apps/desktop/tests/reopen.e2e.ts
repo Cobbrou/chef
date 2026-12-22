@@ -5,6 +5,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
+import { closeMissionSidebar, openMissionTool } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import { lastUserText } from "./pi-model-server";
 
@@ -38,7 +39,7 @@ async function framesAround(
         const sample = () => {
           const frame: Frame = {};
           const transcript = Array.from(
-            document.querySelectorAll<HTMLElement>('section[aria-label="Thread transcript"]'),
+            document.querySelectorAll<HTMLElement>('section[aria-label="Conversation transcript"]'),
           ).find(shown);
 
           if (transcript)
@@ -135,9 +136,9 @@ test("a reopened Thread or terminal shows its latest content from its first fram
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     await choosePi(window, window, pi.modelName);
     await window.getByLabel("Prompt", { exact: true }).fill("Reopen turn 1");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
 
     await expect(transcript).toContainText("Last line of turn 1.");
@@ -153,13 +154,12 @@ test("a reopened Thread or terminal shows its latest content from its first fram
     }
 
     const missionRoute = await window.evaluate(() => location.hash);
-    const threadTab = () => window.getByRole("tab", { name: /^Thread/ });
-    const terminalTab = () => window.getByRole("tab", { name: /^Terminal/ });
+    const threadTab = () => ({ click: () => closeMissionSidebar(window) });
+    const terminalTab = () => ({ click: () => openMissionTool(window, "Terminal") });
     const terminalInput = () =>
       window.getByRole("textbox", { name: "Terminal input", exact: true });
 
-    await window.getByRole("button", { name: /^Add tab to / }).click();
-    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+    await terminalTab().click();
 
     await expect(terminalInput()).toBeEnabled();
 

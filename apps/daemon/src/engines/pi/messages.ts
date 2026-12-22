@@ -1,4 +1,10 @@
-import type { RunUsage, ToolActivity, ToolOperation } from "@chef/domain";
+import {
+  type ContextUsage,
+  type RunUsage,
+  type ToolActivity,
+  type ToolOperation,
+  toolPayloadLimit,
+} from "@chef/domain";
 import { Data, Option, Schema } from "effect";
 
 import type { EngineEvent, ToolKind } from "../engine";
@@ -17,6 +23,13 @@ const Message = Schema.Struct({
   model: Schema.optional(Schema.String),
   stopReason: Schema.optional(Schema.String),
   errorMessage: Schema.optional(Schema.String),
+  usage: Schema.optional(Schema.Unknown),
+});
+
+const InputUsage = Schema.Struct({
+  input: Schema.Finite,
+  cacheRead: Schema.Finite,
+  cacheWrite: Schema.Finite,
 });
 
 const MessageBoundary = Schema.Struct({ message: Message });
@@ -54,9 +67,27 @@ const ToolExecutionEnd = Schema.Struct({
   toolCallId: Schema.String,
   toolName: Schema.String,
   isError: Schema.Boolean,
+  result: Schema.optional(Schema.Unknown),
 });
 
+const ToolResultContent = Schema.Struct({
+  content: Schema.Array(Schema.Unknown),
+});
+
+type ToolResult = typeof ToolResultContent.Type;
+
+const ToolArguments = Schema.Record(Schema.String, Schema.Unknown);
+
+type ToolArguments = typeof ToolArguments.Type;
+
+const TextContent = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
+
 const AgentSettled = Schema.Struct({ aborted: Schema.Boolean });
+
+const CompactionEnd = Schema.Struct({
+  type: Schema.Literal("compaction_end"),
+  result: Schema.Struct({ summary: Schema.String }),
+});
 
 const RetryStart = Schema.Struct({
   attempt: Schema.Number,
@@ -96,9 +127,14 @@ const decode = {
   toolStart: Schema.decodeUnknownOption(ToolExecutionStart),
   toolEnd: Schema.decodeUnknownOption(ToolExecutionEnd),
   settled: Schema.decodeUnknownOption(AgentSettled),
+  compacted: Schema.decodeUnknownOption(CompactionEnd),
+  inputUsage: Schema.decodeUnknownOption(InputUsage),
   retryStart: Schema.decodeUnknownOption(RetryStart),
   retryEnd: Schema.decodeUnknownOption(RetryEnd),
   toolArguments: Schema.decodeUnknownOption(PiToolArguments),
+  toolResult: Schema.decodeUnknownOption(ToolResultContent),
+  toolInput: Schema.decodeUnknownOption(ToolArguments),
+  textContent: Schema.decodeUnknownOption(TextContent),
 };
 
 const noticeLimit = 2048;
@@ -142,6 +178,22 @@ export function piToolOperation(toolName: string, input: PiToolArguments): ToolO
     operation.pattern = clip(input.pattern, 512);
 
   return operation;
+}
+
+export const piToolInput = (args: ToolArguments): string =>
+  clip(JSON.stringify(args, null, 2), toolPayloadLimit);
+
+export function piToolOutput({ content }: ToolResult): string {
+  const text = content
+    .flatMap((part) =>
+      Option.match(decode.textContent(part), {
+        onNone: () => [],
+        onSome: ({ text }) => [text],
+      }),
+    )
+    .join("\n");
+
+  return clip(text, toolPayloadLimit);
 }
 
 export type PiTurnOutcome = Data.TaggedEnum<{
@@ -302,6 +354,7 @@ const handlers: Readonly<Record<string, (step: Step, record: PiRecord) => void>>
         onNone: () => ({}),
         onSome: (input) => piToolOperation(tool.toolName, input),
       }),
+      input: Option.getOrUndefined(Option.map(decode.toolInput(tool.args), piToolInput)),
     });
   },
   tool_execution_end: (step, record) => {
@@ -312,6 +365,10 @@ const handlers: Readonly<Record<string, (step: Step, record: PiRecord) => void>>
         callId: tool.toolCallId,
         toolName: tool.toolName,
         status: tool.isError ? "failed" : "completed",
+        output: Option.match(decode.toolResult(tool.result), {
+          onNone: () => "",
+          onSome: piToolOutput,
+        }),
       });
   },
   auto_retry_start: (step, record) => {
@@ -342,6 +399,29 @@ export function mapPiRecord(state: PiTurnState, record: PiRecord): PiMapped {
   if (state.active && Object.hasOwn(handlers, record.type)) handlers[record.type]!(step, record);
 
   return { state: step.state, events: step.events, outcome: step.outcome };
+}
+
+export function piContextUsage(
+  record: PiRecord,
+  windowOf: (provider: string, model: string) => number | undefined,
+): { readonly usage: ContextUsage | null } | undefined {
+  if (Option.isSome(decode.compacted(record))) return { usage: null };
+  if (record.type !== "message_end") return undefined;
+
+  const message = Option.getOrUndefined(assistantMessage(record));
+
+  const sent = Option.getOrUndefined(decode.inputUsage(message?.usage));
+
+  if (!sent || !message?.provider || !message.model) return undefined;
+
+  const usedTokens = sent.input + sent.cacheRead + sent.cacheWrite;
+
+  if (usedTokens <= 0) return undefined;
+
+  const contextWindow = windowOf(message.provider, message.model) ?? 0;
+  const known = Number.isFinite(contextWindow) && contextWindow > 0;
+
+  return { usage: known ? { usedTokens, contextWindow } : null };
 }
 
 const amount = (value: number) => (Number.isFinite(value) && value >= 0 ? value : null);

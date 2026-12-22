@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
@@ -12,16 +13,35 @@ import {
   decodeResponse,
   isPush,
   protocolVersion,
+  type Push,
   type Reply,
   type Request,
   type Snapshot,
 } from "@chef/protocol";
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  Notification,
+  safeStorage,
+  shell,
+} from "electron";
 import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
 import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
 import { requestTimeout } from "./request-timeout";
+import {
+  type AddServerRequest,
+  decodeAddServer,
+  decodeEnabled,
+  decodeServerId,
+  localServerId,
+  type ServerInfo,
+  Servers,
+} from "./servers";
 
 const pending = new Map<
   string,
@@ -47,6 +67,18 @@ function dataDirectory(): string {
 
 if (!app.isPackaged) app.setPath("userData", path.join(dataDirectory(), "electron"));
 
+const unixSocketPathLimitBytes = 103;
+
+// SAFETY: macOS caps Unix socket paths at 104 bytes (Linux at 108); a data directory nested deep, like a dev checkout inside a Git worktree, would exceed it, so its socket moves to a short temp path that stays unique per data directory.
+function daemonSocketPath(): string {
+  const inside = path.join(dataDirectory(), "daemon.sock");
+
+  if (Buffer.byteLength(inside) <= unixSocketPathLimitBytes) return inside;
+  const digest = createHash("sha256").update(path.resolve(dataDirectory())).digest("hex");
+
+  return path.join("/tmp", `chef-${digest.slice(0, 16)}.sock`);
+}
+
 type ConnectionState = {
   connected: boolean;
   environment: DaemonEnvironment | null;
@@ -64,12 +96,64 @@ function connectionState(): ConnectionState {
   };
 }
 
-function publishConnectionState(): void {
+function broadcast(
+  channel: string,
+  payload: ConnectionState | ReadonlyArray<ServerInfo> | { serverId: string; push: Push },
+): void {
   for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.webContents.isDestroyed()) {
-      window.webContents.send("chef:connection-changed", connectionState());
-    }
+    if (!window.webContents.isDestroyed()) window.webContents.send(channel, payload);
   }
+}
+
+function publishConnectionState(): void {
+  broadcast("chef:connection-changed", connectionState());
+  publishServers();
+}
+
+function localServer(): ServerInfo {
+  const state = connectionState();
+
+  return {
+    id: localServerId,
+    name: "This computer",
+    address: null,
+    enabled: true,
+    status: state.connected
+      ? "connected"
+      : incompatible !== null
+        ? "incompatible"
+        : connecting
+          ? "connecting"
+          : "offline",
+    detail: state.connected ? null : incompatible,
+    daemonVersion: environment?.daemonVersion ?? null,
+    protocolVersion: environment?.protocolVersion ?? null,
+    outdated: state.daemonOutdated,
+  };
+}
+
+const tokenVault = {
+  available: () =>
+    safeStorage.isEncryptionAvailable() &&
+    (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
+  seal: (token: string) => safeStorage.encryptString(token).toString("base64"),
+  open: (sealed: string) => safeStorage.decryptString(Buffer.from(sealed, "base64")),
+};
+
+let servers: Servers | undefined;
+
+function serverList(): ReadonlyArray<ServerInfo> {
+  return [localServer(), ...(servers?.list() ?? [])];
+}
+
+function publishServers(): void {
+  broadcast("chef:servers-changed", serverList());
+}
+
+function remoteServers(): Servers {
+  if (!servers) throw new Error("Chef is still starting. Try again in a moment.");
+
+  return servers;
 }
 
 let forwardedRevision = 0;
@@ -139,7 +223,7 @@ function disconnect(reason: Error): void {
 }
 
 function connectOnce(): Promise<WebSocket> {
-  const address = path.join(dataDirectory(), "daemon.sock");
+  const address = daemonSocketPath();
   const { promise, resolve, reject } = Promise.withResolvers<WebSocket>();
   const client = new WebSocket("ws://localhost/", {
     createConnection: () => createConnection(address),
@@ -317,11 +401,18 @@ function daemonEntry(): string {
     : path.resolve(app.getAppPath(), "../daemon/dist/index.js");
 }
 
+function nodeExecutable(): string {
+  if (process.env.CHEF_NODE_EXECUTABLE) return process.env.CHEF_NODE_EXECUTABLE;
+  const bundled = path.join(process.resourcesPath, "runtime", "bin", "node");
+
+  return app.isPackaged && existsSync(bundled) ? bundled : "node";
+}
+
 async function startDaemon(): Promise<void> {
-  const child = spawn(process.env.CHEF_NODE_EXECUTABLE || "node", [daemonEntry()], {
+  const child = spawn(nodeExecutable(), [daemonEntry()], {
     detached: true,
     stdio: "ignore",
-    env: { ...process.env, CHEF_DATA_DIR: dataDirectory() },
+    env: { ...process.env, CHEF_DATA_DIR: dataDirectory(), CHEF_DAEMON_SOCKET: daemonSocketPath() },
   });
 
   await once(child, "spawn");
@@ -351,7 +442,7 @@ async function stopStaleDaemon(): Promise<void> {
 
   if (!lock || lock.mtimeMs >= entry.mtimeMs) return;
   // SAFETY: only a listening daemon proves the lock's PID is still a Chef daemon; never kill on a stale PID.
-  if (!(await daemonListening(path.join(dataDirectory(), "daemon.sock")))) return;
+  if (!(await daemonListening(daemonSocketPath()))) return;
   const pid = Number(await readFile(lockPath, "utf8"));
 
   if (!Number.isSafeInteger(pid) || pid <= 0) return;
@@ -490,6 +581,46 @@ ipcMain.handle("chef:command", (_event, command: typeof Command.Encoded) =>
   requestDaemon(decodeCommand(command)),
 );
 
+ipcMain.handle(
+  "chef:server-command",
+  (_event, serverId: string, command: typeof Command.Encoded) => {
+    const id = decodeServerId(serverId);
+    const decoded = decodeCommand(command);
+
+    return id === localServerId ? requestDaemon(decoded) : remoteServers().request(id, decoded);
+  },
+);
+
+ipcMain.handle("chef:servers", () => serverList());
+
+ipcMain.handle("chef:add-server", (_event, input: typeof AddServerRequest.Encoded) =>
+  remoteServers().add(decodeAddServer(input)),
+);
+
+ipcMain.handle("chef:rename-server", (_event, id: string, name: string) =>
+  remoteServers().rename(decodeServerId(id), decodeServerId(name)),
+);
+
+ipcMain.handle("chef:remove-server", (_event, id: string) =>
+  remoteServers().remove(decodeServerId(id)),
+);
+
+ipcMain.handle("chef:set-server-enabled", (_event, id: string, enabled: boolean) =>
+  remoteServers().setEnabled(decodeServerId(id), decodeEnabled(enabled)),
+);
+
+ipcMain.handle("chef:retry-server", async (_event, id: string) => {
+  const serverId = decodeServerId(id);
+
+  if (serverId !== localServerId) {
+    remoteServers().retry(serverId);
+
+    return;
+  }
+
+  await ensureConnected().catch(() => undefined);
+});
+
 let lastChosenParent: string | undefined;
 
 ipcMain.handle("chef:connection-state", () => connectionState());
@@ -528,6 +659,21 @@ ipcMain.on(
     native.show();
   },
 );
+
+ipcMain.handle("chef:show-in-folder", async (_event, input: string) => {
+  const target = String(input);
+
+  if (!path.isAbsolute(target)) return false;
+
+  const found = await stat(target).then(
+    () => true,
+    () => false,
+  );
+
+  if (found) shell.showItemInFolder(target);
+
+  return found;
+});
 
 ipcMain.handle("chef:choose-directory", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);
@@ -588,6 +734,18 @@ void app.whenReady().then(async () => {
     );
   }
 
+  servers = new Servers({
+    file: path.join(app.getPath("userData"), "servers.json"),
+    appVersion: app.getVersion(),
+    vault: tokenVault,
+    changed: publishServers,
+    pushed: (serverId, push) => broadcast("chef:server-push", { serverId, push }),
+  });
+
+  await servers
+    .load()
+    .catch((error: Error) => console.warn("Could not read the list of servers:", error.message));
+
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -595,3 +753,5 @@ void app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => app.quit());
+
+app.on("will-quit", () => servers?.stopAll());

@@ -23,8 +23,8 @@ import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { CommandError } from "../../../shared/ui/command-error";
 import { type Device, deviceDetails, deviceStatus, revokeDescription } from "../model/devices";
-import { CommandError } from "./CommandError";
 import { DeviceIcon, ScopeChips, StatusDot } from "./device-parts";
 
 const iconTile =

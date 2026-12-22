@@ -16,6 +16,20 @@ type RemoteAccessPush = Extract<
 
 type ThreadPush = Pick<Extract<Push, { type: "thread-event" }>, "threadId" | "event">;
 
+type ServerInfo = {
+  readonly id: string;
+  readonly name: string;
+  readonly address: string | null;
+  readonly enabled: boolean;
+  readonly status: "connected" | "connecting" | "offline" | "incompatible" | "refused" | "off";
+  readonly detail: string | null;
+  readonly daemonVersion: string | null;
+  readonly protocolVersion: number | null;
+  readonly outdated: boolean;
+};
+
+type ServerPush = { readonly serverId: string; readonly push: Push };
+
 type AttentionNotification = {
   missionId: string;
   title: string;
@@ -38,7 +52,35 @@ watchZoom();
 contextBridge.exposeInMainWorld("chef", {
   platform: process.platform,
   request: (command: Command): Promise<Reply> => ipcRenderer.invoke("chef:command", command),
+  requestServer: (serverId: string, command: Command): Promise<Reply> =>
+    ipcRenderer.invoke("chef:server-command", serverId, command),
+  servers: (): Promise<ReadonlyArray<ServerInfo>> => ipcRenderer.invoke("chef:servers"),
+  addServer: (input: { address: string; code: string; name: string }): Promise<ServerInfo> =>
+    ipcRenderer.invoke("chef:add-server", input),
+  renameServer: (id: string, name: string): Promise<void> =>
+    ipcRenderer.invoke("chef:rename-server", id, name),
+  removeServer: (id: string): Promise<void> => ipcRenderer.invoke("chef:remove-server", id),
+  setServerEnabled: (id: string, enabled: boolean): Promise<void> =>
+    ipcRenderer.invoke("chef:set-server-enabled", id, enabled),
+  retryServer: (id: string): Promise<void> => ipcRenderer.invoke("chef:retry-server", id),
+  onServersChange: (listener: (servers: ReadonlyArray<ServerInfo>) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, servers: ReadonlyArray<ServerInfo>) =>
+      listener(servers);
+
+    ipcRenderer.on("chef:servers-changed", handler);
+
+    return () => ipcRenderer.removeListener("chef:servers-changed", handler);
+  },
+  onServerPush: (listener: (push: ServerPush) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, push: ServerPush) => listener(push);
+
+    ipcRenderer.on("chef:server-push", handler);
+
+    return () => ipcRenderer.removeListener("chef:server-push", handler);
+  },
   chooseDirectory: (): Promise<string | null> => ipcRenderer.invoke("chef:choose-directory"),
+  showInFolder: (target: string): Promise<boolean> =>
+    ipcRenderer.invoke("chef:show-in-folder", target),
   notify: (notification: AttentionNotification): void =>
     ipcRenderer.send("chef:notify", notification),
   onNotificationClick: (listener: (missionId: string) => void): (() => void) => {

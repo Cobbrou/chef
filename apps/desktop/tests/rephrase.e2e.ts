@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { openMoreLink } from "./desktop-fixture";
 import { fixtureGenerations, withPiDesktop } from "./pi-fixture";
 import { firstUserText, images } from "./pi-model-server";
 
@@ -116,7 +117,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
       /^Rephrased with 1 image\(s\):\s+clean up the readme in frontend\b.* please ?screen\.png\b/,
     );
 
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "Rephrase", exact: true }).click();
     const enabled = window.getByRole("switch", { name: "Rephrase prompts", exact: true });
 
@@ -131,5 +132,29 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
 
     await expect(form.getByLabel("Prompt", { exact: true })).toBeVisible();
     await expect(form.getByRole("button", { name: "Rephrase prompt" })).toHaveCount(0);
+  });
+});
+
+test("The Rephrase model is chosen with the composer's model picker", async () => {
+  await withPiDesktop(async (desktop, pi) => {
+    const { window } = await pi.launch();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/rephrase";
+    });
+
+    const model = window.getByRole("button", { name: /^Model Model: / });
+
+    await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Default (Fixture Opus)");
+
+    await model.click();
+    await window
+      .getByRole("dialog", { name: "Choose model", exact: true })
+      .getByRole("option", { name: "Fixture Opus", exact: true })
+      .click();
+
+    await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Fixture Opus");
+
+    await desktop.screenshot(test.info().outputPath("rephrase-model.png"));
   });
 });

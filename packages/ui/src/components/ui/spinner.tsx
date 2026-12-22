@@ -1,22 +1,32 @@
-import { useState } from "react"
+import type { ComponentProps } from "react"
 import { cn } from "cn"
 
-import { loaders, type DotMatrixRootProps } from "./dot-matrix-loader"
+import { Dotm3x3_1 } from "./dotm-3x3-1"
 
-function Spinner({ className, ...props }: DotMatrixRootProps) {
-  // Picked once per mount so a visible spinner never swaps shape mid-load.
-  const [{ Component: Loader }] = useState(() => loaders[Math.floor(Math.random() * loaders.length)]!)
+const onDocumentTimeline = (element: Element | null) => {
+  for (const animation of element?.getAnimations({ subtree: true }) ?? []) animation.startTime = 0
+}
 
+// Chef's loading indicator: the Dot Matrix "Square Spiral" loader; a still gradient grid under reduced motion.
+function Spinner({
+  className,
+  style,
+  ...props
+}: Omit<ComponentProps<"span">, "children" | "color" | "onMouseEnter" | "onMouseLeave">) {
   return (
-    <Loader
-      data-slot="spinner"
-      role="status"
-      aria-label="Loading"
+    <Dotm3x3_1
       fit
-      dotSize={4}
+      dotSize={3}
       cellPadding={2}
-      className={cn("size-4 shrink-0", className)}
+      ariaLabel="Loading"
+      data-slot="spinner"
+      className={cn(
+        "size-4 shrink-0 text-muted-foreground in-[button]:text-current",
+        className
+      )}
       {...props}
+      style={{ color: undefined, ...style }}
+      ref={onDocumentTimeline}
     />
   )
 }

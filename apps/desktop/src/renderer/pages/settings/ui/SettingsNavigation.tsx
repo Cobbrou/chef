@@ -23,13 +23,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { useDesktopState } from "../../../shared/api";
-import {
-  forgePages,
-  modelPages,
-  settingsGroups,
-  settingsItems,
-  type SettingsItem,
-} from "../config/sections";
+import { forgePages, settingsGroups, settingsItems, type SettingsItem } from "../config/sections";
 
 type SubmenuItem = Extract<SettingsItem, { submenu: string }>;
 
@@ -86,12 +80,6 @@ export function SettingsNavigation({ pathname }: { pathname: string }) {
         ),
       })),
     ],
-    models: modelPages.map(({ to, label }) => ({
-      key: to,
-      label,
-      active: pathname === to,
-      link: <Link to={to} onClick={close} />,
-    })),
     projects: [
       {
         key: "all",

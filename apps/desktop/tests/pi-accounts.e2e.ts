@@ -35,23 +35,19 @@ test("Pi runs on its own providers and answers a Mission in auto", async () => {
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate(() => {
-      location.hash = "/settings/models/connections";
+      location.hash = "/settings/models";
     });
 
-    await expect(
-      window.getByRole("heading", { level: 1, name: "API keys & sign-ins" }),
-    ).toBeVisible();
-
-    await expect(window.getByText(/Pi v/)).toBeVisible({ timeout: 20_000 });
+    await expect(window.getByRole("heading", { level: 1, name: "Models" })).toBeVisible();
 
     const section = window.getByRole("region", {
-      name: "Model providers",
+      name: "Accounts",
       exact: true,
     });
 
-    await expect(
-      section.getByRole("heading", { name: "Model providers", exact: true }),
-    ).toBeVisible();
+    await expect(section.getByRole("heading", { name: "Local Lab", exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
 
     await expect(section).not.toContainText(/terminal|\/login/i);
 
@@ -75,14 +71,13 @@ test("Pi runs on its own providers and answers a Mission in auto", async () => {
       exact: true,
     });
 
-    await picker.getByRole("button", { name: /^Local Lab/ }).click();
     await picker.getByRole("option", { name: /^Tiny Local/ }).click();
 
     await expect(form.getByRole("button", { name: /^Model: Local Lab/ })).toBeVisible();
 
     await setApprovalMode(window, "auto");
     await form.getByLabel("Prompt", { exact: true }).fill("Say hello from Pi");
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(

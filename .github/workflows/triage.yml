@@ -1,0 +1,90 @@
+name: Triage
+
+on:
+  issues:
+    types: [opened, reopened, edited, labeled, typed, field_added]
+  issue_comment:
+    types: [created]
+  # pull_request_target runs the base branch's code with secrets, so a pull
+  # request from a fork is labelled too. The job never checks out the head.
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, edited, labeled]
+  workflow_run:
+    workflows: [ci, e2e]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: What to triage
+        type: choice
+        options: [issue, pull-request]
+        required: true
+      number:
+        description: Issue or pull request number
+        type: number
+        required: true
+
+permissions:
+  checks: read
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  triage:
+    if: >-
+      ${{
+        !endsWith(github.actor, '[bot]') &&
+        !github.event.pull_request.draft &&
+        (github.event_name != 'issue_comment' || github.event.comment.user.login == github.event.issue.user.login) &&
+        (github.event.action != 'edited' || github.event.changes.body || github.event.changes.title) &&
+        (github.event.action != 'labeled' || github.event.label.name == 'help wanted' || github.event.label.name == 'good first issue' || github.event.label.name == 'documentation') &&
+        (github.event.action != 'field_added' || github.event.issue_field.name == 'Impact' || github.event.issue_field.name == 'Priority') &&
+        (github.event_name != 'workflow_run' || (github.event.workflow_run.pull_requests[0] && github.event.workflow_run.conclusion != 'cancelled'))
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: triage-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || inputs.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Look for a SubQ key
+        id: key
+        env:
+          SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
+        run: |
+          if [ -n "$SUBQ_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::SUBQ_API_KEY is not set; nothing was labelled."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: steps.key.outputs.present == 'true'
+        with:
+          bun-version-file: package.json
+
+      - if: steps.key.outputs.present == 'true'
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Label
+        if: steps.key.outputs.present == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
+          KIND: ${{ inputs.kind || ((github.event.pull_request || github.event.issue.pull_request || github.event.workflow_run) && 'pull-request') || 'issue' }}
+          NUMBER: ${{ inputs.number || github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
+        run: bun scripts/triage/main.ts "$KIND" "$NUMBER"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          name: triage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: triage-record.json
+          if-no-files-found: ignore
+          retention-days: 90

@@ -11,6 +11,8 @@ const CheckRun = Schema.Struct({
   status: Schema.String,
   conclusion: Schema.NullOr(Schema.String),
   detailsUrl: Schema.NullOr(Schema.String),
+  startedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  completedAt: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const StatusContext = Schema.Struct({
@@ -56,6 +58,7 @@ export const PullRequestFields = {
   headRefOid: Schema.String,
   mergeable: Schema.Literals(["MERGEABLE", "CONFLICTING", "UNKNOWN"]),
   mergeStateStatus: Schema.String,
+  reviewDecision: Schema.NullOr(Schema.String),
   additions: Schema.Int,
   deletions: Schema.Int,
   changedFiles: Schema.Int,
@@ -93,13 +96,13 @@ const ChecksPage = Schema.fromJsonString(
 
 const contextFields = `nodes {
   __typename
-  ... on CheckRun { name status conclusion detailsUrl }
+  ... on CheckRun { name status conclusion detailsUrl startedAt completedAt }
   ... on StatusContext { context state targetUrl }
 }
 pageInfo { hasNextPage endCursor }`;
 
 export const pullRequestFieldList =
-  "id number title body url state isDraft baseRepository { nameWithOwner mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed } baseRefName headRefName headRefOid mergeable mergeStateStatus additions deletions changedFiles";
+  "id number title body url state isDraft baseRepository { nameWithOwner mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed } baseRefName headRefName headRefOid mergeable mergeStateStatus reviewDecision additions deletions changedFiles";
 
 export const pullRequestFragment = `fragment pullRequest on PullRequest {
   ${pullRequestFieldList}
@@ -118,6 +121,65 @@ export const headQuery = `query($owner: String!, $name: String!, $ref: String!) 
   }
 }
 ${pullRequestFragment}`;
+
+export const DeletedHeadFields = {
+  createdAt: Schema.String,
+  headRepository: Schema.NullOr(Schema.Struct({ nameWithOwner: Schema.String })),
+};
+
+type DeletedHead = Schema.Struct.Type<typeof DeletedHeadFields>;
+
+const branchPullRequests = (spread: string) =>
+  `pullRequests(headRefName: $branch, first: 5, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { createdAt headRepository { nameWithOwner } ${spread} } }`;
+
+export const deletedHeadQuery = (
+  spread: string,
+  fragments: string,
+) => `query($owner: String!, $name: String!, $branch: String!) {
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    ${branchPullRequests(spread)}
+    parent { ${branchPullRequests(spread)} }
+  }
+}
+${fragments}`;
+
+export function deletedHeadPullRequest<A extends DeletedHead, I>(
+  hostname: string,
+  head: { readonly owner: string; readonly name: string; readonly ref: string },
+  query: string,
+  node: Schema.Codec<A, I>,
+): Effect.Effect<A | undefined, unknown> {
+  const Nodes = Schema.Struct({ nodes: Schema.Array(node) });
+  const Reply = Schema.fromJsonString(
+    Schema.Struct({
+      data: Schema.Struct({
+        repository: Schema.Struct({
+          nameWithOwner: Schema.String,
+          pullRequests: Nodes,
+          parent: Schema.NullOr(Schema.Struct({ pullRequests: Nodes })),
+        }),
+      }),
+    }),
+  );
+
+  return graphql(hostname, [
+    `query=${query}`,
+    `owner=${head.owner}`,
+    `name=${head.name}`,
+    `branch=${head.ref.replace(/^refs\/heads\//, "")}`,
+  ]).pipe(
+    Effect.flatMap((stdout) => Schema.decodeUnknownEffect(Reply)(stdout)),
+    Effect.map(({ data: { repository } }) =>
+      [...repository.pullRequests.nodes, ...(repository.parent?.pullRequests.nodes ?? [])]
+        .filter((found) => found.headRepository?.nameWithOwner === repository.nameWithOwner)
+        .reduce<A | undefined>(
+          (latest, found) => (!latest || found.createdAt > latest.createdAt ? found : latest),
+          undefined,
+        ),
+    ),
+  );
+}
 
 const checksQuery = `query($id: ID!, $after: String!) {
   node(id: $id) {
@@ -138,6 +200,13 @@ const failedConclusions: Record<string, true> = {
   STALE: true,
 };
 
+function checkSeconds({ startedAt, completedAt }: typeof CheckRun.Type): number | undefined {
+  if (!startedAt || !completedAt) return undefined;
+  const seconds = Math.round((Date.parse(completedAt) - Date.parse(startedAt)) / 1000);
+
+  return seconds >= 0 ? seconds : undefined;
+}
+
 function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): PullRequestCheck {
   if (check.__typename === "StatusContext")
     return {
@@ -151,7 +220,8 @@ function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): Pul
       url: httpsUrl(check.targetUrl),
     };
 
-  return {
+  const seconds = checkSeconds(check);
+  const run: PullRequestCheck = {
     name: check.name,
     state:
       check.status !== "COMPLETED"
@@ -163,6 +233,8 @@ function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): Pul
             : "skipped",
     url: httpsUrl(check.detailsUrl),
   };
+
+  return seconds === undefined ? run : { ...run, seconds };
 }
 
 export function allChecks(
@@ -208,6 +280,12 @@ const mergeStates: Partial<Record<string, PullRequest["mergeState"]>> = {
   DRAFT: "draft",
 };
 
+export const reviewStates: Partial<Record<string, NonNullable<PullRequest["review"]>>> = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes-requested",
+  REVIEW_REQUIRED: "review-required",
+};
+
 export function pullRequestMetadata(
   node: Omit<typeof PullRequestNode.Type, "commits">,
   checks: ReadonlyArray<PullRequestCheck>,
@@ -250,5 +328,6 @@ export function pullRequestMetadata(
     deletions: node.deletions,
     changedFiles: node.changedFiles,
     checks,
+    review: reviewStates[node.reviewDecision ?? ""] ?? null,
   });
 }

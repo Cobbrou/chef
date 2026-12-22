@@ -1,6 +1,7 @@
 import { Effect, Option, Schema } from "effect";
 
-import { attempt, hasErrorCode, isSystemError } from "../../shared/errors";
+import { hasErrorCode, isSystemError } from "../../shared/errors";
+import { forgeProcess } from "../../shared/processes";
 import { execute } from "../cli-tools";
 
 const GraphQLErrors = Schema.fromJsonString(
@@ -20,7 +21,7 @@ const CommandOutput = Schema.Struct({
 });
 
 export const graphql = (hostname: string, fields: ReadonlyArray<string>) =>
-  attempt(() =>
+  forgeProcess(() =>
     execute("gh", ["api", "graphql", "--hostname", hostname, ...fields.flatMap((f) => ["-f", f])], {
       encoding: "utf8",
       timeout: 20000,

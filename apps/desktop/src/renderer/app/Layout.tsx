@@ -12,7 +12,15 @@ import {
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
+import { forgetWorkspaceRefreshes } from "../pages/mission";
+import {
+  desktop,
+  DesktopStateContext,
+  type DesktopView,
+  localServerId,
+  type ServerInfo,
+  type ServerView,
+} from "../shared/api";
 import { reuseEqual } from "../shared/lib/reuse-equal";
 import { useEnvironmentStore } from "../shared/model";
 import { Navigation } from "./Navigation";
@@ -20,7 +28,71 @@ import { Notifications } from "./Notifications";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
 import { UpdateSounds } from "./UpdateSounds";
 
+function useRemoteServers(): ReadonlyArray<ServerView> {
+  const [servers, setServers] = useState<ReadonlyArray<ServerView>>([]);
+
+  useEffect(() => {
+    let active = true;
+    let statuses = new Map<string, ServerInfo["status"]>();
+    const revisions = new Map<string, number>();
+
+    const receive = (serverId: string, snapshot: Snapshot) => {
+      if (!active || snapshot.revision <= (revisions.get(serverId) ?? 0)) return;
+      revisions.set(serverId, snapshot.revision);
+      setServers((current) =>
+        current.map((server) =>
+          server.info.id === serverId
+            ? {
+                ...server,
+                snapshot: server.snapshot ? reuseEqual(server.snapshot, snapshot) : snapshot,
+              }
+            : server,
+        ),
+      );
+    };
+
+    const apply = (list: ReadonlyArray<ServerInfo>) => {
+      if (!active) return;
+      const remote = list.filter((server) => server.id !== localServerId);
+
+      for (const info of remote) {
+        if (info.status !== "connected" || statuses.get(info.id) === "connected") continue;
+        revisions.delete(info.id);
+        void desktop.serverSnapshot(info.id).then(
+          (snapshot) => receive(info.id, snapshot),
+          () => undefined,
+        );
+      }
+
+      statuses = new Map(remote.map((server) => [server.id, server.status]));
+      setServers((current) =>
+        remote.map((info) => ({
+          info,
+          snapshot:
+            info.status === "off"
+              ? null
+              : (current.find((server) => server.info.id === info.id)?.snapshot ?? null),
+        })),
+      );
+    };
+
+    const unsubscribeServers = desktop.onServersChange(apply);
+    const unsubscribeSnapshots = desktop.onServerSnapshot(receive);
+
+    void desktop.servers().then(apply, () => undefined);
+
+    return () => {
+      active = false;
+      unsubscribeServers();
+      unsubscribeSnapshots();
+    };
+  }, []);
+
+  return servers;
+}
+
 export function Layout() {
+  const servers = useRemoteServers();
   const [view, setView] = useState<DesktopView>({ status: "loading" });
   const [connectionLost, setConnectionLost] = useState(false);
   const hadConnected = useRef(false);
@@ -78,6 +150,7 @@ export function Layout() {
         setView((current) => (current.status === "ready" ? current : { status: "error" }));
       } else if (disconnected.current) {
         disconnected.current = false;
+        forgetWorkspaceRefreshes();
         void refresh();
         useEnvironmentStore.getState().revalidate();
       }
@@ -97,10 +170,10 @@ export function Layout() {
     };
   }, [refresh, show]);
 
-  usePageTabsSync(view);
+  usePageTabsSync(view, servers);
 
   return (
-    <DesktopStateContext.Provider value={{ view, refresh, connectionLost }}>
+    <DesktopStateContext.Provider value={{ view, refresh, connectionLost, servers, server: null }}>
       <UpdateSounds />
       <Notifications />
       <SidebarProvider className="h-svh">
@@ -118,7 +191,7 @@ export function Layout() {
             className="flex h-10 min-w-0 shrink-0 items-center gap-2 px-2 mac:max-md:pl-20 mac:md:[.peer[data-collapsible=icon]~*_&]:pl-8"
           >
             <SidebarTrigger aria-label="Toggle sidebar" />
-            {view.status === "ready" && <PageTabBar view={view} />}
+            {view.status === "ready" && <PageTabBar view={view} servers={servers} />}
           </header>
           <div
             id="main-content"

@@ -1,7 +1,7 @@
 import type { ThreadEvent } from "@chef/domain";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
-import { projectMissionUsage, type MissionUsageSummary } from "./mission-usage";
+import { projectMissionUsage, type MissionUsageSummary } from "../../../widgets/chat-transcript";
 
 type ChatHistory = {
   events: ReadonlyArray<ThreadEvent>;

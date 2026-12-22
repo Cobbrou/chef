@@ -79,7 +79,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     });
 
     await form.getByLabel("Prompt", { exact: true }).fill(prompt);
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
 
@@ -160,8 +160,6 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(approval).toBeVisible({ timeout: 20_000 });
     await expect(approval.locator("pre")).toHaveText("printf approval-check");
     await expect(activity.last().getByRole("status")).toHaveText("Waiting for your approval");
-
-    await activity.last().getByRole("button", { expanded: false }).click();
 
     await expect(activity.last().getByRole("listitem")).toContainText("Waiting for your approval");
 

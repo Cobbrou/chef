@@ -4,13 +4,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
-import { defaultMissionLayout, type ThreadEvent } from "@chef/domain";
+import { openDatabase, schemaVersion } from "@chef/database";
+import type { ThreadEvent } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
 import { restoreVersion12 } from "./claude-era-database";
+
+// SAFETY: the layout older Chef versions stored with each Mission; only seeded legacy databases carry it.
+const legacyLayout =
+  '{"rootId":"thread","panes":[{"id":"thread","kind":"thread","repositoryId":null,"sessionId":null}],"groups":[{"id":"thread","tabIds":["thread"],"activeTabId":"thread"}],"splits":[]}';
 
 const mode = process.argv[2];
 const withPi = mode === "pi";
@@ -178,7 +182,7 @@ function seedClaudeEra(filename: string) {
       VALUES (?, ?, ?, ?, ?, ?)`,
   );
 
-  const layout = JSON.stringify(defaultMissionLayout);
+  const layout = legacyLayout;
   const claudeToken = (value: string) =>
     JSON.stringify({ engine: "claude", value, cwd: "/tmp/pantry", resumeAt: randomUUID() });
 
@@ -421,7 +425,7 @@ const migrated = (filename: string) =>
       );
 
     assert.deepEqual(inspect(filename, claudeAccountIds), {
-      version: 18,
+      version: schemaVersion,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: withPi ? 1 : 0,
@@ -555,7 +559,7 @@ const migrated = (filename: string) =>
 
     await reopened.close();
 
-    assert.equal(inspect(filename, claudeAccountIds).version, 18);
+    assert.equal(inspect(filename, claudeAccountIds).version, schemaVersion);
   });
 
 const fresh = (filename: string) =>
@@ -571,7 +575,7 @@ const fresh = (filename: string) =>
     );
 
     assert.deepEqual(inspect(filename, [randomUUID()]), {
-      version: 18,
+      version: schemaVersion,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: 0,

@@ -1,4 +1,3 @@
-import { IconPan } from "@central-icons-react/round-filled-radius-3-stroke-2/IconPan";
 import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
 import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
@@ -30,8 +29,12 @@ import {
   AgentTraceContent,
   AgentTraceConversation,
   AgentTraceDetail,
+  AgentTraceDetails,
+  AgentTraceField,
+  AgentTraceKinds,
   AgentTraceMessage,
   AgentTraceOutcome,
+  AgentTraceOutput,
   AgentTraceStep,
   AgentTraceSteps,
   AgentTraceSwap,
@@ -47,24 +50,10 @@ import {
   MessageGroup,
   MessageHeader,
 } from "@chef/ui/components/message";
+import { Spinner } from "@chef/ui/components/spinner";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ReactNode, useEffect, useState } from "react";
 import { expect, userEvent, waitFor } from "storybook/test";
-
-// SAFETY: the desktop pan and its toss animation live in apps/desktop app/styles.css; they are reproduced here so the live status line looks exactly like the product.
-const panStyles = `
-[data-slot="cooking-pan"] > path { transform-box: fill-box; transform-origin: center; animation: 1.4s ease-in-out infinite cooking-pan-hop; }
-[data-slot="cooking-pan"] > path:nth-child(1) { transform-box: view-box; transform-origin: 21px 12px; animation-name: cooking-pan-toss; }
-[data-slot="cooking-pan"] > path:nth-child(2), [data-slot="cooking-pan"] > path:nth-child(6) { animation-name: cooking-pan-flip; }
-[data-slot="cooking-pan"] > path:nth-child(2) { animation-delay: 120ms; }
-[data-slot="cooking-pan"] > path:nth-child(4) { animation-delay: 80ms; }
-[data-slot="cooking-pan"] > path:nth-child(5) { animation-delay: 160ms; }
-[data-slot="cooking-pan"] > path:nth-child(6) { animation-delay: 240ms; }
-@keyframes cooking-pan-toss { 0%, 50%, 100% { transform: rotate(0deg); } 15% { transform: rotate(6deg); } 32% { transform: rotate(-2deg); } }
-@keyframes cooking-pan-hop { 0%, 12%, 60%, 100% { transform: translateY(0); } 35% { transform: translateY(-3px); } }
-@keyframes cooking-pan-flip { 0%, 12%, 60%, 100% { transform: translateY(0) rotate(0deg); } 35% { transform: translateY(-3px) rotate(40deg); } }
-@media (prefers-reduced-motion: reduce) { [data-slot="cooking-pan"] > path { animation: none; } }
-`;
 
 const phrases = [
   "Simmering",
@@ -77,25 +66,10 @@ const phrases = [
   "Yes, chef",
 ];
 
-function CookingPan() {
-  return (
-    <>
-      {/* oxlint-disable-next-line shadcn/no-inline-styles */}
-      <style>{panStyles}</style>
-      <IconPan
-        aria-hidden="true"
-        mode="raw"
-        data-slot="cooking-pan"
-        className="size-3.5 shrink-0 overflow-visible text-muted-foreground"
-      />
-    </>
-  );
-}
-
 function CookingStatus({ phrase, agent }: { phrase: string; agent: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <CookingPan />
+      <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
       <span
         key={phrase}
         aria-hidden="true"
@@ -348,6 +322,87 @@ export const Completed: Story = {
 
     await userEvent.click(trigger);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  },
+};
+
+export const Actions: Story = {
+  render: () => (
+    <AgentTrace>
+      <AgentTraceTrigger>
+        <span>Worked for 12s</span>
+        <AgentTraceKinds role="img" aria-label="Actions: thinking, commands, messages to agents">
+          <IconThinkingBubble />
+          <IconConsole />
+          <IconBubbleText />
+        </AgentTraceKinds>
+      </AgentTraceTrigger>
+      <AgentTraceContent>
+        <AgentTraceSteps>
+          <AgentTraceStep
+            icon={<IconThinkingBubble />}
+            title="Thought"
+            summary="The matcher drops trailing slashes before comparing routes, so /a/ never matches /a."
+            collapsible
+          >
+            <AgentTraceThought>
+              The matcher drops trailing slashes before comparing routes, so /a/ never matches /a.
+            </AgentTraceThought>
+          </AgentTraceStep>
+          <AgentTraceStep
+            icon={<IconConsole />}
+            title="Ran a command"
+            summary="bun test thread-projection --filter matcher"
+            collapsible
+          >
+            <AgentTraceDetails>
+              <AgentTraceField label="Command">
+                <AgentTraceOutput>bun test thread-projection --filter matcher</AgentTraceOutput>
+              </AgentTraceField>
+              <AgentTraceField label="Output">
+                <AgentTraceOutput>(Bash completed with no output)</AgentTraceOutput>
+              </AgentTraceField>
+            </AgentTraceDetails>
+          </AgentTraceStep>
+          <AgentTraceStep
+            icon={<IconBubbleText />}
+            title="Messaged Reviewer"
+            summary="Can you review the matcher fix before I open the pull request?"
+            collapsible
+          >
+            <AgentTraceDetails>
+              <AgentTraceField label="To">Reviewer</AgentTraceField>
+              <AgentTraceField label="Message">
+                Can you review the matcher fix before I open the pull request?
+              </AgentTraceField>
+            </AgentTraceDetails>
+          </AgentTraceStep>
+        </AgentTraceSteps>
+      </AgentTraceContent>
+    </AgentTrace>
+  ),
+  play: async ({ canvas }) => {
+    const trigger = canvas.getByRole("button", { name: /Worked for 12s/ });
+    await userEvent.click(trigger);
+
+    const command = canvas.getByRole("button", { name: /Ran a command/ });
+    const message = canvas.getByRole("button", { name: /Messaged Reviewer/ });
+    await expect(command).toHaveAttribute("aria-expanded", "false");
+    await expect(message).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(command);
+    await userEvent.click(message);
+    await expect(command).toHaveAttribute("aria-expanded", "true");
+    await expect(message).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(canvas.getByText("(Bash completed with no output)")).toBeVisible());
+    await expect(
+      canvas.getByText("bun test thread-projection --filter matcher", {
+        selector: "[data-slot=agent-trace-step-summary]",
+      }),
+    ).not.toBeVisible();
+
+    await userEvent.click(command);
+    await expect(command).toHaveAttribute("aria-expanded", "false");
+    await expect(message).toHaveAttribute("aria-expanded", "true");
   },
 };
 

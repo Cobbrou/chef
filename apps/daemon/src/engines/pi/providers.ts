@@ -1,7 +1,9 @@
-import type { AgentAccountProvider } from "@chef/domain";
+import type { AgentAccountProvider, ProviderAccount, ProviderUsage } from "@chef/domain";
 import type { CredentialInfo } from "@earendil-works/pi-ai";
 
 import type { PiAccountRuntime } from "./account-runtime";
+import type { ProviderAccounts, StoredProviderAccount } from "./provider-accounts";
+import { isBilled } from "./request-router";
 
 interface ProviderAuthStatus {
   readonly configured: boolean;
@@ -32,6 +34,43 @@ function sourceLabel(
   }
 }
 
+const currentUsage = (usage: ProviderUsage | null, now: number): ProviderUsage | null =>
+  usage && {
+    ...usage,
+    windows: usage.windows.map((window) =>
+      window.resetsAt !== null && window.resetsAt <= now
+        ? { ...window, usedPercent: 0, resetsAt: null }
+        : window,
+    ),
+  };
+
+const describeAccount = (
+  accounts: ProviderAccounts,
+  account: StoredProviderAccount,
+  billed: boolean,
+  now = Date.now(),
+): ProviderAccount => {
+  const limited = accounts.limited(account, now);
+
+  return {
+    id: account.id,
+    name: account.name,
+    method: account.type,
+    plan: account.plan,
+    hint: account.hint,
+    state: account.paused
+      ? "paused"
+      : account.signedOut
+        ? "signed-out"
+        : limited
+          ? "used-up"
+          : "ready",
+    usedUpUntil: limited ? account.limitedUntil : null,
+    billed,
+    usage: currentUsage(account.usage, now),
+  };
+};
+
 // SAFETY: reread offline before listing so models.json edits and new credentials show without restarting the daemon.
 export async function piProviders(pi: PiAccountRuntime): Promise<AgentAccountProvider[]> {
   const runtime = await pi.models();
@@ -40,6 +79,8 @@ export async function piProviders(pi: PiAccountRuntime): Promise<AgentAccountPro
   const stored = new Map(
     (await runtime.listCredentials()).map(({ providerId, type }) => [providerId, type]),
   );
+
+  const accounts = await pi.providerAccounts.all();
 
   return (
     runtime
@@ -67,6 +108,15 @@ export async function piProviders(pi: PiAccountRuntime): Promise<AgentAccountPro
             (status.configured ? (runtime.isUsingOAuth(provider.id) ? "oauth" : "api_key") : null),
           source: sourceLabel(status, storedType),
           signedIn: storedType !== undefined,
+          accounts: accounts
+            .filter(({ providerId }) => providerId === provider.id)
+            .map((account) =>
+              describeAccount(
+                pi.providerAccounts,
+                account,
+                isBilled(runtime, provider.id, account.type),
+              ),
+            ),
         };
       })
       .toSorted(

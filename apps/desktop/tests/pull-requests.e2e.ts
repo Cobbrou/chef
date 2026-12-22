@@ -11,12 +11,14 @@ import { Effect, Schema } from "effect";
 import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
+import { missionSidebar, openMissionTool } from "./mission-sidebar";
 import { withPiDesktop } from "./pi-fixture";
 
 const Variables = Schema.Struct({
   owner: Schema.optional(Schema.String),
   name: Schema.optional(Schema.String),
   ref: Schema.optional(Schema.String),
+  branch: Schema.optional(Schema.String),
   id: Schema.optional(Schema.String),
   after: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
@@ -94,7 +96,9 @@ function pullRequest(
   state: "OPEN" | "CLOSED" | "MERGED",
   checks: unknown[],
   endCursor: string | null,
-  fields: Partial<Record<"title" | "body" | "mergeable" | "mergeStateStatus", string>> = {},
+  fields: Partial<
+    Record<"title" | "body" | "mergeable" | "mergeStateStatus" | "reviewDecision", string>
+  > = {},
 ) {
   return {
     id: `PR_${number}`,
@@ -115,6 +119,7 @@ function pullRequest(
     headRefOid: "c0ffee12",
     mergeable: "MERGEABLE",
     mergeStateStatus: "CLEAN",
+    reviewDecision: null,
     additions: 12,
     deletions: 3,
     changedFiles: 2,
@@ -303,6 +308,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
                         check("deploy", null, "javascript:alert(1)"),
                       ],
                       "page-2",
+                      { reviewDecision: "REVIEW_REQUIRED" },
                     ),
                   ],
                   [pullRequest(13, "CLOSED", [], null)],
@@ -311,6 +317,8 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           await window.evaluate((id) => {
             location.hash = `/missions/${id}`;
           }, started.missionId);
+
+          await openMissionTool(window, "Changes");
 
           const section = window.getByRole("region", { name: "Pull requests", exact: true });
           const link = section.getByRole("link", { name: "#12 Fixture change 12", exact: true });
@@ -322,31 +330,48 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             .getByRole("navigation", { name: "Main", exact: true })
             .getByRole("link", { name: missionName, exact: true });
 
-          const firstBranch = workspaces[0]?.branch ?? "";
-
           await expect(sidebarMission).toHaveAccessibleDescription(
-            new RegExp(
-              `^Branch ${firstBranch} and 1 more repository in a worktree\\. Pull request #12 open\\. Last activity `,
-            ),
+            `${missionName} · Completed · Pull request open`,
           );
 
-          await expect(sidebarMission).toContainText(firstBranch);
-          await expect(sidebarMission).toContainText("+1");
           await expect(sidebarMission).not.toContainText("#12");
 
+          await sidebarMission.hover();
+
+          const repositories = window.getByRole("list", { name: "Repositories", exact: true });
+
+          await expect(repositories.getByRole("listitem")).toHaveCount(2);
+          await expect(
+            repositories.getByRole("link", { name: /^engine\s*#12 open/ }),
+          ).toHaveAttribute("href", "https://github.com/octo/engine/pull/12");
+
+          await expect(repositories.getByRole("link")).toHaveCount(1);
+          await expect(
+            repositories.getByRole("listitem").filter({ hasText: /^web/ }),
+          ).toContainText("no PR yet");
+
+          await expect(window.getByRole("list", { name: "To do" })).toHaveCount(0);
+
+          await desktop.screenshot(
+            path.join(test.info().outputDir, "sidebar-mission-hover-card.png"),
+          );
+
           const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
-          const sort = sidebar.getByRole("button", { name: /^Sort missions: / });
+          const more = sidebar.getByRole("button", {
+            name: "More actions for Missions",
+            exact: true,
+          });
+
           const byStatus = sidebar.getByRole("list", { name: "Missions by status", exact: true });
           const statusSection = (label: RegExp) =>
             byStatus
               .getByRole("listitem")
               .filter({ has: window.getByRole("button", { name: label }) });
 
-          await sort.click();
+          await more.click();
+          await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
           await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
 
-          await expect(sort).toHaveText("By status");
-          await expect(sort).toHaveAccessibleName("Sort missions: by status");
           await expect(byStatus.getByRole("button", { name: /^Open/ })).toHaveAttribute(
             "aria-expanded",
             "true",
@@ -354,9 +379,9 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await expect(
             statusSection(/^Open/).getByRole("link", { name: missionName, exact: true }),
-          ).toHaveAccessibleDescription(/^Product\. /);
+          ).toHaveAccessibleDescription(/^Product · /);
 
-          await expect(byStatus.getByRole("button", { name: /^No change request/ })).toHaveCount(0);
+          await expect(byStatus.getByRole("button", { name: /^No pull request/ })).toHaveCount(0);
 
           await desktop.screenshot(
             path.join(test.info().outputDir, "sidebar-mission-pull-request.png"),
@@ -364,7 +389,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await expect(
             section.getByText(
-              "This branch has no forge remote, so Chef can't look up its change request.",
+              "This branch has no forge remote, so Chef can't look up its pull request.",
               { exact: true },
             ),
           ).toBeVisible();
@@ -403,7 +428,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           ).toBeEnabled();
 
           await desktop.screenshot(path.join(test.info().outputDir, "pull-request-details.png"));
-          await window.getByRole("tab", { name: "Thread", exact: true }).click();
+          await window.getByRole("button", { name: "Back to Changes", exact: true }).click();
 
           const refresh = section.getByRole("button", {
             name: "Refresh pull request",
@@ -431,16 +456,57 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           git(workspace.workspacePath, "config", `branch.${branch}.merge`, "refs/heads/main");
           git(workspace.workspacePath, "config", "push.default", "current");
-          respond = () => ({
+          const deletedHead = (nodes: unknown[]) => ({
             status: 200,
-            body: { data: { repository: { ...forkFields, ref: null } } },
+            body: {
+              data: {
+                repository: {
+                  nameWithOwner: "ada/engine",
+                  pullRequests: { nodes: [] },
+                  parent: { pullRequests: { nodes } },
+                },
+              },
+            },
           });
+
+          const branchPullRequest = (number: number, owner: string, createdAt: string) => ({
+            ...pullRequest(number, "MERGED", [], null),
+            headRefName: branch,
+            createdAt,
+            headRepository: { nameWithOwner: `${owner}/engine` },
+          });
+
+          respond = (variables) =>
+            variables.branch
+              ? deletedHead([
+                  branchPullRequest(16, "grace", "2025-03-01T00:00:00Z"),
+                  branchPullRequest(15, "ada", "2025-02-01T00:00:00Z"),
+                  branchPullRequest(14, "ada", "2025-01-01T00:00:00Z"),
+                ])
+              : { status: 200, body: { data: { repository: { ...forkFields, ref: null } } } };
+
+          await refresh.click();
+
+          await expect(
+            section.getByRole("link", { name: "#15 Fixture change 15", exact: true }),
+          ).toHaveAttribute("href", "https://github.com/octo/engine/pull/15");
+
+          await expect(section.getByText("Merged", { exact: true })).toBeVisible();
+          expect(lookups.slice(-2)).toEqual([
+            { owner: "ada", name: "engine", ref: `refs/heads/${branch}` },
+            { owner: "ada", name: "engine", branch },
+          ]);
+
+          respond = (variables) =>
+            variables.branch
+              ? deletedHead([branchPullRequest(16, "grace", "2025-03-01T00:00:00Z")])
+              : { status: 200, body: { data: { repository: { ...forkFields, ref: null } } } };
 
           await refresh.click();
 
           await expect(message("No pull request on GitHub yet.")).toBeVisible();
           await expect(
-            statusSection(/^No change request/).getByRole("link", {
+            statusSection(/^No pull request/).getByRole("link", {
               name: missionName,
               exact: true,
             }),
@@ -448,16 +514,12 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await expect(byStatus.getByRole("button", { name: /^Open/ })).toHaveCount(0);
 
-          await sort.click();
+          await more.click();
+          await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
           await window.getByRole("menuitemradio", { name: "Project", exact: true }).click();
 
-          await expect(sort).toHaveText("By project");
           await expect(link).toHaveCount(0);
-          expect(lookups.at(-1)).toEqual({
-            owner: "ada",
-            name: "engine",
-            ref: `refs/heads/${branch}`,
-          });
+          expect(lookups.at(-1)).toEqual({ owner: "ada", name: "engine", branch });
 
           respond = () => ({
             status: 200,
@@ -588,7 +650,9 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             })
             .toBe(0);
 
-          await window.getByRole("tab", { name: "Pull request", exact: true }).click();
+          await openMissionTool(window, "Changes");
+
+          await section.getByRole("button", { name: "Details for #12", exact: true }).click();
           await details.getByRole("button", { name: "Edit", exact: true }).click();
           const dialog = window.getByRole("dialog", { name: "Edit pull request #12", exact: true });
           const title = dialog.getByLabel("Title", { exact: true });
@@ -655,7 +719,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             { id: "PR_12", method: "MERGE", expected: "c0ffee12" },
           ]);
 
-          const mergedStatus = /Pull request #12 merged\./;
+          const mergedStatus = /Pull request merged$/;
 
           await expect(sidebarMission).toHaveAccessibleDescription(mergedStatus);
 
@@ -707,10 +771,12 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             location.hash = `/missions/${id}`;
           }, started.missionId);
 
+          await openMissionTool(window, "Changes");
+
           await expect(
-            window
-              .getByRole("region", { name: "Pull request details", exact: true })
-              .getByText("Install GitHub CLI (gh) to see pull requests.", { exact: true }),
+            missionSidebar(window)
+              .getByText("Install GitHub CLI (gh) to see pull requests.", { exact: true })
+              .first(),
           ).toBeVisible();
 
           expect(lookups).toHaveLength(offline);

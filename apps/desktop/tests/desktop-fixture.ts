@@ -36,6 +36,30 @@ export async function setApprovalMode(window: Page, approvalMode: "ask" | "auto"
   }, approvalMode);
 }
 
+// SAFETY: Analytics and Settings sit under the sidebar's More section, which starts collapsed.
+export async function openMoreLink(scope: Page | Locator, name: "Analytics" | "Settings") {
+  const link = scope.getByRole("link", { name, exact: true });
+
+  if (!(await link.isVisible()))
+    await scope.getByRole("button", { name: "More", exact: true }).click();
+
+  await link.click();
+}
+
+export async function openInstalled(window: Page, section: "Agents" | "Skills" | "Plug-ins") {
+  await window
+    .getByRole("navigation", { name: "Main", exact: true })
+    .getByRole("link", { name: "Marketplace", exact: true })
+    .click();
+
+  await window
+    .getByRole("navigation", { name: "Marketplace", exact: true })
+    .getByRole("link", { name: section, exact: true })
+    .click();
+
+  await window.getByRole("tab", { name: /^Installed/ }).click();
+}
+
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error && Object.hasOwn(cause, "code");
 }
@@ -181,6 +205,7 @@ export async function withDesktop(
 
         env.CHEF_DATA_DIR = dataDirectory;
         env.CHEF_SECRET_STORE = "file";
+        env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";
         env.CHEF_HIDE_WINDOW = "1";
         env.CHEF_PROJECTS_DIR = projectsDirectory;
         env.GH_CONFIG_DIR = path.join(directory, "gh");
@@ -221,7 +246,11 @@ export async function withDesktop(
         delete env.NODE_OPTIONS;
         const options: Parameters<typeof electron.launch>[0] = {
           executablePath: path.join(packageDirectory, executable),
-          args: [`--user-data-dir=${path.join(dataDirectory, "profile")}`, "--mute-audio"],
+          args: [
+            `--user-data-dir=${path.join(dataDirectory, "profile")}`,
+            "--mute-audio",
+            "--use-mock-keychain",
+          ],
           cwd: packageDirectory,
           env,
         };

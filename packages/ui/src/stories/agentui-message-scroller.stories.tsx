@@ -108,7 +108,7 @@ function Thread({
         <Activity mode={hidden && hideWith === "activity" ? "hidden" : "visible"}>
           <MessageScroller
             navigation="rail"
-            label="Thread transcript"
+            label="Conversation transcript"
             smooth={smooth}
             onFollowChange={setFollowing}
             viewportRef={viewport}
@@ -170,7 +170,7 @@ function distanceFromEnd(viewport: HTMLElement) {
 
 export const ReaderOwnedScroll: Story = {
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
     const rail = within(canvas.getByRole("navigation", { name: "Message navigation" }));
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
     await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
@@ -201,13 +201,13 @@ export const ReaderOwnedScroll: Story = {
 
 export const ResizeAndRestore: Story = {
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
     await userEvent.click(canvas.getByRole("button", { name: "Resize transcript" }));
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
     await userEvent.click(canvas.getByRole("button", { name: "Hide transcript" }));
     await expect(
-      canvas.queryByRole("region", { name: "Thread transcript" }),
+      canvas.queryByRole("region", { name: "Conversation transcript" }),
     ).not.toBeInTheDocument();
 
     await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
@@ -232,7 +232,7 @@ export const ResizeAndRestore: Story = {
 export const KeyboardWithSmoothDefault: Story = {
   render: () => <Thread smooth />,
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
     const first = await canvas.findByRole("button", { name: "Go to user message 1 of 10" });
     first.focus();
     await userEvent.keyboard("{Enter}");
@@ -250,7 +250,7 @@ export const KeyboardWithSmoothDefault: Story = {
 export const ShortTranscriptNavigation: Story = {
   render: () => <Thread short />,
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
     const first = await canvas.findByRole("button", { name: "Go to user message 1 of 2" });
     const latest = canvas.getByRole("button", { name: "Go to assistant message 2 of 2" });
     await expect(viewport.scrollHeight - viewport.clientHeight).toBeLessThan(2);
@@ -287,7 +287,7 @@ export const ShortTranscriptNavigation: Story = {
 
 export const FocusedDescendantsPreserveReaderIntent: Story = {
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
     await userEvent.click(canvas.getByRole("button", { name: "Hide transcript" }));
     await userEvent.click(canvas.getByRole("button", { name: "Review earlier response" }));
@@ -321,7 +321,7 @@ export const FocusedDescendantsPreserveReaderIntent: Story = {
 export const ActivityRevealKeepsPosition: Story = {
   render: () => <Thread hideWith="activity" />,
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
     const shown = canvas.getByTestId("first-frame");
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
 
@@ -343,5 +343,97 @@ export const ActivityRevealKeepsPosition: Story = {
     await expect(Number(shown.dataset.scrollTop)).toBeCloseTo(readingPosition, 0);
     await expect(viewport.scrollTop).toBe(readingPosition);
     await expect(canvas.getByRole("status")).toHaveTextContent("Reading earlier messages");
+  },
+};
+
+const longReply = Array.from(
+  { length: 40 },
+  (_, index) =>
+    `Paragraph ${index + 1} explains   one more   step of the plan,\n  with spacing the preview collapses.`,
+);
+
+function LongReplyThread() {
+  const [chunks, setChunks] = useState(0);
+
+  return (
+    <div className="grid w-full max-w-xl gap-3">
+      <Button onClick={() => setChunks((count) => count + 1)}>Deliver next chunk</Button>
+      <MessageScroller
+        navigation="rail"
+        label="Conversation transcript"
+        smooth={false}
+        className="h-96"
+        contentClassName="grid gap-6 p-4"
+      >
+        <article data-slot="message" data-from="user" className="min-w-0">
+          <p data-slot="message-content">How should the release ship?</p>
+        </article>
+        <article data-slot="message" data-from="assistant" className="min-w-0">
+          <div data-slot="message-content">
+            {longReply.map((text) => (
+              <p key={text}>
+                <strong>Note.</strong> {text}
+              </p>
+            ))}
+            {Array.from({ length: chunks }, (_, chunk) => (
+              <p key={chunk}>Streamed chunk {chunk + 1}.</p>
+            ))}
+          </div>
+        </article>
+      </MessageScroller>
+    </div>
+  );
+}
+
+function fullTextPreview(text: string, response?: string) {
+  const truncate = (value: string, limit: number) => {
+    if (value.length <= limit) return value;
+    const excerpt = value.slice(0, limit);
+    const boundary = excerpt.lastIndexOf(" ");
+
+    return `${excerpt.slice(0, boundary > limit * 0.65 ? boundary : limit).trim()}…`;
+  };
+
+  if (text.length <= 56) return { label: text, description: response && truncate(response, 88) };
+  const boundary = text.slice(0, 56).lastIndexOf(" ");
+  const end = boundary > 56 * 0.65 ? boundary : 56;
+
+  return {
+    label: `${text.slice(0, end).trim()}…`,
+    description: truncate(response ?? text.slice(end).trim(), 88),
+  };
+}
+
+export const LongMessagePreviews: Story = {
+  render: () => <LongReplyThread />,
+  play: async ({ canvas, canvasElement }) => {
+    const collapsed = (slot: Element) => (slot.textContent ?? "").replace(/\s+/g, " ").trim();
+    const [question, reply] = [
+      ...canvasElement.querySelectorAll('[data-slot="message"] [data-slot="message-content"]'),
+    ].map(collapsed);
+
+    const preview = async (name: string) => {
+      const item = await canvas.findByRole("button", { name });
+      item.focus();
+      await waitFor(() =>
+        expect(canvasElement.querySelector('[data-slot="preview-rail-title"]')).not.toBeNull(),
+      );
+
+      return {
+        label: canvasElement.querySelector('[data-slot="preview-rail-title"]')?.textContent,
+        description: canvasElement.querySelector('[data-slot="preview-rail-description"]')
+          ?.textContent,
+      };
+    };
+
+    await expect(await preview("Go to user message 1 of 2")).toEqual(
+      fullTextPreview(question!, reply),
+    );
+
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await waitFor(() => expect(canvas.getByText("Streamed chunk 1.")).toBeInTheDocument());
+    await waitFor(async () =>
+      expect(await preview("Go to assistant message 2 of 2")).toEqual(fullTextPreview(reply!)),
+    );
   },
 };

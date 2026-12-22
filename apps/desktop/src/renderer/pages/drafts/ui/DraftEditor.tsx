@@ -13,7 +13,7 @@ import {
   type Project,
 } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
-import { ComposerSparkles } from "@chef/ui/components/composer";
+import { ComposerWave } from "@chef/ui/components/composer";
 import { Kbd } from "@chef/ui/components/kbd";
 import {
   MarkdownDocument,
@@ -508,11 +508,7 @@ export function DraftEditor({
                 }}
                 className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
               />
-              <ComposerSparkles
-                state={
-                  titleAssist === "working" ? "active" : titleAssist === "landed" ? "done" : "idle"
-                }
-              />
+              <ComposerWave state={titleAssist} />
             </div>
             <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
               <span>{`Edited ${ago(draft.updatedAt, now)}`}</span>

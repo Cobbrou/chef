@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import { attempt, runPromise } from "../shared/errors";
-import type { LiveRun, RunHost } from "./live-run";
+import type { MissionRun, RunHost } from "./live-run";
 
 const conventionalCommitTypes = [
   "feat",
@@ -77,11 +77,11 @@ export function missionBranch(name: BranchName | null, prompt: string): string {
 
 export function titleAndBranch(
   host: Pick<RunHost, "database" | "generate" | "callbacks" | "emit">,
-  run: LiveRun,
+  run: MissionRun,
   agent: ResolvedAgentAccount,
   cwd: string,
   prompt: string,
-  naming: { rename: boolean; nameThread: boolean },
+  rename: boolean,
 ): Promise<BranchName | null> {
   return runPromise(
     attempt(async () => {
@@ -112,13 +112,12 @@ export function titleAndBranch(
       const name = title.trim();
 
       const missionNamed =
-        naming.rename && name && (await host.database.nameMission(run.mission.id, name));
+        rename && name && (await host.database.nameMission(run.mission.id, name));
 
-      if (missionNamed) run.mission = { ...run.mission, name };
-      const threadNamed =
-        naming.nameThread && name && (await host.database.nameThread(run.threadId, name));
-
-      if (missionNamed || threadNamed) await host.callbacks.snapshotChanged();
+      if (missionNamed) {
+        run.mission = { ...run.mission, name };
+        await host.callbacks.snapshotChanged();
+      }
 
       return { type: branchType(type), slug: branch };
     }).pipe(

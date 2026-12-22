@@ -31,10 +31,11 @@ function DocumentMenu({ side, align }: ContentProps) {
   const [showRuler, setShowRuler] = useState(true);
   const [showComments, setShowComments] = useState(false);
   const [layout, setLayout] = useState("print");
+  const [settled, setSettled] = useState("Closed");
 
   return (
     <div className="flex min-w-72 flex-col items-start gap-4 p-8">
-      <DropdownMenu>
+      <DropdownMenu onOpenChangeComplete={(open) => setSettled(open ? "Open" : "Closed")}>
         <DropdownMenuTrigger render={<Button variant="outline" />}>Document</DropdownMenuTrigger>
         <DropdownMenuContent side={side} align={align} className="w-56">
           <DropdownMenuGroup>
@@ -105,9 +106,37 @@ function DocumentMenu({ side, align }: ContentProps) {
         <li>Ruler: {showRuler ? "Visible" : "Hidden"}</li>
         <li>Comments: {showComments ? "Visible" : "Hidden"}</li>
         <li>Layout: {layout}</li>
+        <li>Menu: {settled}</li>
       </ul>
       <p role="status" className="text-sm">
         Last action: {lastAction}
+      </p>
+    </div>
+  );
+}
+
+function ControlledMenu() {
+  const [open, setOpen] = useState(false);
+  const [closes, setCloses] = useState(0);
+
+  return (
+    <div className="flex flex-col items-start gap-4 p-8">
+      <DropdownMenu
+        open={open}
+        onOpenChange={setOpen}
+        onOpenChangeComplete={(next) => {
+          if (!next) setCloses((count) => count + 1);
+        }}
+      >
+        <DropdownMenuTrigger render={<Button variant="outline" />}>Actions</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem closeOnClick={false} onClick={() => setOpen(false)}>
+            Close from outside
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <p role="status" className="text-sm">
+        Closes: {closes}
       </p>
     </div>
   );
@@ -140,12 +169,15 @@ export const KeyboardActions: Story = {
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
     await waitFor(() => expect(menu.getByRole("menuitem", { name: /New/ })).toHaveFocus());
 
+    await waitFor(() => expect(canvas.getByText("Menu: Open")).toBeInTheDocument());
+
     await userEvent.keyboard("{ArrowDown}");
     await waitFor(() => expect(menu.getByRole("menuitem", { name: /Duplicate/ })).toHaveFocus());
     await userEvent.keyboard("{Enter}");
 
     await waitFor(() => expect(page.queryByRole("menu")).not.toBeInTheDocument());
     await waitFor(() => expect(trigger).toHaveFocus());
+    await waitFor(() => expect(canvas.getByText("Menu: Closed")).toBeInTheDocument());
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Last action: Duplicated the document",
     );
@@ -163,6 +195,18 @@ export const DisabledItem: Story = {
     await userEvent.click(archive, { pointerEventsCheck: 0 });
     await expect(page.getByRole("menu")).toBeInTheDocument();
     await expect(canvas.getByRole("status")).toHaveTextContent("Last action: None");
+  },
+};
+
+export const ControlledClose: Story = {
+  render: () => <ControlledMenu />,
+  play: async ({ canvas, canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Actions" }));
+    const menu = within(await page.findByRole("menu"));
+    await userEvent.click(menu.getByRole("menuitem", { name: "Close from outside" }));
+    await waitFor(() => expect(page.queryByRole("menu")).not.toBeInTheDocument());
+    await expect(canvas.getByRole("status")).toHaveTextContent("Closes: 1");
   },
 };
 

@@ -4,23 +4,39 @@ import type { CredentialStore, Provider } from "@earendil-works/pi-ai";
 
 import type { SecretStore } from "../../shared/secrets";
 import { skillLocation } from "../../skills/catalog";
+import type { SkillSources, SkillStates } from "../../skills/discovery";
 import { PiAccountRuntime } from "./account-runtime";
-import { type PiCredentialDatabase, ChefCredentialStore } from "./credential-store";
+import { ChefCredentialStore } from "./credential-store";
 import type { PiMcpHost } from "./mcp";
+import { type ProviderAccountDatabase, ProviderAccounts } from "./provider-accounts";
 import { openPiDirectory, PiUnavailableError } from "./sdk";
+import { defaultStallWatch, type StallWatch } from "./stream-watchdog";
 
 export interface PiRuntimeOptions {
   readonly dataDirectory: string;
-  readonly database: PiCredentialDatabase;
+  readonly database: ProviderAccountDatabase;
   readonly secrets: SecretStore;
   readonly nativeProviders?: ReadonlyArray<Provider>;
   readonly mcp?: PiMcpHost;
   readonly extensions?: PiExtensionsHost;
+  readonly stallWatch?: StallWatch;
+  readonly skills?: PiSkillsHost;
 }
 
-// SAFETY: structural host (satisfied by the daemon's PiExtensions service) so the runtime never imports the service that imports it.
+export interface PiSkillsHost {
+  readonly home: string | null;
+  readonly states: () => Promise<SkillStates>;
+}
+
+// SAFETY: structural host (satisfied by the daemon's PiExtensions service) so the runtime never imports the service that imports it. The revision changes whenever an extension is turned on or off, or a package is installed, updated or removed.
 export interface PiExtensionsHost {
-  readonly disabledPatterns: () => Promise<readonly string[]>;
+  readonly revision: number;
+  readonly sessionSettings: () => Promise<{
+    readonly extensions: ReadonlyArray<string>;
+    readonly packages: ReadonlyArray<
+      string | { readonly source: string; readonly extensions: string[] }
+    >;
+  }>;
 }
 
 export class PiRuntime {
@@ -30,14 +46,17 @@ export class PiRuntime {
     readonly sessionDir: string;
     readonly modelsPath: string;
     readonly discoveredModelsPath: string;
-    readonly skillsDir: string;
-    readonly builtinSkillsDir: string;
   };
+
+  readonly skills: SkillSources;
+  readonly skillStates: () => Promise<SkillStates>;
 
   readonly nativeProviders: ReadonlyArray<Provider>;
   readonly mcp: PiMcpHost | undefined;
   readonly extensions: PiExtensionsHost | undefined;
+  readonly stallWatch: StallWatch;
   private readonly accounts = new Map<string, PiAccountRuntime>();
+  private readonly providerAccountsOf = new Map<string, ProviderAccounts>();
 
   constructor(private readonly options: PiRuntimeOptions) {
     const { root, agentDir } = openPiDirectory(options.dataDirectory);
@@ -49,13 +68,15 @@ export class PiRuntime {
       sessionDir: join(root, "sessions"),
       modelsPath: join(root, "models.json"),
       discoveredModelsPath: join(root, "discovered-models.json"),
-      skillsDir: skills.directory,
-      builtinSkillsDir: skills.builtinDirectory,
     };
+
+    this.skills = { location: skills, home: options.skills?.home ?? null };
+    this.skillStates = options.skills?.states ?? (async () => new Map());
 
     this.nativeProviders = options.nativeProviders ?? [];
     this.mcp = options.mcp;
     this.extensions = options.extensions;
+    this.stallWatch = options.stallWatch ?? defaultStallWatch;
   }
 
   // SAFETY: Pi keeps one account, so the daemon holds one model runtime; it is created on first use and kept for the daemon's life.
@@ -70,8 +91,23 @@ export class PiRuntime {
     return account;
   }
 
+  providerAccounts(agentAccountId: string): ProviderAccounts {
+    let accounts = this.providerAccountsOf.get(agentAccountId);
+
+    if (!accounts) {
+      accounts = new ProviderAccounts(this.options.database, agentAccountId);
+      this.providerAccountsOf.set(agentAccountId, accounts);
+    }
+
+    return accounts;
+  }
+
   credentials(agentAccountId: string): CredentialStore {
-    return new ChefCredentialStore(this.options.database, this.options.secrets, agentAccountId);
+    return new ChefCredentialStore(
+      this.options.database,
+      this.options.secrets,
+      this.providerAccounts(agentAccountId),
+    );
   }
 
   // SAFETY: a resume token is a session file in Chef's own session directory; anything else (a Pi CLI session in ~/.pi) is refused, never opened.

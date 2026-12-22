@@ -2,20 +2,30 @@
   "name": "@chef/daemon",
   "version": "0.0.0",
   "private": true,
+  "bin": {
+    "chef-daemon": "bin/chef-daemon"
+  },
   "type": "module",
+  "exports": {
+    "./tooling/bundle-node": "./tooling/bundle-node.mjs",
+    "./tooling/stage-runtime": "./tooling/stage-runtime.mjs"
+  },
   "scripts": {
     "build": "node tooling/native-modules.mjs && bun build src/index.ts --target=node --outfile=dist/index.js --external better-sqlite3 --external node-pty --external @napi-rs/keyring --external @earendil-works/pi-coding-agent --external @earendil-works/pi-mcp",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "pair-link": "node tooling/pair-link.mjs"
+    "pair-link": "node tooling/pair-link.mjs",
+    "openui-reference": "node tooling/openui-reference.mjs",
+    "package": "bun run build && node tooling/package.mjs"
   },
   "dependencies": {
     "@chef/database": "workspace:*",
     "@chef/protocol": "workspace:*",
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-coding-agent": "1.5.0",
-    "@earendil-works/pi-mcp": "1.5.0",
-    "@gotgenes/pi-anthropic-auth": "^3.4.4",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-mcp": "1.10.0",
+    "@gotgenes/pi-anthropic-auth": "^3.9.0",
     "@napi-rs/keyring": "^2.1.2",
+    "@openuidev/lang-core": "1.1.1",
     "better-sqlite3": "^12.6.2",
     "effect": "4.0.5",
     "evlog": "^2.29.0",
@@ -24,6 +34,7 @@
     "ws": "^8.18.3"
   },
   "devDependencies": {
+    "@openuidev/react-ui": "0.18.9",
     "@types/node": "^22.15.0",
     "@types/semver": "^7.8.0",
     "@types/ws": "^8.18.1",

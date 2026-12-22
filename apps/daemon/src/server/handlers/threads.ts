@@ -7,16 +7,13 @@ const types = [
   "stage-attachment",
   "attachment-content",
   "thread",
+  "agent-chat",
   "start-mission",
-  "create-thread",
   "send-message",
-  "steer-queued-prompt",
-  "remove-queued-prompt",
-  "move-queued-prompt",
-  "resume-queued-prompts",
-  "clear-queued-prompts",
+  "send-agent-message",
   "cancel-run",
   "rewind-thread",
+  "fork-mission",
   "respond-approval",
 ] as const;
 
@@ -37,7 +34,7 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
     if (command.type === "attachment-content") {
       const content = yield* attempt(() =>
-        threads.attachmentContent(command.missionId, command.attachmentId),
+        threads.attachmentContent(command.missionId, command.threadId, command.attachmentId),
       );
 
       send({ id, type: "attachment-content", ...content });
@@ -51,6 +48,20 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
       );
 
       send({ id, type: "thread-state", ...state });
+
+      return sent;
+    }
+
+    if (command.type === "agent-chat") {
+      const chat = yield* attempt(() => threads.agentChat(command.botId, command.before));
+      send({ id, type: "agent-chat-state", ...chat });
+
+      return sent;
+    }
+
+    if (command.type === "send-agent-message") {
+      const sentTo = yield* attempt(() => threads.sendToAgent(command));
+      send({ id, type: "agent-message-sent", botId: command.botId, ...sentTo });
 
       return sent;
     }
@@ -77,51 +88,24 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
       return sent;
     }
 
-    if (command.type === "create-thread") {
-      const threadId = yield* attempt(() => threads.create(command.missionId));
+    if (command.type === "fork-mission") {
+      const mission = yield* attempt(async () =>
+        threads.fork(
+          command.missionId,
+          await threads.target(command.missionId, command.threadId),
+          command.messageId,
+        ),
+      );
 
-      send({ id, type: "thread-created", missionId: command.missionId, threadId });
+      const snapshot = yield* attempt(() => readSnapshot());
+      send({ id, type: "mission-started", missionId: mission.id, threadId: mission.id, snapshot });
+      broadcast({ type: "snapshot-changed", snapshot });
 
       return sent;
     }
 
     const delivery = yield* Match.value(command).pipe(
       Match.when({ type: "send-message" }, (message) => attempt(() => threads.send(message))),
-      Match.when({ type: "steer-queued-prompt" }, (queued) =>
-        attempt(async () =>
-          threads.steerQueued(
-            await threads.target(queued.missionId, queued.threadId),
-            queued.promptId,
-          ),
-        ),
-      ),
-      Match.when({ type: "resume-queued-prompts" }, (queue) =>
-        attempt(async () =>
-          threads.resumeQueued(await threads.target(queue.missionId, queue.threadId)),
-        ),
-      ),
-      Match.when({ type: "clear-queued-prompts" }, (queue) =>
-        attempt(async () =>
-          threads.clearQueued(await threads.target(queue.missionId, queue.threadId)),
-        ),
-      ),
-      Match.when({ type: "remove-queued-prompt" }, (queued) =>
-        attempt(async () =>
-          threads.removeQueued(
-            await threads.target(queued.missionId, queued.threadId),
-            queued.promptId,
-          ),
-        ),
-      ),
-      Match.when({ type: "move-queued-prompt" }, (queued) =>
-        attempt(async () =>
-          threads.moveQueued(
-            await threads.target(queued.missionId, queued.threadId),
-            queued.promptId,
-            queued.toIndex,
-          ),
-        ),
-      ),
       Match.when({ type: "cancel-run" }, (run) =>
         attempt(async () => threads.cancel(await threads.target(run.missionId, run.threadId))),
       ),

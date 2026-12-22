@@ -55,6 +55,7 @@ export function ChangedFileRow({
   version,
   busy,
   disabled,
+  readOnly,
   onOpenChange,
   onStage,
   onUnstage,
@@ -67,6 +68,7 @@ export function ChangedFileRow({
   version: number;
   busy: boolean;
   disabled: boolean;
+  readOnly: boolean;
   onOpenChange(open: boolean): void;
   onStage(): void;
   onUnstage(): void;
@@ -116,7 +118,7 @@ export function ChangedFileRow({
   return (
     <li className="group/row min-w-0">
       <Collapsible open={open} onOpenChange={onOpenChange}>
-        <div className="flex min-w-0 items-center hover:bg-accent/60 has-focus-visible:bg-accent/60">
+        <div className="flex min-w-0 items-center hover:bg-hover has-focus-visible:bg-hover">
           <CollapsibleTrigger
             aria-label={`${file.path} — ${file.staged ? "Staged" : "Working tree"}`}
             title={file.path}
@@ -158,58 +160,60 @@ export function ChangedFileRow({
               )}
             </span>
           </CollapsibleTrigger>
-          <div
-            className={`flex shrink-0 items-center pr-1.5 transition-opacity duration-100 ease-out motion-reduce:transition-none ${busy ? "" : "pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100"}`}
-          >
-            {busy ? (
-              <span className="flex size-6 items-center justify-center">
-                <Spinner aria-hidden="true" />
-              </span>
-            ) : file.staged ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Unstage ${file.path}`}
-                title="Unstage"
-                disabled={disabled}
-                onClick={onUnstage}
-              >
-                <IconMinusMedium aria-hidden="true" />
-              </Button>
-            ) : (
-              <>
-                {file.status !== "conflicted" && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`Discard changes to ${file.path}`}
-                    title={file.status === "untracked" ? "Delete file" : "Discard changes"}
-                    disabled={disabled}
-                    onClick={onDiscard}
-                  >
-                    <IconArrowRotateCounterClockwise aria-hidden="true" />
-                  </Button>
-                )}
+          {!readOnly && (
+            <div
+              className={`flex shrink-0 items-center pr-1.5 transition-opacity duration-100 ease-out motion-reduce:transition-none ${busy ? "" : "pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100"}`}
+            >
+              {busy ? (
+                <span className="flex size-6 items-center justify-center">
+                  <Spinner aria-hidden="true" />
+                </span>
+              ) : file.staged ? (
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={
-                    file.status === "conflicted"
-                      ? `Mark ${file.path} as resolved`
-                      : `Stage ${file.path}`
-                  }
-                  title={file.status === "conflicted" ? "Mark as resolved" : "Stage"}
+                  aria-label={`Unstage ${file.path}`}
+                  title="Unstage"
                   disabled={disabled}
-                  onClick={onStage}
+                  onClick={onUnstage}
                 >
-                  <IconPlusMedium aria-hidden="true" />
+                  <IconMinusMedium aria-hidden="true" />
                 </Button>
-              </>
-            )}
-          </div>
+              ) : (
+                <>
+                  {file.status !== "conflicted" && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Discard changes to ${file.path}`}
+                      title={file.status === "untracked" ? "Delete file" : "Discard changes"}
+                      disabled={disabled}
+                      onClick={onDiscard}
+                    >
+                      <IconArrowRotateCounterClockwise aria-hidden="true" />
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={
+                      file.status === "conflicted"
+                        ? `Mark ${file.path} as resolved`
+                        : `Stage ${file.path}`
+                    }
+                    title={file.status === "conflicted" ? "Mark as resolved" : "Stage"}
+                    disabled={disabled}
+                    onClick={onStage}
+                  >
+                    <IconPlusMedium aria-hidden="true" />
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
         </div>
         <CollapsibleContent>
           {open && (

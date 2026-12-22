@@ -1,40 +1,76 @@
 import { randomUUID } from "node:crypto";
 
-import { AttachmentUnavailableError, ThreadRewindError, type Database } from "@chef/database";
+import {
+  type AgentChangesInput,
+  AttachmentUnavailableError,
+  ThreadRewindError,
+  type Database,
+  type ThreadRunContext,
+} from "@chef/database";
 import type {
+  Author,
+  Bot,
   ThreadEvent,
   ThreadStatus,
   MessageContext,
   Project,
   Mission,
+  AgentChatActivity,
   MissionActivity,
+  WaitingApproval,
 } from "@chef/domain";
-import { messageContext } from "@chef/domain";
-import type { PromptContext } from "@chef/protocol";
+import { agentMessageStopReason, defaultAgentName, messageContext } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import { botManager } from "../agents/agent-manager";
 import { Bots } from "../agents/bots";
+import { agentRules } from "../agents/learning";
 import { LiveSessions } from "../agents/live-sessions";
-import type { AgentManager } from "../agents/request";
+import {
+  type AgentHandOffRequest,
+  type AgentManager,
+  type AgentMessages,
+  type AgentMissionRequest,
+  type AgentTakeOverRequest,
+  type AgentMissions,
+  refuse,
+} from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { Generate } from "../generation/generation";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
-import { AgentService } from "./agent-service";
-import { ApprovalBroker } from "./approvals/approval-broker";
+import { type AgentChat, type ChatSurroundings, executeChatRun } from "./agent-chat-run";
+import {
+  type AgentMessageDelivery,
+  type AgentMessageResult,
+  chefHeading,
+  promptHeading,
+  userHeading,
+} from "./agent-messages";
+import { AgentService, botReference } from "./agent-service";
+import { type ApprovalAsk, ApprovalBroker } from "./approvals/approval-broker";
 import type { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing, EventBody, Reply } from "./event-projector";
-import type { LiveRun, RunHost, ThreadCallbacks } from "./live-run";
+import type { LiveRun, MissionRun, RunHost, ThreadCallbacks } from "./live-run";
 import type { PromptAssembler } from "./prompt-assembler";
 import { validatePrompt } from "./prompt-validation";
 import { executeRun } from "./run-execution";
 
 const activeRunMessage =
-  "This thread already has an active run. Wait for it to finish or stop it first.";
+  "This conversation already has an active run. Wait for it to finish or stop it first.";
+
+export type MissionStarter =
+  | { readonly type: "mission"; readonly mission: Mission }
+  | { readonly type: "agent-chat"; readonly botId: string };
+
+export type OwnerCaller = { readonly botId: string | null; readonly missionId: string | null };
+
+export type OwnerRequest =
+  | ({ readonly type: "hand-off" } & AgentHandOffRequest)
+  | ({ readonly type: "take-over" } & AgentTakeOverRequest);
 
 export interface RunServiceDependencies {
   readonly database: Database;
@@ -46,15 +82,28 @@ export interface RunServiceDependencies {
   readonly runTurn: typeof runEngineTurn;
   readonly sessions?: LiveSessions;
   readonly coalescing?: Coalescing;
-  readonly settled?: (threadId: string, status: ThreadStatus) => void;
+  readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
+  readonly waiting?: {
+    readonly after: number;
+    report(run: LiveRun, approvalId: string, ask: ApprovalAsk): void;
+  };
+  readonly startMission: (from: MissionStarter, request: AgentMissionRequest) => Promise<Mission>;
+  readonly changeOwner: (caller: OwnerCaller, request: OwnerRequest) => Promise<string>;
+  readonly deliverable?: (threadId: string) => void;
+  readonly agentMessages?: AgentMessageDelivery;
 }
+
+const leaseOwner = (run: LiveRun): LiveRun => (run.delegator ? leaseOwner(run.delegator) : run);
 
 export class RunService {
   private readonly runs = new Map<string, LiveRun>();
   private readonly reserving = new Set<string>();
   // SAFETY: chats of one Mission share its workspaces, so they may run in parallel; only workspace preparation is serialized per Mission.
   private readonly preparing = new Map<string, Promise<void>>();
+  // SAFETY: the workspace lease: one run per Mission may change its workspace (commands and file edits) at a time, from its first such action until the run ends, approvals included. Held in memory: no run outlives the daemon.
+  private readonly leases = new Map<string, LiveRun>();
   private stopping = false;
+  private readonly settling = new Set<Promise<void>>();
   private readonly database: Database;
   private readonly dataDirectory: string;
   private readonly callbacks: ThreadCallbacks;
@@ -64,7 +113,11 @@ export class RunService {
   private readonly runTurn: typeof runEngineTurn;
   private readonly sessions: LiveSessions;
   private readonly coalescing?: Coalescing;
-  private readonly settled?: (threadId: string, status: ThreadStatus) => void;
+  private readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
+  private readonly startMission: RunServiceDependencies["startMission"];
+  private readonly changeOwner: RunServiceDependencies["changeOwner"];
+  private readonly deliverable?: (threadId: string) => void;
+  private readonly agentMessages?: AgentMessageDelivery;
   private readonly approvals: ApprovalBroker<LiveRun>;
   private readonly agents: AgentService;
   private readonly agentManager: AgentManager;
@@ -81,17 +134,27 @@ export class RunService {
     this.sessions = dependencies.sessions ?? new LiveSessions();
     this.coalescing = dependencies.coalescing;
     this.settled = dependencies.settled;
+    this.startMission = dependencies.startMission;
+    this.changeOwner = dependencies.changeOwner;
+    this.deliverable = dependencies.deliverable;
+    this.agentMessages = dependencies.agentMessages;
 
     this.approvals = new ApprovalBroker({
       database: this.database,
       run: (threadId) => this.runs.get(threadId),
       emit: (run, events) => this.emit(run, events),
+      lease: (run) => this.lease(run),
+      waitingAfter: dependencies.waiting?.after,
+      waiting: (run, approvalId, ask) => {
+        if (run.mission) dependencies.waiting?.report(run, approvalId, ask);
+      },
     });
 
     this.agentManager = botManager(new Bots(this.database), () => this.callbacks.snapshotChanged());
 
     this.agents = new AgentService({
       agentManager: this.agentManager,
+      missions: (run) => this.missionsFor(run),
       database: this.database,
       sessions: this.sessions,
       coalescing: this.coalescing,
@@ -100,10 +163,14 @@ export class RunService {
       permission: (run, policy) => this.approvals.permission(run, policy),
       emit: (run, events) => this.emit(run, events),
       serialize: (run, work) => this.serialize(run, work),
-      track: (run, update) => this.track(run, update),
+      track: async (run, update) => {
+        await this.track(run, update);
+      },
       publish: (event, threadId) => this.callbacks.publish(event, threadId),
       reportError: (cause) => this.callbacks.reportError(cause),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
+      collaborated: (root, bot, answer) =>
+        this.agentMessages?.collaborated(root, bot, answer) ?? Promise.resolve(),
     });
 
     this.execution = {
@@ -118,10 +185,20 @@ export class RunService {
       approvals: this.approvals,
       agents: this.agents,
       agentManager: this.agentManager,
+      missions: (run) => this.missionsFor(run),
+      messages: (run) => this.messagesFor(run),
+      rules: (run, botId) =>
+        agentRules({
+          bot: () => this.database.bot(botId),
+          undone: () => this.database.undoneAgentChanges(botId),
+          record: (input) => this.learn(run, input),
+        }),
+      learn: (run, input) => this.learn(run, input),
       closing: () => this.stopping,
       emit: (run, events) => this.emit(run, events),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
       exclusively: (missionId, work) => this.exclusively(missionId, work),
+      steerable: (run) => this.deliverable?.(run.threadId),
     };
   }
 
@@ -143,6 +220,7 @@ export class RunService {
         Effect.ensuring(
           Effect.sync(() => {
             this.reserving.delete(threadId);
+            this.deliverable?.(threadId);
           }),
         ),
       ),
@@ -153,20 +231,65 @@ export class RunService {
     return [...this.runs.values()].flatMap((run) => {
       const status = this.activityOf(run);
 
-      return status ? [{ missionId: run.mission.id, threadId: run.threadId, status }] : [];
+      return status && run.mission
+        ? [{ missionId: run.mission.id, threadId: run.threadId, status }]
+        : [];
+    });
+  }
+
+  chatActivity(): AgentChatActivity[] {
+    return [...this.runs.values()].flatMap((run) => {
+      const status = this.activityOf(run);
+      const botId = run.agent?.botId;
+
+      return status && !run.mission && botId ? [{ botId, threadId: run.threadId, status }] : [];
+    });
+  }
+
+  waitingApprovals(): WaitingApproval[] {
+    return [...this.runs.values()].flatMap((root) => {
+      const mission = root.mission;
+
+      if (!mission || root.ended) return [];
+
+      return [root, ...root.children.values()].flatMap((run) =>
+        run.ended
+          ? []
+          : [...run.approvals].flatMap(([approvalId, { ask, requestedAt }]) =>
+              ask && requestedAt
+                ? [
+                    {
+                      ...ask,
+                      missionId: mission.id,
+                      threadId: root.threadId,
+                      approvalId,
+                      requestedAt,
+                    },
+                  ]
+                : [],
+            ),
+      );
     });
   }
 
   async cancel(threadId: string): Promise<void> {
     const run = this.runs.get(threadId);
 
-    if (!run) throw new ThreadError("This thread has no active run to stop.");
+    if (!run) throw new ThreadError("This conversation has no active run to stop.");
     run.controller.abort(new ThreadError("Run stopped by you."));
 
     for (const approval of run.approvals.values())
       approval.resolve({ decision: "deny", message: "The run was stopped.", interrupt: true });
 
     await run.finished;
+  }
+
+  async stop(threadId: string): Promise<void> {
+    if (this.runs.has(threadId)) await this.cancel(threadId);
+  }
+
+  discardSessions(threadId: string): Promise<void> {
+    return this.sessions.discard(threadId);
   }
 
   async rewind(threadId: string, messageId: string): Promise<void> {
@@ -215,14 +338,15 @@ export class RunService {
       }),
     );
 
+    await Promise.allSettled(this.settling);
     await this.sessions.close();
   }
 
   validate(
-    mission: Mission,
+    mission: Mission | null,
     project: Project | null,
     prompt: string,
-    requested: PromptContext,
+    requested: ThreadRunContext,
   ): Promise<LocatedSkill[]> {
     return validatePrompt(this.database, this.dataDirectory, mission, project, prompt, requested);
   }
@@ -231,8 +355,10 @@ export class RunService {
     threadId: string,
     project: Project | null,
     prompt: string,
-    requested: PromptContext,
+    requested: ThreadRunContext,
     skills: readonly LocatedSkill[],
+    author?: Author,
+    releases?: string,
   ): Promise<boolean> {
     const run = this.runs.get(threadId);
     const steering = run?.steering;
@@ -243,17 +369,19 @@ export class RunService {
     const attachments = await this.attachments.stagedMetadata(requested.attachmentIds);
 
     const attached = await this.prompts.attachedContext(
-      run.mission,
+      run.mission ?? { id: run.threadId, workspaces: [] },
       project,
       prompt,
       { mentions: requested.mentions, attachments },
       skills,
     );
 
+    const heading = await this.heading(author, releases);
+
     return runPromise(
       steering.projector.interject((previous) =>
         steer({
-          prompt: `${prompt}${attached.section}`,
+          prompt: `${heading === userHeading ? "" : `${heading}\n`}${prompt}${attached.section}`,
           userPrompt: prompt,
           images: attached.images,
         }).pipe(
@@ -261,9 +389,9 @@ export class RunService {
           Effect.catch(() => Effect.succeed(false)),
           Effect.tap((accepted) =>
             accepted
-              ? attempt(() => this.recordSteer(run, previous, prompt, requested)).pipe(
-                  Effect.tap(() => Effect.sync(() => steering.autoEffort?.steered(prompt))),
-                )
+              ? attempt(() =>
+                  this.recordSteer(run, previous, prompt, requested, author, releases),
+                ).pipe(Effect.tap(() => Effect.sync(() => steering.autoEffort?.steered(prompt))))
               : Effect.void,
           ),
         ),
@@ -275,14 +403,16 @@ export class RunService {
     run: LiveRun,
     previous: Reply,
     prompt: string,
-    requested: PromptContext,
+    requested: ThreadRunContext,
+    author: Author | undefined,
+    releases: string | undefined,
   ): Promise<void> {
     if (previous.started)
       await this.emit(run, [await this.endResponse(run, previous.messageId, previous.text)]);
 
     await this.serialize(run, async () => {
       const events = await this.database
-        .appendUserMessage(run.mission.id, run.id, prompt, requested)
+        .appendUserMessage(run.mission?.id ?? null, run.id, prompt, requested, author, releases)
         .catch((cause: unknown) => {
           throw cause instanceof AttachmentUnavailableError
             ? new ThreadError(cause.message, cause.field)
@@ -298,19 +428,30 @@ export class RunService {
     project: Project | null,
     agent: ResolvedAgentAccount,
     prompt: string,
-    requested: PromptContext,
+    requested: ThreadRunContext,
     create: boolean,
     branches: ReadonlyMap<string, BranchChoice>,
-    threadId = mission.id,
+    {
+      author,
+      releases,
+      handsOff,
+    }: {
+      author?: Author;
+      releases?: string;
+      handsOff?: boolean;
+    } = {},
   ): Promise<void> {
+    const threadId = mission.id;
+
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
     if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
 
-    const located = await this.validate(mission, project, prompt, requested);
+    const owner = await this.owner(mission);
     const reservation = Promise.withResolvers<void>();
-    const run: LiveRun = {
+    const run: MissionRun = {
       id: randomUUID(),
       mission,
+      approvalMode: owner?.approvalMode === "ask" ? "ask" : mission.approvalMode,
       controller: new AbortController(),
       approvals: new Map(),
       finished: reservation.promise,
@@ -319,25 +460,97 @@ export class RunService {
       ended: false,
       status: "preparing",
       threadId,
+      agent: owner ? botReference(owner) : undefined,
+      agentName: owner?.name,
     };
 
-    const events = await this.database
-      .beginThreadRun(mission, run.id, prompt, create, requested, threadId)
+    const events = await this.validate(mission, project, prompt, requested)
+      .then((located) =>
+        this.database
+          .beginThreadRun(mission, run.id, prompt, create, requested, author, releases, handsOff)
+          .then((recorded) => ({ located, recorded })),
+      )
       .catch((cause: unknown) => {
         throw cause instanceof AttachmentUnavailableError
           ? new ThreadError(cause.message, cause.field)
           : cause;
       });
 
+    const { located } = events;
+    const heading = await this.heading(author, releases);
+
+    this.launch(run, events.recorded, requested, reservation, (context) =>
+      executeRun(this.execution, run, project, agent, prompt, context, located, branches, owner, {
+        heading,
+        userAuthored: author === undefined || author.type === "person",
+      }),
+    );
+  }
+
+  async reserveChat(
+    chat: AgentChat,
+    surroundings: ChatSurroundings,
+    prompt: string,
+    requested: ThreadRunContext,
+    author?: Author,
+    releases?: string,
+  ): Promise<void> {
+    const { threadId, bot } = chat;
+
+    if (this.stopping) throw new ThreadError("The local service is shutting down.");
+    if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
+
+    const reservation = Promise.withResolvers<void>();
+    const run: LiveRun = {
+      id: randomUUID(),
+      mission: null,
+      approvalMode: bot.approvalMode,
+      controller: new AbortController(),
+      approvals: new Map(),
+      finished: reservation.promise,
+      events: Promise.resolve(),
+      children: new Map(),
+      ended: false,
+      status: "preparing",
+      threadId,
+      agentName: bot.name,
+      agent: botReference(bot),
+    };
+
+    const located = await this.validate(null, null, prompt, requested);
+    const recorded = await this.database
+      .beginChatRun(threadId, run.id, prompt, requested, author, releases)
+      .catch((cause: unknown) => {
+        throw cause instanceof AttachmentUnavailableError
+          ? new ThreadError(cause.message, cause.field)
+          : cause;
+      });
+
+    const heading = await this.heading(author, releases);
+
+    this.launch(run, recorded, requested, reservation, (context) =>
+      executeChatRun(this.execution, run, chat, surroundings, prompt, context, located, heading),
+    );
+  }
+
+  private launch(
+    run: LiveRun,
+    recorded: ReadonlyArray<ThreadEvent>,
+    requested: ThreadRunContext,
+    reservation: PromiseWithResolvers<void>,
+    execute: (context: MessageContext) => Promise<void>,
+  ): void {
+    const { threadId } = run;
+
     this.runs.set(threadId, run);
-    const start = events.find((event) => event.type === "message-start");
+    const start = recorded.find((event) => event.type === "message-start");
     const context: MessageContext = messageContext(
       requested,
       (start?.type === "message-start" && start.context?.attachments) || [],
     );
 
-    for (const event of events) this.callbacks.publish(event, threadId);
-    void executeRun(this.execution, run, project, agent, prompt, context, located, branches)
+    for (const event of recorded) this.callbacks.publish(event, threadId);
+    const settling = execute(context)
       .then(reservation.resolve, reservation.reject)
       .finally(() =>
         this.track(run, () => {
@@ -347,14 +560,137 @@ export class RunService {
           if (this.runs.get(threadId) === run) this.runs.delete(threadId);
         })
           .catch((cause: unknown) => this.callbacks.reportError(cause))
-          .finally(() => this.settled?.(threadId, run.status)),
+          .finally(() => this.settled?.(threadId, run.status, run.id)),
       );
+
+    this.settling.add(settling);
+    void settling.finally(() => this.settling.delete(settling));
 
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
+  private async owner(mission: Mission): Promise<Bot | null> {
+    if (mission.ownerBotId === null) return null;
+
+    const owner = await this.database.bot(mission.ownerBotId);
+
+    return owner && owner.archivedAt === null ? owner : null;
+  }
+
+  // SAFETY: the new Mission takes the settings the starting run uses now, which a later message may change, and the thread records it so the user can follow it.
+  private missionsFor(run: LiveRun): AgentMissions {
+    return {
+      start: async (request) => {
+        if (this.stopping) return refuse("The local service is shutting down.");
+        const root = run.parent ?? run;
+        const botId = root.agent?.botId ?? null;
+        const from: MissionStarter | null = root.mission
+          ? { type: "mission", mission: root.mission }
+          : botId !== null
+            ? { type: "agent-chat", botId }
+            : null;
+
+        if (!from) return refuse("Missions start from a Mission or an agent chat.");
+        const started = await this.startMission(from, request).catch((cause: unknown) => {
+          if (cause instanceof ThreadError) return cause;
+
+          throw cause;
+        });
+
+        if (started instanceof ThreadError) return refuse(started.message);
+        await this.emit(run, [{ type: "mission-started", startedMissionId: started.id }]);
+
+        return { text: JSON.stringify({ id: started.id, name: started.name }), isError: false };
+      },
+      handOff: (request) => this.ownerChange(run, { type: "hand-off", ...request }),
+      takeOver: (request) => this.ownerChange(run, { type: "take-over", ...request }),
+    };
+  }
+
+  private async ownerChange(run: LiveRun, request: OwnerRequest) {
+    if (this.stopping) return refuse("The local service is shutting down.");
+    const changed = await this.changeOwner(
+      { botId: run.agent?.botId ?? null, missionId: (run.parent ?? run).mission?.id ?? null },
+      request,
+    ).catch((cause: unknown) => {
+      if (cause instanceof ThreadError) return cause;
+
+      throw cause;
+    });
+
+    return changed instanceof ThreadError
+      ? refuse(changed.message)
+      : { text: changed, isError: false };
+  }
+
+  private async heading(author: Author | undefined, releases: string | undefined) {
+    if (author?.type === "chef") return chefHeading;
+
+    return author?.type === "bot" && releases !== undefined
+      ? promptHeading(await this.database.agentMessage(releases))
+      : userHeading;
+  }
+
+  private messagesFor(run: LiveRun): AgentMessages | undefined {
+    const root = run.parent ?? run;
+    const agent = root.agent;
+    const delivery = this.agentMessages;
+    const botId = agent?.botId ?? null;
+
+    if (!delivery || !agent || botId === null || run.parent) return undefined;
+    if (root.mission && root.mission.ownerBotId !== botId) return undefined;
+
+    const from = {
+      bot: { id: botId, name: agent.name },
+      threadId: root.threadId,
+      missionId: root.mission?.id ?? null,
+    };
+
+    const send = async (ask: boolean, deliver: () => Promise<AgentMessageResult>) => {
+      if (this.stopping) return refuse("The local service is shutting down.");
+      if (run.ended || run.controller.signal.aborted) return refuse("This run has stopped.");
+
+      const result = await deliver().catch((cause: unknown): AgentMessageResult => {
+        if (cause instanceof ThreadError) return { type: "refused", text: cause.message };
+
+        throw cause;
+      });
+
+      if (result.type === "refused") return refuse(result.text);
+
+      const { target, targetName, text, stop } = result;
+
+      const sent = { type: "agent-message" as const, sender: agent, target, ask };
+
+      await this.emit(run, [stop ? { ...sent, stopped: stop } : { ...sent, text }]);
+
+      if (stop)
+        return refuse(
+          `Chef stopped this message, so nothing was sent: ${agentMessageStopReason(stop)}. A message from the user starts fresh; until then, don't message ${targetName} again.`,
+        );
+
+      return {
+        text:
+          target.type === "agent"
+            ? `Sent to ${targetName}.${ask ? ` ${targetName}'s answer comes back to you here as a new message when its turn ends; end your turn instead of waiting.` : ""}`
+            : `Posted in the Mission ${JSON.stringify(targetName)}.`,
+        isError: false,
+      };
+    };
+
+    return {
+      toAgent: (request) => send(request.ask, () => delivery.toAgent(from, request)),
+      toMission: (request) => send(false, () => delivery.toMission(from, request)),
+    };
+  }
+
   private async endResponse(run: LiveRun, messageId: string, text: string) {
-    const images = await this.attachments.keepEmbeddedImages(run.mission.id, text);
+    const images = await this.attachments.keepEmbeddedImages(
+      run.mission
+        ? { kind: "mission", missionId: run.mission.id }
+        : { kind: "chat", threadId: run.threadId },
+      text,
+    );
 
     return images.length
       ? { type: "message-end" as const, messageId, images }
@@ -377,12 +713,40 @@ export class RunService {
       : root.status;
   }
 
-  private async track(run: LiveRun, update: () => void): Promise<void> {
+  private async track(run: LiveRun, update: () => void): Promise<boolean> {
     const root = run.parent ?? run;
     const before = this.activityOf(root);
     update();
 
-    if (this.activityOf(root) !== before) await this.callbacks.snapshotChanged();
+    if (run.ended && run.mission && this.leases.get(run.mission.id) === run)
+      this.leases.delete(run.mission.id);
+
+    const after = this.activityOf(root);
+
+    if (after === before) return false;
+
+    await this.callbacks.snapshotChanged();
+
+    return true;
+  }
+
+  private lease(run: LiveRun): string | null {
+    if (run.readOnly || run.parent?.readOnly)
+      return "This run is read-only: Chef refuses its commands and file edits. Read files with the read tools, and report what should change instead.";
+
+    if (!run.mission) return null;
+    const missionId = run.mission.id;
+    const holder = this.leases.get(missionId);
+    const owner = leaseOwner(run);
+
+    if (holder === owner) return null;
+    if (holder === undefined && !run.ended && !owner.ended) {
+      this.leases.set(missionId, owner);
+
+      return null;
+    }
+
+    return `${holder?.agentName ?? defaultAgentName} is changing this Mission's workspace right now, and only one run may change it at a time. Wait until it finishes, or ask the user to stop it, then try again. You can still read files meanwhile.`;
   }
 
   private exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T> {
@@ -411,6 +775,20 @@ export class RunService {
     return operation;
   }
 
+  private learn(run: LiveRun, input: Omit<AgentChangesInput, "runId">): Promise<boolean> {
+    return this.serialize(run, async () => {
+      const events = await this.database.recordAgentChanges({ ...input, runId: run.id });
+
+      if (!events) return false;
+
+      for (const event of events) this.callbacks.publish(event, run.threadId);
+
+      if (input.instructions) await this.callbacks.snapshotChanged();
+
+      return true;
+    });
+  }
+
   private emit(run: LiveRun, events: readonly EventBody[]): Promise<void> {
     return this.serialize(run, async () => {
       const committed: ThreadEvent[] = [];
@@ -419,7 +797,7 @@ export class RunService {
         committed.push(
           await this.database.appendThreadEvent({
             ...event,
-            missionId: run.mission.id,
+            missionId: run.mission?.id ?? null,
             runId: run.id,
           }),
         );
@@ -427,11 +805,21 @@ export class RunService {
       for (const event of committed) this.callbacks.publish(event, run.threadId);
 
       const status = committed.findLast((event) => event.type === "run-status");
+      const changed =
+        status?.type === "run-status"
+          ? await this.track(run, () => {
+              run.status = status.status;
+            })
+          : false;
 
-      if (status?.type === "run-status")
-        await this.track(run, () => {
-          run.status = status.status;
-        });
+      if (
+        !changed &&
+        run.mission &&
+        committed.some(
+          (event) => event.type === "approval-requested" || event.type === "approval-resolved",
+        )
+      )
+        await this.callbacks.snapshotChanged();
     });
   }
 }

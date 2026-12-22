@@ -5,7 +5,17 @@ import ts from "typescript";
 
 const root = path.resolve(import.meta.dirname, "..");
 
+const extensions = await readdir(path.join(root, "extensions"), { withFileTypes: true })
+  .then((entries) =>
+    entries.filter((entry) => entry.isDirectory()).map((entry) => `extensions/${entry.name}`),
+  )
+  .catch((error) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+
 const workspaces = [
+  ...extensions,
   "apps/desktop",
   "apps/daemon",
   "apps/e2e",
@@ -27,7 +37,14 @@ const uiManifest = await readFile(path.join(root, "packages/ui/package.json"), "
 const uiExports = Object.keys(uiManifest.exports).map((entry) => `@chef/ui${entry.slice(1)}`);
 
 const allowed = {
-  "apps/desktop": ["@chef/domain", "@chef/protocol", ...uiExports],
+  "apps/desktop": [
+    "@chef/domain",
+    "@chef/protocol",
+    "@chef/client-runtime/connection",
+    "@chef/client-runtime/links",
+    "@chef/client-runtime/pairing",
+    ...uiExports,
+  ],
   "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database"],
   "apps/e2e": [],
   "apps/mobile": [
@@ -43,6 +60,7 @@ const allowed = {
   "packages/protocol": ["@chef/domain"],
   "packages/database": ["@chef/domain"],
   "packages/ui": uiExports,
+  ...Object.fromEntries(extensions.map((workspace) => [workspace, []])),
 };
 
 const errors = [];
@@ -82,6 +100,13 @@ async function check(file) {
           target === "electron")
       )
         errors.push(`${rel}: renderer imports server module ${target}`);
+
+      if (
+        !rel.startsWith("apps/desktop/src/main/") &&
+        rel.startsWith("apps/desktop/src/") &&
+        target.startsWith("@chef/client-runtime/")
+      )
+        errors.push(`${rel}: only Electron main holds server connections and tokens (${target})`);
 
       if (target.startsWith("@chef/") && !allowed[owner]?.includes(target))
         errors.push(`${rel}: forbidden or deep workspace import ${target}`);

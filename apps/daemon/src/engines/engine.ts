@@ -2,10 +2,12 @@ import type {
   AgentAccount,
   AgentAccountStatus,
   AgentModel,
+  AgentTask,
   ApprovalMode,
   BotSkills,
   EffortLevel,
   EngineCapabilities,
+  ContextUsage,
   RunUsage,
   ToolActivity,
 } from "@chef/domain";
@@ -14,11 +16,15 @@ import { Data, type Effect, type Option, type Scope, type Stream } from "effect"
 import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
-  AgentConsult,
   AgentEffortControl,
   AgentImage,
+  AgentInterfaces,
   AgentManager,
+  AgentMissions,
+  AgentMessages,
   AgentRequest,
+  AgentRules,
+  AgentSubagents,
 } from "../agents/request";
 import type { EngineOptionUnsupported } from "./options";
 import type { PiAccountRuntime } from "./pi/account-runtime";
@@ -67,6 +73,21 @@ export type EngineEvent =
   | { readonly type: "message.delta"; readonly text: string }
   | { readonly type: "message.sent"; readonly text: string }
   | { readonly type: "reasoning.delta"; readonly text: string }
+  | {
+      readonly type: "interface.started";
+      readonly callId: string;
+      readonly title?: string;
+    }
+  | { readonly type: "interface.delta"; readonly callId: string; readonly text: string }
+  | {
+      readonly type: "interface.shown";
+      readonly interfaceId: string;
+      readonly callId: string;
+      readonly title: string;
+      readonly program: string;
+    }
+  | { readonly type: "interface.withdrawn"; readonly callId: string }
+  | { readonly type: "tasks.updated"; readonly tasks: ReadonlyArray<AgentTask> }
   | { readonly type: "tool.updated"; readonly activity: ToolActivity; readonly kind?: ToolKind }
   | {
       readonly type: "approval.requested";
@@ -80,10 +101,12 @@ export type EngineEvent =
       readonly sessionId: string | null;
       readonly cumulative?: boolean;
     }
+  | { readonly type: "context.measured"; readonly usage: ContextUsage | null }
   | {
       readonly type: "notice";
       readonly level: "info" | "warning" | "error";
       readonly text: string;
+      readonly source?: "chef";
     }
   | {
       readonly type: "turn.completed";
@@ -123,12 +146,17 @@ export interface OpenSessionInput {
     readonly approvalMode?: ApprovalMode;
   };
   readonly resume: Option.Option<ResumeToken>;
-  readonly agents?: AgentConsult;
+  readonly interfaces?: AgentInterfaces;
   readonly effortControl?: AgentEffortControl;
   readonly messaging?: boolean;
   readonly mcp?: McpScope;
   readonly skills?: BotSkills;
   readonly agentManager?: AgentManager;
+  readonly missions?: AgentMissions;
+  readonly messages?: AgentMessages;
+  readonly subagents?: AgentSubagents;
+  readonly rules?: AgentRules;
+  readonly agentSkills?: string;
   readonly systemPrompt?: string;
   readonly instructions?: string;
   readonly tools?: readonly string[];

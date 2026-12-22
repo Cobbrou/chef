@@ -55,8 +55,9 @@ import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { ModelSelector, usePiAccountModels } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
+import { AgentMemorySection } from "./AgentMemory";
 import { AvatarPicker, randomAvatar } from "./AvatarPicker";
-import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
 
 const DEFAULT = "default";
 
@@ -363,8 +364,9 @@ function EditAgent({ agent }: { agent: Bot }) {
       >
         <AgentFields editor={editor} agentId={agent.id} />
       </form>
+      <AgentMemorySection agent={agent} />
       <SettingsSection title="Delete agent">
-        <div className={settingsCard}>
+        <SettingsCard>
           <SettingsRow
             icon={<IconTrashCan />}
             title={`Delete ${agent.name}`}
@@ -380,7 +382,7 @@ function EditAgent({ agent }: { agent: Bot }) {
               Delete agent
             </Button>
           </SettingsRow>
-        </div>
+        </SettingsCard>
         <DeleteAgentDialog
           agent={agent}
           open={deleting}
@@ -634,40 +636,42 @@ function ProfileSection({ editor, agentId }: { editor: AgentEditor; agentId?: st
       title="Profile"
       description="How the agent shows up in missions and to the other agents."
     >
-      <div className="space-y-6 rounded-lg border bg-card p-4">
-        <AvatarPicker
-          value={editor.value.avatar}
-          taken={taken}
-          disabled={editor.disabled}
-          onValueChange={(avatar) => editor.change({ avatar })}
-        />
-        <FieldGroup>
-          <TextInput
-            editor={editor}
-            field="name"
-            label="Name"
-            hint="What you type after @ to address it. Each agent has its own name."
-            maxLength={botNameLimit}
-            placeholder="For example, Dev"
+      <SettingsCard className="p-4">
+        <div className="space-y-6">
+          <AvatarPicker
+            value={editor.value.avatar}
+            taken={taken}
+            disabled={editor.disabled}
+            onValueChange={(avatar) => editor.change({ avatar })}
           />
-          <TextInput
-            editor={editor}
-            field="title"
-            label="Title"
-            maxLength={botTitleLimit}
-            placeholder="For example, Software developer"
-          />
-          <TextInput
-            editor={editor}
-            field="description"
-            label="Description"
-            hint="Other agents read it to decide when to ask this one for help."
-            multiline={{ rows: 2 }}
-            maxLength={botDescriptionLimit}
-            placeholder="For example, Implements features and fixes bugs across the codebase."
-          />
-        </FieldGroup>
-      </div>
+          <FieldGroup>
+            <TextInput
+              editor={editor}
+              field="name"
+              label="Name"
+              hint="What you type after @ to address it. Each agent has its own name."
+              maxLength={botNameLimit}
+              placeholder="For example, Dev"
+            />
+            <TextInput
+              editor={editor}
+              field="title"
+              label="Title"
+              maxLength={botTitleLimit}
+              placeholder="For example, Software developer"
+            />
+            <TextInput
+              editor={editor}
+              field="description"
+              label="Description"
+              hint="Other agents read it to decide when to ask this one for help."
+              multiline={{ rows: 2 }}
+              maxLength={botDescriptionLimit}
+              placeholder="For example, Implements features and fixes bugs across the codebase."
+            />
+          </FieldGroup>
+        </div>
+      </SettingsCard>
     </SettingsSection>
   );
 }
@@ -711,7 +715,7 @@ function ModelSection({ editor }: { editor: AgentEditor }) {
       title="Model"
       description="Default follows Pi’s default model and effort, set in Settings › Models."
     >
-      <div className={settingsCard}>
+      <SettingsCard>
         <SettingsRow
           title={<span id="agent-model-label">Model</span>}
           description="The model that writes this agent’s replies."
@@ -759,7 +763,7 @@ function ModelSection({ editor }: { editor: AgentEditor }) {
             </Select>
           </SettingsRow>
         )}
-      </div>
+      </SettingsCard>
     </SettingsSection>
   );
 }
@@ -767,7 +771,7 @@ function ModelSection({ editor }: { editor: AgentEditor }) {
 function ApprovalsSection({ editor }: { editor: AgentEditor }) {
   return (
     <SettingsSection title="Approvals">
-      <div className={settingsCard}>
+      <SettingsCard>
         <SettingsRow
           icon={<IconShield />}
           title={<label htmlFor="agent-always-ask">Always ask before acting</label>}
@@ -786,7 +790,7 @@ function ApprovalsSection({ editor }: { editor: AgentEditor }) {
             onCheckedChange={(checked) => editor.change({ approvalMode: checked ? "ask" : "auto" })}
           />
         </SettingsRow>
-      </div>
+      </SettingsCard>
     </SettingsSection>
   );
 }
@@ -819,7 +823,7 @@ function CheckList({
   const allChecked = items.length > 0 && count === items.length;
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className={settingsCard}>
+    <SettingsCard render={<Collapsible open={open} onOpenChange={setOpen} />}>
       <div className="flex items-center gap-2 pr-4">
         <CollapsibleTrigger
           render={
@@ -879,7 +883,7 @@ function CheckList({
           ))}
         </ul>
       </CollapsibleContent>
-    </Collapsible>
+    </SettingsCard>
   );
 }
 
@@ -955,7 +959,7 @@ function useInstalledSkills() {
     setLoad({ status: "loading" });
 
     try {
-      setLoad({ status: "ready", skills: await desktop.listSkills() });
+      setLoad({ status: "ready", skills: await desktop.listSkills(0, { type: "all-projects" }) });
     } catch (failure) {
       setLoad({ status: "error", message: userMessage(failure) });
     }
@@ -1004,13 +1008,18 @@ function SkillsSection({ editor }: { editor: AgentEditor }) {
   return (
     <SettingsSection
       title="Skills"
-      description="Instructions the agent loads when a task needs them. With every skill checked, the agent also gets ones you add later. Manage them in Settings › Skills."
+      description="Instructions the agent loads when a task needs them. With every skill checked, the agent also gets ones you add later."
+      action={
+        <Button variant="ghost" size="sm" render={<Link to="/marketplace/skills" />}>
+          Browse skills
+        </Button>
+      }
     >
       {load.status === "loading" ? (
-        <div aria-busy="true" aria-label="Loading skills" className={`${settingsCard} p-4`}>
+        <SettingsCard aria-busy="true" aria-label="Loading skills" className="p-4">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="mt-3 h-4 w-56" />
-        </div>
+        </SettingsCard>
       ) : load.status === "error" ? (
         <Alert variant="destructive">
           <AlertTitle>Couldn’t load skills</AlertTitle>
@@ -1022,9 +1031,7 @@ function SkillsSection({ editor }: { editor: AgentEditor }) {
           </AlertAction>
         </Alert>
       ) : items.length === 0 ? (
-        <p className={note}>
-          No skills yet. Create one or add one from skills.sh in Settings › Skills.
-        </p>
+        <p className={note}>No skills yet. Add one from the Marketplace.</p>
       ) : (
         <CheckList
           label="Skills"
@@ -1068,20 +1075,20 @@ function McpSection({ editor }: { editor: AgentEditor }) {
 
   return (
     <SettingsSection
-      title="MCP servers"
-      description="The servers whose tools this agent can use. Pi itself uses every server that’s turned on."
+      title="Connectors"
+      description="The connectors whose tools this agent can use. Pi itself uses every connector that’s turned on."
     >
       {items.length === 0 ? (
-        <div className={settingsCard}>
+        <SettingsCard>
           <SettingsRow
             icon={<IconPlugin1 />}
-            title="No MCP servers yet"
-            description="Add one in Settings › MCP servers to give agents tools like a browser or an issue tracker."
+            title="No connectors yet"
+            description="Add one in Marketplace › Connectors to give agents tools like a browser or an issue tracker."
           />
-        </div>
+        </SettingsCard>
       ) : (
         <CheckList
-          label="MCP servers"
+          label="Connectors"
           items={items}
           checked={mcpServers}
           disabled={editor.disabled}

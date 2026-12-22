@@ -6,7 +6,7 @@ import type { ResolvedAgentAccount } from "../agents/accounts";
 import { freeMissionBranch, projectBaseBranch, type BranchChoice } from "../missions/branches";
 import { inspectMissionCheckout, withWorktree } from "../missions/worktrees";
 import { ThreadError } from "./errors";
-import type { LiveRun, RunHost } from "./live-run";
+import type { MissionRun, RunHost } from "./live-run";
 import { missionBranch, titleAndBranch, type BranchName } from "./title-branch";
 
 export interface WorkspacePlan {
@@ -22,7 +22,7 @@ export function prepareWorkspaces(
     RunHost,
     "database" | "dataDirectory" | "generate" | "callbacks" | "emit" | "exclusively"
   >,
-  run: LiveRun,
+  run: MissionRun,
   project: Project | null,
   agent: ResolvedAgentAccount,
   plan: WorkspacePlan,
@@ -55,14 +55,9 @@ export function prepareWorkspaces(
 
     const needsBranch = run.mission.mode === "worktree" && generated.length > 0;
     const rename = run.mission.name === defaultMissionName;
-    // SAFETY: the mission's primary thread shares the mission's id and is named only by the user, since the mission name already covers it. An added thread is named from its first message only, so threads that predate naming keep their number instead of taking a name from a later message.
-    const nameThread =
-      run.threadId !== run.mission.id &&
-      !plan.resumed &&
-      !snapshot.threads.some((item) => item.id === run.threadId && item.name);
 
-    if (rename || needsBranch || nameThread) {
-      titling = titleAndBranch(host, run, agent, cwd, prompt, { rename, nameThread });
+    if (rename || needsBranch) {
+      titling = titleAndBranch(host, run, agent, cwd, prompt, rename);
       titled(titling);
     }
 
@@ -122,7 +117,7 @@ export function prepareWorkspaces(
   });
 }
 
-export async function workspacePaths(run: LiveRun): Promise<string[]> {
+export async function workspacePaths(run: MissionRun): Promise<string[]> {
   const paths: string[] = [];
 
   for (const workspace of run.mission.workspaces) {

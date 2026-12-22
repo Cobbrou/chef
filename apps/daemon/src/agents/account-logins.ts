@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import type {
   AgentAccountLogin,
@@ -8,6 +9,7 @@ import type {
 import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
 import { log } from "evlog";
 
+import { withProviderAccount } from "../engines/pi/provider-accounts";
 import { AgentAccountError, type AgentAccountManager } from "./accounts";
 
 const loginTimeout = 10 * 60 * 1000;
@@ -16,6 +18,9 @@ const timedOutMessage = "Sign-in timed out. Start it again when you're ready.";
 export interface ProviderLoginRequest {
   readonly providerId: string;
   readonly method: ModelProviderLoginMethod;
+  readonly account?:
+    | { readonly type: "existing"; readonly id: string }
+    | { readonly type: "new"; readonly name: string };
 }
 
 interface PendingPrompt {
@@ -32,6 +37,7 @@ interface ProviderFlow {
 }
 
 interface LoginSession {
+  readonly request: ProviderLoginRequest;
   readonly flow: ProviderFlow;
   state: AgentAccountLogin;
   ending: "cancelled" | "timed-out" | null;
@@ -69,7 +75,8 @@ export class AgentAccountLogins {
 
     if (
       session?.state.provider?.providerId === provider.providerId &&
-      session.state.provider.method === provider.method
+      session.state.provider.method === provider.method &&
+      isDeepStrictEqual(session.request.account, provider.account)
     )
       return Promise.resolve(session.state);
 
@@ -143,7 +150,8 @@ export class AgentAccountLogins {
     id: string,
     request: ProviderLoginRequest,
   ): Promise<AgentAccountLogin> {
-    const runtime = await (await this.accounts.piAccount(id)).models();
+    const pi = await this.accounts.piAccount(id);
+    const runtime = await pi.models();
     const provider = runtime.getProvider(request.providerId);
 
     if (!provider)
@@ -158,6 +166,8 @@ export class AgentAccountLogins {
           : `${provider.name} doesn't take an API key in Chef.`,
       );
 
+    const target = await this.target(id, request);
+    const deviceId = await this.accounts.deviceId();
     const previous = this.sessions.get(id);
 
     if (previous) {
@@ -172,6 +182,7 @@ export class AgentAccountLogins {
     };
 
     const session: LoginSession = {
+      request,
       flow,
       state: {
         agentAccountId: id,
@@ -182,6 +193,7 @@ export class AgentAccountLogins {
           providerId: provider.id,
           providerName: provider.name,
           method: request.method,
+          accountId: target.accountId,
           prompt: null,
           instructions: null,
           deviceCode: null,
@@ -199,11 +211,22 @@ export class AgentAccountLogins {
       void this.stop(session);
     }, loginTimeout);
 
-    session.settled = runtime
-      .login(provider.id, request.method, {
-        signal: flow.controller.signal,
-        prompt: (prompt) => this.ask(session, flow, prompt),
-        notify: (event) => this.notice(session, event),
+    session.settled = withProviderAccount(target, () =>
+      runtime.login(
+        provider.id,
+        request.method,
+        {
+          signal: flow.controller.signal,
+          prompt: (prompt) => this.ask(session, flow, prompt),
+          notify: (event) => this.notice(session, event),
+        },
+        { getDeviceId: () => deviceId, agentName: "Chef" },
+      ),
+    )
+      .then(async () => {
+        await pi.providerAccounts.save({ id: target.accountId }, { limited: false });
+        await pi.syncProvider(provider.id);
+        void pi.refreshUsage();
       })
       .then(
         (): ProviderOutcome => ({ ok: true }),
@@ -213,6 +236,25 @@ export class AgentAccountLogins {
       .finally(() => clearTimeout(timer));
 
     return session.state;
+  }
+
+  private async target(id: string, { providerId, account }: ProviderLoginRequest) {
+    if (account?.type === "new")
+      return { providerId, accountId: randomUUID(), name: account.name.trim() };
+
+    if (account) {
+      const existing = await this.accounts.providerAccount(id, account.id);
+
+      if (existing.account.providerId !== providerId)
+        throw new AgentAccountError("This account belongs to another provider.");
+
+      return { providerId, accountId: account.id };
+    }
+
+    const { providerAccounts } = await this.accounts.piAccount(id);
+    const current = providerAccounts.preferred(await providerAccounts.of(providerId));
+
+    return { providerId, accountId: current?.id ?? randomUUID() };
   }
 
   private ask(session: LoginSession, flow: ProviderFlow, prompt: AuthPrompt): Promise<string> {

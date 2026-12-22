@@ -6,6 +6,7 @@ import type { Snapshot } from "@chef/protocol";
 import { snapshotAgentAccount } from "../agents/accounts";
 import { resolveDefaultBotId } from "../agents/bots";
 import type { DraftAssistant } from "../generation/draft-assistant";
+import type { ConnectorCatalog } from "../marketplace/connectors";
 import type { McpServers } from "../mcp/servers";
 import type { TerminalManager } from "../terminals/terminal-manager";
 import type { ThreadManager } from "../threads/thread-manager";
@@ -21,9 +22,10 @@ export function displayedProjectsDirectory(projectsDir: string): string {
 export interface SnapshotSources {
   readonly store: Pick<Database, "snapshot">;
   readonly terminals: Pick<TerminalManager, "projectSession">;
-  readonly threads: Pick<ThreadManager, "activity" | "queues">;
+  readonly threads: Pick<ThreadManager, "activity" | "chatActivity" | "waitingApprovals">;
   readonly draftAssistant: Pick<DraftAssistant, "assists">;
   readonly mcpServers: Pick<McpServers, "list">;
+  readonly connectors: Pick<ConnectorCatalog, "state">;
   readonly projectsDirectory: string;
 }
 
@@ -33,6 +35,7 @@ export function snapshotReader({
   threads,
   draftAssistant,
   mcpServers,
+  connectors,
   projectsDirectory,
 }: SnapshotSources) {
   let snapshotRevision = 0;
@@ -50,13 +53,15 @@ export function snapshotReader({
         session.kind === "terminal" ? terminals.projectSession(session) : session,
       ),
       activity: threads.activity(),
-      promptQueues: threads.queues(),
+      chatActivity: threads.chatActivity(),
+      waitingApprovals: threads.waitingApprovals(),
       draftAssists: draftAssistant
         .assists()
         .filter((assist) => snapshot.drafts.some((draft) => draft.id === assist.draftId)),
       projectsDirectory,
       defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
       mcpServers: await mcpServers.list(),
+      connectorUpdates: connectors.state(),
     };
   };
 }

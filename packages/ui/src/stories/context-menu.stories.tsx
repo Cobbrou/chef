@@ -133,3 +133,28 @@ export const RightClick: Story = {
     await expect(canvas.getByRole("status")).toHaveTextContent("Last action: Duplicated the file");
   },
 };
+
+export const KeyboardNavigation: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const target = canvas.getByText("Right-click this card");
+
+    await userEvent.pointer({ keys: "[MouseRight]", target });
+    const menu = within(await page.findByRole("menu"));
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(menu.getByRole("menuitem", { name: /Rename/ })).toHaveFocus());
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(menu.getByRole("menuitem", { name: /Duplicate/ })).toHaveFocus());
+    await userEvent.keyboard("{ArrowDown}");
+    const moveTo = menu.getByRole("menuitem", { name: "Move to" });
+    await waitFor(() => expect(moveTo).toHaveFocus());
+    await userEvent.keyboard("{ArrowRight}");
+    const shared = await page.findByRole("menuitem", { name: "Shared" });
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(shared).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+
+    await waitFor(() => expect(page.queryByRole("menu")).not.toBeInTheDocument());
+    await expect(canvas.getByRole("status")).toHaveTextContent("Last action: Moved to Shared");
+  },
+};

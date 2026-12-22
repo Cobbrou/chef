@@ -1,235 +1,209 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
+import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
 import { IconKey1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconKey1";
-import type { AgentAccount, AgentAccountSettings } from "@chef/domain";
+import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
-import { Link } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
-
-import { visibleModels } from "../../../entities/agent-model";
-import { harnessName } from "../../../features/select-model";
-import { useDesktopState } from "../../../shared/api";
-import { type EngineAccount } from "../../../shared/lib/engine-capabilities";
-import { plural } from "../../../shared/lib/plural";
-import { useEnvironmentStore } from "../../../shared/model";
-import { releaseNumber } from "../lib/tools";
-import { AccountDefaultSettings } from "./AccountDefaultSettings";
-import { AccountModelsSettings } from "./AccountModelsSettings";
-import { PiModelProviders } from "./PiModelProviders";
 import {
-  SettingsPage,
-  SettingsRow,
-  SettingsRowChevron,
-  SettingsSection,
-  settingsCard,
-  settingsLinkRow,
-} from "./SettingsLayout";
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@chef/ui/components/empty";
+import { Link } from "@tanstack/react-router";
+import { useCallback, useEffect, useState } from "react";
 
-type ModelsAccount = {
-  account: AgentAccount & EngineAccount;
-  settings: AgentAccountSettings | undefined;
-  message: string | undefined;
-};
+import { useDesktopState } from "../../../shared/api";
+import { useMinuteClock } from "../../../shared/lib/relative-time";
+import { useEnvironmentStore } from "../../../shared/model";
+import { fallbacksOf, modelOrder, routeOf } from "../model/model-accounts";
+import { AccountModelsSettings } from "./AccountModelsSettings";
+import { AddAccountDialog, type AccountDialogTarget } from "./AddAccountDialog";
+import { ModelExtras } from "./ModelExtras";
+import { ModelOrder } from "./ModelOrder";
+import { ProviderAccounts } from "./ProviderAccounts";
+import { QuotaPolicy } from "./QuotaPolicy";
+import { SettingsCard, SettingsPage } from "./SettingsLayout";
 
-function ModelsPage({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: (account: ModelsAccount) => ReactNode;
-}) {
+const usageFreshFor = 5 * 60_000;
+
+function useModelsAccount() {
   const { view } = useDesktopState();
-  const {
-    accountStatuses,
-    loadAccounts,
-    refreshAccounts,
-    accountModels,
-    loadAccountModels,
-    refreshAccountModels,
-    accountProviders,
-    refreshAccountProviders,
-  } = useEnvironmentStore();
+  const agentAccountId =
+    view.status === "ready" ? (view.snapshot.agentAccounts[0]?.id ?? null) : null;
 
-  const accounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
-  const account = accounts[0];
-  const load = account ? accountStatuses[account.id] : undefined;
-  const checking = !load || load.loading;
+  const settings =
+    view.status === "ready"
+      ? view.snapshot.agentAccountSettings.find((item) => item.agentAccountId === agentAccountId)
+      : undefined;
 
-  // SAFETY: every snapshot re-checks stale account statuses; unchanged accounts keep their identity, so the snapshot itself is the trigger.
+  return { ready: view.status === "ready", agentAccountId, settings };
+}
+
+export function ModelsSettings() {
+  const { ready, agentAccountId, settings } = useModelsAccount();
+  const load = useEnvironmentStore((state) =>
+    agentAccountId ? state.accountProviders[agentAccountId] : undefined,
+  );
+
+  const catalog = useEnvironmentStore((state) =>
+    agentAccountId ? state.accountModels[agentAccountId]?.models : undefined,
+  );
+
+  const refreshAccountProviders = useEnvironmentStore((state) => state.refreshAccountProviders);
+  const loadAccountModels = useEnvironmentStore((state) => state.loadAccountModels);
+  const refreshAccounts = useEnvironmentStore((state) => state.refreshAccounts);
+  const changeProviders = useEnvironmentStore((state) => state.changeProviders);
+  const now = useMinuteClock();
+  const [dialog, setDialog] = useState<AccountDialogTarget>();
+  const closeDialog = useCallback(() => setDialog(undefined), []);
+
   useEffect(() => {
-    loadAccounts();
-  }, [view, loadAccounts]);
+    if (!agentAccountId) return;
+    refreshAccounts();
+    loadAccountModels(agentAccountId);
+  }, [agentAccountId, refreshAccounts, loadAccountModels]);
 
   useEffect(() => {
-    if (account) loadAccountModels(account.id);
-  }, [account?.id, loadAccountModels]);
+    if (agentAccountId) refreshAccountProviders(agentAccountId);
+  }, [agentAccountId, now, refreshAccountProviders]);
 
-  if (view.status !== "ready") return null;
+  const providers = load?.providers?.providers;
+  const stale =
+    providers?.some(({ accounts }) =>
+      accounts?.some(
+        ({ method, state, usage }) =>
+          method === "oauth" &&
+          state !== "paused" &&
+          state !== "signed-out" &&
+          now - (usage?.readAt ?? 0) > usageFreshFor,
+      ),
+    ) ?? false;
 
-  const settings = account
-    ? view.snapshot.agentAccountSettings.find((item) => item.agentAccountId === account.id)
-    : undefined;
+  useEffect(() => {
+    if (agentAccountId && stale)
+      void changeProviders({ type: "refresh-provider-usage", agentAccountId }).catch(
+        () => undefined,
+      );
+  }, [agentAccountId, stale, changeProviders]);
 
-  const version = load?.status?.version;
-  const release = version ? releaseNumber(version) : null;
+  if (!ready) return null;
+
+  const connected = providers?.filter((provider) => provider.configured || hasAccounts(provider));
+  const fallbacks = settings && fallbacksOf(settings);
+  const current =
+    settings && fallbacks && providers
+      ? modelOrder(settings)
+          .slice(0, fallbacks.switchModels ? undefined : 1)
+          .map(({ id }) => routeOf(id, providers, fallbacks))
+          .find(({ usable }) => usable)
+      : undefined;
 
   return (
     <SettingsPage
-      eyebrow="Models"
-      title={title}
-      description={
-        <>
-          {description}
-          {version && ` Pi ${release ? `v${release}` : version}.`}
-        </>
-      }
+      title="Models"
+      description="What Chef runs on, and what it switches to when a quota runs out."
       actions={
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          aria-label="Refresh models"
-          title="Refresh models"
-          disabled={checking}
-          onClick={() => {
-            refreshAccounts();
-
-            if (!account) return;
-            if (accountModels[account.id] !== undefined) refreshAccountModels(account.id);
-            if (accountProviders[account.id] !== undefined) refreshAccountProviders(account.id);
-          }}
-        >
-          <IconArrowRotateClockwise aria-hidden="true" />
-        </Button>
+        providers &&
+        connected?.length !== 0 && (
+          <Button type="button" onClick={() => setDialog({ kind: "add", providerId: undefined })}>
+            <IconPlusSmall aria-hidden="true" data-icon="inline-start" />
+            Add account
+          </Button>
+        )
       }
     >
-      {!account ? (
-        <p className="text-sm text-muted-foreground">Pi is not available.</p>
-      ) : checking ? (
-        <p role="status" className="text-sm">
-          <ThinkingShimmer>Checking connection…</ThinkingShimmer>
-        </p>
-      ) : (
-        load.error && (
-          <p role="alert" className="text-sm">
-            {load.error} Refresh models to try again.
+      {!agentAccountId || !settings ? (
+        <p className="text-sm text-muted-foreground">Models aren't available on this server.</p>
+      ) : !providers || !connected ? (
+        load?.error ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="min-w-0 flex-1">Unable to load your accounts. {load.error}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={load.loading}
+              onClick={() => refreshAccountProviders(agentAccountId)}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="text-sm">
+            <ThinkingShimmer>Loading your accounts…</ThinkingShimmer>
           </p>
         )
+      ) : connected.length === 0 ? (
+        <SettingsCard>
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <IconKey1 aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>Connect your first account</EmptyTitle>
+              <EmptyDescription>
+                Sign in to a plan you already pay for, or add an API key.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button
+                type="button"
+                onClick={() => setDialog({ kind: "add", providerId: undefined })}
+              >
+                <IconPlusSmall aria-hidden="true" data-icon="inline-start" />
+                Add account
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </SettingsCard>
+      ) : (
+        <>
+          <ModelOrder settings={settings} providers={providers} />
+          <QuotaPolicy settings={settings} />
+          <ProviderAccounts
+            agentAccountId={agentAccountId}
+            providers={connected}
+            inUse={current?.account?.id}
+            onAdd={(providerId) => setDialog({ kind: "add", providerId })}
+            onSignIn={(provider, account) => setDialog({ kind: "sign-in", provider, account })}
+          />
+          <ModelExtras settings={settings} catalog={catalog} />
+        </>
       )}
-      {account && children({ account, settings, message: load?.status?.message ?? undefined })}
+      {dialog && agentAccountId && providers && (
+        <AddAccountDialog
+          agentAccountId={agentAccountId}
+          providers={providers}
+          target={dialog}
+          onClose={closeDialog}
+        />
+      )}
     </SettingsPage>
   );
 }
 
-export function ModelDefaultsSettings() {
-  return (
-    <ModelsPage
-      title="Defaults"
-      description="The model and effort new threads start with, and the model that names them."
-    >
-      {({ account, settings }) => (
-        <>
-          <ModelsOverview agentAccountId={account.id} settings={settings} />
-          {settings && (
-            <AccountDefaultSettings
-              account={account}
-              harness={harnessName(account.harnessId)}
-              settings={settings}
-            />
-          )}
-        </>
-      )}
-    </ModelsPage>
-  );
-}
+const hasAccounts = ({ accounts }: { accounts?: ReadonlyArray<object> | undefined }) =>
+  (accounts?.length ?? 0) > 0;
 
 export function AvailableModelsSettings() {
+  const { agentAccountId, settings } = useModelsAccount();
+
+  if (!agentAccountId || !settings) return null;
+
   return (
-    <ModelsPage
+    <SettingsPage
+      back={
+        <Button variant="ghost" size="sm" render={<Link to="/settings/models" />}>
+          <IconArrowLeft aria-hidden="true" data-icon="inline-start" />
+          Models
+        </Button>
+      }
       title="Available models"
       description="Choose which models appear in the model picker, their order and your favorites."
     >
-      {({ account, settings }) =>
-        settings && <AccountModelsSettings agentAccountId={account.id} settings={settings} />
-      }
-    </ModelsPage>
-  );
-}
-
-export function ModelConnectionsSettings() {
-  return (
-    <ModelsPage
-      title="API keys & sign-ins"
-      description="Sign in to the services you already pay for, or add an API key. Their models become available to Pi."
-    >
-      {({ account, message }) => (
-        <PiModelProviders agentAccountId={account.id} description={message} />
-      )}
-    </ModelsPage>
-  );
-}
-
-function ModelsOverview({
-  agentAccountId,
-  settings,
-}: {
-  agentAccountId: string;
-  settings: AgentAccountSettings | undefined;
-}) {
-  const providers = useEnvironmentStore((state) => state.accountProviders[agentAccountId]);
-  const catalog = useEnvironmentStore((state) => state.accountModels[agentAccountId]?.models);
-  const loadAccountProviders = useEnvironmentStore((state) => state.loadAccountProviders);
-
-  useEffect(() => {
-    loadAccountProviders(agentAccountId);
-  }, [agentAccountId, loadAccountProviders]);
-
-  const connected = providers?.providers?.providers.filter((provider) => provider.configured);
-  const models = settings ? visibleModels(catalog, settings.models) : undefined;
-  const shown = models?.filter((model) => model.enabled).length;
-  const favorites = models?.filter((model) => model.favorite).length;
-
-  return (
-    <SettingsSection title="Overview">
-      <ul aria-label="Models overview" className={settingsCard}>
-        <li>
-          <Link to="/settings/models/connections" className={settingsLinkRow}>
-            <SettingsRow
-              icon={<IconKey1 />}
-              title="API keys & sign-ins"
-              description={
-                connected === undefined
-                  ? "Checking your providers…"
-                  : connected.length === 0
-                    ? "No provider connected yet. Sign in or add an API key to use its models."
-                    : `${plural(connected.length, "provider")} connected: ${connected
-                        .map((provider) => provider.name)
-                        .join(", ")}`
-              }
-            >
-              <SettingsRowChevron />
-            </SettingsRow>
-          </Link>
-        </li>
-        <li>
-          <Link to="/settings/models/available" className={settingsLinkRow}>
-            <SettingsRow
-              icon={<IconBrain />}
-              title="Available models"
-              description={
-                models === undefined || (catalog === undefined && models.length === 0)
-                  ? "Loading models…"
-                  : `${shown} of ${plural(models.length, "model")} shown in the picker · ${plural(favorites ?? 0, "favorite")}`
-              }
-            >
-              <SettingsRowChevron />
-            </SettingsRow>
-          </Link>
-        </li>
-      </ul>
-    </SettingsSection>
+      <AccountModelsSettings agentAccountId={agentAccountId} settings={settings} />
+    </SettingsPage>
   );
 }

@@ -1,8 +1,14 @@
-import type { Database } from "@chef/database";
-import type { ChildRunKind, ThreadEvent, ThreadStatus } from "@chef/domain";
+import type { AgentChangesInput, Database } from "@chef/database";
+import type {
+  AgentReference,
+  ChildRunKind,
+  Mission,
+  ThreadEvent,
+  ThreadStatus,
+} from "@chef/domain";
 
 import type { LiveSessions } from "../agents/live-sessions";
-import type { AgentManager } from "../agents/request";
+import type { AgentManager, AgentMessages, AgentMissions, AgentRules } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { EngineSession } from "../engines/engine";
 import type { Generate } from "../generation/generation";
@@ -20,8 +26,15 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   status: ThreadStatus;
   readonly threadId: string;
   readonly kind?: ChildRunKind;
+  // SAFETY: a read-only run never gets a command or a file edit; its children inherit it.
+  readonly readOnly?: boolean;
+  readonly delegator?: LiveRun;
+  // SAFETY: the agent answering in the run; a root run without one answers as Pi.
+  readonly agent?: AgentReference;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
+
+export type MissionRun = LiveRun & { mission: Mission };
 
 export interface ThreadCallbacks {
   publish(event: ThreadEvent, threadId: string): void;
@@ -41,10 +54,15 @@ export interface RunHost {
   readonly approvals: ApprovalBroker<LiveRun>;
   readonly agents: AgentService;
   readonly agentManager: AgentManager;
+  missions(run: LiveRun): AgentMissions;
+  messages(run: LiveRun): AgentMessages | undefined;
+  rules(run: LiveRun, botId: string): AgentRules;
+  learn(run: LiveRun, input: Omit<AgentChangesInput, "runId">): Promise<boolean>;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;
   exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T>;
+  steerable(run: LiveRun): void;
 }
 
 export function runFailure(

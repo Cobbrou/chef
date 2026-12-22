@@ -16,9 +16,11 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 function Editor({
   instant = false,
   closeLabel = "Close",
+  side = "right",
 }: {
   instant?: boolean;
   closeLabel?: string;
+  side?: "top" | "right" | "bottom" | "left";
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("Workshop");
@@ -36,7 +38,7 @@ function Editor({
         }}
       >
         <SheetTrigger render={<Button variant="outline" />}>Rename</SheetTrigger>
-        <SheetContent instant={instant} closeLabel={closeLabel}>
+        <SheetContent side={side} instant={instant} closeLabel={closeLabel}>
           <SheetHeader>
             <SheetTitle>Rename</SheetTitle>
             <SheetDescription>Give your workspace a name.</SheetDescription>
@@ -70,8 +72,11 @@ function Editor({
 const meta = {
   title: "Primitives/Sheet",
   component: SheetContent,
-  args: { instant: false, closeLabel: "Close" },
-  render: ({ instant, closeLabel }) => <Editor instant={instant} closeLabel={closeLabel} />,
+  args: { instant: false, closeLabel: "Close", side: "right" },
+  argTypes: { side: { control: "select", options: ["top", "right", "bottom", "left"] } },
+  render: ({ instant, closeLabel, side }) => (
+    <Editor instant={instant} closeLabel={closeLabel} side={side} />
+  ),
   parameters: { layout: "fullscreen" },
 } satisfies Meta<typeof SheetContent>;
 
@@ -107,5 +112,19 @@ export const Editing: Story = {
     await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(trigger).toHaveFocus());
     await expect(canvas.getByRole("status")).toHaveTextContent("Saved name: Lab");
+  },
+};
+
+export const Animated: Story = {
+  args: { side: "left", closeLabel: "Close panel" },
+  play: async ({ canvas, canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: "Rename" });
+    await userEvent.click(trigger);
+    const dialog = within(await page.findByRole("dialog", { name: "Rename" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Close panel" }));
+    await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await expect(canvas.getByRole("status")).toHaveTextContent("Saved name: Workshop");
   },
 };

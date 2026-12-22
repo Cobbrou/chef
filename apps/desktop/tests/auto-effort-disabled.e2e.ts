@@ -35,20 +35,20 @@ test("Without a classifier model, Auto is shown disabled in the composer and pro
 
     await choosePi(window, form);
 
-    const effort = form.getByRole("button", { name: /^Model options:/ });
+    const model = form.getByRole("button", { name: /^Model: / });
 
-    await expect(effort).toBeVisible();
-    await expect(effort).toHaveText("Default");
+    await expect(model).toHaveAccessibleDescription("Default");
 
-    await effort.click();
+    await model.click();
 
-    await expect(window.getByRole("menuitemradio", { name: "Default", exact: true })).toBeVisible();
-    await expect(window.getByRole("menuitemradio", { name: /^Auto/ })).toBeVisible();
+    await window.getByRole("button", { name: "Effort Default", exact: true }).click();
+
     await expect(
-      window.getByText("Link a classifier model to enable", { exact: true }),
-    ).toBeVisible();
+      window.getByRole("menuitemradio", { name: "Auto — link a classifier model", exact: true }),
+    ).toBeDisabled();
 
     await shot("disabled-01-composer-auto-disabled.png");
+    await window.keyboard.press("Escape");
     await window.keyboard.press("Escape");
 
     await window.evaluate(() => {
@@ -56,15 +56,15 @@ test("Without a classifier model, Auto is shown disabled in the composer and pro
     });
 
     const settings = window.getByRole("tabpanel", { name: "Settings" });
-    const defaults = settings.getByText("Default model", { exact: true });
+    const defaults = settings.getByText("Model order", { exact: true });
 
     await expect(defaults).toBeVisible({ timeout: 60_000 });
-    await expect(settings.getByLabel("Effort", { exact: true })).toBeVisible();
-    await expect(settings.getByText("Auto thinking ceiling", { exact: true })).toHaveCount(0);
+    await expect(settings.getByLabel("Effort for Fixture Opus", { exact: true })).toBeVisible();
+    await expect(settings.getByText("Auto effort limit", { exact: true })).toHaveCount(0);
 
     await defaults.scrollIntoViewIfNeeded();
     await shot("disabled-02-provider-defaults-no-ceiling.png");
-    await settings.getByLabel("Effort", { exact: true }).click();
+    await settings.getByLabel("Effort for Fixture Opus", { exact: true }).click();
 
     await expect(window.getByRole("option", { name: "High", exact: true })).toBeVisible();
     await expect(window.getByRole("option", { name: /link a classifier model/i })).toBeVisible();

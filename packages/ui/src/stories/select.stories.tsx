@@ -158,3 +158,41 @@ export const Grouped: Story = {
     </div>
   ),
 };
+
+export const AlignedWithTrigger: Story = {
+  render: () => (
+    <div className="flex flex-col items-start gap-2">
+      <Label htmlFor="select-aligned">Vegetable</Label>
+      <Select defaultValue="carrot" items={vegetables}>
+        <SelectTrigger id="select-aligned" className="w-48">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent alignItemWithTrigger>
+          {vegetables.map((vegetable) => (
+            <SelectItem key={vegetable.value} value={vegetable.value}>
+              {vegetable.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("combobox", { name: "Vegetable" });
+    await expect(trigger).toHaveTextContent("Carrot");
+
+    await userEvent.click(trigger);
+    const leek = await body.findByRole("option", { name: "Leek" });
+    await expect(body.getByRole("option", { name: "Carrot" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    await userEvent.click(leek);
+
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expect(trigger).toHaveTextContent("Leek");
+    await expect(trigger).toHaveFocus();
+  },
+};

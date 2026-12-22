@@ -640,7 +640,8 @@ await runPromise(
             assert.ok(
               notices.some(
                 (text) =>
-                  text.includes('"Missing"') && text.includes("isn't set up in Settings › MCP"),
+                  text.includes('"Missing"') &&
+                  text.includes("isn't set up in Marketplace › Connectors"),
               ),
               `missing server not reported: ${JSON.stringify(notices)}`,
             );

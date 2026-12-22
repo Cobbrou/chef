@@ -53,8 +53,8 @@ await runPromise(
           response.end(
             JSON.stringify({
               data: [
-                { id: "claude-fable-5-2", display_name: "Claude Fable 5.2", type: "model" },
-                { id: "claude-fable-5-1", display_name: "Renamed upstream", type: "model" },
+                { id: "claude-fable-5-3", display_name: "Claude Fable 5.3", type: "model" },
+                { id: "claude-fable-5-2", display_name: "Renamed upstream", type: "model" },
                 { id: "claude-zephyr-1", display_name: "Claude Zephyr 1", type: "model" },
                 { id: "claude-fable-5-2-fast", display_name: "Fast", type: "model" },
               ],
@@ -97,8 +97,8 @@ await runPromise(
             const pi = first.account(agentAccountId);
             const listed = await accounts.models({ pi, signal: signal() });
             const byId = new Map(listed?.models.map((model) => [model.id, model]));
-            const discovered = byId.get("anthropic/claude-fable-5-2");
-            const sibling = byId.get("anthropic/claude-fable-5-1");
+            const discovered = byId.get("anthropic/claude-fable-5-3");
+            const sibling = byId.get("anthropic/claude-fable-5-2");
 
             assert.deepEqual(requests, [{ url: "/v1/models?limit=1000", key: secret }]);
             assert.ok(
@@ -107,7 +107,7 @@ await runPromise(
             );
 
             assert.ok(sibling);
-            assert.equal(discovered.name, "Claude Fable 5.2");
+            assert.equal(discovered.name, "Claude Fable 5.3");
             assert.equal(discovered.reasoning, true);
             assert.deepEqual(discovered.effortLevels, sibling.effortLevels);
             assert.notEqual(
@@ -119,8 +119,8 @@ await runPromise(
             assert.equal(byId.has("anthropic/claude-zephyr-1"), false);
             assert.equal(byId.has("anthropic/claude-fable-5-2-fast"), false);
 
-            const native = await pi.availableModel("anthropic", "claude-fable-5-2");
-            const nativeSibling = await pi.availableModel("anthropic", "claude-fable-5-1");
+            const native = await pi.availableModel("anthropic", "claude-fable-5-3");
+            const nativeSibling = await pi.availableModel("anthropic", "claude-fable-5-2");
 
             assert.ok(native);
             assert.ok(nativeSibling);
@@ -139,7 +139,7 @@ await runPromise(
               { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
             );
 
-            assert.equal(nativeSibling.cost.input, 10, "The price cut stays on the new revision.");
+            assert.equal(nativeSibling.cost.input, 8, "The shipped model keeps its own price.");
 
             await accounts.models({ pi, signal: signal() });
 
@@ -154,7 +154,7 @@ await runPromise(
             });
 
             assert.ok(
-              restarted?.models.some((model) => model.id === "anthropic/claude-fable-5-2"),
+              restarted?.models.some((model) => model.id === "anthropic/claude-fable-5-3"),
               "A discovered model is still listed after a restart, without the network.",
             );
           }).pipe(

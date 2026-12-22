@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { ApprovalQuestion, Mission } from "@chef/domain";
+import type { ApprovalMode, ApprovalQuestion, Mission } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { AgentApprovalDecision, AgentRequest } from "../../agents/request";
@@ -13,15 +13,26 @@ import type { EventBody } from "../event-projector";
 import { actionGuard } from "./command-guards";
 import { rememberableApproval, type ApprovalScope, type RememberableApproval } from "./rules";
 
+export interface ApprovalAsk {
+  readonly toolName: string;
+  readonly input: string;
+  readonly questions?: readonly ApprovalQuestion[];
+  readonly alwaysAllow?: { readonly label: string };
+  readonly reason?: string;
+}
+
 export interface PendingApproval {
   questions?: readonly ApprovalQuestion[];
   remembered?: RememberableApproval;
+  ask?: ApprovalAsk;
+  requestedAt?: string;
   resolve(result: AgentApprovalDecision): void;
 }
 
 export interface ApprovalRun<Run> {
   readonly id: string;
-  mission: Mission;
+  mission: Mission | null;
+  readonly approvalMode: ApprovalMode;
   readonly controller: AbortController;
   readonly approvals: Map<string, PendingApproval>;
   readonly parent?: Run;
@@ -39,6 +50,10 @@ export interface ApprovalHost<Run> {
   readonly database: Pick<Database, "approvalRules" | "addApprovalRule">;
   run(threadId: string): Run | undefined;
   emit(run: Run, events: readonly EventBody[]): Promise<void>;
+  // SAFETY: the workspace lease; returns why the run may not run a command or edit a file now, or null when it may.
+  lease(run: Run): string | null;
+  waiting?(run: Run, approvalId: string, ask: ApprovalAsk): void;
+  readonly waitingAfter?: number;
 }
 
 export class ApprovalBroker<Run extends ApprovalRun<Run>> {
@@ -49,10 +64,15 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     { scope, protectedDirectories }: ApprovalPolicy,
   ): AgentRequest["onApproval"] {
     return async ({ toolName, input, signal, callId, questions, action }) => {
-      const mode = run.mission.approvalMode;
+      const mode = run.approvalMode;
 
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
+
+      // SAFETY: the workspace lease comes before every shortcut, YOLO and auto mode included: a run that may not change the workspace now is refused at once, never asked.
+      const refused = action ? this.host.lease(run) : null;
+
+      if (refused !== null) return { decision: "deny", message: refused };
 
       // SAFETY: YOLO is the developer's explicit choice to skip every permission, guards included, like --dangerously-skip-permissions; questions are the developer's own decisions, so they still ask.
       if (mode === "yolo" && !questions) return { decision: "allow" };
@@ -86,17 +106,26 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
 
       const approvalId = `${run.id}:${randomUUID()}`;
       const pending = Promise.withResolvers<AgentApprovalDecision>();
+      const ask: ApprovalAsk = {
+        toolName,
+        input,
+        questions,
+        alwaysAllow: remembered ? { label: remembered.label } : undefined,
+        reason: guard ?? undefined,
+      };
 
       const approval: PendingApproval = {
         questions,
         remembered: remembered ?? undefined,
+        ask,
+        requestedAt: new Date().toISOString(),
         resolve: pending.resolve,
       };
 
       run.approvals.set(approvalId, approval);
       const engine =
         run.agentName ??
-        (run.mission.harnessId ? EngineRegistry.displayName(run.mission.harnessId) : "The agent");
+        (run.mission?.harnessId ? EngineRegistry.displayName(run.mission.harnessId) : "The agent");
 
       const abort = () =>
         pending.resolve({
@@ -118,18 +147,23 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       signal.addEventListener("abort", withdraw, { once: true });
       run.controller.signal.addEventListener("abort", abort, { once: true });
 
+      const { waiting, waitingAfter } = this.host;
+      const waited =
+        waiting && waitingAfter !== undefined
+          ? setTimeout(() => {
+              if (run.approvals.get(approvalId) === approval && !run.ended)
+                waiting.call(this.host, run, approvalId, ask);
+            }, waitingAfter)
+          : undefined;
+
       return runPromise(
         attempt(async () => {
           await this.host.emit(run, [
             {
               type: "approval-requested",
               approvalId,
-              toolName,
+              ...ask,
               callId: callId && callId.length <= 256 ? callId : undefined,
-              input,
-              questions,
-              alwaysAllow: remembered ? { label: remembered.label } : undefined,
-              reason: guard ?? undefined,
             },
             {
               type: "run-status",
@@ -154,6 +188,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
+              clearTimeout(waited);
               signal.removeEventListener("abort", withdraw);
               run.controller.signal.removeEventListener("abort", abort);
               run.approvals.delete(approvalId);

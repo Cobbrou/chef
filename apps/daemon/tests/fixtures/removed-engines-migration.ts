@@ -4,13 +4,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
-import { defaultMissionLayout, type ThreadEvent } from "@chef/domain";
+import { openDatabase, schemaVersion } from "@chef/database";
+import type { ThreadEvent } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
 import { restoreVersion12 } from "./claude-era-database";
+
+// SAFETY: the layout older Chef versions stored with each Mission; only seeded legacy databases carry it.
+const legacyLayout =
+  '{"rootId":"thread","panes":[{"id":"thread","kind":"thread","repositoryId":null,"sessionId":null}],"groups":[{"id":"thread","tabIds":["thread"],"activeTabId":"thread"}],"splits":[]}';
 
 const projectId = randomUUID();
 const codexAccountId = randomUUID();
@@ -114,7 +118,7 @@ function seedVersion8(filename: string) {
       VALUES (?, ?, ?, ?, ?, ?)`,
   );
 
-  const layout = JSON.stringify(defaultMissionLayout);
+  const layout = legacyLayout;
   const codexToken = JSON.stringify({ engine: "codex", value: randomUUID(), cwd: "/tmp/pantry" });
   const claudeToken = JSON.stringify({
     engine: "claude",
@@ -288,7 +292,7 @@ await runPromise(
         const migrated = await database.snapshot();
         const shape = inspect(filename);
 
-        assert.equal(shape.version, 18);
+        assert.equal(shape.version, schemaVersion);
         assert.ok(!shape.accountColumns.includes("engine_config"), "the custom ACP column is gone");
         assert.ok(!shape.accountColumns.includes("enabled"), "the account toggle column is gone");
         assert.doesNotMatch(shape.defaultIndex, /harness_id\s*<>/);
@@ -363,7 +367,7 @@ await runPromise(
         const reopened = await openDatabase(filename);
 
         assert.deepEqual(await reopened.snapshot(), migrated, "reopening changes nothing");
-        assert.equal(inspect(filename).version, 18);
+        assert.equal(inspect(filename).version, schemaVersion);
 
         const continued = await reopened.beginThreadRun(
           mission(codexMissionId)!,

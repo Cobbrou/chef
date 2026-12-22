@@ -8,11 +8,12 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
-import { DesktopStateContext, type DesktopView } from "../shared/api";
+import { DesktopStateContext, type DesktopView, serverOf, type ServerView } from "../shared/api";
 import { PageTabContext, useTabReorder } from "../shared/model";
 import { TabContextMenu } from "../shared/ui/tab-context-menu";
 import { TabReorderStatus } from "../shared/ui/tab-reorder-status";
@@ -20,10 +21,15 @@ import { TabStrip } from "../shared/ui/tab-strip";
 import { usePageTabsStore, type PageTab } from "./page-tabs";
 import { PageIcon, pageKey, pageTitle, renderPage } from "./pages";
 
-export function usePageTabsSync(view: DesktopView) {
+export function usePageTabsSync(view: DesktopView, servers: ReadonlyArray<ServerView>) {
   const router = useRouter();
-  const location = useRouterState({ select: (state) => state.resolvedLocation });
+  // SAFETY: the tab follows the location as soon as its matches are committed, not `resolvedLocation`, which waits for the router's transition and starves while a visible transcript streams urgent updates; redirects never commit matches, so a redirected-away location opens no tab.
+  const location = useRouterState({
+    select: (state) => (state.isLoading ? undefined : state.location),
+  });
+
   const activeId = usePageTabsStore((state) => state.activeId);
+  const closesWhenArchived = useRef(new Set<string>());
 
   useLayoutEffect(() => {
     const match = router.state.matches.at(-1);
@@ -36,11 +42,25 @@ export function usePageTabsSync(view: DesktopView) {
 
   useEffect(() => {
     if (view.status !== "ready") return;
-    const missions = new Set(
-      view.snapshot.missions.flatMap((mission) =>
-        mission.archivedAt === null ? [mission.id] : [],
-      ),
+    const missions = new Map(
+      [
+        ...view.snapshot.missions,
+        ...servers.flatMap((server) => server.snapshot?.missions ?? []),
+      ].map((mission) => [mission.id, mission]),
     );
+
+    for (const mission of missions.values())
+      if (mission.archivedAt === null) closesWhenArchived.current.add(mission.id);
+
+    const keepsMission = (missionId: string) => {
+      const mission = missions.get(missionId);
+
+      if (mission) return mission.archivedAt === null || !closesWhenArchived.current.has(missionId);
+
+      return servers.some(
+        (server) => server.info.id === serverOf(missionId) && server.snapshot === null,
+      );
+    };
 
     const agents = new Set(
       view.snapshot.bots.flatMap((bot) => (bot.archivedAt === null ? [bot.id] : [])),
@@ -50,15 +70,33 @@ export function usePageTabsSync(view: DesktopView) {
       .getState()
       .prune((tab) =>
         tab.match.routeId === "/missions/$missionId"
-          ? missions.has(tab.match.params.missionId)
+          ? keepsMission(tab.match.params.missionId)
           : tab.match.routeId === "/agents/$agentId"
             ? agents.has(tab.match.params.agentId)
             : true,
       );
-  }, [view, activeId]);
+
+    const open = new Set(
+      usePageTabsStore
+        .getState()
+        .tabs.flatMap((tab) =>
+          tab.match.routeId === "/missions/$missionId" ? [tab.match.params.missionId] : [],
+        ),
+    );
+
+    for (const mission of missions.values())
+      if (mission.archivedAt !== null && !open.has(mission.id))
+        closesWhenArchived.current.delete(mission.id);
+  }, [view, servers, activeId]);
 }
 
-export function PageTabBar({ view }: { view: DesktopView }) {
+export function PageTabBar({
+  view,
+  servers,
+}: {
+  view: DesktopView;
+  servers: ReadonlyArray<ServerView>;
+}) {
   const router = useRouter();
   const tabs = usePageTabsStore((state) => state.tabs);
   const activeId = usePageTabsStore((state) => state.activeId);
@@ -73,7 +111,7 @@ export function PageTabBar({ view }: { view: DesktopView }) {
     if (next) void router.navigate({ href: next.href });
   }
 
-  const titles = new Map(tabs.map((tab) => [tab.id, pageTitle(tab.match, view)]));
+  const titles = new Map(tabs.map((tab) => [tab.id, pageTitle(tab.match, view, servers)]));
   const reorder = useTabReorder("application/x-chef-page-tab", (_, id, toIndex) =>
     usePageTabsStore.getState().move(id, toIndex),
   );

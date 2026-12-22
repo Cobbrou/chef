@@ -116,6 +116,7 @@ export const withDaemon = <A, E>(
       spawn(process.execPath, [daemonEntry], {
         stdio: "ignore",
         env: {
+          CHEF_CONNECTOR_CATALOG_URL: "http://127.0.0.1:9/catalog.json",
           ...environment,
           CHEF_DATA_DIR: dataDir,
           CHEF_PROJECTS_DIR: path.join(dataDir, "projects"),

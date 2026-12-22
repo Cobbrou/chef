@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { ThreadEvent } from "@chef/domain";
 import { Schema } from "effect";
 
-import { projectThread } from "../../src/renderer/pages/mission/model/thread-projection";
+import { projectThread } from "../../src/renderer/widgets/chat-transcript/model/thread-projection";
 
 const historyPage = 128;
 

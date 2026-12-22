@@ -69,7 +69,7 @@ type ComposerEditorValue = {
 }
 
 type ComposerTrigger = {
-  character: "@" | "/" | "#"
+  character: "@" | "/" | "#" | "!"
   query: string
   getAnchorRect(): DOMRect | null
 } | null
@@ -142,7 +142,7 @@ class ComposerMentionNode extends DecoratorNode<React.ReactNode> {
       <ComposerMention
         mention={this.__mention}
         focusable={false}
-        className="transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] starting:opacity-0 motion-safe:starting:scale-96 motion-reduce:transition-opacity"
+        animateIn
       />
     )
   }
@@ -313,7 +313,7 @@ function $selectEndPlain(paragraph: ParagraphNode) {
 }
 
 type ActiveTrigger = {
-  character: "@" | "/" | "#"
+  character: "@" | "/" | "#" | "!"
   query: string
   key: NodeKey
   start: number
@@ -323,6 +323,7 @@ type ActiveTrigger = {
 const mentionTrigger = /(?:^|[\s\p{P}])@([^\s@]*)$/u
 const skillTrigger = /(?:^|\s)\/([^\s/]*)$/u
 const missionTrigger = /(?:^|\s)#([^\s#]*)$/u
+const forgeItemTrigger = /(?:^|\s)!([^\s!]*)$/u
 
 function $readTrigger(): ActiveTrigger | null {
   const selection = $getSelection()
@@ -344,6 +345,7 @@ function $readTrigger(): ActiveTrigger | null {
     ["@", mentionTrigger],
     ["/", skillTrigger],
     ["#", missionTrigger],
+    ["!", forgeItemTrigger],
   ] as const) {
     const match = pattern.exec(before)
     if (match === null) continue
@@ -717,7 +719,7 @@ function ComposerEditor({
           <div
             data-slot="composer-editor-placeholder"
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-4 top-4 truncate text-base leading-relaxed text-muted-foreground/70 select-none md:text-sm"
+            className="pointer-events-none absolute inset-x-4 top-3.5 truncate text-base leading-relaxed text-muted-foreground/70 select-none md:text-sm"
           >
             {placeholder}
           </div>
@@ -755,7 +757,7 @@ function ComposerEditor({
                   ariaControls={ariaControls}
                   ariaActiveDescendant={ariaActiveDescendant}
                   {...placeholderProps}
-                  className="block min-h-16 w-full bg-transparent px-4 pt-4 pb-2 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
+                  className="block min-h-12 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
                 />
               </ScrollArea>
             }

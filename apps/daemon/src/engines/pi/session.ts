@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 
+import { showUiToolName, type AgentTask } from "@chef/domain";
 import {
   Cause,
   Data,
@@ -29,20 +30,25 @@ import {
   type TurnInput,
 } from "../engine";
 import { EngineOptionUnsupported } from "../options";
-import { agentTools } from "./agent-tools";
+import { agentTools, ruleTool } from "./agent-tools";
 import {
   chefExtension,
-  consultTool,
   effortTool,
   messageTool,
+  messageToolName,
   messagingGuidance,
+  steeringGuidance,
   questionTool,
+  referenceTool,
   resultInstruction,
   resultTool,
   resultToolName,
+  showTool,
+  tasksTool,
   type ChefBridge,
 } from "./chef-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
+import { interfaceStream } from "./interface-stream";
 import {
   beginPiTurn,
   endPiTurn,
@@ -51,11 +57,14 @@ import {
   mapPiRecord,
   PiRecord,
   PiSessionStats,
+  piContextUsage,
   piUsage,
   PiTurnOutcome,
 } from "./messages";
+import { agentMessageTool, missionMessageTool, missionTool, ownerTools } from "./mission-tools";
 import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
+import { subagentTool } from "./subagent-tool";
 
 type Envelope = Data.TaggedEnum<{
   Event: { readonly event: EngineEvent };
@@ -165,6 +174,12 @@ export const openPiSession = (
     const hasOpenQuestion = () => openQuestions > 0;
     const messaging = input.messaging === true && input.tools === undefined && !input.schema;
 
+    const streamedInterfaces = interfaceStream({
+      toolName: showUiToolName,
+      limit: input.interfaces?.limit ?? 0,
+      emit: (event) => Queue.offerUnsafe(queue, Envelope.Event({ event })),
+    });
+
     const ask = (request: AgentApprovalRequest) => {
       const requestId = String(++requests);
       const question = request.questions !== undefined;
@@ -201,6 +216,15 @@ export const openPiSession = (
         return "This turn is waiting on the user's answer to your question, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
       Queue.offerUnsafe(queue, Envelope.Event({ event: { type: "message.sent", text } }));
+
+      return undefined;
+    };
+
+    const updateTasks = (tasks: ReadonlyArray<AgentTask>): string | undefined => {
+      if (closed || !turn || turn.finishing || turn.interrupted)
+        return "This turn has ended, so the task list was not updated.";
+
+      Queue.offerUnsafe(queue, Envelope.Event({ event: { type: "tasks.updated", tasks } }));
 
       return undefined;
     };
@@ -262,9 +286,20 @@ export const openPiSession = (
     const customTools = [
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
       ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
-      ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
+      ...(input.interfaces
+        ? [referenceTool(input.interfaces), showTool(input.interfaces, streamedInterfaces)]
+        : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
+      ...(extensions ? [tasksTool(updateTasks)] : []),
       ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
+      ...(input.rules && extensions ? [ruleTool(input.rules)] : []),
+      ...(input.missions && extensions
+        ? [missionTool(input.missions), ...ownerTools(input.missions)]
+        : []),
+      ...(input.messages && extensions
+        ? [agentMessageTool(input.messages), missionMessageTool(input.messages)]
+        : []),
+      ...(input.subagents && extensions ? [subagentTool(input.subagents)] : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
@@ -288,11 +323,16 @@ export const openPiSession = (
           extension: chefExtension(bridge),
           customTools,
           appendSystemPrompt:
-            [input.instructions, input.schema ? resultInstruction : undefined]
+            [
+              messaging ? steeringGuidance : undefined,
+              input.instructions,
+              input.schema ? resultInstruction : undefined,
+            ]
               .filter((part) => part !== undefined)
               .join("\n\n") || undefined,
           mcp: input.mcp,
           skills: input.skills,
+          agentSkills: input.agentSkills,
           extensions,
           dialog,
           notify: (level, text) =>
@@ -358,6 +398,68 @@ export const openPiSession = (
       };
     }
 
+    // SAFETY: a reply ends the run without another model call once a batch holds only delivered send_message calls and one is marked final, so a reply split over several messages ends as a single message does. Any other tool result, a refused message, a user message queued meanwhile or an extension's turn_end continue still gets its model call. Pi's own turn-end hook always runs first.
+    if (messaging) {
+      const agent = session.agent;
+      const finishTurn = agent.finishTurn;
+
+      agent.finishTurn = async (finished, signal) => {
+        const decision = await finishTurn?.(finished, signal);
+
+        if (decision?.action === "continue") return decision;
+
+        const finals = new Set(
+          finished.message.content.flatMap((block) =>
+            block.type === "toolCall" &&
+            block.name === messageToolName &&
+            block.arguments["final"] === true
+              ? [block.id]
+              : [],
+          ),
+        );
+
+        const ends =
+          !agent.hasQueuedMessages() &&
+          finished.toolResults.length > 0 &&
+          finished.toolResults.every(
+            (result) => result.toolName === messageToolName && !result.isError,
+          ) &&
+          finished.toolResults.some((result) => finals.has(result.toolCallId));
+
+        return ends || decision?.action === "end" ? { action: "end" } : undefined;
+      };
+    }
+
+    if (extensions)
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          pi.attachRun(session.sessionId, {
+            notify: (text) =>
+              Queue.offerUnsafe(
+                queue,
+                Envelope.Event({ event: { type: "notice", level: "info", text, source: "chef" } }),
+              ),
+            ask: async (question, options, signal) => {
+              const decision = await bridge.ask({
+                toolName: "Spending",
+                input: JSON.stringify({ question }),
+                questions: [
+                  {
+                    question,
+                    options: options.map((label) => ({ label, description: "" })),
+                    multiSelect: false,
+                  },
+                ],
+                signal: signal ?? new AbortController().signal,
+              });
+
+              return decision.decision === "deny" ? undefined : decision.answers?.[question];
+            },
+          }),
+        ),
+        (detach) => Effect.sync(detach),
+      );
+
     const resolved = session.model;
     // SAFETY: with no provider the SDK returns an "unknown/unknown" placeholder model, so the chosen model must be one Pi can actually reach.
     const reachable = resolved
@@ -376,6 +478,15 @@ export const openPiSession = (
       Option.fromNullishOr(session.sessionFile),
       (value): ResumeToken => ({ engine: "pi", value }),
     );
+
+    const assumedWindow = yield* attempt(() => pi.modelsWithAssumedWindow()).pipe(
+      Effect.orElseSucceed((): ReadonlySet<string> => new Set()),
+    );
+
+    const contextWindow = (provider: string, id: string) =>
+      assumedWindow.has(`${provider}/${id}`)
+        ? undefined
+        : session.modelRuntime.getModel(provider, id)?.contextWindow;
 
     let state = idlePiState;
     let announced = false;
@@ -462,6 +573,8 @@ export const openPiSession = (
     };
 
     const unsubscribe = session.subscribe((event) => {
+      streamedInterfaces.observe(event);
+
       const record = Option.getOrUndefined(decodeRecord(event));
 
       if (!record) return;
@@ -473,7 +586,11 @@ export const openPiSession = (
       if (betweenTurns()) return;
 
       const owner = turn;
+      const measured = piContextUsage(record, contextWindow);
+
       offer(mapped.events);
+
+      if (measured) offer([{ type: "context.measured", usage: measured.usage }]);
 
       if (owner && Option.isSome(mapped.outcome)) finish(mapped.outcome.value, owner);
     });
@@ -602,6 +719,7 @@ export const openPiSession = (
           state = beginPiTurn(state);
           submitted = Option.none();
           rejected = 0;
+          streamedInterfaces.reset();
 
           offer([
             { type: "turn.started" },

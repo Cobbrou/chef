@@ -41,6 +41,7 @@ const step = (
           .pipe(Effect.as(generated)),
       "generation.started": (progress) => report(progress, generated),
       "usage.reported": (progress) => report(progress, { ...generated, usage: progress.report }),
+      "context.measured": () => Effect.succeed(generated),
       "turn.completed": ({ structuredOutput }) =>
         Effect.succeed({ ...generated, structuredOutput }),
       "session.ready": () => Effect.succeed(generated),
@@ -50,6 +51,11 @@ const step = (
       "message.sent": () => Effect.succeed(generated),
       "reasoning.delta": () => Effect.succeed(generated),
       "tool.updated": () => Effect.succeed(generated),
+      "interface.started": () => Effect.succeed(generated),
+      "interface.delta": () => Effect.succeed(generated),
+      "interface.shown": () => Effect.succeed(generated),
+      "interface.withdrawn": () => Effect.succeed(generated),
+      "tasks.updated": () => Effect.succeed(generated),
       notice: () => Effect.succeed(generated),
     }),
   );

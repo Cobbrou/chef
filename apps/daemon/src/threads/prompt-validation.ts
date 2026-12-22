@@ -1,28 +1,36 @@
 import type { Database } from "@chef/database";
-import {
-  botAvailableIn,
-  addressedAgents,
-  mentionedRepositoryId,
-  type Mission,
-  type Project,
-} from "@chef/domain";
+import { mentionedRepositoryId, type Mission, type Project } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 
-import { skillDirectories, skillLocation } from "../skills/catalog";
-import { locateSkills, type LocatedSkill } from "../skills/locate";
+import { skillLocation } from "../skills/catalog";
+import { availableSkills, missionSkillDirectories } from "../skills/context";
+import type { LocatedSkill } from "../skills/locate";
 import { ThreadError } from "./errors";
 
 export async function validatePrompt(
-  database: Pick<Database, "snapshot" | "bots">,
+  database: Pick<Database, "snapshot" | "skillStates">,
   dataDirectory: string,
-  mission: Mission,
+  mission: Mission | null,
   project: Project | null,
   prompt: string,
   requested: PromptContext,
 ): Promise<LocatedSkill[]> {
-  if (!prompt.trim()) throw new ThreadError("Enter a prompt to start the thread.", "prompt");
+  if (!prompt.trim()) throw new ThreadError("Enter a prompt to start the conversation.", "prompt");
 
   const { mentions, attachmentIds } = requested;
+
+  if (
+    mission === null &&
+    mentions.some(
+      ({ target }) =>
+        mentionedRepositoryId(target) !== null || target.type === "bot" || target.type === "pi",
+    )
+  )
+    throw new ThreadError(
+      "An agent chat talks to its own agent: mention skills, Missions, issues, pull requests and attached files only.",
+      "context",
+    );
+
   const projectRepositoryIds = new Set(
     (project?.repositories ?? []).map((repository) => repository.id),
   );
@@ -61,37 +69,24 @@ export async function validatePrompt(
     mentions.flatMap(({ target }) => (target.type === "mission" ? [target.missionId] : [])),
   );
 
-  const botIds = addressedAgents(requested).botIds;
-
-  if (botIds.length > 0) {
-    const bots = await database.bots();
-
-    for (const botId of botIds) {
-      const bot = bots.find((item) => item.id === botId);
-
-      if (!bot || bot.archivedAt !== null)
-        throw new ThreadError(
-          "An agent this message is for was deleted. Choose another and try again.",
-          "context",
-        );
-
-      if (!botAvailableIn(bot, project?.id ?? null))
-        throw new ThreadError(`${bot.name} isn't available in this project.`, "context");
-    }
-  }
-
   if (missionIds.size > 0) {
     const { missions } = await database.snapshot();
 
     for (const missionId of missionIds)
       if (
-        missionId === mission.id ||
-        !missions.some((item) => item.id === missionId && item.projectId === (project?.id ?? null))
+        mission === null
+          ? !missions.some((item) => item.id === missionId)
+          : missionId === mission.id ||
+            !missions.some(
+              (item) => item.id === missionId && item.projectId === (project?.id ?? null),
+            )
       )
         throw new ThreadError(
-          project
-            ? "Mention other Missions that still belong to this Project."
-            : "Mention other Missions that aren't in a Project either.",
+          mission === null
+            ? "A mentioned Mission no longer exists."
+            : project
+              ? "Mention other Missions that still belong to this Project."
+              : "Mention other Missions that aren't in a Project either.",
           "context",
         );
   }
@@ -112,9 +107,13 @@ export async function validatePrompt(
 
   const available = new Map(
     skillNames.length > 0
-      ? (await locateSkills(await skillDirectories(skillLocation(dataDirectory)))).map(
-          (skill) => [skill.name, skill] as const,
-        )
+      ? (
+          await availableSkills(
+            database,
+            skillLocation(dataDirectory),
+            missionSkillDirectories(project, mission),
+          )
+        ).map((skill) => [skill.name, skill] as const)
       : [],
   );
 

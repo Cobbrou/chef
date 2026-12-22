@@ -6,14 +6,13 @@ import type { ThreadEvent } from "@chef/domain";
 
 import {
   agentTrace,
-  conversationMeta,
   formatClock,
   formatDuration,
-} from "../src/renderer/pages/mission/model/agent-trace";
+} from "../src/renderer/widgets/chat-transcript/model/agent-trace";
 import {
   projectThread,
   type PrimaryActivity,
-} from "../src/renderer/pages/mission/model/thread-projection";
+} from "../src/renderer/widgets/chat-transcript/model/thread-projection";
 
 type EventBody<Event = ThreadEvent> = Event extends ThreadEvent
   ? Omit<Event, "missionId" | "runId" | "sequence" | "createdAt">
@@ -58,10 +57,10 @@ function run() {
 }
 
 describe("Agent Trace steps", () => {
-  test("a finished Run reads as ordered, typed steps: a thought, grouped reads, an edit and a failed command, summed up with how long the agent worked", () => {
+  test("a finished Run lists every action as its own row, each read included, with a title and a one-line summary, and names each kind of action once", () => {
     const { append, tool, trace } = run();
 
-    append(1, { type: "thinking-delta", text: "Find where the matcher " });
+    append(1, { type: "thinking-delta", text: "Find where the matcher\n" });
     append(4, { type: "thinking-delta", text: "drops slashes." });
     tool(5, "read-a", "read", "running", { path: "/repo/src/router.ts" });
     tool(5, "read-a", "read", "completed", { path: "/repo/src/router.ts" });
@@ -77,99 +76,86 @@ describe("Agent Trace steps", () => {
 
     expect(view.outcome).toBe("completed");
     expect(view.current).toBeNull();
-    expect(view.steps.map((step) => step.kind)).toEqual([
-      "thought",
-      "reads",
-      "tool",
-      "tool",
-      "tool",
+    expect(view.steps.map((step) => [step.title, step.summary])).toEqual([
+      ["Thought", "Find where the matcher drops slashes."],
+      ["Read router.ts", "/repo/src/router.ts"],
+      ["Read matcher.ts", "/repo/src/matcher.ts"],
+      ["Edited matcher.ts", "/repo/src/matcher.ts"],
+      ["Ran a command", "bun test matcher"],
+      ["Searched the code", "trailingSlash"],
     ]);
 
-    expect(view.steps[0]).toMatchObject({
-      kind: "thought",
-      text: "Find where the matcher drops slashes.",
-      status: "complete",
-      duration: 3,
-    });
-
-    expect(view.steps[1]).toMatchObject({
-      kind: "reads",
-      paths: ["/repo/src/router.ts", "/repo/src/matcher.ts"],
-    });
-
-    expect(view.steps.slice(2)).toEqual([
-      expect.objectContaining({
-        tool: "edit",
-        title: "Edited matcher.ts",
-        status: "complete",
-        path: "/repo/src/matcher.ts",
-        duration: 2,
-      }),
-      expect.objectContaining({
-        tool: "command",
-        title: "Ran a command",
-        status: "failed",
-        command: "bun test matcher",
-        duration: 2,
-      }),
-      expect.objectContaining({
-        tool: "search",
-        title: "Searched the code",
-        pattern: "trailingSlash",
-      }),
-    ]);
-
-    expect(view.summary).toEqual({
-      commands: 1,
-      reads: 2,
-      edits: 1,
-      searches: 1,
-      others: 0,
-      agents: [],
-    });
-
+    expect(view.steps[0]).toMatchObject({ kind: "thought", status: "complete", duration: 3 });
+    expect(view.steps[4]).toMatchObject({ tool: "command", status: "failed", duration: 2 });
+    expect(view.finished).toBe(6);
+    expect(view.kinds).toEqual(["thought", "read", "edit", "command", "search"]);
     expect(formatDuration((view.endedAt! - view.startedAt) / 1000)).toBe("1m 12s");
   });
 
-  test("when a second read lands, the first read's row becomes the group, keeping its key so its entrance does not replay", () => {
-    const { tool, trace } = run();
+  test("a tool carries what the agent sent it and what came back, and a message to another agent names its recipient and text", () => {
+    const { append, trace } = run();
 
-    tool(1, "read-a", "read", "completed", { path: "/repo/a.ts" });
+    append(1, {
+      type: "tool-activity",
+      callId: "cmd",
+      toolName: "bash",
+      status: "completed",
+      operation: { command: "ls" },
+      input: '{"command":"ls"}',
+      output: "README.md",
+    });
 
-    const single = trace();
+    append(2, {
+      type: "tool-activity",
+      callId: "ask",
+      toolName: "message_agent",
+      status: "completed",
+      operation: {},
+      input: JSON.stringify({ agent: "Orbit", message: "Can you review\nthe matcher?" }),
+      output: "Sent.",
+    });
 
-    expect(single.steps).toEqual([expect.objectContaining({ kind: "tool", id: "read-a" })]);
+    append(3, {
+      type: "tool-activity",
+      callId: "tasks",
+      toolName: "update_tasks",
+      status: "completed",
+      operation: {},
+      input: '{"tasks":[]}',
+    });
 
-    tool(2, "read-b", "read", "completed", { path: "/repo/b.ts" });
+    append(4, { type: "run-status", status: "completed", message: null });
 
-    const grouped = trace();
-
-    expect(grouped.steps).toEqual([
-      expect.objectContaining({ kind: "reads", paths: ["/repo/a.ts", "/repo/b.ts"] }),
+    expect(trace().steps).toEqual([
+      expect.objectContaining({
+        title: "Ran a command",
+        input: '{"command":"ls"}',
+        output: "README.md",
+      }),
+      expect.objectContaining({
+        tool: "message",
+        title: "Messaged Orbit",
+        summary: "Can you review the matcher?",
+        recipient: "Orbit",
+        message: "Can you review\nthe matcher?",
+      }),
+      expect.objectContaining({ tool: "plan", title: "Updated the plan", output: null }),
     ]);
-
-    expect(grouped.steps[0]!.id).toBe(single.steps[0]!.id);
   });
 
-  test("a failed edit or read is not counted as a file edited or read", () => {
+  test("a failed edit keeps the wording of the attempt", () => {
     const { append, tool, trace } = run();
 
-    tool(1, "read-a", "read", "completed", { path: "/repo/a.ts" });
-    tool(2, "read-b", "read", "failed", { path: "/repo/missing.ts" });
     tool(3, "edit-a", "edit", "failed", { path: "/repo/a.ts" });
-    tool(4, "edit-b", "edit", "completed", { path: "/repo/b.ts" });
     append(5, { type: "run-status", status: "completed", message: null });
 
-    const view = trace();
-
-    expect(view.summary).toMatchObject({ reads: 1, edits: 1 });
-    expect(view.steps).toContainEqual(
+    expect(trace().steps).toEqual([
       expect.objectContaining({ tool: "edit", status: "failed", title: "Editing a.ts" }),
-    );
+    ]);
   });
 
-  test("while the agent works, the running step is active and names the status line; an approval wait turns the trace to waiting", () => {
-    const { tool, trace } = run();
+  test("while the agent works, the latest action is the current one, replaced by each new action, and only finished actions are counted; an approval wait turns the trace to waiting", () => {
+    const { append, tool, trace } = run();
 
     tool(1, "read", "read", "completed", { path: "/repo/a.ts" });
     tool(2, "cmd", "bash", "running", { command: "git push" });
@@ -178,404 +164,32 @@ describe("Agent Trace steps", () => {
 
     expect(working.outcome).toBe("working");
     expect(working.endedAt).toBeNull();
-    expect(working.current).toBe("Running a command");
-    expect(working.steps.at(-1)).toMatchObject({ status: "active", title: "Running a command" });
-    expect(working.steps[0]).toMatchObject({ kind: "tool", title: "Read a.ts" });
+    expect(working.current).toMatchObject({
+      id: "cmd",
+      status: "active",
+      title: "Running a command",
+      summary: "git push",
+    });
 
-    const { append, tool: toolB, trace: traceB } = run();
+    expect(working.finished).toBe(1);
+    expect(working.kinds).toEqual(["read"]);
+
+    tool(3, "cmd", "bash", "completed", { command: "git push" });
+    append(4, { type: "thinking-delta", text: "Pushed." });
+
+    const thinking = trace();
+
+    expect(thinking.current).toMatchObject({ kind: "thought", title: "Thinking" });
+    expect(thinking.thinking).toBe("Pushed.");
+    expect(thinking.finished).toBe(2);
+    expect(thinking.kinds).toEqual(["read", "command"]);
+
+    const { append: appendB, tool: toolB, trace: traceB } = run();
 
     toolB(1, "cmd", "bash", "pending", { command: "git push" });
-    append(2, { type: "run-status", status: "awaiting-approval", message: null });
+    appendB(2, { type: "run-status", status: "awaiting-approval", message: null });
 
-    const waiting = traceB();
-
-    expect(waiting.outcome).toBe("waiting");
-  });
-
-  test("an agent asked during the Run is a step of its chain of thought holding the exchange, live while it answers, with nested hand-offs inside, whichever of the ask and the consult was recorded first", () => {
-    const reviewer = { botId: "reviewer", name: "Reviewer" };
-    const dev = { botId: "dev", name: "Dev" };
-    const lead = { botId: "lead", name: "Lead" };
-    const { append, tool, trace, entries } = run();
-    const consult = (
-      second: number,
-      runId: string,
-      body: { agent: typeof dev; requestedBy: typeof dev; requesterRunId: string },
-      mission: string,
-      requesterCallId: string,
-    ) =>
-      append(
-        second,
-        {
-          type: "run-started",
-          parentRunId: "run",
-          mission,
-          tools: [],
-          kind: "consult",
-          ...body,
-          requesterCallId,
-        },
-        runId,
-      );
-
-    consult(
-      1,
-      "review",
-      { agent: reviewer, requestedBy: lead, requesterRunId: "run" },
-      "Check the ordering.",
-      "ask-1",
-    );
-
-    tool(1, "ask-1", "ask_agent", "running");
-    consult(
-      2,
-      "nested",
-      { agent: dev, requestedBy: reviewer, requesterRunId: "review" },
-      "Replays?",
-      "ask-nested",
-    );
-
-    append(3, { type: "message-start", messageId: "dev", role: "assistant" }, "nested");
-    append(3, { type: "message-delta", messageId: "dev", text: "Yes, in order." }, "nested");
-    append(4, { type: "run-status", status: "completed", message: null }, "nested");
-
-    const working = trace();
-    const step = working.steps.at(-1);
-
-    expect(step).toMatchObject({
-      kind: "conversation",
-      id: "ask-1",
-      agent: reviewer,
-      status: "active",
-      title: "Waiting for Reviewer",
-    });
-
-    expect(working.current).toBe("Waiting for Reviewer");
-    expect(
-      step?.kind === "conversation" && step.delegation.exchanges.map((item) => item.text),
-    ).toEqual(["Yes, in order."]);
-
-    append(5, { type: "message-start", messageId: "answer", role: "assistant" }, "review");
-    append(5, { type: "message-delta", messageId: "answer", text: "Ordering is fine." }, "review");
-    append(6, { type: "run-status", status: "completed", message: null }, "review");
-    tool(6, "ask-1", "ask_agent", "completed");
-    append(8, { type: "run-status", status: "completed", message: null });
-
-    const done = trace();
-
-    expect(done.steps.at(-1)).toMatchObject({
-      kind: "conversation",
-      status: "complete",
-      title: "Talked to Reviewer",
-      duration: 5,
-    });
-
-    expect(done.summary).toMatchObject({ others: 0, agents: [reviewer] });
-
-    expect(
-      entries().filter((entry) => entry.kind === "delegation"),
-      "the exchange is not also an entry of its own",
-    ).toEqual([]);
-
-    const late = run();
-
-    late.tool(1, "ask-2", "ask_agent", "running");
-    late.append(
-      2,
-      {
-        type: "run-started",
-        parentRunId: "run",
-        mission: "Late consult.",
-        tools: [],
-        kind: "consult",
-        agent: reviewer,
-        requestedBy: lead,
-        requesterRunId: "run",
-        requesterCallId: "ask-2",
-      },
-      "late",
-    );
-
-    expect(late.trace().steps.at(-1)).toMatchObject({ kind: "conversation", id: "ask-2" });
-  });
-
-  test("an approval asked anywhere down a conversation turns its step and the trace to waiting, titled for the approval and with no meta, like the Live story", () => {
-    const reviewer = { botId: "reviewer", name: "Reviewer" };
-    const dev = { botId: "dev", name: "Dev" };
-    const lead = { botId: "lead", name: "Lead" };
-    const { append, tool, trace } = run();
-    const consult = (
-      second: number,
-      runId: string,
-      agent: typeof dev,
-      requestedBy: typeof dev,
-      requesterRunId: string,
-      requesterCallId: string,
-    ) =>
-      append(
-        second,
-        {
-          type: "run-started",
-          parentRunId: "run",
-          mission: "Check it.",
-          tools: [],
-          kind: "consult",
-          agent,
-          requestedBy,
-          requesterRunId,
-          requesterCallId,
-        },
-        runId,
-      );
-
-    tool(1, "ask-1", "ask_agent", "running");
-    consult(1, "review", reviewer, lead, "run", "ask-1");
-
-    const asking = trace();
-    const live = asking.steps.at(-1);
-
-    expect(live).toMatchObject({ status: "active", title: "Waiting for Reviewer" });
-    expect(live?.kind === "conversation" && conversationMeta(live, 1)).toBeUndefined();
-
-    consult(2, "nested", dev, reviewer, "review", "ask-nested");
-    append(3, { type: "run-status", status: "awaiting-approval", message: null }, "nested");
-
-    const waiting = trace();
-    const held = waiting.steps.at(-1);
-
-    expect(waiting.outcome).toBe("waiting");
-    expect(held).toMatchObject({
-      kind: "conversation",
-      status: "waiting",
-      title: "Waiting for your approval",
-    });
-
-    expect(held?.kind === "conversation" && conversationMeta(held, 1)).toBeUndefined();
-
-    append(4, { type: "run-status", status: "completed", message: null }, "nested");
-    append(5, { type: "run-status", status: "completed", message: null }, "review");
-    tool(6, "ask-1", "ask_agent", "completed");
-
-    const done = trace();
-    const talked = done.steps.at(-1);
-
-    expect(done.outcome).toBe("working");
-    expect(talked).toMatchObject({ status: "complete", title: "Talked to Reviewer" });
-    expect(talked?.kind === "conversation" && conversationMeta(talked, 2)).toBe("2 messages · 4s");
-  });
-
-  test("asks no tool call claims, like a delegated mission's, still fold into the conversation they continue", () => {
-    const reviewer = { botId: "reviewer", name: "Reviewer" };
-    const dev = { botId: "dev", name: "Dev" };
-    const { append, entries } = run();
-
-    append(
-      1,
-      {
-        type: "run-started",
-        parentRunId: "run",
-        mission: "Build it.",
-        tools: [],
-        kind: "delegation",
-      },
-      "mission",
-    );
-
-    for (const [second, runId, callId] of [
-      [2, "first", "ask-1"],
-      [4, "second", "ask-2"],
-    ] as const)
-      append(
-        second,
-        {
-          type: "run-started",
-          parentRunId: "run",
-          mission: `Question ${runId}`,
-          tools: [],
-          kind: "consult",
-          agent: reviewer,
-          requestedBy: dev,
-          requesterRunId: "mission",
-          requesterCallId: callId,
-        },
-        runId,
-      );
-
-    const conversations = entries().filter(
-      (entry) => entry.kind === "delegation" && entry.consult !== null,
-    );
-
-    expect(conversations).toEqual([
-      expect.objectContaining({ id: "first", rounds: [expect.objectContaining({ id: "second" })] }),
-    ]);
-  });
-
-  test("a consult recorded before asks named their tool call still renders in the ask_agent step that was open when it started, skipping a refused ask", () => {
-    const reviewer = { botId: "reviewer", name: "Reviewer" };
-    const dev = { botId: "dev", name: "Dev" };
-    const lead = { botId: "lead", name: "Lead" };
-    const { append, tool, trace, entries } = run();
-    const consult = (second: number, runId: string, agent: typeof dev) =>
-      append(
-        second,
-        {
-          type: "run-started",
-          parentRunId: "run",
-          mission: `Ask ${agent.name}.`,
-          tools: [],
-          kind: "consult",
-          agent,
-          requestedBy: lead,
-          requesterRunId: "run",
-        },
-        runId,
-      );
-
-    tool(1, "refused", "ask_agent", "running");
-    tool(1, "refused", "ask_agent", "failed");
-    tool(2, "ask-dev", "ask_agent", "running");
-    consult(3, "dev-run", dev);
-    append(4, { type: "run-status", status: "completed", message: null }, "dev-run");
-    tool(4, "ask-dev", "ask_agent", "completed");
-    tool(5, "ask-reviewer", "ask_agent", "running");
-    consult(5, "reviewer-run", reviewer);
-    append(6, { type: "run-status", status: "completed", message: null }, "reviewer-run");
-    tool(6, "ask-reviewer", "ask_agent", "completed");
-    append(7, { type: "run-status", status: "completed", message: null });
-
-    const view = trace();
-
-    expect(
-      view.steps.map((step) => [step.id, step.kind === "conversation" ? step.title : step.kind]),
-    ).toEqual([
-      ["refused", "tool"],
-      ["ask-dev", "Talked to Dev"],
-      ["ask-reviewer", "Talked to Reviewer"],
-    ]);
-
-    expect(view.summary.agents).toEqual([dev, reviewer]);
-    expect(entries().filter((entry) => entry.kind === "delegation")).toEqual([]);
-  });
-
-  test("parallel asks a legacy consult cannot tell apart leave it as an exchange of its own rather than risk the wrong step", () => {
-    const reviewer = { botId: "reviewer", name: "Reviewer" };
-    const dev = { botId: "dev", name: "Dev" };
-    const lead = { botId: "lead", name: "Lead" };
-    const { append, tool, trace, entries } = run();
-    const consult = (second: number, runId: string, agent: typeof dev) =>
-      append(
-        second,
-        {
-          type: "run-started",
-          parentRunId: "run",
-          mission: `Ask ${agent.name}.`,
-          tools: [],
-          kind: "consult",
-          agent,
-          requestedBy: lead,
-          requesterRunId: "run",
-        },
-        runId,
-      );
-
-    tool(1, "ask-dev", "ask_agent", "running");
-    tool(1, "ask-reviewer", "ask_agent", "running");
-    consult(2, "reviewer-run", reviewer);
-    consult(2, "dev-run", dev);
-
-    expect(trace().steps.map((step) => [step.id, step.kind])).toEqual([
-      ["ask-dev", "tool"],
-      ["ask-reviewer", "tool"],
-    ]);
-
-    expect(
-      entries()
-        .filter((entry) => entry.kind === "delegation")
-        .map((entry) => entry.id),
-    ).toEqual(["reviewer-run", "dev-run"]);
-  });
-
-  test("parallel asks to different agents each hold their own exchange, even recorded out of order", () => {
-    const reviewer = { botId: "reviewer", name: "Reviewer" };
-    const dev = { botId: "dev", name: "Dev" };
-    const lead = { botId: "lead", name: "Lead" };
-    const { append, tool, trace, entries } = run();
-    const consult = (second: number, runId: string, agent: typeof dev, requesterCallId: string) =>
-      append(
-        second,
-        {
-          type: "run-started",
-          parentRunId: "run",
-          mission: `Ask ${agent.name}.`,
-          tools: [],
-          kind: "consult",
-          agent,
-          requestedBy: lead,
-          requesterRunId: "run",
-          requesterCallId,
-        },
-        runId,
-      );
-
-    consult(1, "reviewer-run", reviewer, "ask-reviewer");
-    tool(1, "ask-dev", "ask_agent", "running");
-    consult(2, "dev-run", dev, "ask-dev");
-    tool(2, "ask-reviewer", "ask_agent", "running");
-    append(3, { type: "message-start", messageId: "dev", role: "assistant" }, "dev-run");
-    append(3, { type: "message-delta", messageId: "dev", text: "Built." }, "dev-run");
-    append(4, { type: "message-start", messageId: "rev", role: "assistant" }, "reviewer-run");
-    append(4, { type: "message-delta", messageId: "rev", text: "Approved." }, "reviewer-run");
-
-    const steps = trace().steps.map((step) =>
-      step.kind === "conversation"
-        ? [step.id, step.agent.name, step.delegation.text]
-        : [step.id, step.kind],
-    );
-
-    expect(steps).toEqual([
-      ["ask-dev", "Dev", "Built."],
-      ["ask-reviewer", "Reviewer", "Approved."],
-    ]);
-
-    expect(entries().filter((entry) => entry.kind === "delegation")).toEqual([]);
-  });
-
-  test("a consult still answering when the asker's Run ends reads as cut short, stopped or interrupted like the Run", () => {
-    const reviewer = { botId: "reviewer", name: "Reviewer" };
-    const lead = { botId: "lead", name: "Lead" };
-
-    for (const [status, note] of [
-      ["cancelled", "Stopped"],
-      ["interrupted", "Interrupted"],
-    ] as const) {
-      const { append, tool, trace } = run();
-
-      tool(1, "ask-1", "ask_agent", "running");
-      append(
-        1,
-        {
-          type: "run-started",
-          parentRunId: "run",
-          mission: "Check it.",
-          tools: [],
-          kind: "consult",
-          agent: reviewer,
-          requestedBy: lead,
-          requesterRunId: "run",
-          requesterCallId: "ask-1",
-        },
-        "review",
-      );
-
-      append(2, { type: "run-status", status: "running", message: null }, "review");
-      append(3, { type: "run-status", status, message: null });
-
-      expect(trace().steps.at(-1), status).toMatchObject({
-        kind: "conversation",
-        status: "pending",
-        note,
-      });
-    }
+    expect(traceB().outcome).toBe("waiting");
   });
 
   test("a stopped Run marks the step it cut short and says it stopped", () => {
@@ -594,10 +208,18 @@ describe("Agent Trace steps", () => {
     expect(formatDuration((view.endedAt! - view.startedAt) / 1000)).toBe("9s");
   });
 
-  test("a message sent once work has begun is a step where it went out, and a Run with no tools only thought", () => {
+  test("a message sent to you and an effort change are actions of their own, with their summaries", () => {
     const { append, trace } = run();
 
     append(1, { type: "thinking-delta", text: "Plan the reply." });
+    append(1, {
+      type: "effort-changed",
+      effort: "high",
+      previous: "medium",
+      reason: "agent",
+      note: "Hard bug",
+    });
+
     append(2, { type: "message-start", messageId: "sent", role: "assistant", sent: true });
     append(2, { type: "message-delta", messageId: "sent", text: "On it." });
     append(2, { type: "message-end", messageId: "sent" });
@@ -605,8 +227,36 @@ describe("Agent Trace steps", () => {
 
     const view = trace();
 
-    expect(view.steps.map((step) => step.kind)).toEqual(["thought", "sent"]);
-    expect(view.thoughtOnly).toBe(true);
+    expect(view.steps.map((step) => [step.kind, step.title, step.summary])).toEqual([
+      ["thought", "Thought", "Plan the reply."],
+      ["effort", "Changed effort", "Medium → High"],
+      ["sent", "Sent you a message", "On it."],
+    ]);
+
+    expect(view.kinds).toEqual(["thought", "effort", "sent"]);
+  });
+
+  test("a sub-agent whose start is reported before the call that started it follows that call, and is the action in progress while it runs", () => {
+    const { append, tool, trace } = run();
+
+    append(
+      1,
+      {
+        type: "run-started",
+        parentRunId: "run",
+        mission: "Inspect the hinge",
+        tools: ["Read"],
+        kind: "subagent",
+      },
+      "child",
+    );
+
+    tool(2, "spawn", "run_subagents", "running");
+
+    const view = trace();
+
+    expect(view.steps.map((step) => step.title)).toEqual(["Running sub-agents", "Sub-agent"]);
+    expect(view.current).toMatchObject({ title: "Sub-agent", summary: "Inspect the hinge" });
   });
 
   test("durations and the live clock read the way people say them", () => {

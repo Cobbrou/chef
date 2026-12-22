@@ -11,6 +11,7 @@ import { Effect, Schema } from "effect";
 import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
+import { openMissionTool } from "./mission-sidebar";
 import { withPiDesktop } from "./pi-fixture";
 
 const GraphQLRequest = Schema.fromJsonString(
@@ -53,6 +54,7 @@ const createdPullRequest = {
   headRefOid: "c0ffee",
   mergeable: "UNKNOWN",
   mergeStateStatus: "UNKNOWN",
+  reviewDecision: null,
   additions: 1,
   deletions: 0,
   changedFiles: 1,
@@ -80,42 +82,55 @@ test("a Mission creates its branch's GitHub pull request through the real gh, pu
     requests.push(graphql);
     const reply = graphql.query.includes("createPullRequest")
       ? mutation()
-      : graphql.query.includes("node(id")
-        ? { status: 502, body: { message: "Bad gateway" } }
-        : graphql.query.includes("ref(qualifiedName")
-          ? {
-              status: 200,
-              body: {
-                data: {
-                  repository: {
-                    nameWithOwner: "ada/engine",
-                    defaultBranchRef: { name: defaultBranch ?? "main" },
-                    parent: defaultBranch
-                      ? null
-                      : { nameWithOwner: "octo/engine", defaultBranchRef: { name: "trunk" } },
-                    ref: null,
-                  },
+      : graphql.query.includes("pullRequests(headRefName")
+        ? {
+            status: 200,
+            body: {
+              data: {
+                repository: {
+                  nameWithOwner: "ada/engine",
+                  pullRequests: { nodes: [] },
+                  parent: defaultBranch ? null : { pullRequests: { nodes: [] } },
                 },
               },
-            }
-          : {
-              status: 200,
-              body: {
-                data: {
-                  repository: {
-                    id: "R_ada",
-                    defaultBranchRef: { name: defaultBranch ?? "main" },
-                    parent: defaultBranch
-                      ? null
-                      : {
-                          id: "R_octo",
-                          nameWithOwner: "octo/engine",
-                          defaultBranchRef: { name: "trunk" },
-                        },
+            },
+          }
+        : graphql.query.includes("node(id")
+          ? { status: 502, body: { message: "Bad gateway" } }
+          : graphql.query.includes("ref(qualifiedName")
+            ? {
+                status: 200,
+                body: {
+                  data: {
+                    repository: {
+                      nameWithOwner: "ada/engine",
+                      defaultBranchRef: { name: defaultBranch ?? "main" },
+                      parent: defaultBranch
+                        ? null
+                        : { nameWithOwner: "octo/engine", defaultBranchRef: { name: "trunk" } },
+                      ref: null,
+                    },
                   },
                 },
-              },
-            };
+              }
+            : {
+                status: 200,
+                body: {
+                  data: {
+                    repository: {
+                      id: "R_ada",
+                      defaultBranchRef: { name: defaultBranch ?? "main" },
+                      parent: defaultBranch
+                        ? null
+                        : {
+                            id: "R_octo",
+                            nameWithOwner: "octo/engine",
+                            defaultBranchRef: { name: "trunk" },
+                          },
+                    },
+                  },
+                },
+              };
 
     response.statusCode = reply.status;
     response.end(JSON.stringify(reply.body));
@@ -230,8 +245,10 @@ test("a Mission creates its branch's GitHub pull request through the real gh, pu
           }, started.missionId);
 
           await expect(
-            window.getByRole("region", { name: "Mission thread", exact: true }),
+            window.getByRole("region", { name: "Mission conversation", exact: true }),
           ).toBeVisible();
+
+          await openMissionTool(window, "Changes");
 
           await expect(
             window.getByRole("region", { name: "Pull request", exact: true }),
@@ -266,6 +283,8 @@ test("a Mission creates its branch's GitHub pull request through the real gh, pu
           await window.evaluate((id) => {
             location.hash = `/missions/${id}`;
           }, started.missionId);
+
+          await openMissionTool(window, "Changes");
 
           const section = window.getByRole("region", { name: "Pull request", exact: true });
 

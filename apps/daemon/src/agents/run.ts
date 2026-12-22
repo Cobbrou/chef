@@ -40,6 +40,11 @@ function dispatch(
       "message.sent": ({ text }) => notify(() => request.onText?.(text)),
       "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
       "tool.updated": ({ activity }) => notify(() => request.onToolActivity?.(activity)),
+      "interface.started": () => Effect.void,
+      "interface.delta": () => Effect.void,
+      "interface.shown": () => Effect.void,
+      "interface.withdrawn": () => Effect.void,
+      "tasks.updated": () => Effect.void,
       // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
       "approval.requested": ({ requestId, request: approval }) =>
         Effect.sync(() => {
@@ -53,6 +58,7 @@ function dispatch(
       "generation.started": ({ sessionId }) => notify(() => request.onUsage?.(null, sessionId)),
       "usage.reported": ({ report, sessionId }) =>
         notify(() => request.onUsage?.(report, sessionId)),
+      "context.measured": () => Effect.void,
       notice: () => Effect.void,
       "turn.completed": () => Effect.void,
     }),
@@ -114,16 +120,21 @@ export function runEngineTurn<A, E>(
                 : undefined,
             })),
           ),
-          agents: driver.capabilities.tools.delegation ? request.agents : undefined,
           effortControl: request.effortControl,
           messaging: request.messaging,
           systemPrompt: request.systemPrompt,
           instructions: request.instructions,
+          interfaces: request.interfaces,
           tools: request.tools,
           schema: request.schema,
           mcp: request.mcp,
           skills: request.skills,
           agentManager: request.agentManager,
+          missions: request.missions,
+          messages: request.messages,
+          subagents: request.subagents,
+          rules: request.rules,
+          agentSkills: request.agentSkills,
         };
 
         const session = yield* (

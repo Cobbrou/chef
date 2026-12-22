@@ -72,8 +72,9 @@ const streamAnimation: AnimateOptions = {
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
 };
 
-// SAFETY: every top-level block skips layout and paint while it is off screen, so a long reply only draws what is visible.
+// SAFETY: every top-level block of a long reply skips layout and paint while it is off screen, so it only draws what is visible. Shorter replies leave that to their transcript entry: each skipped block is one more element the browser checks for visibility on every frame.
 const offscreenBlocks = "*:offscreen-block";
+const offscreenBlocksFrom = 4000;
 
 const isImageSource = Schema.is(Schema.NonEmptyString);
 
@@ -115,7 +116,11 @@ const markdownComponents: Components = {
       {children}
     </ol>
   ),
-  li: ({ children }) => <li className="pl-1">{children}</li>,
+  li: ({ children, className }) => (
+    <li className={className?.includes("task-list-item") ? "-ml-5 list-none" : "pl-1"}>
+      {children}
+    </li>
+  ),
   blockquote: ({ children }) => (
     <blockquote className="my-4 border-l-2 border-border pl-4 text-muted-foreground">
       {children}
@@ -161,10 +166,12 @@ const markdownComponents: Components = {
 export const ResponseMarkdown = memo(function ResponseMarkdown({
   text,
   streaming = false,
+  animated = true,
   renderImage,
 }: {
   text: string;
   streaming?: boolean;
+  animated?: boolean;
   renderImage?: MarkdownImageRenderer;
 }) {
   const [streamed, setStreamed] = useState(streaming);
@@ -178,7 +185,7 @@ export const ResponseMarkdown = memo(function ResponseMarkdown({
         mode={streamed ? "streaming" : "static"}
         parseIncompleteMarkdown={streaming}
         isAnimating={streaming}
-        animated={streamAnimation}
+        animated={animated ? streamAnimation : false}
         plugins={plugins}
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins}
@@ -190,7 +197,7 @@ export const ResponseMarkdown = memo(function ResponseMarkdown({
         lineNumbers={false}
         codeBlockMaxHeight={0}
         tableMaxHeight={0}
-        className={offscreenBlocks}
+        className={text.length >= offscreenBlocksFrom ? offscreenBlocks : undefined}
       >
         {text}
       </Streamdown>

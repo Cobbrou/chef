@@ -1,7 +1,3 @@
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
-import { IconCircleMinus } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleMinus";
-import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX";
 import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
@@ -13,16 +9,14 @@ import type {
   Repository,
   WorkspacePullRequest,
 } from "@chef/domain";
-import { pullRequestDescriptionLimit } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
-import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { desktop, RequestError, userMessage } from "../../../shared/api";
+import { desktop, userMessage } from "../../../shared/api";
 import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
+import { CheckStateIcon, checkStateLabels, overallCheck } from "../../../shared/ui/check-state";
+import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
 import { conflictFixPrompt, type MissionPrompt } from "../model/use-mission-prompt";
-import { MarkdownEditor } from "./MarkdownEditor";
 
 type Provider = WorkspacePullRequest["provider"];
 
@@ -32,34 +26,6 @@ export const stateLabels: Record<PullRequest["state"], string> = {
   merged: "Merged",
   closed: "Closed",
 };
-
-const checkLabels: Record<PullRequestCheck["state"], string> = {
-  pending: "Pending",
-  success: "Passed",
-  failure: "Failed",
-  skipped: "Skipped",
-};
-
-const checkIcons: Record<PullRequestCheck["state"], typeof IconCircleCheck> = {
-  pending: IconCircleDotted,
-  success: IconCircleCheck,
-  failure: IconCircleX,
-  skipped: IconCircleMinus,
-};
-
-const checkColors: Record<PullRequestCheck["state"], string> = {
-  pending: "text-diff-modified-foreground",
-  success: "text-diff-added-foreground",
-  failure: "text-destructive",
-  skipped: "text-muted-foreground",
-};
-
-function overallCheck(checks: ReadonlyArray<PullRequestCheck>): PullRequestCheck["state"] {
-  if (checks.some((check) => check.state === "failure")) return "failure";
-  if (checks.some((check) => check.state === "pending")) return "pending";
-
-  return checks.some((check) => check.state === "success") ? "success" : "skipped";
-}
 
 export function checksSummary(checks: ReadonlyArray<PullRequestCheck>): string {
   if (checks.length === 0) return "No checks reported";
@@ -112,12 +78,9 @@ export function ChecksSummary({
 
   if (checks.length === 0) return <span>No checks reported</span>;
 
-  const state = overallCheck(checks);
-  const Icon = checkIcons[state];
-
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
-      <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${checkColors[state]}`} />
+      <CheckStateIcon state={overallCheck(checks)} className="size-3.5" />
       <span className="truncate">{`Checks: ${checksSummary(checks)}`}</span>
     </span>
   );
@@ -135,35 +98,31 @@ export function ChecksList({
       aria-label={`Checks for ${changeRequestReference(provider, pullRequest.number)}`}
       className="divide-y rounded-lg border"
     >
-      {pullRequest.checks.map((check, index) => {
-        const Icon = checkIcons[check.state];
-
-        return (
-          <li
-            key={`${index}:${check.name}`}
-            className="flex min-w-0 items-center gap-2.5 px-3 py-2 text-sm"
-          >
-            <Icon aria-hidden="true" className={`size-4 shrink-0 ${checkColors[check.state]}`} />
-            <span className="min-w-0 flex-1 truncate">
-              {check.url ? (
-                <a
-                  href={check.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  {check.name}
-                </a>
-              ) : (
-                check.name
-              )}
-            </span>
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {checkLabels[check.state]}
-            </span>
-          </li>
-        );
-      })}
+      {pullRequest.checks.map((check, index) => (
+        <li
+          key={`${index}:${check.name}`}
+          className="flex min-w-0 items-center gap-2.5 px-3 py-2 text-sm"
+        >
+          <CheckStateIcon state={check.state} />
+          <span className="min-w-0 flex-1 truncate">
+            {check.url ? (
+              <a
+                href={check.url}
+                target="_blank"
+                rel="noreferrer"
+                className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {check.name}
+              </a>
+            ) : (
+              check.name
+            )}
+          </span>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {checkStateLabels[check.state]}
+          </span>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -213,125 +172,6 @@ export function creatableBranches({
     : undefined;
 }
 
-export function PullRequestForm({
-  label,
-  submitLabel,
-  busyLabel,
-  initialTitle,
-  initialBody = "",
-  note,
-  fields,
-  onSubmit,
-  onCancel,
-}: {
-  label: string;
-  submitLabel: string;
-  busyLabel: string;
-  initialTitle: string;
-  initialBody?: string;
-  note?: ReactNode;
-  fields?: (busy: boolean) => ReactNode;
-  onSubmit(fields: { title: string; body: string }): Promise<void>;
-  onCancel(): void;
-}) {
-  const id = useId();
-  const [title, setTitle] = useState(initialTitle);
-  const [body, setBody] = useState(initialBody);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; field: "title" | "body" }>();
-  const titleField = useRef<HTMLInputElement>(null);
-  const bodyField = useRef<HTMLTextAreaElement>(null);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (error && !busy) (error.field === "body" ? bodyField : titleField).current?.focus();
-  }, [error, busy]);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-
-    if (busy) return;
-
-    if (body.length > pullRequestDescriptionLimit)
-      return setError({
-        message: `Shorten the description to ${pullRequestDescriptionLimit.toLocaleString("en-US")} characters or fewer.`,
-        field: "body",
-      });
-
-    setBusy(true);
-    setError(undefined);
-
-    try {
-      await onSubmit({ title, body });
-    } catch (failure) {
-      if (!mounted.current) return;
-      setBusy(false);
-      setError({
-        message: userMessage(failure),
-        field: failure instanceof RequestError && failure.field === "body" ? "body" : "title",
-      });
-    }
-  }
-
-  return (
-    <form aria-label={label} className="w-full space-y-3" onSubmit={(event) => void submit(event)}>
-      <div className="space-y-1.5">
-        <label htmlFor={`${id}-title`} className="text-sm font-medium">
-          Title
-        </label>
-        <Input
-          id={`${id}-title`}
-          ref={titleField}
-          value={title}
-          disabled={busy}
-          aria-invalid={error?.field === "title"}
-          aria-describedby={error?.field === "title" ? `${id}-error` : undefined}
-          onChange={(event) => setTitle(event.target.value)}
-          autoFocus
-        />
-      </div>
-      {fields?.(busy)}
-      <div className="space-y-1.5">
-        <label htmlFor={`${id}-body`} className="text-sm font-medium">
-          Description
-        </label>
-        <MarkdownEditor
-          id={`${id}-body`}
-          fieldRef={bodyField}
-          value={body}
-          disabled={busy}
-          invalid={error?.field === "body"}
-          describedBy={error?.field === "body" ? `${id}-error` : undefined}
-          onChange={setBody}
-        />
-      </div>
-      {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
-          {error.message}
-        </p>
-      )}
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" size="sm" disabled={busy}>
-          {busy && <Spinner data-icon="inline-start" aria-hidden />}
-          {busy ? busyLabel : submitLabel}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 export function CreatePullRequest({
   missionId,
   repositoryId,
@@ -353,7 +193,7 @@ export function CreatePullRequest({
   const { request, cli } = forgeCopy(provider);
 
   return (
-    <PullRequestForm
+    <TitleDescriptionForm
       label={`Create ${request}`}
       submitLabel={`Create ${request}`}
       busyLabel={`Creating ${request}…`}

@@ -231,6 +231,7 @@ export function chefDesktop(): BrowserProvider {
 
         env.CHEF_DATA_DIR = dataDirectory;
         env.CHEF_SECRET_STORE = "file";
+        env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";
         env.CHEF_PROJECTS_DIR = path.join(directory, "projects");
         env.GH_CONFIG_DIR = path.join(directory, "gh");
         env.GLAB_CONFIG_DIR = path.join(directory, "glab");

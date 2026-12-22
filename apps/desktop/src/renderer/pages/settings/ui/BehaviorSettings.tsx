@@ -11,7 +11,7 @@ export function BehaviorSettings() {
     <SettingsPage
       eyebrow="Agents"
       title="Behavior"
-      description="What agents may do on their own, and what happens to messages you send while they work."
+      description="What agents may do on their own, and how they answer."
     >
       <ThreadSettings settings={view.snapshot.threadSettings} />
     </SettingsPage>

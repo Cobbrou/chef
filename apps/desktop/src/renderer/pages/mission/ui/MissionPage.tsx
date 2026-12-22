@@ -1,14 +1,11 @@
-import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop";
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import {
   isMissionUnread,
   isThreadUnread,
+  type Mission,
   type Project,
   type Session,
-  type Mission,
 } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -17,38 +14,31 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@chef/ui/components/empty";
-import { Input } from "@chef/ui/components/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@chef/ui/components/popover";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { Activity, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { RepositoryIcon } from "../../../entities/repository";
-import { useAccountModels } from "../../../features/select-model";
-import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
-import { usePullRequestStore } from "../../../shared/model";
-import {
-  useMissionThreadUsage,
-  useMissionUsageTotal,
-  type MissionThreadUsage,
-} from "../model/mission-thread-usage";
-import { useMissionPrompt } from "../model/use-mission-prompt";
-import { missionForge } from "../model/use-mission-pull-requests";
-import { useThread } from "../model/use-thread";
-import { MissionPullRequests } from "./MissionPullRequests";
-import { statusLabels, MissionThread } from "./MissionThread";
-import { MissionUsage } from "./MissionUsage";
-import { MissionWorkbench, type WorkbenchChat } from "./MissionWorkbench";
+import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { ActivityLinkContext, useThread, type ThreadState } from "../../../widgets/chat-transcript";
+import { useMissionThreadUsage, type MissionThreadUsage } from "../model/mission-thread-usage";
+import { refreshMissionWorkspaces } from "../model/workspace-refresh";
+import { MissionHeader } from "./MissionHeader";
+import { missionActivity, MissionSidebar, type MissionSidebarTab } from "./MissionSidebar";
+import { MissionThread } from "./MissionThread";
+
+const noEntries: ThreadState["entries"] = [];
+
+const statusLabels = {
+  idle: "No active agent Run",
+  preparing: "Preparing project context…",
+  running: "Agent responding…",
+  "awaiting-approval": "Waiting for your approval",
+  completed: "Response complete",
+  failed: "Agent failed",
+  cancelled: "Agent stopped",
+  interrupted: "Agent interrupted",
+};
 
 export function MissionPage({ missionId }: { missionId: string }) {
   const { view } = useDesktopState();
@@ -59,14 +49,14 @@ export function MissionPage({ missionId }: { missionId: string }) {
 
   const exists = opened !== undefined;
   const lastActivityAt = opened?.lastActivityAt;
-  // SAFETY: an agent Mission is read Thread by Thread, when each Thread tab is visible.
+  // SAFETY: an agent Mission is read conversation by conversation, when each is shown.
   const unread = opened !== undefined && !opened.harnessId && isMissionUnread(opened, []);
   const readActivity = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (!exists) return;
     void desktop
-      .request({ type: "select-mission", missionId })
+      .navigate({ type: "select-mission", missionId })
       .catch(() => toast.error("Couldn't save your last destination."));
   }, [missionId, exists]);
 
@@ -79,7 +69,7 @@ export function MissionPage({ missionId }: { missionId: string }) {
 
     if (!unread) return;
     void desktop
-      .request({ type: "set-mission-read", missionId, read: true })
+      .navigate({ type: "set-mission-read", missionId, read: true })
       .catch(() => toast.error("Couldn't mark this mission as read."));
   }, [missionId, lastActivityAt, unread]);
 
@@ -116,32 +106,18 @@ export function MissionPage({ missionId }: { missionId: string }) {
       </Empty>
     );
 
-  const sessions = view.snapshot.sessions.filter((session) => session.missionId === mission.id);
-
-  return mission.harnessId ? (
-    <AgentMissionWorkbench
+  return (
+    <MissionScreen
       key={mission.id}
       mission={mission}
       project={project}
-      sessions={sessions}
+      sessions={view.snapshot.sessions.filter((session) => session.missionId === mission.id)}
     />
-  ) : (
-    <MissionWorkbench
-      mission={mission}
-      project={project}
-      sessions={sessions}
-      workspaceSummary={<WorkspaceSummary mission={mission} project={project} />}
-    >
-      {({ showPullRequests }) => (
-        <section className="mx-auto w-full max-w-6xl px-6 py-6">
-          <MissionPullRequests mission={mission} project={project} onDetails={showPullRequests} />
-        </section>
-      )}
-    </MissionWorkbench>
   );
 }
 
-function AgentMissionWorkbench({
+// SAFETY: a Mission shows one conversation at a time; its activity, changes and terminal share one sidebar on the right, closed until asked for.
+function MissionScreen({
   mission,
   project,
   sessions,
@@ -151,69 +127,154 @@ function AgentMissionWorkbench({
   sessions: ReadonlyArray<Session>;
 }) {
   const { view } = useDesktopState();
-  const chatUsage = useMissionThreadUsage();
-  const activity =
-    view.status === "ready"
-      ? view.snapshot.activity.filter((entry) => entry.missionId === mission.id)
-      : [];
+  const snapshot = view.status === "ready" ? view.snapshot : undefined;
+  const activity = useMemo(
+    () => snapshot?.activity.filter((entry) => entry.missionId === mission.id) ?? [],
+    [snapshot, mission.id],
+  );
+
+  const threadId = mission.harnessId ? mission.id : undefined;
+
+  const archived = mission.archivedAt !== null;
+  const sidebarId = useId();
+  const [sidebar, setSidebar] = useState(false);
+  const [tab, setTab] = useState<MissionSidebarTab>("activity");
+  const [terminal, setTerminal] = useState(false);
+  const [handOff, setHandOff] = useState<string | null>(null);
+  const usage = useMissionThreadUsage();
+  const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
+  const changed = useChangedFileCount(mission, revision);
+  const [entries, setEntries] = useState<ThreadState["entries"]>(noEntries);
+  const handOffs = missionActivity(entries, mission, snapshot?.missions ?? []);
+
+  useEffect(() => {
+    void refreshMissionWorkspaces(mission.id, false)?.catch(() => undefined);
+  }, [mission.id]);
+
+  const openActivity = useMemo(
+    () => (itemId?: string) => {
+      setSidebar(true);
+      setTab("activity");
+      setHandOff(itemId ?? null);
+    },
+    [],
+  );
 
   return (
-    <MissionWorkbench
-      mission={mission}
-      project={project}
-      sessions={sessions}
-      changesRevision={activity.map((entry) => `${entry.threadId}:${entry.status}`).join()}
-      workspaceReason={
-        activity.some((entry) => entry.status === "preparing")
-          ? "Workspaces are still being prepared."
-          : project?.repositories.length === 0
-            ? "This Project has no repositories."
-            : "This Mission has no prepared repository workspace."
-      }
-      costDetails={<MissionCost mission={mission} chats={chatUsage} />}
-      workspaceSummary={<WorkspaceSummary mission={mission} project={project} />}
-    >
-      {(chat) => (
-        <ChatPane
-          key={chat.threadId}
-          mission={mission}
-          project={project}
-          chat={chat}
-          usage={chatUsage}
-        />
-      )}
-    </MissionWorkbench>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <MissionHeader
+        mission={mission}
+        project={project}
+        usage={usage}
+        sidebarId={sidebarId}
+        sidebarOpen={sidebar}
+        onSidebarOpenChange={setSidebar}
+      />
+      <div className="@container relative flex min-h-0 min-w-0 flex-1">
+        <ActivityLinkContext value={openActivity}>
+          {threadId ? (
+            <ConversationPane
+              key={threadId}
+              mission={mission}
+              project={project}
+              threadId={threadId}
+              usage={usage}
+              onEntries={setEntries}
+            />
+          ) : (
+            <Empty className="min-w-0 flex-1">
+              <EmptyHeader>
+                <EmptyTitle>No conversation</EmptyTitle>
+                <EmptyDescription>
+                  {archived
+                    ? "This mission only holds terminal Sessions. Unarchive it from the sidebar to open its Terminal."
+                    : "This mission only holds terminal Sessions. Open its Terminal or Changes in the sidebar on the right."}
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </ActivityLinkContext>
+        {sidebar && (
+          <MissionSidebar
+            id={sidebarId}
+            mission={mission}
+            project={project}
+            sessions={sessions}
+            tab={tab}
+            onTabChange={setTab}
+            terminal={terminal}
+            onTerminalChange={setTerminal}
+            activity={handOffs}
+            selected={handOff}
+            onSelect={setHandOff}
+            changed={changed}
+            revision={revision}
+            threadId={threadId}
+            onPromptSent={() => setSidebar(false)}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 
-function MissionCost({ mission, chats }: { mission: Mission; chats: MissionThreadUsage }) {
-  const catalog = useAccountModels(mission.agentAccountId);
-  const total = useMissionUsageTotal(chats);
+// SAFETY: the badge on Changes counts the files changed across the Mission's workspaces; it re-reads them when a run starts or ends and when the window regains focus.
+function useChangedFileCount(mission: Mission, revision: string): number | undefined {
+  const [count, setCount] = useState<number>();
+  const [focus, setFocus] = useState(0);
+  const workspaces = mission.workspaces.map((workspace) => workspace.repositoryId).join();
 
-  return (
-    <MissionUsage
-      usage={total.usage}
-      modelNames={new Map(catalog.all.map((model) => [model.id, model.name]))}
-      loading={total.loading}
-      error={total.error}
-    />
-  );
+  useEffect(() => {
+    const onFocus = () => setFocus((value) => value + 1);
+
+    window.addEventListener("focus", onFocus);
+
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    const repositories = workspaces ? workspaces.split(",") : [];
+
+    void Promise.all(
+      repositories.map((repositoryId) => desktop.workspaceChanges(mission.id, repositoryId)),
+    ).then(
+      (changes) => {
+        if (current)
+          setCount(
+            changes.reduce(
+              (total, change) => total + new Set(change.files.map((file) => file.path)).size,
+              0,
+            ),
+          );
+      },
+      () => {
+        if (current) setCount(undefined);
+      },
+    );
+
+    return () => {
+      current = false;
+    };
+  }, [mission.id, workspaces, revision, focus]);
+
+  return count;
 }
 
-function ChatPane({
+function ConversationPane({
   mission,
   project,
-  chat,
+  threadId,
   usage,
+  onEntries,
 }: {
   mission: Mission;
   project: Project | null;
-  chat: WorkbenchChat;
+  threadId: string;
   usage: MissionThreadUsage;
+  onEntries(entries: ThreadState["entries"]): void;
 }) {
-  const { threadId } = chat;
   const thread = useThread(mission.id, threadId);
-  const prompt = useMissionPrompt(mission, threadId, thread);
   const { connectionLost, view } = useDesktopState();
   const record =
     view.status === "ready"
@@ -221,9 +282,7 @@ function ChatPane({
       : undefined;
 
   const readKey =
-    record && chat.composerVisible && isThreadUnread(record)
-      ? `${threadId}@${record.lastActivityAt}`
-      : undefined;
+    record && isThreadUnread(record) ? `${threadId}@${record.lastActivityAt}` : undefined;
 
   const marked = useRef<string | undefined>(undefined);
   const [stopping, setStopping] = useState(false);
@@ -231,15 +290,13 @@ function ChatPane({
   const cancelling = useRef(false);
   const mounted = useRef(true);
   const active = ["preparing", "running", "awaiting-approval"].includes(thread.status);
-  const approval = thread.approvals[0];
-  const { events, loading, error } = thread;
-  const named = (label: string) => (chat.onlyThread ? label : `${label} in ${chat.title}`);
+  const { events, loading, error, entries } = thread;
   const stopReason = connectionLost
     ? "Reconnect before stopping the agent."
     : thread.loading
-      ? "Restore thread history before stopping the agent."
+      ? "Restore the conversation before stopping the agent."
       : thread.error
-        ? "Restore the connection and thread history before stopping the agent."
+        ? "Restore the connection and the conversation before stopping the agent."
         : stopping
           ? "Waiting for the agent to stop."
           : undefined;
@@ -259,11 +316,17 @@ function ChatPane({
   useEffect(() => () => usage.forget(threadId), [usage, threadId]);
 
   useEffect(() => {
+    onEntries(entries);
+  }, [onEntries, entries]);
+
+  useEffect(() => () => onEntries(noEntries), [onEntries]);
+
+  useEffect(() => {
     if (!readKey || marked.current === readKey) return;
     marked.current = readKey;
     void desktop
-      .request({ type: "set-thread-read", missionId: mission.id, threadId, read: true })
-      .catch(() => toast.error("Couldn't mark this thread as read."));
+      .navigate({ type: "set-thread-read", missionId: mission.id, threadId, read: true })
+      .catch(() => toast.error("Couldn't mark this conversation as read."));
   }, [readKey, mission.id, threadId]);
 
   async function stop() {
@@ -296,232 +359,23 @@ function ChatPane({
 
   return (
     <>
-      {chat.header &&
-        createPortal(
-          <>
-            <span role="status" className="sr-only">
-              {chat.onlyThread ? "" : `${chat.title}: `}
-              {thread.loading
-                ? "Restoring thread…"
-                : approval
-                  ? statusLabels["awaiting-approval"]
-                  : statusLabels[thread.status]}
-            </span>
-            {approval && (
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label={named("Review pending approval")}
-                disabled={connectionLost || thread.loading || Boolean(thread.error)}
-                onClick={() => chat.showChat(`approval-${approval.approvalId}`)}
-              >
-                Review approval
-              </Button>
-            )}
-            {(active || stopping) && (
-              <span
-                aria-hidden={chat.composerVisible || undefined}
-                inert={chat.composerVisible}
-                className={`transition-all transition-discrete duration-150 ease-out starting:opacity-0 motion-reduce:transition-none ${chat.composerVisible ? "hidden opacity-0" : "inline-flex opacity-100"}`}
-              >
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  title={named("Stop agent")}
-                  aria-label={named("Stop agent")}
-                  aria-busy={stopping || undefined}
-                  aria-describedby={stopReason ? `header-stop-reason-${threadId}` : undefined}
-                  disabled={Boolean(stopReason)}
-                  onClick={() => void stop()}
-                >
-                  {stopping ? (
-                    <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
-                  ) : (
-                    <IconStop aria-hidden="true" className="size-3.5" />
-                  )}
-                  Stop agent
-                </Button>
-                {stopReason && (
-                  <span id={`header-stop-reason-${threadId}`} className="sr-only">
-                    {stopReason}
-                  </span>
-                )}
-              </span>
-            )}
-          </>,
-          chat.header,
-        )}
-      {/* SAFETY: history and cost stay live above; a hidden tab's transcript renders only when idle, so it never slows the visible one. */}
-      <Activity mode={chat.composerVisible ? "visible" : "hidden"}>
-        <MissionThread
-          mission={mission}
-          project={project}
-          threadId={threadId}
-          thread={thread}
-          stop={stop}
-          stopping={stopping}
-          stopReason={stopReason}
-          stopError={stopError}
-          pullRequests={
-            mission.workspaces.length > 0 && (
-              <MissionPullRequests
-                mission={mission}
-                project={project}
-                prompt={prompt}
-                onDetails={chat.showPullRequests}
-              />
-            )
-          }
-        />
-      </Activity>
+      <span role="status" className="sr-only">
+        {thread.loading
+          ? "Restoring conversation…"
+          : thread.approvals.length > 0
+            ? statusLabels["awaiting-approval"]
+            : statusLabels[thread.status]}
+      </span>
+      <MissionThread
+        mission={mission}
+        project={project}
+        threadId={threadId}
+        thread={thread}
+        stop={stop}
+        stopping={stopping}
+        stopReason={stopReason}
+        stopError={stopError}
+      />
     </>
-  );
-}
-
-function WorkspaceSummary({ mission, project }: { mission: Mission; project: Project | null }) {
-  const { connectionLost } = useDesktopState();
-  const pullRequests = usePullRequestStore((store) => store.missions[mission.id]?.pullRequests);
-  const repositories = project?.repositories ?? [];
-  const forge = missionForge(mission, repositories, pullRequests);
-  const [refresh, setRefresh] = useState(0);
-  const [inspection, setInspection] = useState<{
-    pending: boolean;
-    error?: string;
-    source?: "request" | "service";
-  }>({ pending: true });
-
-  useEffect(() => {
-    if (connectionLost)
-      setInspection((current) => (current.source === "service" ? { pending: false } : current));
-  }, [connectionLost, inspection.source]);
-
-  useEffect(() => {
-    let current = true;
-    setInspection({ pending: true });
-    void desktop.refreshMission(mission.id).then(
-      () => {
-        if (current) setInspection({ pending: false });
-      },
-      (failure) => {
-        if (current)
-          setInspection({
-            pending: false,
-            error: userMessage(failure),
-            source: failure instanceof RequestError ? "request" : "service",
-          });
-      },
-    );
-
-    return () => {
-      current = false;
-    };
-  }, [mission.id, refresh]);
-
-  const showError =
-    Boolean(inspection.error) && (inspection.source === "request" || !connectionLost);
-
-  const workspaces = mission.workspaces.map((workspace) => ({
-    ...workspace,
-    repositoryName:
-      repositories.find((item) => item.id === workspace.repositoryId)?.name ?? "Repository",
-  }));
-
-  const summary = workspaces
-    .map((workspace) =>
-      workspaces.length > 1
-        ? `${workspace.repositoryName}: ${workspace.branch ?? "Detached HEAD"}`
-        : (workspace.branch ?? "Detached HEAD"),
-    )
-    .join(" · ");
-
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={<button type="button" />}
-        aria-label={`Mission workspaces: ${summary}${showError ? ", refresh failed" : ""}`}
-        className="flex min-w-0 items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        {(forge === "github" || forge === "gitlab") && (
-          <RepositoryIcon repository={{ provider: forge, avatarUrl: null }} />
-        )}
-        <IconBranch aria-hidden="true" className="size-3 shrink-0" />
-        <span className="truncate">{summary}</span>
-        {showError && <span className="shrink-0 text-destructive">· Refresh failed</span>}
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="max-h-(--available-height) w-96 max-w-(--available-width)"
-      >
-        <ScrollArea
-          className="flex min-h-0 flex-col"
-          viewportProps={{ role: "region", "aria-label": "Mission workspaces" }}
-        >
-          <div className="space-y-3 p-1">
-            <div className="flex items-center justify-between gap-2">
-              <PopoverHeader>
-                <PopoverTitle>Workspaces</PopoverTitle>
-              </PopoverHeader>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label="Refresh"
-                aria-busy={inspection.pending}
-                disabled={inspection.pending || connectionLost}
-                onClick={() => setRefresh((value) => value + 1)}
-              >
-                {inspection.pending ? "Refreshing…" : "Refresh"}
-              </Button>
-            </div>
-            {mission.mode === "checkout" && (
-              <Alert role="note">
-                <AlertTitle>Existing checkout</AlertTitle>
-                <AlertDescription>
-                  Changes affect the existing checkout directly, including uncommitted files.
-                  Opening this Mission does not discard or stage existing changes.
-                </AlertDescription>
-              </Alert>
-            )}
-            {showError && (
-              <Alert variant="destructive">
-                <AlertTitle>Unable to refresh workspaces</AlertTitle>
-                <AlertDescription>
-                  <p>{inspection.error}</p>
-                  <p>
-                    {inspection.source === "request"
-                      ? "The last known branch is retained. Check the checkout location, then use Refresh again."
-                      : "The last known branch is retained. Check the local service, then try Refresh again."}
-                  </p>
-                </AlertDescription>
-              </Alert>
-            )}
-            <dl aria-label="Repository workspaces" className="grid min-w-0 gap-4 text-xs">
-              {workspaces.map((workspace) => (
-                <div key={workspace.repositoryId} className="min-w-0 space-y-2">
-                  {(
-                    [
-                      ["Repository", workspace.repositoryName],
-                      ["Branch", workspace.branch ?? "Detached HEAD"],
-                      ["Mode", mission.mode === "checkout" ? "Existing checkout" : "New worktree"],
-                    ] as const
-                  ).map(([label, value]) => (
-                    <div key={label} className="flex min-w-0 justify-between gap-3">
-                      <dt className="shrink-0 text-muted-foreground">{label}</dt>
-                      <dd className="min-w-0 break-all text-right">{value}</dd>
-                    </div>
-                  ))}
-                  <Input
-                    readOnly
-                    aria-label={`Workspace path for ${workspace.repositoryName}`}
-                    title="Select this path, then press Command+C or Control+C to copy."
-                    value={workspace.workspacePath}
-                    onFocus={(event) => event.currentTarget.select()}
-                  />
-                </div>
-              ))}
-            </dl>
-          </div>
-        </ScrollArea>
-      </PopoverContent>
-    </Popover>
   );
 }

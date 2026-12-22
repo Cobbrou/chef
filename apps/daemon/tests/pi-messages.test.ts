@@ -16,6 +16,7 @@ import {
   idlePiState,
   interruptPiTurn,
   mapPiRecord,
+  piContextUsage,
   piToolKind,
   piToolOperation,
   piUsage,
@@ -152,6 +153,61 @@ describe("Pi tool mapping", () => {
   });
 });
 
+describe("Pi context usage", () => {
+  const finished = (usage: { input: number; cacheRead: number; cacheWrite: number }): PiRecord => ({
+    type: "message_end",
+    message: { role: "assistant", provider: "p", model: "m", stopReason: "stop", usage },
+  });
+
+  const windowOf = (provider: string, model: string) =>
+    `${provider}/${model}` === "p/m" ? 200_000 : undefined;
+
+  test("counts cached input against the window of the model that answered", () => {
+    expect(
+      piContextUsage(finished({ input: 1_000, cacheRead: 70_000, cacheWrite: 5_000 }), windowOf),
+    ).toEqual({ usage: { usedTokens: 76_000, contextWindow: 200_000 } });
+  });
+
+  test("an unknown window measures nothing to show", () => {
+    expect(
+      piContextUsage(finished({ input: 10, cacheRead: 0, cacheWrite: 0 }), () => undefined),
+    ).toEqual({ usage: null });
+  });
+
+  test("a request without usage keeps the last measure, and a compaction drops it", () => {
+    expect(
+      piContextUsage(finished({ input: 0, cacheRead: 0, cacheWrite: 0 }), windowOf),
+    ).toBeUndefined();
+
+    const compaction = { type: "compaction_end", reason: "threshold", willRetry: false };
+
+    expect(
+      piContextUsage({ ...compaction, result: undefined, aborted: true }, windowOf),
+    ).toBeUndefined();
+
+    expect(
+      piContextUsage({ ...compaction, result: { summary: "So far" }, aborted: false }, windowOf),
+    ).toEqual({ usage: null });
+  });
+});
+
+test("a finished message with malformed usage still settles its turn", () => {
+  const record: PiRecord = {
+    type: "message_end",
+    message: {
+      role: "assistant",
+      stopReason: "error",
+      errorMessage: "Closed.",
+      usage: { input: "?" },
+    },
+  };
+
+  expect(piContextUsage(record, () => 200_000)).toBeUndefined();
+  expect(replay([record, settled()]).outcome).toEqual(
+    Option.some(PiTurnOutcome.Failed({ error: new Error("Closed.") })),
+  );
+});
+
 describe("Pi record mapper", () => {
   test("keeps the native tool call id across pending, running and failed", () => {
     const { events } = replay([
@@ -200,9 +256,40 @@ describe("Pi record mapper", () => {
           toolName: "grep",
           status: "running",
           operation: { pattern: "x" },
+          input: JSON.stringify({ pattern: "x", parentToolCallId: "outer" }, null, 2),
         },
       },
     ]);
+  });
+
+  test("a finished tool carries what the agent sent it and the text it returned", () => {
+    const { events } = replay([
+      toolStart("toolu_9", "bash", { command: "echo hi" }),
+      {
+        type: "tool_execution_end",
+        toolCallId: "toolu_9",
+        toolName: "bash",
+        result: {
+          content: [
+            { type: "text", text: "hi" },
+            { type: "image", data: "", mimeType: "image/png" },
+            { type: "text", text: "done" },
+          ],
+        },
+        isError: false,
+      },
+    ]);
+
+    const finished = events.at(-1);
+
+    expect(finished?.type === "tool.updated" && finished.activity).toEqual({
+      callId: "toolu_9",
+      toolName: "bash",
+      status: "completed",
+      operation: { command: "echo hi" },
+      input: JSON.stringify({ command: "echo hi" }, null, 2),
+      output: "hi\ndone",
+    });
   });
 
   test("a tool the user stopped stays unresolved, while one that finished keeps its result", () => {

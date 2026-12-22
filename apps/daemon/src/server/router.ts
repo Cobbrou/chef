@@ -3,11 +3,18 @@ import { Effect, Match } from "effect";
 
 import { changed, type Exchange, type Outcome } from "./exchange";
 import { agentAccountCommand, isAgentAccountCommand } from "./handlers/agent-accounts";
+import { agentLearningCommand, isAgentLearningCommand } from "./handlers/agent-learning";
 import { botCommand, isBotCommand } from "./handlers/bots";
 import { draftCommand, isDraftCommand } from "./handlers/drafts";
-import { forgeCommand, isForgeCommand } from "./handlers/forge";
+import {
+  forgeCommand,
+  forgeItemCommand,
+  isForgeCommand,
+  isForgeItemCommand,
+} from "./handlers/forge";
 import { generationCommand, isGenerationCommand } from "./handlers/generation";
 import { insightCommand, isInsightCommand } from "./handlers/insights";
+import { isMarketplaceCommand, marketplaceCommand } from "./handlers/marketplace";
 import { isMcpServerCommand, mcpServerCommand } from "./handlers/mcp-servers";
 import { isMissionCommand, missionCommand } from "./handlers/missions";
 import { isProjectCommand, projectCommand } from "./handlers/projects";
@@ -28,15 +35,18 @@ export function route(
   if (command.type === "pair-device") return pairDevice(services, exchange, command);
   if (isRemoteAccessCommand(command)) return remoteAccessCommand(services, exchange, command);
   if (isForgeCommand(command)) return forgeCommand(services, exchange, command);
+  if (isForgeItemCommand(command)) return forgeItemCommand(services, exchange, command);
   if (isAgentAccountCommand(command)) return agentAccountCommand(services, exchange, command);
   if (isPullRequestCommand(command)) return pullRequestCommand(services, exchange, command);
   if (isInsightCommand(command)) return insightCommand(services, exchange, command);
   if (isProjectCommand(command)) return projectCommand(services, exchange, command);
   if (isWorkspaceCommand(command)) return workspaceCommand(services, exchange, command);
   if (isSkillCommand(command)) return skillCommand(services, exchange, command);
+  if (isMarketplaceCommand(command)) return marketplaceCommand(services, exchange, command);
   if (isGenerationCommand(command)) return generationCommand(services, exchange, command);
   if (isMcpServerCommand(command)) return mcpServerCommand(services, exchange, command);
   if (isBotCommand(command)) return botCommand(services, exchange, command);
+  if (isAgentLearningCommand(command)) return agentLearningCommand(services, exchange, command);
   if (isThreadCommand(command)) return threadCommand(services, exchange, command);
   if (isTerminalCommand(command)) return terminalCommand(services, exchange, command);
   if (isMissionCommand(command)) return missionCommand(services, exchange, command);

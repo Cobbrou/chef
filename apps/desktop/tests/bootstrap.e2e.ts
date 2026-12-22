@@ -9,6 +9,8 @@ import { test, expect } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import WebSocket from "ws";
 
+import { openMoreLink } from "./desktop-fixture";
+
 const desktopRoot = process.cwd();
 const packageName = `Chef-${process.platform}-${process.arch}`;
 
@@ -107,6 +109,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
   env.CHEF_DATA_DIR = dataDir;
   env.CHEF_SECRET_STORE = "file";
+  env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";
   env.CHEF_HIDE_WINDOW = "1";
   env.CHEF_PROJECTS_DIR = path.join(testDir, "projects");
   env.GH_CONFIG_DIR = path.join(testDir, "gh");
@@ -274,7 +277,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await expect(missionForm.getByRole("button", { name: /^Model: / })).toBeVisible();
 
     await expect(
-      missionForm.getByRole("button", { name: "Start thread", exact: true }),
+      missionForm.getByRole("button", { name: "Start mission", exact: true }),
     ).toBeVisible();
 
     await expect(
@@ -326,7 +329,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await expect(mobileNavigation).toBeVisible();
 
-    await mobileNavigation.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(mobileNavigation, "Settings");
 
     await expect(mobileNavigation).toBeHidden();
 

@@ -38,7 +38,7 @@ test("An Auto account default effort shows as Auto on the New mission composer",
     });
 
     const settings = window.getByRole("tabpanel", { name: "Settings" });
-    const effortSetting = settings.getByLabel("Effort", { exact: true });
+    const effortSetting = settings.getByLabel("Effort for Fixture Opus", { exact: true });
 
     await expect(effortSetting).toBeVisible({ timeout: 60_000 });
 
@@ -54,19 +54,22 @@ test("An Auto account default effort shows as Auto on the New mission composer",
     await window.getByRole("tab", { name: "New mission" }).click();
 
     const form = window.getByRole("form", { name: "New mission", exact: true });
-    const effort = form.getByRole("button", { name: /^Model options:/ });
+    const model = form.getByRole("button", { name: /^Model: / });
 
-    await expect(effort).toHaveText("Auto");
+    await expect(model).toHaveAccessibleDescription("Auto");
 
     await pause(window);
 
-    await effort.click();
+    await model.click();
+
+    await window.getByRole("button", { name: "Effort Auto", exact: true }).click();
 
     await expect(
       window.getByRole("menuitemradio", { name: "Default (Auto)", exact: true }),
     ).toBeChecked();
 
     await pause(window);
+    await window.keyboard.press("Escape");
     await window.keyboard.press("Escape");
   });
 });

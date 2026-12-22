@@ -5,9 +5,12 @@ export default defineConfig({
   ...oxfmt({
     ignorePatterns: [
       "packages/ui/src/components/ui/**",
+      ".agents/skills/fluid-functionalism/**",
       "apps/desktop/src/renderer/shared/lib/sound/patches/**",
       "**/out/**",
       "**/storybook-static/**",
+      "marketplace/skills/**",
+      "marketplace/packs/**",
     ],
   }),
 });

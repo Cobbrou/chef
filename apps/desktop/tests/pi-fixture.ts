@@ -98,12 +98,14 @@ export async function writeFixtureModels(
   server: PiModelServer,
   dataDirectory: string,
   models: readonly PiModelDefinition[] = [piFixtureModel],
+  classifier = false,
 ): Promise<void> {
   await server.writeModelsJson(dataDirectory, {
     provider: piFixtureProvider,
     name: piFixtureProviderName,
     apiKey: "sk-fixture",
     models,
+    classifier,
   });
 }
 
@@ -152,14 +154,30 @@ export async function choosePi(
   await harness.click();
   const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
   const option = picker.getByRole("option", { name: new RegExp(`^${modelName}`) });
-  const provider = picker.getByRole("button", { name: new RegExp(`^${providerName}`) });
 
-  await expect(option.or(provider).first()).toBeVisible();
-
-  if (!(await option.isVisible())) await provider.click();
-  await option.click();
+  await picker.getByRole("combobox", { name: "Search models" }).fill(modelName);
+  await option.first().click();
 
   await expect(harness).toHaveAccessibleName(`Model: ${providerName}, ${modelName}`);
+}
+
+export async function chooseEffort(
+  window: Page,
+  scope: Page | Locator,
+  level: string,
+): Promise<void> {
+  await scope.getByRole("button", { name: /^Model: / }).click();
+
+  const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+
+  await picker.getByRole("button", { name: /^Effort/ }).click();
+  await window.getByRole("menuitemradio", { name: level, exact: true }).click();
+
+  await expect(picker.getByRole("button", { name: `Effort ${level}`, exact: true })).toBeVisible();
+
+  await window.keyboard.press("Escape");
+
+  await expect(picker).toHaveCount(0);
 }
 
 export interface PiFixture {
@@ -177,6 +195,7 @@ export function withPiDesktop(
     symlinkDataDirectory?: boolean;
     requireApiKey?: string;
     models?: readonly PiModelDefinition[];
+    classifier?: boolean;
   } = {},
 ): Promise<void> {
   const models = options.models ?? [piFixtureModel];
@@ -186,7 +205,7 @@ export function withPiDesktop(
   return startPiFixtureServer({ requireApiKey: options.requireApiKey }).then((server) =>
     withDesktop(
       async (desktop) => {
-        await writeFixtureModels(server, desktop.dataDirectory, models);
+        await writeFixtureModels(server, desktop.dataDirectory, models, options.classifier);
         await run(desktop, {
           server,
           model,

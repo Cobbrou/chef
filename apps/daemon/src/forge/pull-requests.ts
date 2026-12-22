@@ -4,9 +4,21 @@ import { Effect, Result, Match, Option, Schema } from "effect";
 import { inspectMissionCheckout } from "../missions/worktrees";
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
+import { gitProcess } from "../shared/processes";
 import { execute } from "./cli-tools";
 import { graphql, failureKind } from "./github/graphql";
-import { headQuery, HeadPullRequests, allChecks, pullRequestMetadata } from "./github/lookup";
+import {
+  allChecks,
+  DeletedHeadFields,
+  deletedHeadPullRequest,
+  deletedHeadQuery,
+  headQuery,
+  HeadPullRequests,
+  PullRequestNode,
+  pullRequestFragment,
+  pullRequestMetadata,
+} from "./github/lookup";
+import { watchGitHub, type WatchedPullRequest } from "./github/watch";
 import { glabSubfolders, readGlabHosts } from "./gitlab/hosts";
 import { gitlabLookup } from "./gitlab/merge-requests";
 import {
@@ -29,14 +41,15 @@ export const unavailable = (
   message,
 });
 
-const gitSetting = (workspacePath: string, key: string) =>
+const runGit = (workspacePath: string, args: ReadonlyArray<string>) =>
   attempt(() =>
-    execute("git", ["-C", workspacePath, "config", "--get", key], {
-      encoding: "utf8",
-      timeout: 5000,
-    }),
-  ).pipe(
-    Effect.map(({ stdout }) => stdout.trim()),
+    gitProcess(args, () =>
+      execute("git", ["-C", workspacePath, ...args], { encoding: "utf8", timeout: 5000 }),
+    ),
+  ).pipe(Effect.map(({ stdout }) => stdout.trim()));
+
+const gitSetting = (workspacePath: string, key: string) =>
+  runGit(workspacePath, ["config", "--get", key]).pipe(
     Effect.option,
     Effect.map(Option.filter((value) => value !== "" && value !== ".")),
   );
@@ -47,20 +60,12 @@ function branchHead(
   repository: Repository | undefined,
 ): Effect.Effect<Option.Option<Head>> {
   return Effect.gen(function* () {
-    const [pushRemote = "", pushRef = ""] = yield* attempt(() =>
-      execute(
-        "git",
-        [
-          "-C",
-          workspacePath,
-          "for-each-ref",
-          "--format=%(push:remotename)%00%(push:remoteref)",
-          `refs/heads/${branch}`,
-        ],
-        { encoding: "utf8", timeout: 5000 },
-      ),
-    ).pipe(
-      Effect.map(({ stdout }) => stdout.trim().split("\0")),
+    const [pushRemote = "", pushRef = ""] = yield* runGit(workspacePath, [
+      "for-each-ref",
+      "--format=%(push:remotename)%00%(push:remoteref)",
+      `refs/heads/${branch}`,
+    ]).pipe(
+      Effect.map((stdout) => stdout.split("\0")),
       Effect.orElseSucceed(() => []),
     );
 
@@ -76,18 +81,13 @@ function branchHead(
         ? merge.value
         : `refs/heads/${branch}`);
 
-    const url = yield* attempt(() =>
-      execute("git", ["-C", workspacePath, "remote", "get-url", remote], {
-        encoding: "utf8",
-        timeout: 5000,
-      }),
-    ).pipe(Effect.option);
+    const url = yield* runGit(workspacePath, ["remote", "get-url", remote]).pipe(Effect.option);
 
     const glab = yield* attempt(() => readGlabHosts()).pipe(Effect.orElseSucceed(() => []));
     const glabHosts = glab.map((host) => host.hostname);
     const subfolders = glabSubfolders(glab);
 
-    return Option.flatMap(url, ({ stdout }) => parseForgeRemote(stdout.trim(), subfolders)).pipe(
+    return Option.flatMap(url, (stdout) => parseForgeRemote(stdout, subfolders)).pipe(
       Option.flatMap((target) =>
         Option.map(
           Option.fromNullishOr(
@@ -100,6 +100,10 @@ function branchHead(
   });
 }
 
+const DeletedHeadNode = Schema.Struct({ ...PullRequestNode.fields, ...DeletedHeadFields });
+
+const deletedHeadLookup = deletedHeadQuery("...pullRequest", pullRequestFragment);
+
 function lookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
   if (head.forge === "gitlab") return gitlabLookup(head, baseBranch);
   const repository = `${head.owner}/${head.name}`;
@@ -111,9 +115,13 @@ function lookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
     `ref=${head.ref}`,
   ]).pipe(
     Effect.flatMap((stdout) => Schema.decodeUnknownEffect(HeadPullRequests)(stdout)),
-    Effect.flatMap(({ data }) => {
-      const found = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
-
+    Effect.flatMap(({ data }) =>
+      (data.repository.ref
+        ? Effect.succeed(data.repository.ref.open.nodes[0] ?? data.repository.ref.latest.nodes[0])
+        : deletedHeadPullRequest(head.hostname, head, deletedHeadLookup, DeletedHeadNode)
+      ).pipe(Effect.map((found: typeof PullRequestNode.Type | undefined) => ({ data, found }))),
+    ),
+    Effect.flatMap(({ data, found }) => {
       if (found)
         return allChecks(head.hostname, found).pipe(
           Effect.flatMap((checks) => pullRequestMetadata(found, checks)),
@@ -168,17 +176,12 @@ type ResolvedWorkspace =
   | { kind: "published"; branch: string; changed: boolean; head: Head }
   | { kind: "stopped"; branch: string | null; changed: boolean; result: Result };
 
-const gitOutput = (workspacePath: string, args: ReadonlyArray<string>) =>
-  attempt(() =>
-    execute("git", ["-C", workspacePath, ...args], { encoding: "utf8", timeout: 5000 }),
-  ).pipe(Effect.map(({ stdout }) => stdout.trim()));
-
 function workspaceChanged(workspacePath: string, branch: string | null): Effect.Effect<boolean> {
   return Effect.gen(function* () {
-    if ((yield* gitOutput(workspacePath, ["status", "--porcelain=v1"])) !== "") return true;
+    if ((yield* runGit(workspacePath, ["status", "--porcelain=v1"])) !== "") return true;
     if (!branch) return false;
 
-    const start = (yield* gitOutput(workspacePath, [
+    const start = (yield* runGit(workspacePath, [
       "reflog",
       "show",
       "--format=%H",
@@ -189,7 +192,7 @@ function workspaceChanged(workspacePath: string, branch: string | null): Effect.
 
     if (!start) return true;
 
-    return (yield* gitOutput(workspacePath, ["rev-list", "--count", `${start}..HEAD`])) !== "0";
+    return (yield* runGit(workspacePath, ["rev-list", "--count", `${start}..HEAD`])) !== "0";
   }).pipe(Effect.orElseSucceed(() => true));
 }
 
@@ -287,6 +290,37 @@ export function missionPullRequests(
         );
       },
       { concurrency: "unbounded" },
+    ),
+  );
+}
+
+export type WorkspaceWatch =
+  | WatchedPullRequest
+  | { readonly status: "unsupported"; readonly message: string };
+
+export function watchWorkspace(
+  workspace: Mission["workspaces"][number],
+  repository: Repository | undefined,
+  signal: AbortSignal,
+): Promise<WorkspaceWatch> {
+  return runPromise(
+    resolveWorkspace(workspace, repository, signal).pipe(
+      Effect.flatMap((resolved): Effect.Effect<WorkspaceWatch> => {
+        if (resolved.kind === "stopped")
+          return Effect.succeed(
+            resolved.result.status === "unavailable"
+              ? { status: "unavailable", message: resolved.result.message, rateLimited: false }
+              : { status: "none" },
+          );
+
+        if (resolved.head.forge !== "github")
+          return Effect.succeed({
+            status: "unsupported",
+            message: "Chef watches GitHub pull requests only for now.",
+          });
+
+        return watchGitHub(resolved.head);
+      }),
     ),
   );
 }

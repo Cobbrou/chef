@@ -1,6 +1,6 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { basename, delimiter, join } from "node:path";
+import { basename, delimiter, join, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { type BotSkills, botUsesSkill, type EffortLevel, isClassifierModelApi } from "@chef/domain";
@@ -11,13 +11,18 @@ import type {
   ModelRuntime,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
+import { log } from "evlog";
 
-import { installBuiltinSkills } from "../../skills/builtin";
+import { activeSkills, discoverSkills } from "../../skills/discovery";
+import { modelsWithAssumedWindow } from "./context-windows";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
-import type { PiRuntime } from "./runtime";
+import type { ProviderAccounts } from "./provider-accounts";
+import { refreshProviderUsage } from "./provider-usage";
+import { RequestRouter, type RunHost } from "./request-router";
+import type { PiExtensionsHost, PiRuntime } from "./runtime";
 import {
   type PiModel,
   type PiThinkingLevel,
@@ -25,10 +30,11 @@ import {
   type PiTool,
   loadPiSdk,
 } from "./sdk";
+import { type StallWatch, watchStalls } from "./stream-watchdog";
 
 // SAFETY: pi-anthropic-auth ships only TypeScript source (pi.extensions -> "src/index.ts", no compiled main), so importing its factory would drag third-party TS into Chef's typecheck and bundle; Chef instead hands the SDK the package's on-disk entry and the SDK's own loader transpiles it, so its import("@earendil-works/pi-ai/compat") reaches the same node_modules copy the SDK uses. As an additionalExtensionPath it bypasses noExtensions, so its OAuth shaping also reaches restricted sessions; it is Chef-vendored, not user code.
 const anthropicAuthExtensionPath = createRequire(import.meta.url).resolve(
-  "@gotgenes/pi-anthropic-auth/src/index.ts",
+  "@gotgenes/pi-anthropic-auth",
 );
 
 const sessionVariables: ReadonlySet<string> = new Set([
@@ -78,16 +84,15 @@ export interface PiSessionRequest {
   readonly appendSystemPrompt?: string;
   readonly mcp?: McpScope;
   readonly skills?: BotSkills;
+  readonly agentSkills?: string;
   readonly extensions?: boolean;
   readonly dialog?: PiDialogHandler;
   readonly notify?: (level: "info" | "warning" | "error", text: string) => void;
 }
 
-// SAFETY: Chef's defaults; nothing is read from Pi's settings files, and attribution headers that count as install telemetry stay off.
 const chefSettings: Parameters<typeof SettingsManager.inMemory>[0] = {
   compaction: { enabled: true },
   retry: { enabled: true },
-  enableInstallTelemetry: false,
   enableAnalytics: false,
 };
 
@@ -100,32 +105,99 @@ const supportsMidConvoEffort = Schema.is(
   Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
 );
 
+type PiSdk = Awaited<ReturnType<typeof loadPiSdk>>;
+
+type ExtensionSettings = Awaited<ReturnType<PiExtensionsHost["sessionSettings"]>>;
+
+const noExtensionSettings: ExtensionSettings = { extensions: [], packages: [] };
+
+function chefSettingsManager(sdk: PiSdk, extensions: ExtensionSettings): SettingsManager {
+  const settings = { ...chefSettings };
+
+  if (extensions.extensions.length > 0) settings.extensions = [...extensions.extensions];
+
+  if (extensions.packages.length > 0) settings.packages = [...extensions.packages];
+
+  return sdk.SettingsManager.inMemory(settings, { projectTrusted: false });
+}
+
+const explain = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
 // SAFETY: a bot loads only the skills it may use; Pi lists every loaded skill in the system prompt and reads it on demand, so a skill filtered out here never reaches the model.
 const scopeSkills =
-  (scope: BotSkills) =>
+  (scope: BotSkills, own: string | undefined) =>
   (loaded: LoadSkillsResult): LoadSkillsResult => ({
     ...loaded,
-    skills: loaded.skills.filter((skill) => botUsesSkill(scope, skill.name)),
+    skills: loaded.skills.filter(
+      (skill) =>
+        (own !== undefined && skill.filePath.startsWith(`${own}${sep}`)) ||
+        botUsesSkill(scope, skill.name),
+    ),
   });
+
+// SAFETY: every model request of a session (turns, compaction, summaries, cache warming) goes through the runtime's streamSimple, so account and model fallbacks and the stall watchdog wrap it here instead of replacing the agent's stream function, whose identity Pi uses to resolve OAuth for summaries. The watchdog times each attempt; a wait for a quota to reset is no attempt.
+function guardRequests(runtime: ModelRuntime, router: RequestRouter, watch: StallWatch): void {
+  const streamSimple = runtime.streamSimple.bind(runtime);
+
+  runtime.streamSimple = (model, context, options) =>
+    router.stream(model, options, (target, request) =>
+      watch.apis.has(target.api)
+        ? watchStalls(
+            target,
+            request.signal,
+            (signal) => streamSimple(target, context, { ...request, signal }),
+            watch,
+          )
+        : streamSimple(target, context, request),
+    );
+}
 
 export class PiAccountRuntime {
   private modelRuntime: Promise<ModelRuntime> | undefined;
   private discovery: PiModelDiscovery | undefined;
+  private extensionProviders:
+    | { readonly revision: number; readonly loaded: Promise<void> }
+    | undefined;
+
+  private readonly providerOwners = new Map<string, string>();
+  private router: RequestRouter | undefined;
+  readonly providerAccounts: ProviderAccounts;
 
   constructor(
     private readonly runtime: PiRuntime,
     readonly agentAccountId: string,
-  ) {}
+  ) {
+    this.providerAccounts = runtime.providerAccounts(agentAccountId);
+  }
 
-  // SAFETY: catalogs come from Pi's bundled data, the optional models.json and Chef's discovered models; allowModelNetwork stays off so opening the runtime never reaches the network.
-  models(): Promise<ModelRuntime> {
+  attachRun(sessionId: string, host: RunHost): () => void {
+    return this.router?.attach(sessionId, host) ?? (() => undefined);
+  }
+
+  async syncProvider(providerId: string): Promise<void> {
+    await (await this.models()).refresh({ allowNetwork: false, providers: [providerId] });
+    this.providerAccounts.touch();
+  }
+
+  async refreshUsage(): Promise<void> {
+    await refreshProviderUsage(await this.models(), this.providerAccounts, (providerId) =>
+      this.runtime.credentials(this.agentAccountId).read(providerId),
+    );
+  }
+
+  // SAFETY: catalogs come from Pi's bundled data, the optional models.json, Chef's discovered models and the providers enabled user extensions register; allowModelNetwork stays off so opening the runtime never reaches the network.
+  async models(): Promise<ModelRuntime> {
     this.modelRuntime ??= this.createModelRuntime().catch((cause: unknown) => {
       this.modelRuntime = undefined;
 
       throw cause;
     });
 
-    return this.modelRuntime;
+    const modelRuntime = await this.modelRuntime;
+
+    await this.loadExtensionProviders(modelRuntime);
+
+    return modelRuntime;
   }
 
   async availableModels(): Promise<readonly PiModel[]> {
@@ -140,9 +212,13 @@ export class PiAccountRuntime {
   }
 
   async availableModel(provider: string, id: string): Promise<PiModel | undefined> {
-    return (await this.availableModels()).find(
-      (model) => model.provider === provider && model.id === id,
-    );
+    return (await (await this.models()).getAvailable(provider)).find((model) => model.id === id);
+  }
+
+  async modelsWithAssumedWindow(): Promise<ReadonlySet<string>> {
+    const text = await readFile(this.runtime.paths.modelsPath, "utf8").catch(() => "{}");
+
+    return modelsWithAssumedWindow(text);
   }
 
   // SAFETY: returns a classifier model (Pi's ClassifierModel) Chef can call for its own built-in operations, preferring a recognized classifier/decision API family (Jev, Clef, decisions) and otherwise any available one, since classify() answers the effort question regardless of provider. getAvailableOfType only lists classifiers whose provider has working credentials.
@@ -185,11 +261,17 @@ export class PiAccountRuntime {
   async createSession(request: PiSessionRequest): Promise<PiSessionOpen> {
     const sdk = await loadPiSdk();
     const modelRuntime = await this.models();
-    const { agentDir, sessionDir, skillsDir, builtinSkillsDir } = this.runtime.paths;
+    const { agentDir, sessionDir } = this.runtime.paths;
 
     await mkdir(agentDir, { recursive: true, mode: 0o700 });
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
-    await installBuiltinSkills(builtinSkillsDir);
+
+    const [discovered, skillStates] = await Promise.all([
+      discoverSkills(this.runtime.skills, [request.cwd]),
+      this.runtime.skillStates(),
+    ]);
+
+    const skills = activeSkills(discovered, skillStates);
 
     const mcp =
       request.mcp && this.runtime.mcp ? await this.runtime.mcp.session(request.mcp) : undefined;
@@ -199,15 +281,13 @@ export class PiAccountRuntime {
         ? await piMcpExtensions(sdk, mcp, request.environment)
         : [];
 
-    // SAFETY: project trust stays off, so no workspace .pi extension, setting, skill, prompt, theme or SYSTEM.md ever loads; when the caller opts into extensions, Pi's own discovery loads what the user dropped into Chef's agent directory (files, folder indexes, package.json manifests), minus Chef's disabled entries injected as Pi's native "-path" overrides, which filter them before any code runs. The only skills are the ones that ship with Chef and the ones Chef installed in its own skills directory, passed as explicit paths (noSkills only drops discovered paths); built-ins come first, so on a name clash Pi keeps the built-in.
-    const disabled = request.extensions
-      ? await (this.runtime.extensions?.disabledPatterns() ?? [])
-      : [];
+    // SAFETY: project trust stays off, so no workspace .pi extension, setting, skill, prompt, theme or SYSTEM.md ever loads; when the caller opts into extensions, Pi's own discovery loads what the user dropped into Chef's agent directory (files, folder indexes, package.json manifests), plus the packages Chef installed and recorded in its database, minus Chef's disabled entries injected as Pi's native "-path" overrides, which filter them before any code runs. Chef discovers the skills itself and passes each skill folder as an explicit path (noSkills only drops Pi's own discovery): the ones that ship with Chef, the project's .agents/skills and .claude/skills from the working directory up to the repository root, the ones Chef installed, then the user's ~/.agents/skills, ~/.claude/skills and ~/.pi/agent/skills, minus the ones the user turned off; the first skill of each name wins, and the agent's own skills come last.
+    const extensionSettings =
+      request.extensions && this.runtime.extensions
+        ? await this.runtime.extensions.sessionSettings()
+        : noExtensionSettings;
 
-    const settingsManager = sdk.SettingsManager.inMemory(
-      disabled.length > 0 ? { ...chefSettings, extensions: [...disabled] } : chefSettings,
-      { projectTrusted: false },
-    );
+    const settingsManager = chefSettingsManager(sdk, extensionSettings);
 
     const resourceLoader = new sdk.DefaultResourceLoader({
       cwd: request.cwd,
@@ -217,8 +297,11 @@ export class PiAccountRuntime {
       additionalExtensionPaths: [anthropicAuthExtensionPath],
       noExtensions: !request.extensions,
       noSkills: true,
-      additionalSkillPaths: [builtinSkillsDir, skillsDir],
-      skillsOverride: request.skills && scopeSkills(request.skills),
+      additionalSkillPaths: [
+        ...skills.map((skill) => skill.directory),
+        ...(request.agentSkills ? [request.agentSkills] : []),
+      ],
+      skillsOverride: request.skills && scopeSkills(request.skills, request.agentSkills),
       noPromptTemplates: true,
       noThemes: true,
       systemPromptOverride:
@@ -248,7 +331,7 @@ export class PiAccountRuntime {
     if (request.resume !== null && request.resumeAt !== undefined) {
       if (!sessionManager.getEntry(request.resumeAt))
         throw new Error(
-          "This thread's rewind point is missing from its Pi session, so Chef can't continue from it.",
+          "This conversation's rewind point is missing from its Pi session, so Chef can't continue from it.",
         );
 
       sessionManager.createBranchedSession(request.resumeAt);
@@ -342,6 +425,9 @@ export class PiAccountRuntime {
 
     discovery.capture(modelRuntime);
 
+    this.router = new RequestRouter(modelRuntime, this.providerAccounts);
+    guardRequests(modelRuntime, this.router, this.runtime.stallWatch);
+
     for (const provider of this.runtime.nativeProviders)
       modelRuntime.registerNativeProvider(provider);
 
@@ -350,5 +436,95 @@ export class PiAccountRuntime {
     this.discovery = discovery;
 
     return modelRuntime;
+  }
+
+  private loadExtensionProviders(modelRuntime: ModelRuntime): Promise<void> {
+    const host = this.runtime.extensions;
+
+    if (!host) return Promise.resolve();
+
+    const revision = host.revision;
+    const current = this.extensionProviders;
+
+    if (current?.revision === revision) return current.loaded;
+
+    const loaded = (current?.loaded ?? Promise.resolve())
+      .then(() => this.registerExtensionProviders(host, modelRuntime))
+      .catch((cause: unknown) =>
+        log.warn({ action: "pi_extension_catalog_failed", error: explain(cause) }),
+      );
+
+    this.extensionProviders = { revision, loaded };
+
+    return loaded;
+  }
+
+  private async registerExtensionProviders(
+    host: PiExtensionsHost,
+    modelRuntime: ModelRuntime,
+  ): Promise<void> {
+    const sdk = await loadPiSdk();
+    const { agentDir } = this.runtime.paths;
+
+    await mkdir(agentDir, { recursive: true, mode: 0o700 });
+
+    const loader = new sdk.DefaultResourceLoader({
+      cwd: agentDir,
+      agentDir,
+      settingsManager: chefSettingsManager(sdk, await host.sessionSettings()),
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      noContextFiles: true,
+    });
+
+    await loader.reload();
+
+    const { extensions, errors, runtime } = loader.getExtensions();
+    const enabled = new Set(extensions.map((extension) => extension.path));
+
+    for (const failed of errors)
+      log.warn({
+        action: "pi_extension_catalog_load_failed",
+        extension: basename(failed.path),
+        error: failed.error,
+      });
+
+    for (const [provider, owner] of this.providerOwners)
+      if (!enabled.has(owner)) {
+        modelRuntime.unregisterProvider(provider);
+        this.providerOwners.delete(provider);
+      }
+
+    const registrations = [
+      ...runtime.pendingProviderRegistrations.map(({ name, config, extensionPath }) => ({
+        provider: name,
+        extensionPath,
+        register: () => modelRuntime.registerProvider(name, config),
+      })),
+      ...runtime.pendingNativeProviderRegistrations.map(({ provider, extensionPath }) => ({
+        provider: provider.id,
+        extensionPath,
+        register: () => modelRuntime.registerNativeProvider(provider),
+      })),
+    ];
+
+    runtime.pendingProviderRegistrations = [];
+    runtime.pendingNativeProviderRegistrations = [];
+
+    for (const { provider, extensionPath, register } of registrations) {
+      const registered = Result.try(register);
+
+      if (Result.isSuccess(registered)) this.providerOwners.set(provider, extensionPath);
+      else
+        log.warn({
+          action: "pi_extension_provider_failed",
+          extension: basename(extensionPath),
+          provider,
+          error: explain(registered.failure),
+        });
+    }
+
+    await modelRuntime.refresh({ allowNetwork: false });
   }
 }

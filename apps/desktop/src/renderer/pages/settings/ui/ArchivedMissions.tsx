@@ -1,7 +1,16 @@
 import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
+import { IconArrowUndoUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUndoUp";
+import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { Mission } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Checkbox } from "@chef/ui/components/checkbox";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@chef/ui/components/context-menu";
 import {
   Empty,
   EmptyDescription,
@@ -18,7 +27,7 @@ import { desktop, useBusyMissionIds, useDesktopState, userMessage } from "../../
 import { plural } from "../../../shared/lib/plural";
 import { DeleteArchivedMissions } from "./DeleteArchivedMissions";
 import { PruneArchivedMissions } from "./PruneArchivedMissions";
-import { settingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
+import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
 
 const absoluteDate = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -125,7 +134,7 @@ export function ArchivedMissionsSection() {
             onPendingChange={setPending}
             onClear={() => setSelection(new Set())}
           />
-          <ul aria-label="Archived missions" className={settingsCard}>
+          <SettingsCard render={<ul aria-label="Archived missions" />}>
             {archived.map(({ mission, at }) => (
               <li key={mission.id}>
                 <ArchivedMissionRow
@@ -143,7 +152,7 @@ export function ArchivedMissionsSection() {
                 />
               </li>
             ))}
-          </ul>
+          </SettingsCard>
         </div>
       )}
     </SettingsSection>
@@ -253,52 +262,73 @@ function ArchivedMissionRow({
   }
 
   return (
-    <div className="flex items-center pl-4">
-      <Checkbox
-        checked={selected}
-        disabled={disabled}
-        aria-label={`Select ${mission.name}`}
-        onCheckedChange={onSelectedChange}
-      />
-      <div className="min-w-0 flex-1">
-        <SettingsRow
-          title={mission.name}
-          description={
-            <>
-              {projectName} · Archived{" "}
-              <time dateTime={archivedAt} title={absoluteDate.format(date)}>
-                {relative(date)}
-              </time>
-              {running && (
-                <span id={statusId}> · Still running. Stop it to delete it permanently.</span>
-              )}
-            </>
-          }
+    <>
+      <ContextMenu>
+        <ContextMenuTrigger
+          render={<div className="flex items-center pl-4 data-popup-open:bg-hover" />}
         >
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending || disabled}
-            aria-label={`Restore ${mission.name}`}
-            onClick={() => void restore()}
-          >
-            {pending && <Spinner />}Restore
-          </Button>
-          <Button
-            type="button"
+          <Checkbox
+            checked={selected}
+            disabled={disabled}
+            aria-label={`Select ${mission.name}`}
+            onCheckedChange={onSelectedChange}
+          />
+          <div className="min-w-0 flex-1">
+            <SettingsRow
+              title={mission.name}
+              description={
+                <>
+                  {projectName} · Archived{" "}
+                  <time dateTime={archivedAt} title={absoluteDate.format(date)}>
+                    {relative(date)}
+                  </time>
+                  {running && (
+                    <span id={statusId}> · Still running. Stop it to delete it permanently.</span>
+                  )}
+                </>
+              }
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending || disabled}
+                aria-label={`Restore ${mission.name}`}
+                onClick={() => void restore()}
+              >
+                {pending && <Spinner />}Restore
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={pending || disabled || running}
+                aria-label={`Delete ${mission.name} permanently`}
+                aria-describedby={running ? statusId : undefined}
+                onClick={() => setDeleting(true)}
+              >
+                Delete
+              </Button>
+            </SettingsRow>
+          </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem disabled={pending || disabled} onClick={() => void restore()}>
+            <IconArrowUndoUp aria-hidden="true" />
+            Restore
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
             variant="destructive"
-            size="sm"
             disabled={pending || disabled || running}
-            aria-label={`Delete ${mission.name} permanently`}
-            aria-describedby={running ? statusId : undefined}
             onClick={() => setDeleting(true)}
           >
-            Delete
-          </Button>
-          <DeleteMissionDialog mission={mission} open={deleting} onOpenChange={setDeleting} />
-        </SettingsRow>
-      </div>
-    </div>
+            <IconTrashCan aria-hidden="true" />
+            Delete permanently
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+      <DeleteMissionDialog mission={mission} open={deleting} onOpenChange={setDeleting} />
+    </>
   );
 }

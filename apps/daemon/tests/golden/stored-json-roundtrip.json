@@ -1080,121 +1080,6 @@
     "decodes": false
   },
   {
-    "name": "default layout",
-    "decodes": true,
-    "decoded": {
-      "rootId": "thread",
-      "panes": [
-        {
-          "id": "thread",
-          "kind": "thread",
-          "repositoryId": null,
-          "sessionId": null
-        }
-      ],
-      "groups": [
-        {
-          "id": "thread",
-          "tabIds": ["thread"],
-          "activeTabId": "thread"
-        }
-      ],
-      "splits": []
-    },
-    "encoded": "{\"rootId\":\"thread\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\"],\"activeTabId\":\"thread\"}],\"splits\":[]}"
-  },
-  {
-    "name": "split layout with every pane kind",
-    "decodes": true,
-    "decoded": {
-      "rootId": "split-1",
-      "panes": [
-        {
-          "id": "thread",
-          "kind": "thread",
-          "repositoryId": null,
-          "sessionId": null
-        },
-        {
-          "id": "terminal",
-          "kind": "terminal",
-          "repositoryId": "00000000-0000-4000-8000-000000000903",
-          "sessionId": "00000000-0000-4000-8000-000000000910"
-        },
-        {
-          "id": "changes",
-          "kind": "changes",
-          "repositoryId": "00000000-0000-4000-8000-000000000903",
-          "sessionId": null
-        },
-        {
-          "id": "pr",
-          "kind": "pull-request",
-          "repositoryId": "00000000-0000-4000-8000-000000000903",
-          "sessionId": null
-        },
-        {
-          "id": "terminal-2",
-          "kind": "terminal",
-          "repositoryId": "00000000-0000-4000-8000-000000000903",
-          "sessionId": null
-        }
-      ],
-      "groups": [
-        {
-          "id": "thread",
-          "tabIds": ["thread", "pr"],
-          "activeTabId": "pr"
-        },
-        {
-          "id": "side",
-          "tabIds": ["terminal", "changes", "terminal-2"],
-          "activeTabId": null
-        }
-      ],
-      "splits": [
-        {
-          "id": "split-1",
-          "orientation": "vertical",
-          "first": "thread",
-          "second": "side",
-          "ratio": 62.5
-        }
-      ]
-    },
-    "encoded": "{\"rootId\":\"split-1\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"terminal\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":\"00000000-0000-4000-8000-000000000910\"},{\"id\":\"changes\",\"kind\":\"changes\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"pr\",\"kind\":\"pull-request\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"terminal-2\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\",\"pr\"],\"activeTabId\":\"pr\"},{\"id\":\"side\",\"tabIds\":[\"terminal\",\"changes\",\"terminal-2\"],\"activeTabId\":null}],\"splits\":[{\"id\":\"split-1\",\"orientation\":\"vertical\",\"first\":\"thread\",\"second\":\"side\",\"ratio\":62.5}]}"
-  },
-  {
-    "name": "layout with no root",
-    "decodes": true,
-    "decoded": {
-      "rootId": null,
-      "panes": [
-        {
-          "id": "thread",
-          "kind": "thread",
-          "repositoryId": null,
-          "sessionId": null
-        }
-      ],
-      "groups": [],
-      "splits": []
-    },
-    "encoded": "{\"rootId\":null,\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[],\"splits\":[]}"
-  },
-  {
-    "name": "legacy layout without groups",
-    "decodes": false
-  },
-  {
-    "name": "layout with two thread panes",
-    "decodes": false
-  },
-  {
-    "name": "layout split ratio out of range",
-    "decodes": false
-  },
-  {
     "name": "terminal data",
     "decodes": true,
     "decoded": {
@@ -1365,5 +1250,55 @@
   {
     "name": "agent account settings with a blank model name",
     "decodes": false
+  },
+  {
+    "name": "owner-changed: an agent hands a mission to another with a note, in the mission's conversation",
+    "decodes": true,
+    "decoded": {
+      "missionId": "00000000-0000-4000-8000-000000000001",
+      "runId": "00000000-0000-4000-8000-0000000000a1",
+      "sequence": 12,
+      "createdAt": "2026-12-18T09:00:00.000Z",
+      "author": {
+        "type": "bot",
+        "botId": "00000000-0000-4000-8000-0000000000b1",
+        "name": "Lead"
+      },
+      "type": "owner-changed",
+      "changedMissionId": "00000000-0000-4000-8000-000000000001",
+      "from": {
+        "botId": "00000000-0000-4000-8000-0000000000b1",
+        "name": "Lead"
+      },
+      "to": {
+        "botId": "00000000-0000-4000-8000-0000000000b2",
+        "name": "Dev"
+      },
+      "note": "The hinge is oiled; test the door."
+    },
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-0000000000a1\",\"sequence\":12,\"createdAt\":\"2026-12-18T09:00:00.000Z\",\"author\":{\"type\":\"bot\",\"botId\":\"00000000-0000-4000-8000-0000000000b1\",\"name\":\"Lead\"},\"type\":\"owner-changed\",\"changedMissionId\":\"00000000-0000-4000-8000-000000000001\",\"from\":{\"botId\":\"00000000-0000-4000-8000-0000000000b1\",\"name\":\"Lead\"},\"to\":{\"botId\":\"00000000-0000-4000-8000-0000000000b2\",\"name\":\"Dev\"},\"note\":\"The hinge is oiled; test the door.\"}"
+  },
+  {
+    "name": "owner-changed: the user takes a mission back to no agent, in the previous owner's chat",
+    "decodes": true,
+    "decoded": {
+      "missionId": null,
+      "runId": "00000000-0000-4000-8000-0000000000a2",
+      "sequence": 3,
+      "createdAt": "2026-12-18T09:05:00.000Z",
+      "author": {
+        "type": "person",
+        "personId": null,
+        "name": null
+      },
+      "type": "owner-changed",
+      "changedMissionId": "00000000-0000-4000-8000-000000000001",
+      "from": {
+        "botId": "00000000-0000-4000-8000-0000000000b2",
+        "name": "Dev"
+      },
+      "to": null
+    },
+    "encoded": "{\"missionId\":null,\"runId\":\"00000000-0000-4000-8000-0000000000a2\",\"sequence\":3,\"createdAt\":\"2026-12-18T09:05:00.000Z\",\"author\":{\"type\":\"person\",\"personId\":null,\"name\":null},\"type\":\"owner-changed\",\"changedMissionId\":\"00000000-0000-4000-8000-000000000001\",\"from\":{\"botId\":\"00000000-0000-4000-8000-0000000000b2\",\"name\":\"Dev\"},\"to\":null}"
   }
 ]

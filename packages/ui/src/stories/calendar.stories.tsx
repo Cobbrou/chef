@@ -116,6 +116,34 @@ export const SingleDate: Story = {
   },
 };
 
+export const KeyboardNavigation: Story = {
+  args: { disableWeekends: false },
+  play: async ({ canvas }) => {
+    const status = canvas.getByRole("status", { name: "Selected date" });
+    await userEvent.click(canvas.getByRole("button", { name: /September 15th, 2026/ }));
+    await expect(status).toHaveTextContent("Delivery on September 15, 2026");
+
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: /September 16th, 2026/ })).toHaveFocus(),
+    );
+
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: /September 23rd, 2026/ })).toHaveFocus(),
+    );
+
+    await userEvent.keyboard("{Enter}");
+    await expect(status).toHaveTextContent("Delivery on September 23, 2026");
+
+    await userEvent.keyboard("{PageDown}");
+    await waitFor(() => expect(canvas.getByRole("grid", { name: "October 2026" })).toBeVisible());
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: /October 23rd, 2026/ })).toHaveFocus(),
+    );
+  },
+};
+
 export const WeekNumbers: Story = {
   args: { showWeekNumber: true, showOutsideDays: false, disableWeekends: false },
 };

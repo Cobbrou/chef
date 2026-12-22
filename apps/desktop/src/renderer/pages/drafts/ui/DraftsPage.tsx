@@ -1,7 +1,6 @@
 import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
@@ -109,17 +108,14 @@ function DraftRow({
           aria-current={selected || undefined}
           tabIndex={focusable ? 0 : -1}
           onClick={onSelect}
-          className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-muted hover:bg-muted/60 data-menu-open:bg-muted/60 motion-safe:transition-colors motion-safe:duration-150"
+          className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-active hover:bg-hover data-menu-open:bg-hover motion-safe:transition-colors motion-safe:duration-150"
         >
           <span className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{draft.title}</span>
             {improving && (
               <span className="flex shrink-0 self-center text-muted-foreground">
                 <span className="sr-only">AI working</span>
-                <span aria-hidden="true" className="flex motion-reduce:hidden">
-                  <Spinner className="size-3.5" />
-                </span>
-                <IconLoader aria-hidden="true" className="hidden size-3.5 motion-reduce:block" />
+                <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
               </span>
             )}
             <time

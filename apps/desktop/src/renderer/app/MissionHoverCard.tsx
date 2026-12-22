@@ -1,0 +1,154 @@
+import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
+import { IconBookSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBookSimple";
+import {
+  botAvatar,
+  type Bot,
+  type Mission,
+  type PullRequest,
+  type WorkspacePullRequest,
+} from "@chef/domain";
+import { DotMatrixStatus, type DotMatrixStatusState } from "@chef/ui/components/dot-matrix-status";
+
+import { useDesktopState } from "../shared/api";
+import { forgeCopy } from "../shared/lib/forge-copy";
+import { formatCompactRelativeTime, useMinuteClock } from "../shared/lib/relative-time";
+import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
+import { pullRequestLook } from "./pull-request-state";
+
+type WorkspaceEntry = {
+  repository: string;
+  workspace: Mission["workspaces"][number];
+  pullRequest: WorkspacePullRequest | undefined;
+};
+
+function PullRequestState({
+  provider,
+  request,
+}: {
+  provider: WorkspacePullRequest["provider"];
+  request: PullRequest;
+}) {
+  const { label, color, Icon } = pullRequestLook(request);
+
+  return (
+    <span className={`flex shrink-0 items-center gap-1 ${color}`}>
+      <Icon aria-hidden="true" className="size-3.5" />
+      {forgeCopy(provider).sigil}
+      {request.number} {label.toLowerCase()}
+    </span>
+  );
+}
+
+function WorkspaceRow({ repository, workspace, pullRequest }: WorkspaceEntry) {
+  const request = pullRequest?.result.status === "found" ? pullRequest.result.pullRequest : null;
+  const details = (
+    <>
+      <IconBookSimple
+        aria-hidden="true"
+        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+      />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium">{repository}</span>
+          {request ? (
+            <PullRequestState provider={pullRequest?.provider ?? null} request={request} />
+          ) : (
+            workspace.branch && <span className="shrink-0 text-muted-foreground">no PR yet</span>
+          )}
+        </span>
+        <span className="truncate text-muted-foreground">
+          {workspace.branch ?? "Current checkout"}
+        </span>
+      </span>
+    </>
+  );
+
+  if (!request) return <div className="flex items-start gap-2 px-1.5 py-1">{details}</div>;
+
+  return (
+    <a
+      href={request.url}
+      target="_blank"
+      rel="noreferrer"
+      className="flex items-start gap-2 rounded-md px-1.5 py-1 outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {details}
+      <IconArrowUpRight
+        aria-hidden="true"
+        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+      />
+    </a>
+  );
+}
+
+const statusWords: Record<DotMatrixStatusState, string> = {
+  idle: "Idle",
+  busy: "Working",
+  unread: "Finished since you last looked",
+  attention: "Waiting for your approval",
+};
+
+export function MissionHoverCard({
+  mission,
+  state,
+  owner,
+  pullRequests,
+}: {
+  mission: Mission;
+  state: DotMatrixStatusState;
+  owner: Pick<Bot, "id" | "name" | "avatar"> | undefined;
+  pullRequests: ReadonlyArray<WorkspacePullRequest>;
+}) {
+  const now = useMinuteClock();
+  const { view } = useDesktopState();
+  const repositories =
+    view.status === "ready"
+      ? (view.snapshot.projects.find((project) => project.id === mission.projectId)?.repositories ??
+        [])
+      : [];
+
+  const workspaces = mission.workspaces.map((workspace) => ({
+    repository:
+      repositories.find((repository) => repository.id === workspace.repositoryId)?.name ??
+      "Repository",
+    workspace,
+    pullRequest: pullRequests.find((entry) => entry.repositoryId === workspace.repositoryId),
+  }));
+
+  const elapsed = formatCompactRelativeTime(mission.lastActivityAt, now);
+  const urgent = state === "attention" || state === "unread";
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="flex items-center gap-2 text-xs text-muted-foreground">
+        <DotMatrixStatus state={state} />
+        <span
+          className={
+            urgent ? "min-w-0 truncate font-medium text-sidebar-primary" : "min-w-0 truncate"
+          }
+        >
+          {statusWords[state]}
+        </span>
+        <span className="ml-auto shrink-0 tabular-nums">
+          {elapsed === "now" ? "now" : `${elapsed} ago`}
+        </span>
+      </p>
+      <p className="line-clamp-2 font-medium">{mission.name}</p>
+      {workspaces.length > 0 && (
+        <ul aria-label="Repositories" className="-mx-1.5 flex flex-col text-xs">
+          {workspaces.map((workspace) => (
+            <li key={workspace.workspace.repositoryId}>
+              <WorkspaceRow {...workspace} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {owner && (
+        <p className="flex items-center gap-1.5 text-xs">
+          <AgentAvatarBadge avatar={botAvatar(owner)} className="size-4" />
+          {owner.name}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { type ApprovalRule, defaultMissionLayout, type Mission } from "@chef/domain";
+import { type ApprovalRule, type Mission } from "@chef/domain";
 
 import type { AgentApprovalRequest } from "../src/agents/request";
 import {
@@ -17,6 +17,7 @@ import {
 import type { EventBody } from "../src/threads/event-projector";
 
 interface TestRun extends ApprovalRun<TestRun> {
+  mission: Mission;
   children: Map<string, TestRun>;
 }
 
@@ -45,10 +46,12 @@ function mission(approvalMode: Mission["approvalMode"]): Mission {
     name: "Approvals",
     mode: "checkout",
     workspaces: [],
-    layout: defaultMissionLayout,
     lastActivityAt: new Date(0).toISOString(),
     lastReadAt: null,
     archivedAt: null,
+    parentMissionId: null,
+    ownerBotId: null,
+    startedFrom: null,
   };
 }
 
@@ -58,6 +61,7 @@ function harness(approvalMode: Mission["approvalMode"]) {
   const root: TestRun = {
     id: randomUUID(),
     mission: mission(approvalMode),
+    approvalMode,
     controller: new AbortController(),
     approvals: new Map(),
     children: new Map(),
@@ -72,6 +76,7 @@ function harness(approvalMode: Mission["approvalMode"]) {
       },
     },
     run: (missionId) => (missionId === root.mission.id ? root : undefined),
+    lease: () => null,
     emit: async (_run, events) => {
       emitted.push(...events);
     },

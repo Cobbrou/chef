@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
-import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
+import type { ThreadEvent, Mission } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
@@ -244,82 +244,20 @@ await runPromise(
           (item) => item.id === missionId,
         )!;
 
-        assert.deepEqual(mission.layout, {
-          ...legacyLayout,
-          panes: [{ id: "chat", kind: "thread", repositoryId: null, sessionId: null }],
-        });
-
-        const second = await database.createThread(missionId);
-        assert.equal(await database.threadSession(second), null);
-        assert.deepEqual(await history(database, second), []);
-
         const context = { mentions: [], attachmentIds: [] };
         const primaryRun = randomUUID();
-        const secondRun = randomUUID();
 
-        await database.beginThreadRun(mission, primaryRun, "Primary follow-up", false, context);
-
-        const secondEvents = await database.beginThreadRun(
+        const primaryEvents = await database.beginThreadRun(
           mission,
-          secondRun,
-          "Second thread",
+          primaryRun,
+          "Primary follow-up",
           false,
           context,
-          second,
-        );
-
-        assert.deepEqual(
-          secondEvents.map((event) => event.sequence),
-          [1, 2, 3, 4],
-          "a new thread numbers its own events",
         );
 
         await assert.rejects(
-          database.beginThreadRun(mission, randomUUID(), "Busy", false, context, second),
+          database.beginThreadRun(mission, randomUUID(), "Busy", false, context),
           "one active root run per thread",
-        );
-
-        await assert.rejects(
-          database.beginThreadRun(mission, randomUUID(), "Foreign", false, context, randomUUID()),
-          /no longer belongs to the Mission/,
-        );
-
-        await database.setThreadSession(second, "second-session", sessionCwd);
-        assert.deepEqual(await database.threadSession(missionId), {
-          sessionId,
-          cwd: sessionCwd,
-          resumeAt: null,
-        });
-
-        await database.setMissionLayout(missionId, {
-          ...defaultMissionLayout,
-          panes: [
-            ...defaultMissionLayout.panes,
-            {
-              id: "thread-2",
-              kind: "thread",
-              repositoryId: null,
-              sessionId: null,
-              threadId: second,
-            },
-          ],
-        });
-
-        await assert.rejects(
-          database.setMissionLayout(missionId, {
-            ...defaultMissionLayout,
-            panes: [
-              ...defaultMissionLayout.panes,
-              {
-                id: "thread-3",
-                kind: "thread",
-                repositoryId: null,
-                sessionId: null,
-                threadId: randomUUID(),
-              },
-            ],
-          }),
-          /does not belong to this Mission/,
         );
 
         await database.interruptThreadRuns();
@@ -329,30 +267,12 @@ await runPromise(
         const primary = await history(reopened, missionId);
 
         assert.deepEqual(primary.slice(0, legacyHistory.length), legacyHistory);
-        assert.ok(
-          primary.every(
-            (event) => event.type !== "message-delta" || event.text !== "Second thread",
-          ),
-        );
-
         assert.deepEqual(
-          (await history(reopened, second)).map((event) => event.type),
-          ["message-start", "message-delta", "message-end", "run-status", "run-status"],
+          primary.slice(legacyHistory.length, legacyHistory.length + primaryEvents.length),
+          primaryEvents,
         );
 
-        assert.deepEqual(await reopened.missionThreads(missionId), [missionId, second]);
-        assert.deepEqual(await reopened.threadSession(second), {
-          sessionId: "second-session",
-          cwd: sessionCwd,
-          resumeAt: null,
-        });
-
-        assert.equal(
-          (await reopened.snapshot()).missions.find((item) => item.id === missionId)?.layout.panes
-            .length,
-          2,
-        );
-
+        assert.deepEqual(await reopened.missionThreads(missionId), [missionId]);
         await reopened.close();
         assert.deepEqual(inspect(filename).foreignKeyViolations, []);
       }),

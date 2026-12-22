@@ -1,15 +1,29 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { ApprovalQuestion, EffortDirection, effortNoteLimit } from "@chef/domain";
+import {
+  AgentTasks,
+  agentTaskLimit,
+  agentTaskTitleLimit,
+  type AgentTask,
+  ApprovalQuestion,
+  EffortDirection,
+  effortNoteLimit,
+  interfaceProgramLimit,
+  interfaceTitleLimit,
+  openuiReferenceToolName,
+  showUiToolName,
+  subagentToolName,
+  updateTasksToolName,
+} from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import type {
   AgentApprovalAction,
   AgentApprovalDecision,
   AgentApprovalRequest,
-  AgentConsult,
   AgentEffortControl,
+  AgentInterfaces,
   AgentRequest,
 } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
@@ -40,7 +54,6 @@ const chefNames: ReadonlyMap<string, string> = new Map(
 );
 
 const questionToolName = "ask_user_question";
-const consultToolName = "ask_agent";
 const effortToolName = "set_effort";
 export const resultToolName = "submit_result";
 export const messageToolName = "send_message";
@@ -52,12 +65,16 @@ const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
 const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
 const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
 
+// SAFETY: showing an interface only adds to the thread, so, like the reference, it never waits on an approval. Starting sub-agents doesn't either: each sub-agent's own commands and edits ask under the chat's approval mode.
 const answeredTools: ReadonlySet<string> = new Set([
-  consultToolName,
   questionToolName,
   resultToolName,
   effortToolName,
   messageToolName,
+  openuiReferenceToolName,
+  showUiToolName,
+  subagentToolName,
+  updateTasksToolName,
 ]);
 
 const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName]);
@@ -84,9 +101,12 @@ const EffortRequest = Schema.Struct({
 
 const decodeEffortRequest = Schema.decodeUnknownEffect(EffortRequest);
 
-const Consultation = Schema.Struct({ agent: Schema.String, message: Schema.String });
+const ShownInterface = Schema.Struct({
+  title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(interfaceTitleLimit)),
+  program: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(interfaceProgramLimit)),
+});
 
-const decodeConsultation = Schema.decodeUnknownEffect(Consultation);
+const decodeShownInterface = Schema.decodeUnknownOption(ShownInterface);
 
 const decodeResult = Schema.decodeUnknownEffect(Schema.Json);
 
@@ -261,39 +281,6 @@ export const questionTool = (bridge: ChefBridge): PiTool => ({
     ),
 });
 
-export const consultTool = (agents: AgentConsult): PiTool => ({
-  name: consultToolName,
-  label: "Ask agent",
-  description: agents.description,
-  promptSnippet: "Ask another agent of this chat for an answer, or hand it part of the work.",
-  parameters: {
-    type: "object",
-    additionalProperties: false,
-    required: ["agent", "message"],
-    properties: {
-      agent: {
-        type: "string",
-        enum: [...agents.roster],
-        description: "The agent to ask, by name.",
-      },
-      message: {
-        type: "string",
-        description:
-          "Your question or request, self-contained: the agent reads this message and the chat, not your own reasoning.",
-      },
-    },
-  },
-  execute: (toolCallId, params, signal) =>
-    runPromise(
-      Effect.gen(function* () {
-        const { agent, message } = yield* decodeConsultation(params);
-        const result = yield* Effect.promise(() => agents.ask(agent, message, signal, toolCallId));
-
-        return toolReply(result);
-      }),
-    ),
-});
-
 export const effortTool = (control: AgentEffortControl): PiTool => ({
   name: effortToolName,
   label: "Set effort",
@@ -323,6 +310,84 @@ export const effortTool = (control: AgentEffortControl): PiTool => ({
     ),
 });
 
+export const referenceTool = (interfaces: AgentInterfaces): PiTool => ({
+  name: openuiReferenceToolName,
+  label: "OpenUI reference",
+  description:
+    "Read the OpenUI Lang reference: syntax, every component's signature, actions and examples. Call it once before your first show_ui in a conversation.",
+  promptSnippet: "Read the OpenUI Lang reference before showing an interface.",
+  parameters: { type: "object", additionalProperties: false, properties: {} },
+  execute: async () => ({ content: text(interfaces.reference), details: undefined }),
+});
+
+export interface InterfaceCalls {
+  // SAFETY: returns false once the reply's limit is reached, so an over-eager agent is told to answer in text instead.
+  readonly show: (callId: string, title: string, program: string) => boolean;
+  // SAFETY: takes back an interface that streamed in but was refused, so the thread never keeps a program Chef did not accept.
+  readonly withdraw: (callId: string) => void;
+}
+
+export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): PiTool => ({
+  name: showUiToolName,
+  label: "Show interface",
+  description: `Show the user an interactive interface written in OpenUI Lang, composed from any OpenUI components, in the chat. Follow Chef's interface rules: default to text, at most ${interfaces.limit} per reply, real data only, and never restate it in your messages. Call openui_reference first.`,
+  promptSnippet: "Show the user an interactive interface written in OpenUI Lang.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["title", "program"],
+    properties: {
+      title: {
+        type: "string",
+        maxLength: interfaceTitleLimit,
+        description: "A short name for the interface, read by screen readers.",
+      },
+      program: {
+        type: "string",
+        maxLength: interfaceProgramLimit,
+        description: "The OpenUI Lang program, starting with root = Stack(...).",
+      },
+    },
+  },
+  execute: async (toolCallId, params) => {
+    const shown = Option.getOrUndefined(decodeShownInterface(params));
+
+    if (!shown) {
+      calls.withdraw(toolCallId);
+
+      return {
+        content: text(
+          `Pass a title of 1 to ${interfaceTitleLimit} characters and an OpenUI Lang program of 1 to ${interfaceProgramLimit} characters.`,
+        ),
+        details: undefined,
+        isError: true,
+      };
+    }
+
+    const invalid = interfaces.validate(shown.program);
+
+    if (invalid) {
+      calls.withdraw(toolCallId);
+
+      return { content: text(invalid), details: undefined, isError: true };
+    }
+
+    if (!calls.show(toolCallId, shown.title.trim(), shown.program))
+      return {
+        content: text(
+          `You already showed ${interfaces.limit} interfaces in this reply, the most Chef allows. Answer in text.`,
+        ),
+        details: undefined,
+        isError: true,
+      };
+
+    return {
+      content: text("Shown to the user in the chat. Don't describe or repeat it in your messages."),
+      details: undefined,
+    };
+  },
+});
+
 export const resultTool = (
   schema: NonNullable<AgentRequest["schema"]>,
   submit: (value: Schema.Json) => void,
@@ -342,18 +407,78 @@ export const resultTool = (
     ),
 });
 
+const decodeTasks = Schema.decodeUnknownEffect(Schema.Struct({ tasks: AgentTasks }));
+
+export const tasksTool = (
+  update: (tasks: ReadonlyArray<AgentTask>) => string | undefined,
+): PiTool => ({
+  name: updateTasksToolName,
+  label: "Update tasks",
+  description: `Show your task list as a checklist in this conversation. A task is a step of your own work, checked off as you finish it; it runs nothing and starts no conversation. Send the whole list each time, in order, with each task's status: pending, in-progress (one at a time) or done. Use it for work of three or more steps, update it as soon as a step changes, and leave it out for quick answers. At most ${agentTaskLimit} tasks.`,
+  promptSnippet: "Track the steps of your own work as a checklist the user sees.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["tasks"],
+    properties: {
+      tasks: {
+        type: "array",
+        maxItems: agentTaskLimit,
+        description: "The whole task list, in order. An empty list clears it.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["title", "status"],
+          properties: {
+            title: {
+              type: "string",
+              maxLength: agentTaskTitleLimit,
+              description: "What the step does, in a few words, like Add the settings toggle.",
+            },
+            status: { type: "string", enum: ["pending", "in-progress", "done"] },
+          },
+        },
+      },
+    },
+  },
+  execute: (_toolCallId, params) =>
+    runPromise(
+      decodeTasks(params).pipe(
+        Effect.map(({ tasks }) => {
+          const refusal = update(tasks.map((task) => ({ ...task, title: task.title.trim() })));
+
+          return refusal === undefined
+            ? { content: text("Task list updated."), details: undefined }
+            : { content: text(refusal), details: undefined, isError: true };
+        }),
+        Effect.catch(() =>
+          Effect.succeed({
+            content: text(
+              `Pass tasks: a list of at most ${agentTaskLimit} items, each with a title of 1 to ${agentTaskTitleLimit} characters and a status of pending, in-progress or done.`,
+            ),
+            details: undefined,
+            isError: true,
+          }),
+        ),
+      ),
+    ),
+});
+
 export interface ChefMessenger {
   readonly send: (text: string) => string | undefined;
 }
 
-const SentMessage = Schema.Struct({ text: Schema.String });
+const SentMessage = Schema.Struct({
+  text: Schema.String,
+  final: Schema.optional(Schema.Boolean),
+});
 
 const decodeSentMessage = Schema.decodeUnknownEffect(SentMessage);
 
 export const messageTool = (messenger: ChefMessenger): PiTool => ({
   name: messageToolName,
   label: "Message the user",
-  description: `Show the user one chat message. This is your only way to talk to the user: text you write outside ${messageToolName} stays in your work log. Each call is one chat bubble, delivered at once.`,
+  description: `Show the user one chat message. This is your only way to talk to the user: text you write outside ${messageToolName} stays in your work log. Each call is one chat bubble, delivered at once. Set final on your last message of the reply: the run ends right after it.`,
   promptSnippet:
     "Send the user a chat message: an acknowledgement, your result or a request for their attention.",
   parameters: {
@@ -367,6 +492,11 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
         maxLength: sentMessageLimit,
         description:
           "The message, in Markdown. To show a local image, such as a screenshot, embed it as Markdown with its absolute path.",
+      },
+      final: {
+        type: "boolean",
+        description:
+          "true for your last message of this reply; the run ends right after it. Leave it out for an acknowledgement or a message mid-task.",
       },
     },
   },
@@ -382,6 +512,7 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
             ? `The message is longer than ${sentMessageLimit} characters, so nothing was sent. Split it into several ${messageToolName} calls, one topic each.`
             : messenger.send(trimmed);
 
+        // SAFETY: final is read where the batch finishes (openPiSession), which ends the run once every message of the batch is delivered.
         return refusal === undefined
           ? { content: text("Delivered."), details: undefined }
           : { content: text(refusal), details: undefined, isError: true };
@@ -392,11 +523,19 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
 export const messagingGuidance = `<system_reminder>
 ## Talking to the user
 ${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
-- When the request needs work (reading files, running commands, several steps), first send a short acknowledgement of what you'll do, before any other tool call. When you can answer at once, skip it and send only the answer.
+- Calling ${messageToolName} is how you reply, not a tool use: call it even when you are told not to use tools.
+- When the request needs work (reading files, running commands, several steps), send a short acknowledgement of what you'll do in the same response as your first other tool call, not as a step of its own. When you can answer at once, skip it and send only the answer.
 - While you work, do not report progress. Message the user only when you need their attention: a blocker you cannot resolve yourself, or something they must see or do.
 - Finish with your result in ${messageToolName}. Split a long result into a few messages, one topic each. Never repeat what an earlier message already said.
-- After your final message, stop without writing anything else. A successful ${messageToolName} result means the user has the message.
+- Send your last message with final set to true: the run ends right after it, so nothing you write afterwards is read.
 - To ask the user for a decision, use ${questionToolName} instead.
 </system_reminder>`;
+
+export const steeringGuidance = `## Messages while you work
+The user, other agents and Chef can send you messages while you work. Each one reaches you between your steps, wherever you are in the task. When one arrives, decide what it asks for:
+- If it changes, corrects or adds to the work at hand, adjust your current work to it right away.
+- If it describes a different task, finish your current work first, then do that task.
+Acknowledge each message from the user right away with a short ${messageToolName} call, without final, that says what you'll do with it: adjust the current work now, or take it on after the current task. Then keep working in the same turn. A message that asks for nothing, like "ok" or "thanks", needs no acknowledgement.
+Never drop a message: act on each one, now or next.`;
 
 export const resultInstruction = `Deliver your final result by calling the ${resultToolName} tool once, with arguments that match its schema. Chef reads only that call and discards any other reply. Calling ${resultToolName} is how you return the structured result, even when you are told not to use tools.`;

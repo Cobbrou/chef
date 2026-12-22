@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Database } from "@chef/database";
+import type { AttachmentOwner, Database } from "@chef/database";
 import {
   attachmentByteLimit,
   attachmentCountLimit,
@@ -74,7 +74,11 @@ export function storedAttachmentName(name: string): string {
 
 export type AttachmentDatabase = Pick<
   Database,
-  "stageAttachment" | "stagedAttachment" | "missionAttachment" | "discardUnsentAttachments"
+  | "stageAttachment"
+  | "stagedAttachment"
+  | "missionAttachment"
+  | "chatAttachment"
+  | "discardUnsentAttachments"
 >;
 
 export class AttachmentService {
@@ -116,10 +120,26 @@ export class AttachmentService {
     return this.storeAttachment(attachment, bytes);
   }
 
+  async copyAttachments(
+    copies: ReadonlyArray<{ readonly from: string; readonly to: string }>,
+  ): Promise<void> {
+    const directory = join(this.dataDirectory, "attachments");
+
+    await Promise.allSettled(
+      copies.map(({ from, to }) =>
+        cp(join(directory, from), join(directory, to), {
+          recursive: true,
+          errorOnExist: true,
+          force: false,
+        }),
+      ),
+    );
+  }
+
   private storeAttachment(
     attachment: MessageAttachment,
     bytes: Buffer,
-    missionId?: string,
+    owner?: AttachmentOwner,
   ): Promise<MessageAttachment> {
     const directory = join(this.dataDirectory, "attachments", attachment.id);
 
@@ -131,7 +151,7 @@ export class AttachmentService {
           mode: 0o600,
         });
 
-        await this.database.stageAttachment(attachment, missionId);
+        await this.database.stageAttachment(attachment, owner);
 
         return attachment;
       }).pipe(
@@ -142,7 +162,7 @@ export class AttachmentService {
     );
   }
 
-  async keepEmbeddedImages(missionId: string, text: string): Promise<MessageImage[]> {
+  async keepEmbeddedImages(owner: AttachmentOwner, text: string): Promise<MessageImage[]> {
     const kept = await Promise.all(
       localImagePaths(text).map((source) =>
         runPromise(
@@ -163,7 +183,7 @@ export class AttachmentService {
                 size: bytes.length,
               },
               bytes,
-              missionId,
+              owner,
             );
 
             return { source, attachment };
@@ -176,13 +196,21 @@ export class AttachmentService {
   }
 
   async attachmentContent(
-    missionId: string,
+    owner: AttachmentOwner,
     attachmentId: string,
   ): Promise<{ attachment: MessageAttachment; data: string }> {
-    const attachment = await this.database.missionAttachment(missionId, attachmentId);
+    const attachment =
+      owner.kind === "mission"
+        ? await this.database.missionAttachment(owner.missionId, attachmentId)
+        : await this.database.chatAttachment(owner.threadId, attachmentId);
 
     if (!attachment)
-      throw new ThreadError("This attachment doesn't belong to this Mission.", "attachment");
+      throw new ThreadError(
+        owner.kind === "mission"
+          ? "This attachment doesn't belong to this Mission."
+          : "This attachment doesn't belong to this chat.",
+        "attachment",
+      );
 
     const data = await readFile(
       join(this.dataDirectory, "attachments", attachment.id, storedAttachmentName(attachment.name)),

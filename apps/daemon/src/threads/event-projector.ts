@@ -51,7 +51,17 @@ export interface EventProjector {
   ) => Effect.Effect<boolean, unknown>;
 }
 
-type DeltaType = "message-delta" | "thinking-delta";
+type Delta =
+  | { readonly type: "message-delta" }
+  | { readonly type: "thinking-delta" }
+  | { readonly type: "interface-delta"; readonly callId: string };
+
+type Buffer = Delta & { text: string };
+
+const sameDelta = (left: Delta, right: Delta) =>
+  left.type === "interface-delta"
+    ? right.type === "interface-delta" && left.callId === right.callId
+    : left.type === right.type;
 
 function slices(text: string): string[] {
   const parts: string[] = [];
@@ -68,12 +78,18 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
   let messageId = options.messageId;
   let started = false;
   let reply = "";
-  let buffered: { readonly type: DeltaType; text: string } | undefined;
+  let buffered: Buffer | undefined;
   // SAFETY: each flush starts a new epoch, so a stale window timer never persists a later buffer early.
   let epoch = 0;
 
-  const delta = (type: DeltaType, text: string): EventBody =>
-    type === "message-delta" ? { type, messageId, text } : { type: "thinking-delta", text };
+  const delta = (pending: Delta, text: string): EventBody =>
+    Match.value(pending).pipe(
+      Match.discriminatorsExhaustive("type")({
+        "message-delta": (): EventBody => ({ type: "message-delta", messageId, text }),
+        "thinking-delta": (): EventBody => ({ type: "thinking-delta", text }),
+        "interface-delta": ({ callId }): EventBody => ({ type: "interface-delta", callId, text }),
+      }),
+    );
 
   const attribution = options.author ? { author: options.author } : undefined;
   const messageStart = (id: string, extra: { sent?: true } = {}): EventBody => ({
@@ -91,7 +107,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
     buffered = undefined;
     epoch += 1;
 
-    const events = pending ? slices(pending.text).map((text) => delta(pending.type, text)) : [];
+    const events = pending ? slices(pending.text).map((text) => delta(pending, text)) : [];
 
     return events.length ? options.emit(events) : Effect.void;
   });
@@ -122,7 +138,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
     );
 
   const append = (
-    type: DeltaType,
+    kind: Delta,
     text: string,
     scope: Scope.Scope,
     failed: Deferred.Deferred<never, unknown>,
@@ -131,9 +147,9 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
       lock,
       Effect.gen(function* () {
         if (!text) return;
-        if (buffered && buffered.type !== type) yield* persistBuffer;
+        if (buffered && !sameDelta(buffered, kind)) yield* persistBuffer;
 
-        if (type === "message-delta") {
+        if (kind.type === "message-delta") {
           if (!started) {
             yield* options.emit([messageStart(messageId)]);
 
@@ -148,7 +164,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
         else {
           const scheduled = epoch;
 
-          buffered = { type, text };
+          buffered = { ...kind, text };
           yield* Effect.sleep(window).pipe(
             Effect.andThen(
               Semaphore.withPermit(
@@ -180,10 +196,18 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
             ? Effect.andThen(flush, options.checkpoint(sessionId, checkpoint))
             : Effect.void,
         "turn.started": () => flush,
-        "message.delta": ({ text }) => append("message-delta", text, scope, failed),
+        "message.delta": ({ text }) => append({ type: "message-delta" }, text, scope, failed),
         "message.sent": ({ text }) => sendMessage(text),
-        "reasoning.delta": ({ text }) => append("thinking-delta", text, scope, failed),
+        "reasoning.delta": ({ text }) => append({ type: "thinking-delta" }, text, scope, failed),
         "tool.updated": ({ activity }) => emitNow([{ type: "tool-activity", ...activity }]),
+        "interface.started": ({ callId, title }) =>
+          emitNow([{ type: "interface-started", callId, title }]),
+        "interface.delta": ({ callId, text }) =>
+          append({ type: "interface-delta", callId }, text, scope, failed),
+        "interface.shown": ({ interfaceId, callId, title, program }) =>
+          emitNow([{ type: "interface", interfaceId, callId, title, program }]),
+        "interface.withdrawn": ({ callId }) => emitNow([{ type: "interface-withdrawn", callId }]),
+        "tasks.updated": ({ tasks }) => emitNow([{ type: "tasks-updated", tasks }]),
         // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
         "approval.requested": ({ requestId, request }) =>
           flush.pipe(
@@ -195,7 +219,11 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
           emitNow([{ type: "run-usage", phase: options.phase, sessionId, report: null }]),
         "usage.reported": ({ report, sessionId }) =>
           emitNow([{ type: "run-usage", phase: options.phase, sessionId, report }]),
-        notice: ({ level, text }) => emitNow([{ type: "notice", level, text }]),
+        "context.measured": ({ usage }) => emitNow([{ type: "context-usage", usage }]),
+        notice: ({ level, text, source }) =>
+          emitNow([
+            { type: "notice", level, text, ...(source === undefined ? undefined : { source }) },
+          ]),
         "turn.completed": () => flush,
       }),
     );

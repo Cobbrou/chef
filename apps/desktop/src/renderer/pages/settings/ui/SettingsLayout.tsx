@@ -1,5 +1,7 @@
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { useId, type ReactNode } from "react";
+import { ToggleGroup, ToggleGroupItem } from "@chef/ui/components/toggle-group";
+import { Elevated } from "@chef/ui/fluid/elevated";
+import { useId, type ComponentProps, type ComponentType, type ReactNode } from "react";
 
 export function SettingsPage({
   eyebrow,
@@ -44,7 +46,7 @@ export function SettingsSection({
   children,
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
 }) {
@@ -66,7 +68,57 @@ export function SettingsSection({
   );
 }
 
-export const settingsCard = "divide-y overflow-hidden rounded-lg border bg-card";
+export function SettingsCard({
+  className = "",
+  ...props
+}: Omit<ComponentProps<typeof Elevated>, "offset" | "className"> & { className?: string }) {
+  return (
+    <Elevated
+      offset={2}
+      shadowLevel={2}
+      className={`divide-y overflow-hidden rounded-lg ${className}`}
+      {...props}
+    />
+  );
+}
+
+export function SettingsChoice<Value extends string>({
+  label,
+  value,
+  options,
+  onChoose,
+}: {
+  label: string;
+  value: Value | undefined;
+  options: ReadonlyArray<{
+    value: Value;
+    label: string;
+    icon?: ComponentType<{ "aria-hidden"?: boolean | "true" }>;
+  }>;
+  onChoose(next: Value): void;
+}) {
+  return (
+    <ToggleGroup
+      variant="outline"
+      size="sm"
+      aria-label={label}
+      className="shrink-0"
+      value={value === undefined ? [] : [value]}
+      onValueChange={([chosen]) => {
+        const next = options.find((option) => option.value === chosen);
+
+        if (next) onChoose(next.value);
+      }}
+    >
+      {options.map(({ value: option, label: text, icon: Icon }) => (
+        <ToggleGroupItem key={option} value={option}>
+          {Icon && <Icon aria-hidden="true" />}
+          {text}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
 
 export function SettingsRow({
   icon,
@@ -99,7 +151,7 @@ export function SettingsRow({
 }
 
 export const settingsLinkRow =
-  "block transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+  "block transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 export function SettingsRowChevron() {
   return <IconChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;

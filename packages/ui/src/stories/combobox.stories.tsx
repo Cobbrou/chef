@@ -8,6 +8,7 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
+  ComboboxTrigger,
   ComboboxValue,
   useComboboxAnchor,
 } from "@chef/ui/components/combobox";
@@ -100,6 +101,43 @@ function FrameworkChips() {
         {value.length > 0 ? `Selected: ${value.join(", ")}` : "No framework selected"}
       </p>
     </div>
+  );
+}
+
+const branches = [
+  ...Array.from({ length: 40 }, (_, index) => `chore/task-${index + 1}`),
+  "dev",
+  "feat/search",
+];
+
+function BranchPicker() {
+  const [value, setValue] = useState<string | null>("dev");
+
+  return (
+    <Combobox
+      items={branches}
+      value={value}
+      onValueChange={(next: string | null) => {
+        if (next) setValue(next);
+      }}
+    >
+      <ComboboxTrigger aria-label={`Branch: ${value}`}>{value}</ComboboxTrigger>
+      <ComboboxContent className="w-64">
+        <ComboboxInput
+          showTrigger={false}
+          placeholder="Search branches"
+          aria-label="Search branches"
+        />
+        <ComboboxEmpty>No branches match.</ComboboxEmpty>
+        <ComboboxList>
+          {(branch: string) => (
+            <ComboboxItem key={branch} value={branch}>
+              {branch}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   );
 }
 
@@ -215,5 +253,23 @@ export const MultipleChips: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Remove Astro" }));
     await expect(canvas.getByRole("status")).toHaveTextContent("Selected: Remix");
     await expect(canvas.queryByRole("button", { name: "Remove Astro" })).not.toBeInTheDocument();
+  },
+};
+
+export const SearchInPopup: Story = {
+  render: () => <BranchPicker />,
+  play: async ({ canvas, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("combobox", { name: "Branch: dev" }));
+    const input = await body.findByRole("combobox", { name: "Search branches" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await userEvent.keyboard("search");
+    await expect(input).toHaveValue("search");
+    await waitFor(() => expect(body.getAllByRole("option")).toHaveLength(1));
+
+    await userEvent.click(body.getByRole("option", { name: "feat/search" }));
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expect(canvas.getByRole("combobox", { name: "Branch: feat/search" })).toBeVisible();
   },
 };

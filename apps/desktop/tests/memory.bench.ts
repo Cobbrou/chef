@@ -26,6 +26,7 @@ import {
   type Bench,
 } from "./bench/harness";
 import { doneGate, endMarker, serveBenchTurns, startGate, type StreamShape } from "./bench/load";
+import { openMissionTool } from "./mission-sidebar";
 
 const streaming: StreamShape = {
   steps: 4,
@@ -343,10 +344,9 @@ async function terminals(n: number) {
 
     for (const missionId of missionIds) {
       await navigate(bench.window, `/missions/${missionId}`);
-      const panel = bench.window.locator("[role=tabpanel]:visible");
+      const panel = bench.window.getByRole("region", { name: "Terminal panel", exact: true });
 
-      await panel.getByRole("button", { name: "Add pane", exact: true }).click();
-      await bench.window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+      await openMissionTool(bench.window, "Terminal");
 
       await expect(panel.getByRole("textbox", { name: "Terminal input", exact: true })).toBeEnabled(
         { timeout: 60_000 },

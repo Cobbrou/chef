@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { defaultMissionLayout, type Project, type Repository, type Mission } from "@chef/domain";
+import { type Project, type Repository, type Mission } from "@chef/domain";
 import { Schema } from "effect";
 
 import { forgeItems } from "../src/forge/items";
@@ -64,10 +64,12 @@ const mission = (): Mission => ({
   name: "Login",
   mode: "checkout",
   workspaces: [{ repositoryId, workspacePath: workspace, branch: "feature/login" }],
-  layout: defaultMissionLayout,
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,
+  parentMissionId: null,
+  ownerBotId: null,
+  startedFrom: null,
 });
 
 const project = (remoteUrl: string, provider: Repository["provider"]): Project => ({
@@ -77,6 +79,12 @@ const project = (remoteUrl: string, provider: Repository["provider"]): Project =
   archivedAt: null,
   repositories: [{ ...repository, remoteUrl, provider }],
 });
+
+const inbox = (projects: ReadonlyArray<Project>) =>
+  forgeItems({
+    snapshot: async () => ({ projects, missions: [] }),
+    forgeItemMissions: async () => [],
+  });
 
 type Json =
   | string
@@ -230,6 +238,7 @@ test("a Mission branch on a self-hosted GitLab subgroup finds its open merge req
           { name: "deploy", state: "skipped", url: null },
           { name: "e2e", state: "pending", url: null },
         ],
+        review: null,
       },
     },
   });
@@ -620,7 +629,7 @@ test("the inbox lists GitLab merge requests and issues with their provider", asy
       [],
   });
 
-  const result = await forgeItems([project(`https://${host}/group/sub/app.git`, null)]);
+  const result = await inbox([project(`https://${host}/group/sub/app.git`, null)]);
 
   expect((await paginated()).sort()).toEqual(
     (await calls()).filter((endpoint) => endpoint !== "user").sort(),
@@ -636,6 +645,8 @@ test("the inbox lists GitLab merge requests and issues with their provider", asy
       repository: "group/sub/app",
       projectId,
       number: 8,
+      state: "open",
+      conflicting: false,
       title: "Review me",
       body: "",
       url: `https://${host}/group/sub/app/-/merge_requests/8`,
@@ -648,6 +659,7 @@ test("the inbox lists GitLab merge requests and issues with their provider", asy
       branch: "feature/login",
       checks: null,
       review: null,
+      missionIds: [],
       relations: ["review-requested", "assigned"],
     },
     expect.objectContaining({
@@ -663,27 +675,23 @@ test("the inbox lists GitLab merge requests and issues with their provider", asy
 test("the inbox reports glab sign-in and missing CLI per GitLab host", async () => {
   await serve("sign-in");
 
-  expect((await forgeItems([project(`git@${host}:group/sub/app.git`, "gitlab")])).problems).toEqual(
-    [
-      {
-        hostname: host,
-        reason: "sign-in",
-        message: `Sign in with glab auth login --hostname ${host} to see your merge requests and issues.`,
-      },
-    ],
-  );
+  expect((await inbox([project(`git@${host}:group/sub/app.git`, "gitlab")])).problems).toEqual([
+    {
+      hostname: host,
+      reason: "sign-in",
+      message: `Sign in with glab auth login --hostname ${host} to see your merge requests and issues.`,
+    },
+  ]);
 
   process.env.PATH = gitOnly;
 
-  expect((await forgeItems([project(`git@${host}:group/sub/app.git`, "gitlab")])).problems).toEqual(
-    [
-      {
-        hostname: host,
-        reason: "missing-cli",
-        message: "Install GitLab CLI (glab) to see your merge requests and issues.",
-      },
-    ],
-  );
+  expect((await inbox([project(`git@${host}:group/sub/app.git`, "gitlab")])).problems).toEqual([
+    {
+      hostname: host,
+      reason: "missing-cli",
+      message: "Install GitLab CLI (glab) to see your merge requests and issues.",
+    },
+  ]);
 });
 
 test("paginated GitLab lists survive multiple glab pages via ndjson", async () => {

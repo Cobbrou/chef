@@ -27,6 +27,7 @@ import { rephraseRequests } from "../src/generation/rephrase";
 import { GenerationRequests, type GenerationRequestsConfig } from "../src/generation/requests";
 import { SecretStore } from "../src/shared/secrets";
 import { ThreadError } from "../src/threads/errors";
+import { noProviderAccounts } from "./no-provider-accounts";
 
 const dataDirectory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-generation-")));
 
@@ -35,12 +36,7 @@ afterAll(() => rm(dataDirectory, { recursive: true, force: true }));
 // SAFETY: the fake engine never opens the Pi runtime, so neither credential store is read.
 const pi = new PiRuntime({
   dataDirectory,
-  database: {
-    piCredential: async () => null,
-    piCredentialTypes: async () => [],
-    savePiCredential: async () => false,
-    deletePiCredential: async () => undefined,
-  },
+  database: noProviderAccounts,
   secrets: new SecretStore({
     directory: dataDirectory,
     backend: "file",

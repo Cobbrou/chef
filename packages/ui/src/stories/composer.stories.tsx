@@ -9,6 +9,8 @@ import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-str
 import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { IconLightning } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLightning";
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
+import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import {
   Composer,
@@ -17,7 +19,7 @@ import {
   ComposerControl,
   ComposerControlSeparator,
   ComposerDropOverlay,
-  ComposerSparkles,
+  ComposerWave,
   ComposerFooter,
   ComposerFooterEnd,
   ComposerFooterStart,
@@ -26,8 +28,10 @@ import {
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
+  ComposerMenuNote,
   ComposerMenuPopover,
   ComposerSubmit,
+  ComposerUsage,
 } from "@chef/ui/components/composer";
 import {
   ComposerEditor,
@@ -178,6 +182,22 @@ const missions: ComposerMentionData[] = [
   payload: { type: "mission", missionId: mission.id },
 }));
 
+const forgeItems: ComposerMentionData[] = [
+  { kind: "pull-request", number: 131, title: "Follow the system theme", state: "Open" },
+  { kind: "pull-request", number: 98, title: "Read the theme from the store", state: "Merged" },
+  { kind: "issue", number: 117, title: "Theme ignores the system setting", state: "Open" },
+].map(({ kind, number, title, state }) => ({
+  key: `forge-item:${kind}:github.com/kitchen-dev/kitchen#${number}`,
+  kind: kind === "issue" ? "issue" : "pull-request",
+  text: `#${number} ${title}`,
+  label: `#${number} ${title}`,
+  title: `kitchen-dev/kitchen#${number}`,
+  description: `${state} ${kind === "issue" ? "issue" : "pull request"}`,
+  payload: { type: "forge-item", kind, number },
+}));
+
+const forgeItemUrl = "https://github.com/kitchen-dev/kitchen/pull/";
+
 const skills: ComposerMentionData[] = [
   { name: "better-ui", description: "Polish UI details: radius, depth, icons, hit areas" },
   { name: "code-review", description: "Review the current branch against repository standards" },
@@ -225,6 +245,8 @@ const mentionIcons = {
   message: <IconArrowShareLeft />,
   image: <IconImages1 />,
   agent: <IconAgent />,
+  issue: <IconRecord />,
+  "pull-request": <IconPullRequest />,
 };
 
 const mainFile = files[0]!;
@@ -246,12 +268,39 @@ function sentence(
 }
 
 type MenuGroup = {
-  label: "Agents" | "Repositories" | "Folders" | "Files" | "Skills" | "Missions";
+  label:
+    | "Agents"
+    | "Repositories"
+    | "Folders"
+    | "Files"
+    | "Skills"
+    | "Missions"
+    | "Pull requests"
+    | "Issues";
   options: ComposerMentionData[];
 };
 
+function matchingForgeItems(needle: string) {
+  const search = needle.startsWith(forgeItemUrl)
+    ? `#${needle.slice(forgeItemUrl.length).split("#")[0]}`
+    : needle;
+
+  return forgeItems.filter((item) => item.label.toLowerCase().includes(search));
+}
+
 function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
   const needle = trigger.query.toLowerCase();
+
+  if (trigger.character === "!") {
+    const found = matchingForgeItems(needle);
+    const forgeGroups: MenuGroup[] = [
+      { label: "Pull requests", options: found.filter((item) => item.kind === "pull-request") },
+      { label: "Issues", options: found.filter((item) => item.kind === "issue") },
+    ];
+
+    return forgeGroups.filter((group) => group.options.length > 0);
+  }
+
   const groups: MenuGroup[] =
     trigger.character === "/"
       ? [{ label: "Skills", options: skills.filter((skill) => skill.label.includes(needle)) }]
@@ -347,6 +396,7 @@ function InlineComposerDemo({
   const groups = trigger && !dismissed ? menuGroups(trigger) : [];
   const options = groups.flatMap((group) => group.options);
   const open = options.length > 0;
+  const unmatched = trigger?.character === "!" && !dismissed && !open;
   const activeIndex = Math.min(active, options.length - 1);
   const optionId = (option: ComposerMentionData) => `${id}-${option.key}`;
 
@@ -457,7 +507,7 @@ function InlineComposerDemo({
             aria-expanded={open}
             aria-controls={open ? `${id}-menu` : undefined}
             aria-activedescendant={open ? optionId(options[activeIndex]!) : undefined}
-            placeholder="Ask Chef… @ to mention, / for skills, # for missions"
+            placeholder="Ask Chef… @ to mention, / for skills, # for missions, ! for issues and pull requests"
             onChange={setValue}
             onSubmit={send}
             onPasteFiles={attach}
@@ -481,36 +531,48 @@ function InlineComposerDemo({
               return true;
             }}
           />
-          <ComposerMenuPopover open={open} getAnchorRect={() => trigger?.getAnchorRect() ?? null}>
-            <ComposerMenu
-              id={`${id}-menu`}
-              aria-label={
-                trigger?.character === "/"
-                  ? "Skills"
-                  : trigger?.character === "#"
-                    ? "Missions"
-                    : "Mentions"
-              }
-            >
-              {groups.map((group) => (
-                <ComposerMenuGroup key={group.label} label={group.label}>
-                  {group.options.map((option) => (
-                    <ComposerMenuItem
-                      key={option.key}
-                      id={optionId(option)}
-                      active={options.indexOf(option) === activeIndex}
-                      icon={mentionIcons[option.kind]}
-                      label={option.label}
-                      description={option.description}
-                      truncate={
-                        option.kind === "skill" || option.kind === "mission" ? "end" : "start"
-                      }
-                      onClick={() => choose(option)}
-                    />
-                  ))}
-                </ComposerMenuGroup>
-              ))}
-            </ComposerMenu>
+          <ComposerMenuPopover
+            open={open || unmatched}
+            getAnchorRect={() => trigger?.getAnchorRect() ?? null}
+          >
+            {unmatched && (
+              <ComposerMenuNote>
+                No issue or pull request matches “{trigger?.query}”
+              </ComposerMenuNote>
+            )}
+            {open && (
+              <ComposerMenu
+                id={`${id}-menu`}
+                aria-label={
+                  trigger?.character === "/"
+                    ? "Skills"
+                    : trigger?.character === "#"
+                      ? "Missions"
+                      : trigger?.character === "!"
+                        ? "Issues and pull requests"
+                        : "Mentions"
+                }
+              >
+                {groups.map((group) => (
+                  <ComposerMenuGroup key={group.label} label={group.label}>
+                    {group.options.map((option) => (
+                      <ComposerMenuItem
+                        key={option.key}
+                        id={optionId(option)}
+                        active={options.indexOf(option) === activeIndex}
+                        icon={mentionIcons[option.kind]}
+                        label={option.label}
+                        description={option.description}
+                        truncate={
+                          option.kind === "skill" || option.kind === "mission" ? "end" : "start"
+                        }
+                        onClick={() => choose(option)}
+                      />
+                    ))}
+                  </ComposerMenuGroup>
+                ))}
+              </ComposerMenu>
+            )}
           </ComposerMenuPopover>
           <input
             ref={fileInputRef}
@@ -867,6 +929,50 @@ export const PickMission: Story = {
   },
 };
 
+export const PickForgeItem: Story = {
+  render: () => <InlineComposerDemo autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const body = within(canvasElement.ownerDocument.body);
+    const menuName = { name: "Issues and pull requests" };
+
+    await userEvent.type(input, "Well done! ");
+    await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.keyboard("done!");
+    await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+
+    await userEvent.keyboard(" !");
+    const menu = await body.findByRole("listbox", menuName);
+    await expect(within(menu).getAllByRole("option")).toHaveLength(3);
+    await userEvent.keyboard(" ");
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+
+    await userEvent.keyboard("!darkk");
+    await expect(
+      await body.findByText("No issue or pull request matches “darkk”"),
+    ).toBeInTheDocument();
+
+    await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.keyboard(
+      `{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}${forgeItemUrl}131#discussion_r1`,
+    );
+
+    const pasted = await body.findByRole("listbox", menuName);
+    await waitFor(() => expect(within(pasted).getAllByRole("option")).toHaveLength(1));
+    await userEvent.keyboard("{Enter}");
+
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expect(input.querySelector('[data-kind="pull-request"]')).toHaveTextContent(
+      "#131 Follow the system theme",
+    );
+
+    await expectSerialized(canvas, {
+      text: "Well done! done! ! #131 Follow the system theme ",
+      mentions: [{ start: 19, end: 47, key: forgeItems[0]!.key }],
+    });
+  },
+};
+
 export const AtomicChips: Story = {
   render: () => <InlineComposerDemo initialValue={sentence`Fix ${mainFile} now`} autoFocus />,
   play: async ({ canvas }) => {
@@ -1152,24 +1258,70 @@ function RephraseDemo() {
             <ComposerSubmit label="Send message" disabled={busy} />
           </ComposerFooterEnd>
         </ComposerFooter>
-        <ComposerSparkles state={busy ? "active" : landed ? "done" : "idle"} />
+        <ComposerWave state={busy ? "working" : landed ? "landed" : "idle"} />
       </Composer>
     </div>
   );
 }
+
+export const ContextUsage: Story = {
+  render: () => (
+    <div className="flex w-full max-w-2xl flex-col gap-3">
+      {[38, 0, 104].map((percent) => (
+        <Composer key={percent}>
+          <ComposerFooter>
+            <ComposerFooterStart>
+              <ComposerControl icon={<IconSparklesTwo />}>Fixture Opus</ComposerControl>
+            </ComposerFooterStart>
+            <ComposerFooterEnd>
+              <ComposerUsage
+                percent={percent}
+                label={`Context used: ${percent * 2}k of 200k tokens, ${percent}%`}
+              />
+              <ComposerSubmit label="Send message" />
+            </ComposerFooterEnd>
+          </ComposerFooter>
+        </Composer>
+      ))}
+    </div>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    const label = "Context used: 76k of 200k tokens, 38%";
+    const usage = canvas.getByRole("meter", { name: label });
+
+    await expect(usage).toHaveTextContent("38%");
+    await expect(usage).toHaveAttribute("aria-valuenow", "38");
+
+    for (let step = 0; step < 5 && document.activeElement !== usage; step += 1)
+      await userEvent.tab();
+
+    await expect(usage).toHaveFocus();
+    await waitFor(() =>
+      expect(within(canvasElement.ownerDocument.body).getByText(label)).toBeVisible(),
+    );
+
+    const full = canvas.getByRole("meter", { name: /104%$/ });
+
+    await expect(full).toHaveTextContent("104%");
+    await expect(full).toHaveAttribute("aria-valuenow", "100");
+  },
+};
 
 export const Rephrasing: Story = {
   render: () => <RephraseDemo />,
   play: async ({ canvas, canvasElement }) => {
     const input = canvas.getByRole("combobox", { name: "Message" });
     const composer = canvasElement.querySelector<HTMLElement>("[data-slot=composer]")!;
-    await expect(getComputedStyle(composer).animationName).toBe("none");
+    await expect(composer.querySelector("[data-slot=composer-wave]")).toBeNull();
 
     await userEvent.click(canvas.getByRole("button", { name: "Rephrase" }));
     await expect(input).toHaveAttribute("aria-busy", "true");
     await expect(input).toHaveAttribute("contenteditable", "false");
     await expect(input).not.toHaveAttribute("aria-disabled");
-    await expect(getComputedStyle(composer).animationName).toContain("composer-glow-pulse");
+    await expect(composer.querySelector("[data-slot=composer-wave]")).toHaveAttribute(
+      "data-state",
+      "working",
+    );
 
     await waitFor(() => expect(input).toHaveTextContent(/Add a Rephrase action/));
     await expect(input).not.toHaveAttribute("aria-busy");

@@ -24,7 +24,7 @@ import {
   SettingsRow,
   SettingsRowChevron,
   SettingsSection,
-  settingsCard,
+  SettingsCard,
   settingsLinkRow,
 } from "./SettingsLayout";
 
@@ -145,7 +145,7 @@ export function SourceControlSettings() {
       {toolsNotice}
       {git && (
         <SettingsSection title="Git" description="Local repositories and cloning from a Git URL.">
-          <div className={settingsCard}>
+          <SettingsCard>
             <article aria-label="git" className="flex items-start gap-3 px-4 py-3">
               <ToolStatusIcon status={git.status} className="mt-0.5 size-4 shrink-0" />
               <div className="min-w-0 flex-1">
@@ -168,14 +168,14 @@ export function SourceControlSettings() {
               </div>
               <ToolStatusBadge status={git.status} />
             </article>
-          </div>
+          </SettingsCard>
         </SettingsSection>
       )}
       <SettingsSection
         title="Hosting services"
         description={`Pull requests, issues and the Clone / Open repository picker. ${plural(signedIn, "account")} signed in.`}
       >
-        <ul aria-label="Hosting services" className={settingsCard}>
+        <SettingsCard render={<ul aria-label="Hosting services" />}>
           {forgePages.map((page) => {
             const tool = tools?.find((entry) => entry.id === page.cli);
 
@@ -203,7 +203,7 @@ export function SourceControlSettings() {
               </li>
             );
           })}
-        </ul>
+        </SettingsCard>
       </SettingsSection>
     </SettingsPage>
   );
@@ -305,7 +305,7 @@ function ForgeHosts({
   return (
     <SettingsSection
       title="Hosts"
-      description="Each switch only controls the Clone / Open repository picker — not change requests already in your projects."
+      description="Each switch only controls the Clone / Open repository picker — not pull requests already in your projects."
       action={
         tool && (
           <div className="shrink-0 self-start">
@@ -314,7 +314,7 @@ function ForgeHosts({
         )
       }
     >
-      <div className={settingsCard}>
+      <SettingsCard>
         {tool !== undefined && tool.status !== "installed" && (
           <SettingsRow
             icon={<ToolStatusIcon status={tool.status} />}
@@ -411,7 +411,7 @@ function ForgeHosts({
             })}
           </ul>
         )}
-      </div>
+      </SettingsCard>
     </SettingsSection>
   );
 }

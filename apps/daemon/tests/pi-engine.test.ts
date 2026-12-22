@@ -18,7 +18,6 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import {
-  defaultMissionLayout,
   type ApprovalRule,
   type Mission,
   type ToolActivity,
@@ -51,15 +50,16 @@ import {
 import { EngineOptionUnsupported } from "../src/engines/options";
 import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
 import { messagingGuidance } from "../src/engines/pi/chef-tools";
-import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
 import { piDriver } from "../src/engines/pi/driver";
 import { PiRuntime } from "../src/engines/pi/runtime";
 import { openPiSession, PiResultMissing, type PiSession } from "../src/engines/pi/session";
+import { stallMessage, type StallWindows } from "../src/engines/pi/stream-watchdog";
 import { attempt, runPromise } from "../src/shared/errors";
 import { withoutGitEnvironment } from "../src/shared/processes";
 import { SecretStore } from "../src/shared/secrets";
 import { ApprovalBroker, type ApprovalRun } from "../src/threads/approvals/approval-broker";
 import type { EventBody } from "../src/threads/event-projector";
+import { noProviderAccounts } from "./no-provider-accounts";
 
 interface ModelCall {
   readonly messages: readonly Message[];
@@ -78,14 +78,6 @@ interface PiHarness {
   readonly input: (overrides?: Partial<OpenSessionInput>) => OpenSessionInput;
 }
 
-// SAFETY: the faux provider needs no credentials, so sessions never read or write this store.
-const noCredentials: PiCredentialDatabase = {
-  piCredential: async () => null,
-  piCredentialTypes: async () => [],
-  savePiCredential: async () => false,
-  deletePiCredential: async () => undefined,
-};
-
 const withTemporaryDirectory = (prefix: string, use: (directory: string) => Promise<void>) =>
   runPromise(
     Effect.acquireUseRelease(
@@ -98,7 +90,10 @@ const withTemporaryDirectory = (prefix: string, use: (directory: string) => Prom
 
 const withPi = (
   use: (pi: PiHarness) => Promise<void>,
-  { providers = true }: { readonly providers?: boolean } = {},
+  {
+    providers = true,
+    stallWindows,
+  }: { readonly providers?: boolean; readonly stallWindows?: StallWindows } = {},
 ) =>
   withTemporaryDirectory("chef-pi-engine-", async (directory) => {
     const cwd = path.join(directory, "workspace");
@@ -119,13 +114,14 @@ const withPi = (
 
     const runtime = new PiRuntime({
       dataDirectory,
-      database: noCredentials,
+      database: noProviderAccounts,
       secrets: new SecretStore({
         directory: dataDirectory,
         backend: "file",
         hasSealedSecrets: async () => false,
       }),
       nativeProviders: providers ? [faux.provider] : [],
+      stallWatch: stallWindows && { ...stallWindows, apis: new Set([faux.api]) },
     });
 
     const pi = runtime.account("5b0d3c1e-8f7a-4e2b-9c6d-1a2b3c4d5e6f");
@@ -268,10 +264,12 @@ const piMission = (approvalMode: Mission["approvalMode"]): Mission => ({
   name: "Pantry",
   mode: "checkout",
   workspaces: [],
-  layout: defaultMissionLayout,
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,
+  parentMissionId: null,
+  ownerBotId: null,
+  startedFrom: null,
 });
 
 const generation = (pi: PiHarness): GenerateInput => ({
@@ -296,6 +294,7 @@ const generation = (pi: PiHarness): GenerateInput => ({
 type Requested = Extract<EventBody, { readonly type: "approval-requested" }>;
 
 interface BrokerRun extends ApprovalRun<BrokerRun> {
+  mission: Mission;
   children: Map<string, BrokerRun>;
 }
 
@@ -314,6 +313,7 @@ function withBroker(
   const run: BrokerRun = {
     id: randomUUID(),
     mission: piMission(approvalMode),
+    approvalMode,
     controller: new AbortController(),
     approvals: new Map(),
     children: new Map(),
@@ -328,6 +328,7 @@ function withBroker(
       },
     },
     run: (missionId) => (missionId === run.mission.id ? run : undefined),
+    lease: () => null,
     emit: async (_run, events) => {
       for (const event of events) {
         if (event.type !== "approval-requested") continue;
@@ -540,11 +541,22 @@ describe("Pi engine session", () => {
       const file = Option.getOrThrow(resumeToken).value;
       const id = sessionId(first.events)!;
       const usages = await savedUsage(file);
-      const bash = (status: ToolActivity["status"], operation: ToolOperation): EngineEvent => ({
+      const bash = (
+        status: ToolActivity["status"],
+        operation: ToolOperation,
+        payload: Pick<ToolActivity, "input" | "output"> = {},
+      ): EngineEvent => ({
         type: "tool.updated",
         kind: "execute",
-        activity: { callId: "call-1", toolName: "bash", status, operation },
+        activity: { callId: "call-1", toolName: "bash", status, operation, ...payload },
       });
+
+      const input = JSON.stringify({ command: "echo stocked" }, null, 2);
+
+      const measured: EngineEvent = {
+        type: "context.measured",
+        usage: { usedTokens: expect.any(Number), contextWindow: 128_000 },
+      };
 
       expect(first.failure).toBeUndefined();
       expect(path.dirname(file)).toBe(pi.sessionDirectory);
@@ -556,7 +568,8 @@ describe("Pi engine session", () => {
         { type: "reasoning.delta", text: "Plan the pantry." },
         { type: "message.delta", text: "Checking the shelves." },
         bash("pending", {}),
-        bash("running", { command: "echo stocked" }),
+        measured,
+        bash("running", { command: "echo stocked" }, { input }),
         {
           type: "approval.requested",
           requestId: "1",
@@ -568,9 +581,10 @@ describe("Pi engine session", () => {
             signal: expect.any(AbortSignal),
           },
         },
-        bash("completed", { command: "echo stocked" }),
+        bash("completed", { command: "echo stocked" }, { input, output: "stocked\n" }),
         { type: "message.delta", text: "\n\n" },
         { type: "message.delta", text: "Done." },
+        measured,
         { type: "session.checkpoint", sessionId: file, checkpoint: expect.any(String) },
         totalUsage(usages.slice(0, 2), "faux/m1", id),
         { type: "turn.completed", structuredOutput: undefined, status: "completed" },
@@ -583,6 +597,7 @@ describe("Pi engine session", () => {
         { type: "turn.started" },
         { type: "generation.started", sessionId: id },
         { type: "message.delta", text: "Still stocked." },
+        measured,
         { type: "session.checkpoint", sessionId: file, checkpoint: expect.any(String) },
         totalUsage(usages, "faux/m1", id),
         { type: "turn.completed", structuredOutput: undefined, status: "completed" },
@@ -1436,6 +1451,150 @@ describe("Pi questions and delegation", () => {
         "The message is empty, so nothing was sent. Write the message in text.",
       ]);
     }));
+
+  test("a final send_message ends the run without another model call, while a refused final message lets the model try again", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(pi.calls, calling("send_message", { text: "READY", final: true })),
+        answer(pi.calls, calling("send_message", { text: "   ", final: true })),
+        answer(pi.calls, calling("send_message", { text: "Basil.", final: true })),
+      ]);
+
+      const ended = await turn(pi.input({ messaging: true }), "Reply READY.");
+
+      expect(ended.failure).toBeUndefined();
+      expect(pi.calls).toHaveLength(1);
+      expect(ended.events.filter((event) => event.type === "message.sent")).toEqual([
+        { type: "message.sent", text: "READY" },
+      ]);
+
+      expect(ended.events.at(-1)).toMatchObject({ type: "turn.completed", status: "completed" });
+
+      const refused = await turn(pi.input({ messaging: true }), "What is on the shelf?");
+
+      expect(refused.failure).toBeUndefined();
+      expect(pi.calls).toHaveLength(3);
+      expect(toolResults(pi.calls[2])).toEqual([
+        "The message is empty, so nothing was sent. Write the message in text.",
+      ]);
+
+      expect(refused.events.filter((event) => event.type === "message.sent")).toEqual([
+        { type: "message.sent", text: "Basil." },
+      ]);
+
+      expect(pi.faux.getPendingResponseCount()).toBe(0);
+    }));
+
+  test("a reply split over several messages ends with its final one, but a final message beside another tool lets the model answer that tool", () =>
+    withPi(async (pi) => {
+      await writeFile(path.join(pi.cwd, "pantry.txt"), "basil\n");
+
+      pi.faux.setResponses([
+        answer(
+          pi.calls,
+          fauxAssistantMessage(
+            [
+              fauxToolCall("send_message", { text: "Basil is in." }),
+              fauxToolCall("send_message", { text: "Thyme is out.", final: true }),
+            ],
+            { stopReason: "toolUse" },
+          ),
+        ),
+        answer(
+          pi.calls,
+          fauxAssistantMessage(
+            [
+              fauxToolCall("send_message", { text: "Checking.", final: true }),
+              fauxToolCall("read", { path: "pantry.txt" }),
+            ],
+            { stopReason: "toolUse" },
+          ),
+        ),
+        answer(pi.calls, calling("send_message", { text: "Basil.", final: true })),
+      ]);
+
+      const split = await turn(pi.input({ messaging: true }), "What is in the pantry?");
+
+      expect(split.failure).toBeUndefined();
+      expect(pi.calls).toHaveLength(1);
+      expect(split.events.filter((event) => event.type === "message.sent")).toEqual([
+        { type: "message.sent", text: "Basil is in." },
+        { type: "message.sent", text: "Thyme is out." },
+      ]);
+
+      const beside = await turn(pi.input({ messaging: true }), "Read the pantry.");
+
+      expect(beside.failure).toBeUndefined();
+      expect(pi.calls).toHaveLength(3);
+      expect(toolResults(pi.calls[2])).toEqual(["Delivered.", "basil\n"]);
+      expect(pi.faux.getPendingResponseCount()).toBe(0);
+    }));
+
+  test("a session whose run ended on a final message takes the next turn with the whole thread", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(pi.calls, calling("send_message", { text: "READY", final: true })),
+        answer(pi.calls, calling("send_message", { text: "Still ready.", final: true })),
+      ]);
+
+      const { first, second } = await runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* openPiSession(pi.input({ messaging: true }));
+            const first = yield* consume(session, "Reply READY.");
+            const second = yield* consume(session, "Again?");
+
+            return { first, second };
+          }),
+        ),
+      );
+
+      expect(first.failure).toBeUndefined();
+      expect(second.failure).toBeUndefined();
+      expect(pi.calls).toHaveLength(2);
+      expect(thread(pi.calls[1])).toEqual([
+        expect.stringContaining("user: Reply READY."),
+        "assistant: ",
+        expect.stringContaining("user: Again?"),
+      ]);
+
+      expect(toolResults(pi.calls[1])).toEqual(["Delivered."]);
+      expect(second.events.filter((event) => event.type === "message.sent")).toEqual([
+        { type: "message.sent", text: "Still ready." },
+      ]);
+
+      expect(second.events.at(-1)).toMatchObject({ type: "turn.completed", status: "completed" });
+    }));
+
+  test("a model request that sends nothing is timed out by the stall watchdog, retried by Pi with a notice, and the turn completes", () =>
+    withPi(
+      async (pi) => {
+        pi.faux.setResponses([
+          (_context, options) =>
+            new Promise((_resolve, reject) =>
+              options?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+            ),
+          answer(pi.calls, calling("send_message", { text: "Back.", final: true })),
+        ]);
+
+        const { events, failure } = await turn(pi.input({ messaging: true }), "Say hi.");
+
+        expect(failure).toBeUndefined();
+        expect(pi.faux.state.callCount).toBe(2);
+        expect(events).toContainEqual({
+          type: "notice",
+          level: "info",
+          text: expect.stringContaining(stallMessage(50)),
+        });
+
+        expect(events.filter((event) => event.type === "message.sent")).toEqual([
+          { type: "message.sent", text: "Back." },
+        ]);
+
+        expect(events.at(-1)).toMatchObject({ type: "turn.completed", status: "completed" });
+      },
+      { stallWindows: { firstEventMs: 50, eventGapMs: 50 } },
+    ));
 
   test("an agent manager gives full sessions Chef's agent tools: listing runs unasked, changes ask first and reach the manager decoded", () =>
     withPi(async (pi) => {

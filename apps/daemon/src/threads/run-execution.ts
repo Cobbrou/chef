@@ -3,25 +3,38 @@ import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
-  addressedAgents,
   allSkills,
+  type Bot,
   botAvailableIn,
   mentionedRepositoryId,
+  nameList,
+  threadGenerativeUi,
   type MessageContext,
   type Project,
 } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
+import {
+  agentSkillNames,
+  agentSkillsFolder,
+  memoryNames,
+  missionLearning,
+} from "../agents/learning";
 import type { McpScope } from "../engines/pi/mcp";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
+import { agentChatDirectory } from "./agent-chat-run";
 import {
   agentManagerFor,
   type AgentStage,
+  authorOf,
+  botInstructions,
+  botMcpScope,
   botReference,
   chatSection,
+  participantOf,
   piReference,
 } from "./agent-service";
 import type { ApprovalScope } from "./approvals/rules";
@@ -29,28 +42,34 @@ import { autoEffortTurn, classifierUsage, watchTurn } from "./auto-effort-monito
 import { autoEffortBand, resolveAutoEffort } from "./effort-resolver";
 import { ThreadError } from "./errors";
 import { makeEventProjector, type EventBody, type EventProjector } from "./event-projector";
-import { type LiveRun, type RunHost, runFailure } from "./live-run";
+import { generativeUi } from "./generative-ui";
+import { type MissionRun, type RunHost, runFailure } from "./live-run";
 import { type ChatLog, chatContext } from "./prompt-assembler";
 import { prepareWorkspaces, workspacePaths } from "./run-workspaces";
 import type { BranchName } from "./title-branch";
 
 async function planEffort(
   host: Pick<RunHost, "emit">,
-  run: LiveRun,
+  run: MissionRun,
   agent: ResolvedAgentAccount,
+  owner: Bot | null,
   model: string | null,
   prompt: string,
 ) {
+  const ownerSettings = owner !== null && (owner.model !== null || owner.effort !== null);
+  const accountModel = run.mission.model === null && (owner?.model ?? null) === null;
   // SAFETY: effort selection is a tri-state per level: an explicit Auto flag, an explicit level, or Default. Auto on the Mission wins; otherwise an explicit Mission level applies; otherwise Default defers to the account, which may itself be Auto or a fixed default effort, but only when the Mission also uses the account's default model.
   const planned = run.mission.effortAuto
     ? { auto: true, level: null }
     : run.mission.effort !== null
       ? { auto: false, level: run.mission.effort }
-      : run.mission.model === null
-        ? agent.defaultEffortAuto
-          ? { auto: true, level: null }
-          : { auto: false, level: agent.defaultEffort }
-        : { auto: false, level: null };
+      : run.mission.model !== null
+        ? { auto: false, level: null }
+        : ownerSettings
+          ? { auto: false, level: owner.effort }
+          : agent.defaultEffortAuto
+            ? { auto: true, level: null }
+            : { auto: false, level: agent.defaultEffort };
 
   let effort = planned.level;
 
@@ -66,7 +85,7 @@ async function planEffort(
     });
 
     // SAFETY: the applicable provider default is the account default effort only when the Mission also uses the account default model, mirroring the non-Auto resolution; otherwise fall straight to the engine default (null).
-    const fallbackEffort = run.mission.model === null ? agent.defaultEffort : null;
+    const fallbackEffort = accountModel ? agent.defaultEffort : null;
     effort = resolved.level ?? fallbackEffort;
 
     const recorded: EventBody[] = [
@@ -102,13 +121,15 @@ async function planEffort(
 
 export async function executeRun(
   host: RunHost,
-  run: LiveRun,
+  run: MissionRun,
   project: Project | null,
   agent: ResolvedAgentAccount,
   prompt: string,
   request: MessageContext,
   skills: readonly LocatedSkill[],
   branches: ReadonlyMap<string, BranchChoice>,
+  owner: Bot | null,
+  { heading, userAuthored }: { readonly heading: string; readonly userAuthored: boolean },
 ): Promise<void> {
   const repositoryIds = [
     ...new Set(request.mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
@@ -146,7 +167,7 @@ export async function executeRun(
 
       if (workingDirectory !== cwd && !paths.includes(workingDirectory))
         throw new ThreadError(
-          "This thread's working directory is no longer one of its workspaces. Restore it before continuing.",
+          "This conversation's working directory is no longer one of its workspaces. Restore it before continuing.",
         );
 
       const current = run.mission.workspaces.find(
@@ -188,14 +209,21 @@ export async function executeRun(
         ? `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.mission.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`
         : `Mission context supplied by Chef: this Mission isn't attached to any Project, so it has no Repositories. Your current working directory is a Chef thread directory (${workingDirectory}), not a Repository. Ask for normal tool approvals when required.`;
 
-      const bots = await host.database.bots();
+      const { bots, missions } = await host.database.snapshot();
       const roster = bots.filter((bot) => botAvailableIn(bot, project?.id ?? null));
-      const addressed = addressedAgents(request);
-      const mentioned = addressed.botIds.flatMap(
-        (botId) => roster.find((bot) => bot.id === botId) ?? [],
-      );
+      const collaborators = userAuthored
+        ? [
+            ...new Set(
+              request.mentions.flatMap(({ target }) =>
+                target.type === "bot" ? [target.botId] : [],
+              ),
+            ),
+          ].flatMap((botId) =>
+            botId === owner?.id ? [] : (roster.find((bot) => bot.id === botId) ?? []),
+          )
+        : [];
 
-      const piAnswers = addressed.pi || mentioned.length === 0;
+      const self = owner === null ? piReference : botReference(owner);
       let chatLog: Promise<ChatLog> | undefined;
       const stage: AgentStage = {
         account: agent,
@@ -206,84 +234,122 @@ export async function executeRun(
         attached,
         prompt,
         roster,
-        addressed: [...(piAnswers ? [piReference] : []), ...mentioned.map(botReference)],
+        missions,
         chat: () => (chatLog ??= host.prompts.chatLog(run.threadId)),
       };
 
       await host.emit(run, [{ type: "run-status", status: "running", message: null }]);
-      const replies = mentioned.map((bot) => host.agents.reply(run, bot, stage));
+      const replies = collaborators.map((bot) => host.agents.collaborate(run, bot, owner, stage));
 
-      if (piAnswers) {
-        const model = run.mission.model ?? agent.defaultModel;
-        const { effort, autoTurn } = await planEffort(host, run, agent, model, prompt);
+      const model = run.mission.model ?? owner?.model ?? agent.defaultModel;
+      const { effort, autoTurn } = await planEffort(host, run, agent, owner, model, prompt);
 
-        const approve = host.approvals.permission(run, {
-          scope: approvalScope,
+      const approve = host.approvals.permission(run, {
+        scope: approvalScope,
+        protectedDirectories,
+      });
+
+      const projection = makeEventProjector({
+        messageId,
+        phase: "response",
+        replyLimit: Number.POSITIVE_INFINITY,
+        author: owner === null ? undefined : authorOf(self),
+        emit: (events) => attempt(() => host.emit(run, events)),
+        approve: (approval) => attempt(() => approve(approval)),
+        ready: (token) =>
+          attempt(() =>
+            host.database.setThreadSession(run.threadId, token.value, workingDirectory),
+          ),
+        checkpoint: (sessionId, checkpoint) =>
+          attempt(() => host.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
+        end: (id, text) => attempt(() => host.endResponse(run, id, text)),
+        coalescing: host.coalescing,
+      });
+
+      projector = projection;
+
+      const mcp: McpScope = owner === null ? { type: "enabled" } : botMcpScope(owner);
+      const ownerSkills = owner?.skills ?? allSkills;
+
+      // SAFETY: read when the run starts, so a changed setting applies from the next prompt on.
+      const interfaces = generativeUi(threadGenerativeUi(await host.database.threadSettings()));
+      const ownerFolder =
+        owner === null
+          ? null
+          : await realpath(agentChatDirectory(host.dataDirectory, owner.id)).catch(() => null);
+
+      const memory = ownerFolder
+        ? missionLearning(
+            ownerFolder,
+            await memoryNames(ownerFolder),
+            await agentSkillNames(ownerFolder),
+          )
+        : "";
+
+      const instructions = [
+        owner === null ? undefined : botInstructions(owner, roster, missions, memory),
+        interfaces?.instructions,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      const chat = chatContext(await stage.chat(), participantOf(self), run.id, !session, true);
+
+      await host.runTurn(
+        {
+          harnessId: agent.account.harnessId,
+          pi: agent.pi,
+          environment: agent.environment,
+          model,
+          effort,
+          cwd: workingDirectory,
+          resume: session?.sessionId ?? null,
+          resumeAt: session?.resumeAt ?? null,
+          signal: run.controller.signal,
           protectedDirectories,
-        });
-
-        const projection = makeEventProjector({
-          messageId,
-          phase: "response",
-          replyLimit: Number.POSITIVE_INFINITY,
-          emit: (events) => attempt(() => host.emit(run, events)),
-          approve: (approval) => attempt(() => approve(approval)),
-          ready: (token) =>
-            attempt(() =>
-              host.database.setThreadSession(run.threadId, token.value, workingDirectory),
-            ),
-          checkpoint: (sessionId, checkpoint) =>
-            attempt(() => host.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
-          end: (id, text) => attempt(() => host.endResponse(run, id, text)),
-          coalescing: host.coalescing,
-        });
-
-        projector = projection;
-
-        const mcp: McpScope = { type: "enabled" };
-        const skills = allSkills;
-
-        const chat = chatContext(await stage.chat(), { type: "pi" }, run.id, !session);
-
-        const others = mentioned.map((bot) => bot.name);
-
-        await host.runTurn(
-          {
-            harnessId: agent.account.harnessId,
-            pi: agent.pi,
-            environment: agent.environment,
+          mcp,
+          skills: ownerSkills,
+          agentManager: agentManagerFor(ownerSkills, host.agentManager, owner?.id ?? null),
+          agentSkills: ownerFolder ? agentSkillsFolder(ownerFolder) : undefined,
+          missions: host.missions(run),
+          messages: host.messages(run),
+          subagents: host.agents.subagents(run, {
+            account: agent,
             model,
             effort,
             cwd: workingDirectory,
-            resume: session?.sessionId ?? null,
-            resumeAt: session?.resumeAt ?? null,
-            signal: run.controller.signal,
             protectedDirectories,
+            approvalScope,
+            context,
             mcp,
-            skills,
-            agentManager: agentManagerFor(skills, host.agentManager),
-            messaging: true,
-            keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
-            effortControl: autoTurn?.control,
-            prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,
-            userPrompt: prompt,
-            images: attached.images,
-          },
-          (session) => {
-            if (!autoTurn) {
-              run.steering = { session, projector: projection };
+            skills: ownerSkills,
+          }),
+          messaging: true,
+          keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
+          // SAFETY: only the thread's root reply can show interfaces; an agent answering in a child run replies through its own session.
+          instructions: instructions || undefined,
+          interfaces: interfaces?.interfaces,
+          effortControl: autoTurn?.control,
+          prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${collaborators.length ? `\n\nThe user mentioned ${nameList(collaborators.map((bot) => bot.name))}, who ${collaborators.length === 1 ? "reads" : "read"} this conversation and answer as collaborators: Chef posts their answers here, and they reach you as messages.` : ""}${attached.section}\n\n${heading}\n${prompt}`,
+          userPrompt: prompt,
+          images: attached.images,
+        },
+        (session) => {
+          if (!autoTurn) {
+            run.steering = { session, projector: projection };
+            host.steerable(run);
 
-              return projection.run(session);
-            }
+            return projection.run(session);
+          }
 
-            const turnMonitor = autoTurn.start(session);
+          const turnMonitor = autoTurn.start(session);
 
-            run.steering = { session, projector: projection, autoEffort: turnMonitor };
+          run.steering = { session, projector: projection, autoEffort: turnMonitor };
+          host.steerable(run);
 
-            return watchTurn(turnMonitor, session, projection.run);
-          },
-        );
-      }
+          return watchTurn(turnMonitor, session, projection.run);
+        },
+      );
 
       await Promise.allSettled(replies);
       await Promise.allSettled([...run.children.values()].map((child) => child.finished));

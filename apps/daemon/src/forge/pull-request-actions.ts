@@ -4,6 +4,7 @@ import { Effect, Match, Schema } from "effect";
 
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
+import { PooledForgeCalls } from "../shared/processes";
 import { execute } from "./cli-tools";
 import {
   repositoryQuery,
@@ -262,6 +263,7 @@ export function createPullRequest(
 
       return yield* pullRequestMetadata(created.data.createPullRequest.pullRequest, []);
     }).pipe(
+      Effect.provideService(PooledForgeCalls, false),
       Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "create"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
@@ -301,6 +303,7 @@ export function updatePullRequest(
         Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
       );
     }).pipe(
+      Effect.provideService(PooledForgeCalls, false),
       Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "update"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
@@ -365,6 +368,7 @@ export function mergePullRequest(
         Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
       );
     }).pipe(
+      Effect.provideService(PooledForgeCalls, false),
       Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "merge"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
@@ -413,6 +417,9 @@ export function pullRequestBranches(
           ...repository.refs.nodes.map((ref) => ref.name),
         ]),
       ].filter((branch) => !(sameRepository && branch === node.headRefName));
-    }).pipe(Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "load")))),
+    }).pipe(
+      Effect.provideService(PooledForgeCalls, false),
+      Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "load"))),
+    ),
   );
 }

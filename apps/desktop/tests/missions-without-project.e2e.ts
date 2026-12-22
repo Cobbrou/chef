@@ -18,7 +18,7 @@ function sidebar(window: Page) {
     navigation,
     byProject: navigation.getByRole("list", { name: "Missions by project", exact: true }),
     byActivity: navigation.getByRole("list", { name: "Missions by activity", exact: true }),
-    sort: navigation.getByRole("button", { name: /^Sort missions: by / }),
+    more: navigation.getByRole("button", { name: "More actions for Missions", exact: true }),
     mission: (id: string) => navigation.locator(`a[href="/missions/${id}"]`),
   };
 }
@@ -27,7 +27,7 @@ async function startMission(window: Page, prompt: string) {
   const before = new Set((await storedMissions(window)).map((mission) => mission.id));
 
   await window.getByLabel("Prompt", { exact: true }).fill(prompt);
-  await window.getByRole("button", { name: "Start thread", exact: true }).click();
+  await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
   await expect(window.getByRole("status").filter({ hasText: /^Response complete$/ })).toBeVisible();
 
@@ -103,14 +103,17 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 
     await expect(side.mission(stock.id)).toHaveAttribute("aria-current", "page");
     await expect(side.mission(dinner.id)).toBeVisible();
-    await expect(side.sort).toHaveText("By project");
 
-    await side.sort.click();
+    await side.more.click();
+    await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
+
+    await expect(
+      window.getByRole("menuitemradio", { name: "Project", exact: true }),
+    ).toHaveAttribute("aria-checked", "true");
+
     await window.getByRole("menuitemradio", { name: "Activity", exact: true }).click();
 
     await expect(side.byProject).toHaveCount(0);
-    await expect(side.sort).toHaveAccessibleName("Sort missions: by activity");
-    await expect(side.sort).toHaveText("By activity");
 
     const today = side.byActivity.getByRole("button", { name: /^Today/ });
     const ordered = side.byActivity.getByRole("link");
@@ -132,8 +135,8 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     await expect(today).toHaveAttribute("aria-expanded", "true");
     await expect(ordered).toHaveCount(2);
     await expect(ordered.nth(0)).toHaveAttribute("href", `/missions/${stock.id}`);
-    await expect(ordered.nth(0)).toHaveAccessibleDescription(/^Pantry\. /);
-    await expect(ordered.nth(1)).toHaveAccessibleDescription(/^No project\. /);
+    await expect(ordered.nth(0)).toHaveAccessibleDescription(/^Pantry · /);
+    await expect(ordered.nth(1)).toHaveAccessibleDescription(/^No project · /);
 
     await side.mission(dinner.id).click();
     const message = window.getByRole("combobox", { name: "Message", exact: true });
@@ -156,15 +159,14 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     ({ window } = await pi.launch());
     side = sidebar(window);
 
-    await expect(side.sort).toHaveAccessibleName("Sort missions: by activity");
     await expect(side.byActivity.getByRole("link")).toHaveCount(2);
 
-    await side.sort.click();
+    await side.more.click();
+    await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
     await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
     const byStatus = side.navigation.getByRole("list", { name: "Missions by status", exact: true });
-    const withoutRequest = byStatus.getByRole("button", { name: /^No change request/ });
+    const withoutRequest = byStatus.getByRole("button", { name: /^No pull request/ });
 
-    await expect(side.sort).toHaveText("By status");
     await expect(side.byActivity).toHaveCount(0);
     await expect(withoutRequest).toHaveAttribute("aria-expanded", "true");
     await expect(byStatus.getByRole("link")).toHaveCount(2);
@@ -179,7 +181,8 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 
     await desktop.screenshot(test.info().outputPath("missions-by-status.png"));
     await withoutRequest.click();
-    await side.sort.click();
+    await side.more.click();
+    await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
     await window.getByRole("menuitemradio", { name: "Project", exact: true }).click();
 
     await expect(byStatus).toHaveCount(0);
@@ -190,5 +193,65 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     await expect(side.byProject.getByRole("button", { name: "Pantry", exact: true })).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("missions-by-project.png"));
+  });
+});
+
+test("The Missions More menu starts a mission, adds a project and sorts the missions", async () => {
+  await withPiDesktop(async (desktop, pi) => {
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const side = sidebar(window);
+    const drawer = window.getByRole("dialog", { name: "Add project", exact: true });
+    const form = window.getByRole("form", { name: "New mission", exact: true });
+
+    await side.more.click();
+    await window.getByRole("menuitem", { name: "Add a project", exact: true }).click();
+
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator(":focus")).toHaveCount(1);
+
+    await window.keyboard.press("Escape");
+
+    await expect(drawer).toBeHidden();
+    await expect(side.more).toBeFocused();
+
+    await side.navigation.getByRole("link", { name: "Drafts", exact: true }).click();
+
+    await expect(form).toBeHidden();
+
+    await side.more.press("Enter");
+    await window.getByRole("menuitem", { name: "New mission", exact: true }).click();
+
+    await expect(form).toBeVisible();
+
+    await side.more.click();
+    await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
+    await window.getByRole("menuitemradio", { name: "Activity", exact: true }).click();
+    await side.more.click();
+    await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
+
+    await expect(
+      window.getByRole("menuitemradio", { name: "Activity", exact: true }),
+    ).toHaveAttribute("aria-checked", "true");
+
+    await desktop.screenshot(test.info().outputPath("missions-more-menu.png"));
+    await window.keyboard.press("Escape");
+    await window.keyboard.press("Escape");
+
+    await expect(window.getByRole("menu")).toHaveCount(0);
+
+    await side.more.press("Enter");
+    await window.getByRole("menuitem", { name: "Sort by", exact: true }).press("ArrowRight");
+    await window.getByRole("menuitemradio", { name: "Status", exact: true }).press("Enter");
+
+    await expect(window.getByRole("menu")).toHaveCount(0);
+
+    await side.more.click();
+    await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
+
+    await expect(
+      window.getByRole("menuitemradio", { name: "Status", exact: true }),
+    ).toHaveAttribute("aria-checked", "true");
   });
 });

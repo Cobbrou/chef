@@ -35,13 +35,14 @@ test("Auto effort: the classifier model picks a level per message in a real thre
 
     await choosePi(window, form);
 
-    const effort = form.getByRole("button", { name: /^Model options:/ });
+    const model = form.getByRole("button", { name: /^Model: / });
 
-    await expect(effort).toBeVisible();
+    await model.click();
 
-    await effort.click();
-
+    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
     const auto = window.getByRole("menuitemradio", { name: "Auto", exact: true });
+
+    await picker.getByRole("button", { name: /^Effort/ }).click();
 
     await expect(auto).toBeVisible();
 
@@ -51,15 +52,17 @@ test("Auto effort: the classifier model picks a level per message in a real thre
 
     await shot("01-effort-menu-auto.png");
     await auto.click();
+    await window.keyboard.press("Escape");
 
-    await expect(effort).toHaveText("Auto");
+    await expect(picker).toHaveCount(0);
+    await expect(model).toHaveAccessibleDescription("Auto");
 
     const refactor =
       "Refactor the authentication layer to support OAuth device flow across the daemon, protocol and desktop, keeping backward compatibility and migrations.";
 
     await form.getByLabel("Prompt", { exact: true }).fill(refactor);
     await shot("02-composer-auto.png");
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(window.getByText(/Fixture (streamed|resumed) reply\./)).toBeVisible({

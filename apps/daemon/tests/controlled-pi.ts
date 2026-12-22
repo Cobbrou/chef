@@ -25,6 +25,7 @@ import { PiRuntime, type PiExtensionsHost } from "../src/engines/pi/runtime";
 import { inspectRepository } from "../src/projects/repositories";
 import { SecretStore } from "../src/shared/secrets";
 import type { Coalescing } from "../src/threads/event-projector";
+import type { ReportTiming } from "../src/threads/mission-reports";
 import { ThreadManager } from "../src/threads/thread-manager";
 
 const execute = promisify(execFile);
@@ -210,17 +211,19 @@ export const terminal: ReadonlySet<string> = new Set([
 export class Threads {
   readonly events: ThreadEvent[] = [];
   readonly failures: unknown[] = [];
+  readonly threadOf = new Map<string, string>();
   readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
 
   constructor(
-    database: Database,
+    private readonly database: Database,
     dataDirectory: string,
     accounts: AgentAccountManager,
     options: {
       readonly answered?: ReadonlySet<string>;
       readonly coalescing?: Coalescing;
       readonly sessions?: LiveSessions;
+      readonly reportTiming?: ReportTiming;
     } = {},
   ) {
     this.manager = new ThreadManager(
@@ -228,8 +231,9 @@ export class Threads {
       dataDirectory,
       accounts,
       {
-        publish: (event) => {
+        publish: (event, threadId) => {
           this.events.push(event);
+          this.threadOf.set(event.runId, threadId);
 
           if (
             options.answered &&
@@ -238,7 +242,7 @@ export class Threads {
           ) {
             this.failures.push(new Error(`Unexpected approval request for ${event.callId}`));
             void this.manager
-              .respond(event.missionId, event.approvalId, "deny")
+              .respond(threadId, event.approvalId, "deny")
               .catch((cause: unknown) => this.failures.push(cause));
           }
 
@@ -247,7 +251,11 @@ export class Threads {
         snapshotChanged: async () => this.wake(),
         reportError: (cause) => this.failures.push(cause),
       },
-      { coalescing: options.coalescing, sessions: options.sessions },
+      {
+        coalescing: options.coalescing,
+        sessions: options.sessions,
+        reportTiming: options.reportTiming,
+      },
     );
   }
 
@@ -259,6 +267,17 @@ export class Threads {
     while (!ready()) {
       assert.deepEqual(this.failures, []);
       await new Promise<void>((resolve) => this.waiting.push(resolve));
+    }
+  }
+
+  // SAFETY: waits for a state only the database holds, checking again after each event or snapshot change.
+  async settle(ready: () => Promise<boolean>): Promise<void> {
+    for (;;) {
+      const woken = new Promise<void>((resolve) => this.waiting.push(resolve));
+
+      if (await ready()) return;
+      assert.deepEqual(this.failures, []);
+      await woken;
     }
   }
 
@@ -340,9 +359,9 @@ export class Threads {
     );
   }
 
-  queued(missionId: string) {
-    const queue = this.manager.queues().find((item) => item.missionId === missionId);
-
-    return { paused: queue?.paused ?? false, prompts: queue?.prompts.map((item) => item.prompt) };
+  async held(threadId: string): Promise<string[]> {
+    return (await this.database.snapshot()).heldMessages.flatMap((item) =>
+      item.threadId === threadId ? [item.prompt] : [],
+    );
   }
 }

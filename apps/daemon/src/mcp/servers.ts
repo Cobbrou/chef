@@ -1,14 +1,20 @@
 import { join } from "node:path";
 
 import type { Database, StoredMcpServer } from "@chef/database";
-import type { McpServer, McpServerSettings, McpServerStatus } from "@chef/domain";
+import type {
+  ConnectorLink,
+  ConnectorUpdate,
+  MarketplaceConnector,
+  McpServer,
+  McpServerSettings,
+  McpServerStatus,
+} from "@chef/domain";
 import type { McpServerCommand } from "@chef/protocol";
 import type { McpServerEntry } from "@earendil-works/pi-coding-agent";
 import type { AuthProvider } from "@earendil-works/pi-mcp";
 import { Duration, Effect, Schema } from "effect";
 import { log } from "evlog";
 
-import { narrowDefaultsBotName } from "../agents/bots";
 import {
   chefMcpTransport,
   loadPiMcp,
@@ -45,11 +51,36 @@ const usesOAuth = (settings: McpServerSettings) =>
   settings.transport.type === "http" &&
   !settings.transport.headers.some((header) => header.toLowerCase() === "authorization");
 
+const isEdited = ({ settings, connector }: StoredMcpServer) =>
+  connector !== null &&
+  (settings.transport.type !== "http" ||
+    settings.transport.url !== connector.url ||
+    settings.transport.headers.length > 0 ||
+    settings.description !== connector.description ||
+    settings.exposure !== "codemode");
+
+const linkTo = ({ slug, url, signIn, summary }: MarketplaceConnector): ConnectorLink => ({
+  slug,
+  url,
+  signIn,
+  description: summary.trim(),
+});
+
+const needsConsent = (link: ConnectorLink, connector: MarketplaceConnector) =>
+  new URL(link.url).origin !== new URL(connector.url).origin || link.signIn !== connector.signIn;
+
+export interface ConnectorSource {
+  readonly find: (slug: string) => MarketplaceConnector | undefined;
+  readonly updatesAutomatically: () => boolean;
+}
+
 export interface McpServersOptions {
+  readonly connectors?: ConnectorSource;
   readonly database: Database;
   readonly secrets: SecretStore;
   readonly dataDirectory: string;
   readonly changed: () => void;
+  readonly focusedAgents?: () => Promise<ReadonlySet<string>>;
   // SAFETY: an enabled server's settings or sign-in changed; agent sessions kept open with the old connections must reopen.
   readonly reconfigured?: () => void;
 }
@@ -75,33 +106,151 @@ export class McpServers implements PiMcpHost {
         log.warn({ action: "mcp_oauth_unavailable", reason: describe(cause) }),
       );
 
-    return servers.map(({ settings }) => ({
+    return servers.map((server) => this.view(server));
+  }
+
+  private view(server: StoredMcpServer): McpServer {
+    const { settings, connector } = server;
+
+    return {
       ...settings,
       signedIn:
         settings.transport.type === "http" &&
         this.vault.read(settings.name, settings.transport.url)?.tokens !== undefined,
       status: this.statuses.get(settings.name) ?? { type: "unchecked" },
-    }));
+      connector: connector
+        ? {
+            slug: connector.slug,
+            signIn: connector.signIn,
+            edited: isEdited(server),
+            update: this.pendingUpdate(server),
+          }
+        : undefined,
+    };
   }
 
-  async create(input: CreateMcpServer): Promise<void> {
+  private pendingUpdate(server: StoredMcpServer): ConnectorUpdate | null {
+    const { connectors } = this.options;
+    const { connector: link } = server;
+    const listed = link && connectors?.updatesAutomatically() && connectors.find(link.slug);
+
+    return listed && !isEdited(server) && needsConsent(link, listed)
+      ? { url: listed.url, signIn: listed.signIn }
+      : null;
+  }
+
+  async connect(slug: string): Promise<void> {
+    const connector = this.options.connectors?.find(slug);
+
+    if (!connector) throw new McpServerError("The Marketplace no longer lists this connector.");
+
+    const link = linkTo(connector);
+
+    await this.create(
+      {
+        name: slug,
+        description: link.description,
+        transport: { type: "http", url: link.url, headers: [] },
+        exposure: "codemode",
+        enabled: true,
+      },
+      link,
+    );
+  }
+
+  async followCatalog(): Promise<void> {
+    const { connectors } = this.options;
+
+    for (const server of await this.options.database.mcpServers()) {
+      if (!connectors?.updatesAutomatically()) return;
+
+      const { connector: link } = server;
+      const listed = link && connectors.find(link.slug);
+
+      if (!listed || isEdited(server)) continue;
+
+      const latest = linkTo(listed);
+
+      await this.follow(
+        server,
+        link,
+        needsConsent(link, listed) ? { ...link, description: latest.description } : latest,
+      );
+    }
+  }
+
+  async acceptUpdate(name: string, update: ConnectorUpdate): Promise<void> {
+    const server = await this.options.database.mcpServer(name);
+
+    if (!server) throw missing();
+
+    const pending = this.pendingUpdate(server);
+    const listed = server.connector && this.options.connectors?.find(server.connector.slug);
+
+    if (
+      !server.connector ||
+      !listed ||
+      pending?.url !== update.url ||
+      pending.signIn !== update.signIn ||
+      !(await this.follow(server, server.connector, linkTo(listed)))
+    )
+      throw new McpServerError("This update changed since you opened it. Review it again.");
+  }
+
+  private async follow(
+    { settings }: StoredMcpServer,
+    from: ConnectorLink,
+    to: ConnectorLink,
+  ): Promise<boolean> {
+    if (from.url === to.url && from.signIn === to.signIn && from.description === to.description)
+      return true;
+
+    const { name } = settings;
+
+    if (!(await this.options.database.followConnector(name, from, to))) return false;
+
+    log.info({ action: "connector_followed", server: name, moved: from.url !== to.url });
+
+    if (from.url === to.url && from.signIn === to.signIn) return true;
+
+    this.signIns.get(name)?.abort();
+
+    if (from.url !== to.url) this.vault.forget(name);
+    this.statuses.delete(name);
+
+    if ((await this.options.database.mcpServer(name))?.settings.enabled) {
+      this.options.reconfigured?.();
+      this.check(name);
+    }
+
+    return true;
+  }
+
+  async create(input: CreateMcpServer, connector: ConnectorLink | null = null): Promise<void> {
     const { settings, secrets } = this.settings(input, input.enabled, new Date().toISOString(), {});
     const existing = (await this.options.database.mcpServers()).map(
       ({ settings }) => settings.name,
     );
 
-    if (!(await this.options.database.createMcpServer(await this.sealed(settings, secrets))))
+    if (
+      !(await this.options.database.createMcpServer({
+        ...(await this.sealed(settings, secrets)),
+        connector,
+      }))
+    )
       throw new McpServerError(
         `An MCP server named "${input.name}" already exists. MCP server names that differ only in - and _ count as the same.`,
         "name",
         "name-taken",
       );
 
+    const focused = await this.options.focusedAgents?.();
+
     for (const bot of await this.options.database.bots())
       if (
         existing.length > 0
           ? existing.every((name) => bot.mcpServers.includes(name))
-          : bot.name !== narrowDefaultsBotName
+          : !focused?.has(bot.id)
       )
         await this.options.database.updateBot(bot.id, {
           mcpServers: [...bot.mcpServers, settings.name],
@@ -278,6 +427,10 @@ export class McpServers implements PiMcpHost {
     this.signIns.get(name)?.abort();
   }
 
+  close(): void {
+    for (const signIn of this.signIns.values()) signIn.abort();
+  }
+
   async signOut(name: string): Promise<void> {
     const stored = await this.options.database.mcpServer(name);
 
@@ -307,7 +460,7 @@ export class McpServers implements PiMcpHost {
 
             if (!server)
               errors.push(
-                `${scope.bot} uses the MCP server "${name}", which isn't set up in Settings › MCP.`,
+                `${scope.bot} uses the MCP server "${name}", which isn't set up in Marketplace › Connectors.`,
               );
             else if (!server.settings.enabled)
               errors.push(`${scope.bot} uses the MCP server "${name}", which is turned off.`);
@@ -338,7 +491,7 @@ export class McpServers implements PiMcpHost {
     return {
       ...this.hooks(),
       config: { servers: servers.flat(), errors },
-      // SAFETY: Pi opens an authorization URL only for its /mcp login command, which Chef sessions never dispatch; signing in happens from Settings › MCP, so a session never launches a browser.
+      // SAFETY: Pi opens an authorization URL only for its /mcp login command, which Chef sessions never dispatch; signing in happens from Marketplace › Connectors, so a session never launches a browser.
       openUrl: () => log.warn({ action: "mcp_session_authorization_ignored" }),
     };
   }
@@ -438,7 +591,7 @@ export class McpServers implements PiMcpHost {
   private async sealed(
     settings: McpServerSettings,
     secrets: Readonly<Record<string, string>>,
-  ): Promise<StoredMcpServer> {
+  ): Promise<Omit<StoredMcpServer, "connector">> {
     return {
       settings,
       sealed:

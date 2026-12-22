@@ -1,63 +1,22 @@
-import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import {
-  type AgentAvatarId,
-  botAvailableIn,
   type Bot,
-  piAvatar,
-  type Recipient,
   replyExcerptLimit,
-  sameAuthor,
   threadApprovalMode,
-  type MessageImage,
   type Project,
   type Mission,
 } from "@chef/domain";
-import { MessageScroller } from "@chef/ui/agentui/message-scroller";
-import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
-import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Separator } from "@chef/ui/components/separator";
-import { Effect, Match } from "effect";
-import {
-  Fragment,
-  memo,
-  useCallback,
-  useEffect,
-  useRef,
-  useMemo,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { Effect } from "effect";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
-import {
-  harnessName,
-  hasTraits,
-  ModelSelector,
-  supportedTraits,
-  TraitsControl,
-  useAccountModels,
-  type ModelTraits,
-} from "../../../features/select-model";
-import {
-  availableRecipient,
-  RecipientPicker,
-  recipientNames,
-  useMentionedRecipient,
-} from "../../../features/select-recipient";
+import { ModelSelector, useAccountModels, type ModelTraits } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
-import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
-import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
-import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
   projectIndependentValue,
@@ -70,44 +29,15 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { promptDelivery } from "../model/prompt-delivery";
-import { pickedRecipient, replyRecipient } from "../model/recipients";
-import { rewindBlocker } from "../model/rewind";
-import type {
-  ThreadMessage,
-  ThreadNotice,
-  Delegation,
-  ThreadProjection,
-} from "../model/thread-projection";
-import type { ThreadState } from "../model/use-thread";
 import {
-  AgentConversation,
-  type AgentIdentity,
-  agentIdentity,
-  AgentName,
-  DelegatedRun,
-  isConsult,
-  PrimaryRunTrace,
-} from "./AgentTraces";
-import { ApprovalRequest } from "./ApprovalRequest";
-import { CookingPan } from "./CookingPan";
-import { MessageActions } from "./MessageActions";
-import { MessageAttachments, useResponseImages } from "./MessageAttachments";
-import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
-import { RunningSubagents } from "./RunningSubagents";
-import { Message } from "./thread-transcript";
-import { UserMessageText } from "./UserMessageText";
-
-export const statusLabels = {
-  idle: "No active agent Run",
-  preparing: "Preparing project context…",
-  running: "Agent responding…",
-  "awaiting-approval": "Waiting for your approval",
-  completed: "Response complete",
-  failed: "Agent failed",
-  cancelled: "Agent stopped",
-  interrupted: "Agent interrupted",
-};
+  ChatTranscript,
+  type Delegation,
+  HeldMessages,
+  type ThreadMessage,
+  type ThreadState,
+} from "../../../widgets/chat-transcript";
+import { ArchivedNotice } from "./ArchivedNotice";
+import { ServerOffline } from "./ServerOffline";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -140,374 +70,13 @@ function restoredPrompt(
 
 const noRepositories: Project["repositories"] = [];
 
-function AssistantMarkdown({
-  missionId,
-  images,
-  text,
-  streaming,
-}: {
-  missionId: string;
-  images: ReadonlyArray<MessageImage>;
-  text: string;
-  streaming: boolean;
-}) {
-  const renderImage = useResponseImages(missionId, images);
-
-  return <ResponseMarkdown text={text} streaming={streaming} renderImage={renderImage} />;
-}
-
-const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: ThreadNotice }) {
-  return (
-    <Alert variant={notice.level === "error" ? "destructive" : "default"}>
-      {notice.level === "info" ? (
-        <IconCircleInfo aria-hidden="true" />
-      ) : (
-        <IconExclamationTriangle aria-hidden="true" />
-      )}
-      <AlertDescription>
-        <p className="whitespace-pre-wrap break-words">{notice.text}</p>
-      </AlertDescription>
-    </Alert>
-  );
-});
-
-// SAFETY: props stay identical for a settled message, so a streaming thread re-renders only the message that is still growing.
-const TranscriptMessage = memo(function TranscriptMessage({
-  message,
-  missionId,
-  label,
-  showAuthor,
-  continued,
-  avatar,
-  live,
-  streaming,
-  repositories,
-  rewindBlocked,
-  onReply,
-  onRewind,
-}: {
-  message: ThreadMessage;
-  missionId: string;
-  label: string;
-  showAuthor: boolean;
-  continued: boolean;
-  avatar: AgentAvatarId | null;
-  live: boolean;
-  streaming: boolean;
-  repositories: Project["repositories"];
-  rewindBlocked: string | null;
-  onReply(message: ThreadMessage): void;
-  onRewind(message: ThreadMessage): Promise<boolean>;
-}) {
-  return (
-    <Message
-      from={message.role}
-      label={label}
-      author={
-        showAuthor
-          ? {
-              name: label,
-              continued,
-              avatar: avatar ? (
-                <AgentAvatarBadge avatar={avatar} className="size-8" />
-              ) : (
-                <span className="grid size-6 place-items-center rounded-full bg-muted text-muted-foreground">
-                  <span className="text-xs font-semibold">{label.slice(0, 1).toUpperCase()}</span>
-                </span>
-              ),
-            }
-          : undefined
-      }
-      context={
-        <>
-          {message.context && (
-            <MessageAttachments missionId={missionId} attachments={message.context.attachments} />
-          )}
-        </>
-      }
-      actions={
-        message.role === "assistant" && live ? null : (
-          <MessageActions
-            text={message.text}
-            createdAt={message.createdAt}
-            align={message.role === "user" ? "end" : "start"}
-            onReply={message.text.trim() ? () => onReply(message) : undefined}
-            rewind={{
-              role: message.role,
-              disabledReason: rewindBlocked,
-              onRewind: () => onRewind(message),
-            }}
-          />
-        )
-      }
-    >
-      {message.role === "assistant" ? (
-        <StreamingResponse
-          status={message.responseError ? "error" : live ? "streaming" : "complete"}
-          announce={false}
-          showActions={false}
-        >
-          <AssistantMarkdown
-            missionId={missionId}
-            images={message.images}
-            text={message.text}
-            streaming={streaming}
-          />
-          {!message.text && (
-            <p className="text-muted-foreground">
-              {live ? (
-                <ThinkingShimmer>Waiting for the agent…</ThinkingShimmer>
-              ) : (
-                "No response text was returned."
-              )}
-            </p>
-          )}
-        </StreamingResponse>
-      ) : (
-        <UserMessageText
-          missionId={missionId}
-          attachments={message.context?.attachments ?? []}
-          text={message.text}
-          mentions={message.context?.mentions ?? []}
-          repositories={repositories}
-        />
-      )}
-    </Message>
-  );
-});
-
-const ThreadTranscript = memo(function ThreadTranscript({
-  mission,
-  threadId,
-  project,
-  thread,
-  active,
-  connectionLost,
-  pullRequests,
-  account,
-  bots,
-  onReply,
-  onRewind,
-  onFollowChange,
-  viewportRef,
-}: {
-  bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
-  mission: Mission;
-  threadId: string;
-  project: Project | null;
-  thread: ThreadState;
-  active: boolean;
-  connectionLost: boolean;
-  pullRequests?: ReactNode;
-  account: EngineAccount | undefined;
-  onReply(message: ThreadMessage): void;
-  onRewind(message: ThreadMessage): Promise<boolean>;
-  onFollowChange(following: boolean): void;
-  viewportRef: RefObject<HTMLElement | null>;
-}) {
-  const agentLabel = mission.harnessId ? harnessName(mission.harnessId) : "Agent";
-  const authorLabel = (message: ThreadMessage) =>
-    Match.value(message.author).pipe(
-      Match.discriminatorsExhaustive("type")({
-        person: (person) => person.name ?? "You",
-        pi: () => agentLabel,
-        bot: (bot) => bot.name,
-      }),
-    );
-
-  const switches = interlocutorSwitches(thread.entries, agentLabel, bots);
-
-  const responseIssue = Match.value(thread.status).pipe(
-    Match.when("failed", () => "Response failed"),
-    Match.when("interrupted", () => "Response interrupted"),
-    Match.orElse(() => undefined),
-  );
-
-  // SAFETY: the transcript owns one 28px gap between entries. A message with actions already ends in its 28px hover-actions zone, so a trace right after it takes that zone as its gap; the chain of thought then sits 28px from the message above and the entry below.
-  return (
-    <MessageScroller
-      className="h-full"
-      navigation="rail"
-      contentClassName="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-1 pb-10 [&>[data-slot=message]:has([data-slot=message-actions])+[data-slot=run-trace]]:-mt-7"
-      smooth={false}
-      onFollowChange={onFollowChange}
-      viewportRef={viewportRef}
-      viewportProps={{
-        role: "region",
-        "aria-label": "Thread transcript",
-        tabIndex: 0,
-      }}
-      contentProps={{
-        role: "log",
-        "aria-label": "Messages",
-        "aria-live": "polite",
-        "aria-relevant": "additions text",
-        "aria-busy": thread.loading || thread.status === "preparing" || thread.status === "running",
-      }}
-    >
-      {pullRequests}
-      {thread.entries.map((entry, index) => {
-        const switched = switches.get(entry.id);
-        const rendered = Match.value(entry).pipe(
-          Match.discriminatorsExhaustive("kind")({
-            activity: (activity) =>
-              activity.steps.length > 0 ? (
-                <PrimaryRunTrace
-                  key={activity.id}
-                  activity={activity}
-                  agentLabel={agentLabel}
-                  bots={bots}
-                  previous={thread.entries[index - 1]?.id ?? null}
-                />
-              ) : null,
-            delegation: (delegation) =>
-              isConsult(delegation) ? (
-                <AgentConversation
-                  key={delegation.id}
-                  delegation={delegation}
-                  agentLabel={agentLabel}
-                  bots={bots}
-                />
-              ) : (
-                <DelegatedRun key={delegation.id} delegation={delegation} />
-              ),
-            notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
-            message: (message) => {
-              const live = active && !message.complete;
-
-              return message.role === "assistant" && !message.text && live ? null : (
-                <TranscriptMessage
-                  key={message.id}
-                  message={message}
-                  missionId={mission.id}
-                  label={authorLabel(message)}
-                  showAuthor={
-                    message.role === "assistant" ||
-                    (message.author.type === "person" && message.author.name !== null)
-                  }
-                  continued={continuesBurst(thread.entries[index - 1], message)}
-                  avatar={
-                    message.author.type === "person" ? null : agentAvatarFor(message.author, bots)
-                  }
-                  live={live}
-                  streaming={live && !message.responseError && !thread.loading && !thread.error}
-                  repositories={project?.repositories ?? noRepositories}
-                  rewindBlocked={rewindBlocker(
-                    account,
-                    {
-                      entries: thread.entries,
-                      active,
-                      connected: !connectionLost,
-                    },
-                    message,
-                  )}
-                  onReply={onReply}
-                  onRewind={onRewind}
-                />
-              );
-            },
-          }),
-        );
-
-        return switched && rendered ? (
-          <Fragment key={entry.id}>
-            <InterlocutorDivider agent={switched} />
-            {rendered}
-          </Fragment>
-        ) : (
-          rendered
-        );
-      })}
-      {thread.loading && (
-        <div className="flex items-center justify-center">
-          <ThinkingShimmer>Restoring thread…</ThinkingShimmer>
-        </div>
-      )}
-      {!thread.loading && !thread.error && !active && thread.entries.length === 0 && (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>
-              <h2>No messages yet</h2>
-            </EmptyTitle>
-            <EmptyDescription>Send a message to continue this thread.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
-      {thread.statusMessage &&
-        thread.status !== "awaiting-approval" &&
-        !responseIssue &&
-        !thread.error &&
-        (thread.status === "preparing" ? (
-          <p className="flex min-h-7 items-center gap-1.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
-            <CookingPan />
-            <ThinkingShimmer>{thread.statusMessage}</ThinkingShimmer>
-          </p>
-        ) : (
-          <p className="text-sm break-words">{thread.statusMessage}</p>
-        ))}
-      {!connectionLost && !thread.loading && (responseIssue || thread.error) && (
-        <Alert variant="destructive">
-          <IconExclamationTriangle aria-hidden="true" />
-          <AlertTitle>
-            <h2>{thread.error ? "Thread history unavailable" : responseIssue}</h2>
-          </AlertTitle>
-          <AlertDescription>
-            <p>
-              {thread.error
-                ? "Retry loading the transcript before sending another message."
-                : thread.status === "interrupted"
-                  ? "The response was interrupted. Send a message to continue."
-                  : "Review the error details, then send a message when ready."}
-            </p>
-            {(thread.statusMessage || thread.error) && (
-              <details>
-                <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
-                  Error details
-                </summary>
-                <ScrollArea
-                  className="mt-2 flex max-h-40 flex-col break-words"
-                  viewportProps={{
-                    role: "region",
-                    "aria-label": "Technical error details",
-                  }}
-                >
-                  {thread.statusMessage && (
-                    <pre className="font-mono whitespace-pre-wrap break-words">
-                      {thread.statusMessage}
-                    </pre>
-                  )}
-                  {thread.error && thread.error !== thread.statusMessage && (
-                    <pre className="font-mono whitespace-pre-wrap break-words">{thread.error}</pre>
-                  )}
-                </ScrollArea>
-              </details>
-            )}
-            {thread.error && (
-              <Button type="button" variant="outline" size="sm" onClick={thread.retry}>
-                Retry thread
-              </Button>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
-      {thread.approvals.map((approval) => (
-        <ApprovalRequest
-          key={approval.approvalId}
-          missionId={mission.id}
-          threadId={threadId}
-          approval={approval}
-        />
-      ))}
-    </MessageScroller>
-  );
-});
+const noBots: ReadonlyArray<Bot> = [];
 
 export function MissionThread({
   mission,
   threadId,
   project,
   thread,
-  pullRequests,
   stop,
   stopping,
   stopReason,
@@ -517,51 +86,29 @@ export function MissionThread({
   threadId: string;
   project: Project | null;
   thread: ThreadState;
-  pullRequests?: ReactNode;
   stop: () => void;
   stopping: boolean;
   stopReason?: string;
   stopError?: string;
 }) {
   const { view, connectionLost } = useDesktopState();
+  const navigate = useNavigate();
   const account =
     view.status === "ready"
       ? view.snapshot.agentAccounts.find((item) => item.id === mission.agentAccountId)
       : undefined;
 
   const [prompt, setPrompt] = useState(emptyComposerValue);
-  const agents = useMemo(
-    () =>
-      view.status === "ready"
-        ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project?.id ?? null))
-        : [],
-    [view, project?.id],
+  const bots = view.status === "ready" ? view.snapshot.bots : noBots;
+  const answerer = bots.find((bot) => bot.id === mission.ownerBotId);
+  const rootAgent = useMemo(
+    () => (answerer ? { botId: answerer.id, name: answerer.name } : null),
+    [answerer],
   );
 
-  const lastPrompt = thread.entries.findLast(
-    (entry): entry is ThreadMessage => entry.kind === "message" && entry.role === "user",
-  );
-
-  const lastPromptContext = lastPrompt?.context ?? null;
-  const lastPromptKey = `${threadId}:${lastPrompt?.messageId ?? ""}`;
-  const [recipient, setRecipient] = useState<Recipient>(() => pickedRecipient(lastPromptContext));
-
-  const [recipientFollow, setRecipientFollow] = useState(lastPromptKey);
-
-  if (recipientFollow !== lastPromptKey) {
-    setRecipientFollow(lastPromptKey);
-    setRecipient(pickedRecipient(lastPromptContext));
-  }
-
-  useMentionedRecipient(promptContext(prompt, []).mentions, setRecipient);
-
-  const shownRecipient = availableRecipient(recipient, agents);
-  const [recipientName] = recipientNames([shownRecipient], agents);
-  const forBots = shownRecipient.type === "bot";
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
-  const [notice, setNotice] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
   const input = useRef<PromptComposerHandle>(null);
@@ -584,24 +131,15 @@ export function MissionThread({
       : mission.approvalMode;
 
   const catalog = useAccountModels(mission.agentAccountId);
-  const selectedModel =
-    selection.model === null
-      ? catalog.default.model
-      : catalog.all.find((item) => item.id === selection.model);
 
   const active = isActive(thread.status);
-  const canSteer = engineSupports(account, "turns.steer");
-  const busyDelivery =
-    view.status === "ready" ? view.snapshot.threadSettings.busyDelivery : "queue";
-
-  const queue =
-    view.status === "ready"
-      ? view.snapshot.promptQueues.find((item) => item.threadId === threadId)
-      : undefined;
-
-  const runningDelegations = thread.entries.filter(
-    (entry): entry is Delegation =>
-      entry.kind === "delegation" && entry.consult === null && isActive(entry.status),
+  const archived = mission.archivedAt !== null;
+  const held = useMemo(
+    () =>
+      view.status === "ready"
+        ? view.snapshot.heldMessages.filter((item) => item.threadId === threadId)
+        : [],
+    [view, threadId],
   );
 
   useEffect(() => {
@@ -628,43 +166,36 @@ export function MissionThread({
     return () => cancelAnimationFrame(frame);
   }, [prompt]);
 
-  const harness = mission.harnessId ? harnessName(mission.harnessId) : "Agent";
-  const reply = useCallback(
-    (message: ThreadMessage) => {
-      const mention = messageMention(
-        {
-          type: "message",
-          messageId: message.messageId,
-          role: message.role,
-          excerpt: ellipsize(message.text.trim(), replyExcerptLimit),
-        },
-        message.role === "user" ? "you" : harness,
-      );
+  const reply = useCallback((message: ThreadMessage) => {
+    const mention = messageMention(
+      {
+        type: "message",
+        messageId: message.messageId,
+        role: message.role,
+        excerpt: ellipsize(message.text.trim(), replyExcerptLimit),
+      },
+      message.role === "user" ? "you" : "the agent",
+    );
 
-      const continued = replyRecipient(message.author);
+    focusComposer.current = true;
+    setPrompt((current) => {
+      if (current.mentions.some((item) => item.mention.key === mention.key)) return current;
 
-      if (continued) setRecipient(continued);
-      focusComposer.current = true;
-      setPrompt((current) => {
-        if (current.mentions.some((item) => item.mention.key === mention.key)) return current;
+      const lead = current.text && !/\s$/.test(current.text) ? `${current.text} ` : current.text;
 
-        const lead = current.text && !/\s$/.test(current.text) ? `${current.text} ` : current.text;
-
-        return {
-          text: `${lead}${mention.text} `,
-          mentions: [
-            ...current.mentions,
-            {
-              start: lead.length,
-              end: lead.length + mention.text.length,
-              mention,
-            },
-          ],
-        };
-      });
-    },
-    [harness],
-  );
+      return {
+        text: `${lead}${mention.text} `,
+        mentions: [
+          ...current.mentions,
+          {
+            start: lead.length,
+            end: lead.length + mention.text.length,
+            mention,
+          },
+        ],
+      };
+    });
+  }, []);
 
   const missionId = mission.id;
   const repositories = project?.repositories ?? noRepositories;
@@ -704,6 +235,30 @@ export function MissionThread({
     [missionId, threadId, repositories],
   );
 
+  const fork = useCallback(
+    (message: ThreadMessage) =>
+      Effect.runPromise(
+        Effect.tryPromise({
+          try: () => desktop.forkMission(missionId, threadId, message.messageId),
+          catch: (failure) => failure,
+        }).pipe(
+          Effect.flatMap((forked) =>
+            Effect.tryPromise({
+              try: () =>
+                navigate({ to: "/missions/$missionId", params: { missionId: forked.missionId } }),
+              catch: (failure) => failure,
+            }),
+          ),
+          Effect.catch((failure) =>
+            Effect.sync(() => {
+              toast.error(userMessage(failure));
+            }),
+          ),
+        ),
+      ),
+    [missionId, threadId, navigate],
+  );
+
   useEffect(() => {
     setSelection({
       model: mission.model,
@@ -714,8 +269,51 @@ export function MissionThread({
   useEffect(() => {
     setPrompt(projectIndependentValue);
     setAttachments([]);
-    setNotice(undefined);
   }, [mission.id]);
+
+  // SAFETY: a button or form in a generated interface sends its message with the composer's current model choice, leaving the composer's draft untouched.
+  const sendInterfacePrompt = useRef<(text: string) => void>(() => {});
+
+  useLayoutEffect(() => {
+    sendInterfacePrompt.current = (text) => {
+      if (thread.loading || thread.error) return;
+
+      if (archived) {
+        toast.error("This mission is archived, so it's read-only. Unarchive it to continue.");
+
+        return;
+      }
+
+      if (text.length > 16384) {
+        toast.error("This action's message is longer than 16,384 characters, so it wasn't sent.");
+
+        return;
+      }
+
+      void Effect.runPromise(
+        Effect.tryPromise({
+          try: () =>
+            desktop.sendMessage({
+              type: "send-message",
+              missionId: mission.id,
+              threadId,
+              prompt: text,
+              context: promptContext(emptyComposerValue, []),
+              model: selection.model,
+              effort: selection.traits.effort,
+              effortAuto: selection.traits.auto && catalog.hasClassifier,
+              approvalMode,
+            }),
+          catch: (failure) => failure,
+        }).pipe(
+          Effect.asVoid,
+          Effect.catch((failure) => Effect.sync(() => toast.error(userMessage(failure)))),
+        ),
+      );
+    };
+  });
+
+  const sendFromInterface = useCallback((text: string) => sendInterfacePrompt.current(text), []);
 
   async function send() {
     if (submitting.current || thread.loading || thread.error) return;
@@ -737,8 +335,6 @@ export function MissionThread({
     submitting.current = true;
     setSending(true);
     setError(undefined);
-    setNotice(undefined);
-    const steering = active && busyDelivery === "steer";
 
     await Effect.runPromise(
       Effect.tryPromise({
@@ -748,29 +344,18 @@ export function MissionThread({
             missionId: mission.id,
             threadId,
             prompt: prompt.text,
-            context: {
-              ...promptContext(prompt, attachments),
-              recipients: [shownRecipient],
-            },
+            context: promptContext(prompt, attachments),
             model: selection.model,
             effort: selection.traits.effort,
             effortAuto: selection.traits.auto && catalog.hasClassifier,
             approvalMode,
-            delivery: promptDelivery(active, busyDelivery, canSteer && !forBots),
           }),
         catch: (failure) => failure,
       }).pipe(
-        Effect.map((delivery) => {
+        Effect.map(() => {
           if (mounted.current) {
             setPrompt(emptyComposerValue);
             setAttachments([]);
-
-            if (steering && delivery === "queued")
-              setNotice(
-                canSteer
-                  ? "The agent couldn't take your message yet, so it's queued."
-                  : `${steerUnsupported} Your message is queued instead.`,
-              );
           }
         }),
         Effect.catch((failure) =>
@@ -795,21 +380,23 @@ export function MissionThread({
   return (
     <section
       className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4"
-      aria-label="Mission thread"
+      aria-label="Mission conversation"
     >
       <div className="relative min-h-0 flex-1">
-        <ThreadTranscript
-          mission={mission}
+        <ChatTranscript
+          missionId={mission.id}
           threadId={threadId}
-          project={project}
+          repositories={repositories}
           thread={thread}
           active={active}
           connectionLost={connectionLost}
-          pullRequests={pullRequests}
           account={account}
-          bots={view.status === "ready" ? view.snapshot.bots : agents}
-          onReply={reply}
-          onRewind={rewind}
+          bots={bots}
+          rootAgent={rootAgent}
+          onReply={archived ? undefined : reply}
+          onRewind={archived ? undefined : rewind}
+          onFork={fork}
+          onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}
         />
@@ -831,6 +418,7 @@ export function MissionThread({
       </div>
       <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
         <div className="mx-auto w-full max-w-3xl">
+          <ServerOffline />
           {stopError && !connectionLost && (
             <Alert variant="destructive" className="mb-2">
               <AlertTitle>Unable to stop the agent</AlertTitle>
@@ -839,51 +427,49 @@ export function MissionThread({
               </AlertDescription>
             </Alert>
           )}
-          {runningDelegations.length > 0 && <RunningSubagents delegations={runningDelegations} />}
-          {notice && (
-            <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
-              {notice}
-            </p>
-          )}
           <div className="relative">
-            <QueuedPrompts
-              missionId={mission.id}
+            <HeldMessages
               threadId={threadId}
-              queue={queue}
+              messages={held}
               repositories={project?.repositories ?? noRepositories}
-              active={active}
-              canSteer={canSteer}
-              disabled={connectionLost}
             />
             <TeaserFruit active={active} threadId={threadId} />
           </div>
-          <div className="relative">
-            <PromptComposer
-              ref={input}
-              value={prompt}
-              onValueChange={setPrompt}
-              attachments={attachments}
-              onAttachmentsChange={setAttachments}
-              projectId={project?.id ?? null}
-              missionId={mission.id}
-              agentAccountId={mission.agentAccountId}
-              repositories={project?.repositories ?? noRepositories}
-              onSubmit={() => void send()}
-              formLabel="Send message"
-              label="Message"
-              placeholder={`Message ${recipientName}… @ to address another agent`}
-              disabled={sending || !!thread.error}
-              blocked={thread.loading}
-              error={error}
-              controls={
-                <>
-                  <RecipientPicker
-                    recipient={shownRecipient}
-                    bots={agents}
-                    disabled={sending}
-                    onRecipientChange={setRecipient}
-                  />
-                  <ComposerControlSeparator />
+          {archived ? (
+            <ArchivedNotice
+              mission={mission}
+              active={active || stopping}
+              stopping={stopping}
+              stopReason={stopReason}
+              onStop={stop}
+            />
+          ) : (
+            <div className="relative">
+              <PromptComposer
+                ref={input}
+                value={prompt}
+                onValueChange={setPrompt}
+                attachments={attachments}
+                onAttachmentsChange={setAttachments}
+                projectId={project?.id ?? null}
+                missionId={mission.id}
+                agentAccountId={mission.agentAccountId}
+                repositories={project?.repositories ?? noRepositories}
+                onSubmit={() => void send()}
+                formLabel="Send message"
+                label="Message"
+                placeholder={
+                  active
+                    ? `${answerer?.name ?? "The agent"} is working. Your messages reach it as it works.`
+                    : answerer
+                      ? `Message ${answerer.name}…`
+                      : "Write a message…"
+                }
+                disabled={sending || !!thread.error}
+                blocked={thread.loading}
+                error={error}
+                contextUsage={thread.contextUsage}
+                controls={
                   <ModelSelector
                     value={
                       mission.agentAccountId
@@ -893,140 +479,52 @@ export function MissionThread({
                           }
                         : null
                     }
-                    onValueChange={(choice, entry) =>
-                      setSelection((current) => ({
-                        model: choice.model,
-                        traits: supportedTraits(entry, current.traits, catalog.hasClassifier),
-                      }))
+                    traits={selection.traits}
+                    onValueChange={(choice, _entry, traits) =>
+                      setSelection({ model: choice.model, traits })
                     }
                     lockedAccountId={mission.agentAccountId}
                     placeholder="Account unavailable"
                     disabled={sending || !mission.agentAccountId}
                   />
-                  {hasTraits(selectedModel) && (
+                }
+                submit={
+                  active || stopping ? (
                     <>
-                      <ComposerControlSeparator />
-                      <TraitsControl
-                        model={selectedModel}
-                        value={selection.traits}
-                        defaultEffort={selection.model === null ? catalog.default.effort : null}
-                        defaultAuto={selection.model === null && catalog.default.effortAuto}
-                        autoAvailable={catalog.hasClassifier}
-                        onValueChange={(traits) =>
-                          setSelection((current) => ({ ...current, traits }))
-                        }
-                        disabled={sending}
-                      />
-                    </>
-                  )}
-                </>
-              }
-              submit={
-                active || stopping ? (
-                  <>
-                    {prompt.text.trim() && (
+                      {prompt.text.trim() && (
+                        <PromptSubmit
+                          label="Send message"
+                          busy={sending}
+                          disabled={sending || !!thread.error}
+                        />
+                      )}
                       <PromptSubmit
-                        label={
-                          busyDelivery === "steer" && canSteer ? "Steer message" : "Queue message"
-                        }
-                        busy={sending}
-                        disabled={sending || !!thread.error}
+                        mode="stop"
+                        label="Stop agent"
+                        busy={stopping}
+                        disabled={Boolean(stopReason)}
+                        aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
+                        onStop={() => void stop()}
                       />
-                    )}
+                      {stopReason && (
+                        <span id={`stop-reason-${threadId}`} className="sr-only">
+                          {stopReason}
+                        </span>
+                      )}
+                    </>
+                  ) : (
                     <PromptSubmit
-                      mode="stop"
-                      label="Stop agent"
-                      busy={stopping}
-                      disabled={Boolean(stopReason)}
-                      aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
-                      onStop={() => void stop()}
+                      label="Send message"
+                      busy={sending || thread.loading}
+                      disabled={sending || thread.loading || !!thread.error}
                     />
-                    {stopReason && (
-                      <span id={`stop-reason-${threadId}`} className="sr-only">
-                        {stopReason}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <PromptSubmit
-                    label="Send message"
-                    busy={sending || thread.loading}
-                    disabled={sending || thread.loading || !!thread.error}
-                  />
-                )
-              }
-            />
-          </div>
+                  )
+                }
+              />
+            </div>
+          )}
         </div>
       </div>
     </section>
-  );
-}
-
-function continuesBurst(
-  previous: ThreadProjection["entries"][number] | undefined,
-  message: ThreadMessage,
-): boolean {
-  if (message.role !== "assistant" || previous?.kind !== "message") return false;
-  if (previous.role !== "assistant" || !previous.text || previous.turn !== message.turn)
-    return false;
-
-  return sameAuthor(previous.author, message.author);
-}
-
-function interlocutorOf(
-  entry: ThreadProjection["entries"][number],
-  piLabel: string,
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
-): AgentIdentity | null {
-  if (entry.kind === "activity")
-    return entry.steps.length === 0
-      ? null
-      : agentIdentity(entry.agent ?? { botId: null, name: piLabel }, piLabel, bots);
-
-  if (entry.kind !== "message" || entry.role !== "assistant" || !entry.text) return null;
-
-  return entry.author.type === "bot"
-    ? agentIdentity({ botId: entry.author.botId, name: entry.author.name }, piLabel, bots)
-    : { name: piLabel, avatar: piAvatar };
-}
-
-function interlocutorSwitches(
-  entries: ThreadProjection["entries"],
-  piLabel: string,
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
-): Map<string, AgentIdentity> {
-  const switches = new Map<string, AgentIdentity>();
-  let current: string | null = null;
-
-  for (const entry of entries) {
-    const interlocutor = interlocutorOf(entry, piLabel, bots);
-
-    if (interlocutor === null) continue;
-    if (current !== null && interlocutor.name !== current) switches.set(entry.id, interlocutor);
-    current = interlocutor.name;
-  }
-
-  return switches;
-}
-
-function InterlocutorDivider({ agent }: { agent: AgentIdentity }) {
-  const { name } = agent;
-
-  return (
-    <div
-      role="separator"
-      aria-label={`Now talking with ${name}`}
-      className="flex items-center gap-3"
-    >
-      <Separator className="flex-1" aria-hidden="true" />
-      <span className="shrink-0 text-xs text-muted-foreground">
-        Now talking with{" "}
-        <span className="font-medium text-foreground">
-          <AgentName agent={agent} />
-        </span>
-      </span>
-      <Separator className="flex-1" aria-hidden="true" />
-    </div>
   );
 }
