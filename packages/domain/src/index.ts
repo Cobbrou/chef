@@ -1489,10 +1489,38 @@ export const McpServerSettings = Schema.Struct({
 
 export type McpServerSettings = typeof McpServerSettings.Type;
 
+export const MarketplaceSlug = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
+  Schema.isMaxLength(64),
+);
+
+export type MarketplaceSlug = typeof MarketplaceSlug.Type;
+
+export const ConnectorLink = Schema.Struct({
+  slug: MarketplaceSlug,
+  url: McpServerUrl,
+  signIn: Schema.Boolean,
+  description: McpServerSettings.fields.description,
+});
+
+export type ConnectorLink = typeof ConnectorLink.Type;
+
+export const ConnectorUpdate = ConnectorLink.mapFields(Struct.pick(["url", "signIn"]));
+
+export type ConnectorUpdate = typeof ConnectorUpdate.Type;
+
 export const McpServer = Schema.Struct({
   ...McpServerSettings.fields,
   signedIn: Schema.Boolean,
   status: McpServerStatus,
+  connector: Schema.optional(
+    Schema.Struct({
+      slug: MarketplaceSlug,
+      signIn: Schema.Boolean,
+      edited: Schema.Boolean,
+      update: Schema.NullOr(ConnectorUpdate),
+    }),
+  ),
 });
 
 export type McpServer = typeof McpServer.Type;
@@ -1977,13 +2005,6 @@ export const ForgeRepository = Schema.Struct({
 
 export type ForgeRepository = typeof ForgeRepository.Type;
 
-export const MarketplaceSlug = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
-  Schema.isMaxLength(64),
-);
-
-export type MarketplaceSlug = typeof MarketplaceSlug.Type;
-
 export const MarketplaceCategory = Schema.Struct({
   slug: MarketplaceSlug,
   label: Schema.NonEmptyString,
@@ -2049,16 +2070,40 @@ export type MarketplacePlugin = typeof MarketplacePlugin.Type;
 export const MarketplaceConnector = Schema.Struct({
   slug: MarketplaceSlug,
   name: Schema.NonEmptyString,
-  summary: Schema.NonEmptyString,
+  summary: Schema.NonEmptyString.check(Schema.isMaxLength(mcpDescriptionLimit)),
   description: McpServerSettings.fields.description,
   category: MarketplaceSlug,
   author: Schema.NonEmptyString,
   url: McpHttpTransport.fields.url,
   signIn: Schema.Boolean,
   setup: Schema.optional(Schema.NonEmptyString),
+  registry: Schema.optional(Schema.NonEmptyString),
+  logo: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/)),
+  ),
 });
 
 export type MarketplaceConnector = typeof MarketplaceConnector.Type;
+
+export const CatalogTimestamp = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+);
+
+export const ConnectorListing = Schema.Struct({
+  updatedAt: CatalogTimestamp,
+  categories: Schema.Array(MarketplaceCategory),
+  connectors: Schema.Array(MarketplaceConnector),
+  retired: Schema.Array(MarketplaceConnector),
+});
+
+export type ConnectorListing = typeof ConnectorListing.Type;
+
+export const ConnectorUpdates = Schema.Struct({
+  automatic: Schema.Boolean,
+  revision: Schema.String,
+});
+
+export type ConnectorUpdates = typeof ConnectorUpdates.Type;
 
 export const MarketplaceManifest = Schema.Struct({
   schemaVersion: Schema.Literal(1),
@@ -2075,6 +2120,7 @@ export const MarketplaceManifest = Schema.Struct({
   skills: Schema.Array(MarketplaceSkillEntry),
   packs: Schema.Array(MarketplacePackEntry),
   plugins: Schema.Array(MarketplacePlugin),
+  connectorsUpdatedAt: CatalogTimestamp,
   connectors: Schema.Array(MarketplaceConnector),
 });
 
@@ -2136,6 +2182,7 @@ export const MarketplaceCatalog = Schema.Struct({
   packs: Schema.Array(MarketplacePack),
   plugins: Schema.Array(MarketplacePlugin),
   connectors: Schema.Array(MarketplaceConnector),
+  retiredConnectors: Schema.optional(Schema.Array(MarketplaceConnector)),
   installs: Schema.Array(MarketplaceInstall),
 });
 

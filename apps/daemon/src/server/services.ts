@@ -9,6 +9,7 @@ import type { CommitMessageWriter } from "../generation/commit-message";
 import type { CookAssistant } from "../generation/cook-assistant";
 import type { DraftAssistant } from "../generation/draft-assistant";
 import type { PromptRephraser } from "../generation/rephrase";
+import type { ConnectorCatalog } from "../marketplace/connectors";
 import type { Marketplace } from "../marketplace/marketplace";
 import type { McpServers } from "../mcp/servers";
 import type { MissionDeletion } from "../missions/deletion";
@@ -31,6 +32,7 @@ export interface Services {
   readonly mcpServers: McpServers;
   readonly piExtensions: PiExtensions;
   readonly marketplace: Marketplace;
+  readonly connectors: ConnectorCatalog;
   // SAFETY: MCP servers, Pi extensions or skills changed; each thread's next run opens a session that loads them anew.
   readonly refreshSessions: () => void;
   readonly rephraser: PromptRephraser;

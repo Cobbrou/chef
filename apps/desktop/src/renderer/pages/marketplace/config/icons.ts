@@ -6,6 +6,7 @@ import { IconPackage } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconPageText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPageText";
 import { IconPuzzle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPuzzle";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
+import type { MarketplaceConnector } from "@chef/domain";
 
 import atlassianLogo from "../../../../../assets/connectors/atlassian.svg";
 import context7Logo from "../../../../../assets/connectors/context7.svg";
@@ -48,5 +49,5 @@ const connectorLogos: ReadonlyMap<string, string> = new Map([
   ["vercel", vercelLogo],
 ]);
 
-export const connectorLogo = (slug: string | undefined) =>
-  slug === undefined ? undefined : connectorLogos.get(slug);
+export const connectorLogo = (connector: MarketplaceConnector | undefined) =>
+  connector && (connector.logo ?? connectorLogos.get(connector.slug));

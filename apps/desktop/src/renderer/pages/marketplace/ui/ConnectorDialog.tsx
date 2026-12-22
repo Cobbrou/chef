@@ -314,7 +314,9 @@ function ConnectorForm({ server, onDone }: { server?: McpServer; onDone(): void 
         <DialogTitle>{server ? `Edit ${server.name}` : "Add connector"}</DialogTitle>
         <DialogDescription>
           {server
-            ? "Saved values stay hidden. Leave a value blank to keep it."
+            ? server.connector
+              ? "Saved values stay hidden. Leave a value blank to keep it. Once you change a Marketplace connector, Chef no longer updates it."
+              : "Saved values stay hidden. Leave a value blank to keep it."
             : "A connector is an MCP server. Pi can use its tools in every project, and tool calls go through your approval settings."}
         </DialogDescription>
       </DialogHeader>

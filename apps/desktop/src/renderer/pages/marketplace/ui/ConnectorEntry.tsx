@@ -7,6 +7,7 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import { awaitsConsent } from "../lib/connectors";
 import { connect, entryKey, reconnect } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
 import { ConnectorIcon, EntryRow } from "./MarketplaceLayout";
@@ -24,7 +25,7 @@ export function ConnectorEntry({
 
   return (
     <EntryRow
-      media={<ConnectorIcon slug={connector.slug} />}
+      media={<ConnectorIcon connector={connector} />}
       name={connector.name}
       description={failed ? "Couldn’t connect" : connector.summary}
       link={(children, className) => (
@@ -37,7 +38,19 @@ export function ConnectorEntry({
         </Link>
       )}
     >
-      <ConnectorAction connector={connector} server={server} offline={offline} />
+      {awaitsConsent(server) ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          nativeButton={false}
+          aria-label={`Review the ${connector.name} update`}
+          render={<Link to="/marketplace/connectors/$slug" params={{ slug: connector.slug }} />}
+        >
+          Review update
+        </Button>
+      ) : (
+        <ConnectorAction connector={connector} server={server} offline={offline} />
+      )}
     </EntryRow>
   );
 }

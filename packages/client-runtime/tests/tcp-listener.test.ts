@@ -72,6 +72,7 @@ beforeAll(async () => {
   daemon = spawn(process.env.CHEF_NODE_EXECUTABLE ?? "node", [daemonEntry], {
     env: {
       ...process.env,
+      CHEF_CONNECTOR_CATALOG_URL: "http://127.0.0.1:9/catalog.json",
       CHEF_DATA_DIR: dataDir,
       CHEF_PROJECTS_DIR: join(dataDir, "projects"),
       CHEF_DAEMON_TCP: `127.0.0.1:${port}`,
