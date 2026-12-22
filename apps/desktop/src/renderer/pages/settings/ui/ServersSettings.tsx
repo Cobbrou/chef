@@ -9,7 +9,7 @@ import { useServers } from "../model/servers";
 import { AddServerDialog } from "./AddServerDialog";
 import { Mono } from "./device-parts";
 import { ServerRow } from "./ServerRow";
-import { SettingsPage, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsSection, SettingsCard } from "./SettingsLayout";
 
 const description =
   "Machines running the Chef daemon. Chef connects to all of them at once, and their missions share the sidebar.";
@@ -38,11 +38,11 @@ export function ServersSettings() {
         ) : load.status === "failed" ? (
           <CommandError message={load.message} />
         ) : (
-          <ul aria-label="Servers" className={settingsCard}>
+          <SettingsCard render={<ul aria-label="Servers" />}>
             {load.servers.map((server) => (
               <ServerRow key={server.id} server={server} />
             ))}
-          </ul>
+          </SettingsCard>
         )}
         <p className="mt-3 text-xs text-muted-foreground">
           Projects, agents, skills, MCP servers, models and devices in Settings belong to This

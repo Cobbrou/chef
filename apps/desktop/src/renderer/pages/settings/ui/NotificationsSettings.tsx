@@ -2,7 +2,7 @@ import { IconBell } from "@central-icons-react/round-outlined-radius-3-stroke-2/
 import { Switch } from "@chef/ui/components/switch";
 
 import { useNotificationSettings } from "../../../shared/model";
-import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
 import { SoundSettings } from "./SoundSettings";
 
 export function NotificationsSettings() {
@@ -18,7 +18,7 @@ export function NotificationsSettings() {
         title="Notifications"
         description="Get a desktop notification when a mission needs you and you're not watching it."
       >
-        <div className={settingsCard}>
+        <SettingsCard>
           <SettingsRow
             icon={<IconBell />}
             title="Desktop notifications"
@@ -30,12 +30,12 @@ export function NotificationsSettings() {
               onCheckedChange={setEnabled}
             />
           </SettingsRow>
-        </div>
+        </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Sounds" description="Short cues for agent activity and updates.">
-        <div className={settingsCard}>
+        <SettingsCard>
           <SoundSettings />
-        </div>
+        </SettingsCard>
       </SettingsSection>
     </SettingsPage>
   );

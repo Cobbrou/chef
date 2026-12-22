@@ -14,22 +14,6 @@
   animation: analytics-reveal 700ms cubic-bezier(0.23, 1, 0.32, 1) 120ms both;
 }
 
-[data-pressable] {
-  transition:
-    background-color 150ms ease,
-    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-[data-pressable]:active {
-  transform: scale(0.98);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  [data-pressable]:hover {
-    background-color: var(--muted);
-  }
-}
-
 @keyframes analytics-rise {
   from {
     opacity: 0;
@@ -55,10 +39,6 @@
 
   [data-reveal] {
     animation: none;
-  }
-
-  [data-pressable]:active {
-    transform: none;
   }
 }
 

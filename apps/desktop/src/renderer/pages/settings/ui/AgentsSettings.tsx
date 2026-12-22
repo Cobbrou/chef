@@ -18,7 +18,7 @@ import {
   SettingsPage,
   SettingsRow,
   SettingsRowChevron,
-  settingsCard,
+  SettingsCard,
   settingsLinkRow,
 } from "./SettingsLayout";
 
@@ -66,7 +66,7 @@ export function AgentsSettings() {
           </Empty>
         </div>
       ) : (
-        <ul aria-label="Agents" className={settingsCard}>
+        <SettingsCard render={<ul aria-label="Agents" />}>
           {agents.map((agent) => {
             const summaryId = `agent-${agent.id}-summary`;
 
@@ -95,7 +95,7 @@ export function AgentsSettings() {
               </li>
             );
           })}
-        </ul>
+        </SettingsCard>
       )}
     </SettingsPage>
   );

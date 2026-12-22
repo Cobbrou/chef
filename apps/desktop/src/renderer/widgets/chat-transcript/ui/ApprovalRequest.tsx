@@ -9,14 +9,17 @@ import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-str
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import type { ThreadEvent } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { Checkbox } from "@chef/ui/components/checkbox";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import { Input } from "@chef/ui/components/input";
+import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
+import { Elevated } from "@chef/ui/fluid/elevated";
 import { Effect, Option, Schema } from "effect";
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 
@@ -64,6 +67,75 @@ function LabelText({ text }: { text: string }) {
   );
 }
 
+function QuestionOptions({
+  id,
+  question,
+  answers,
+  disabled,
+  firstRef,
+  onAnswer,
+}: {
+  id: string;
+  question: NonNullable<ApprovalAsk["questions"]>[number];
+  answers: ReadonlyArray<string>;
+  disabled: boolean;
+  firstRef(element: HTMLElement | null): void;
+  onAnswer(answers: string[]): void;
+}) {
+  if (question.options.length === 0) return null;
+
+  const rows = question.options.map((option, position) => {
+    const labelId = `${id}-${position}`;
+    const control = {
+      ref: position === 0 ? firstRef : undefined,
+      "aria-labelledby": labelId,
+      className: "mt-0.5",
+    };
+
+    return (
+      <label key={option.label} className="flex items-start gap-2 text-sm">
+        {question.multiSelect ? (
+          <Checkbox
+            {...control}
+            disabled={disabled}
+            checked={answers.includes(option.label)}
+            onCheckedChange={(checked) =>
+              onAnswer(
+                checked
+                  ? [...answers, option.label]
+                  : answers.filter((answer) => answer !== option.label),
+              )
+            }
+          />
+        ) : (
+          <RadioGroupItem {...control} value={option.label} />
+        )}
+        <span id={labelId}>
+          {option.label}
+          {option.description && (
+            <span className="block text-xs text-muted-foreground">{option.description}</span>
+          )}
+        </span>
+      </label>
+    );
+  });
+
+  if (question.multiSelect) return rows;
+
+  return (
+    <RadioGroup
+      aria-label={question.question}
+      disabled={disabled}
+      value={question.options.find((option) => answers.includes(option.label))?.label ?? null}
+      onValueChange={(answer: string | null) => {
+        if (answer !== null) onAnswer([answer]);
+      }}
+    >
+      {rows}
+    </RadioGroup>
+  );
+}
+
 export function ApprovalRequest({
   missionId,
   threadId,
@@ -76,7 +148,7 @@ export function ApprovalRequest({
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [pending, setPending] = useState<"deny" | "once" | "always">();
   const [error, setError] = useState<string>();
-  const fields = useRef<Array<HTMLInputElement | null>>([]);
+  const fields = useRef<Array<HTMLElement | null>>([]);
   const errorId = `approval-${approval.approvalId}-error`;
   const rememberId = `approval-${approval.approvalId}-remember`;
   const mounted = useRef(true);
@@ -175,13 +247,18 @@ export function ApprovalRequest({
   const alwaysAllow = questions.length ? undefined : approval.alwaysAllow;
 
   return (
-    <section
-      id={`approval-${approval.approvalId}`}
-      tabIndex={-1}
-      aria-label="Agent approval"
-      aria-busy={busy}
-      onKeyDown={onKeyDown}
-      className="space-y-3 rounded-2xl bg-card p-3 shadow-md ring-1 ring-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    <Elevated
+      offset={2}
+      render={
+        <section
+          id={`approval-${approval.approvalId}`}
+          tabIndex={-1}
+          aria-label="Agent approval"
+          aria-busy={busy}
+          onKeyDown={onKeyDown}
+        />
+      }
+      className="space-y-3 rounded-2xl p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <header className="flex items-start gap-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
@@ -236,38 +313,18 @@ export function ApprovalRequest({
           aria-describedby={error ? errorId : undefined}
         >
           <legend className="mb-2 text-sm font-medium">{question.question}</legend>
-          {question.options.map((option) => (
-            <label key={option.label} className="flex items-start gap-2 text-sm">
-              <input
-                type={question.multiSelect ? "checkbox" : "radio"}
-                name={`question-${approval.approvalId}-${index}`}
-                value={option.label}
-                className="mt-1"
-                ref={(element) => {
-                  if (option === question.options[0]) fields.current[index] = element;
-                }}
-                checked={answers[question.question]?.includes(option.label) ?? false}
-                onChange={(event) => {
-                  setAnswers((current) => ({
-                    ...current,
-                    [question.question]: question.multiSelect
-                      ? event.target.checked
-                        ? [...(current[question.question] ?? []), option.label]
-                        : (current[question.question] ?? []).filter(
-                            (value) => value !== option.label,
-                          )
-                      : [option.label],
-                  }));
-                }}
-              />
-              <span>
-                {option.label}
-                {option.description && (
-                  <span className="block text-xs text-muted-foreground">{option.description}</span>
-                )}
-              </span>
-            </label>
-          ))}
+          <QuestionOptions
+            id={`question-${approval.approvalId}-${index}`}
+            question={question}
+            answers={answers[question.question] ?? []}
+            disabled={busy}
+            firstRef={(element) => {
+              if (question.options.length > 0) fields.current[index] = element;
+            }}
+            onAnswer={(next) =>
+              setAnswers((current) => ({ ...current, [question.question]: next }))
+            }
+          />
           <label className="block space-y-1 text-sm">
             <span className="text-xs text-muted-foreground">Other answer</span>
             <Input
@@ -346,6 +403,6 @@ export function ApprovalRequest({
           </Button>
         </div>
       </footer>
-    </section>
+    </Elevated>
   );
 }

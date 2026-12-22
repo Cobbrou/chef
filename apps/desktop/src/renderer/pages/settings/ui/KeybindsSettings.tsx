@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/too
 
 import { defaultKeybinds, sameShortcut, useKeybinds } from "../../../shared/model";
 import { keybindCategories } from "../config/keybinds";
-import { SettingsPage, settingsCard } from "./SettingsLayout";
+import { SettingsPage, SettingsCard } from "./SettingsLayout";
 import { ShortcutRecorder } from "./ShortcutRecorder";
 
 export function KeybindsSettings() {
@@ -25,7 +25,7 @@ export function KeybindsSettings() {
         </Button>
       }
     >
-      <div className={settingsCard}>
+      <SettingsCard>
         <Table aria-label="Keyboard shortcuts">
           {keybindCategories.map((category) => (
             <TableBody key={category.title}>
@@ -78,7 +78,7 @@ export function KeybindsSettings() {
             </TableBody>
           ))}
         </Table>
-      </div>
+      </SettingsCard>
     </SettingsPage>
   );
 }

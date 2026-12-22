@@ -101,7 +101,7 @@ function ItemRow({
         aria-current={selected || undefined}
         tabIndex={focusable ? 0 : -1}
         onClick={onSelect}
-        className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start outline-none focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:bg-muted"
+        className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start outline-none focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:bg-active hover:bg-hover"
       >
         <ItemStateIcon item={item} className="mt-0.5 size-4" />
         <span className="flex min-w-0 flex-1 flex-col gap-1">

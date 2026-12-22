@@ -22,7 +22,7 @@ import {
   SettingsRow,
   SettingsRowChevron,
   SettingsSection,
-  settingsCard,
+  SettingsCard,
   settingsLinkRow,
 } from "./SettingsLayout";
 
@@ -194,7 +194,7 @@ function ModelsOverview({
 
   return (
     <SettingsSection title="Overview">
-      <ul aria-label="Models overview" className={settingsCard}>
+      <SettingsCard render={<ul aria-label="Models overview" />}>
         <li>
           <Link to="/settings/models/connections" className={settingsLinkRow}>
             <SettingsRow
@@ -229,7 +229,7 @@ function ModelsOverview({
             </SettingsRow>
           </Link>
         </li>
-      </ul>
+      </SettingsCard>
     </SettingsSection>
   );
 }
