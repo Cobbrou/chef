@@ -1,7 +1,16 @@
 import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
+import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
+import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { botAvatar, type Bot } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@chef/ui/components/context-menu";
 import {
   Empty,
   EmptyContent,
@@ -11,7 +20,9 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 
+import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
 import {
@@ -38,6 +49,7 @@ function skillsSummary(agent: Bot) {
 
 export function AgentsSettings() {
   const { view } = useDesktopState();
+  const [deleting, setDeleting] = useState<Bot | null>(null);
 
   if (view.status !== "ready") return null;
   const agents = view.snapshot.bots.filter((bot) => bot.archivedAt === null);
@@ -72,30 +84,60 @@ export function AgentsSettings() {
 
             return (
               <li key={agent.id}>
-                <Link
-                  to="/settings/agents/$agentId"
-                  params={{ agentId: agent.id }}
-                  aria-label={agent.name}
-                  aria-describedby={summaryId}
-                  className={settingsLinkRow}
-                >
-                  <SettingsRow
-                    icon={<AgentAvatarBadge avatar={botAvatar(agent)} className="size-6" />}
-                    title={agent.name}
-                    description={
-                      <span id={summaryId} className="break-words">
-                        {agent.title} · {skillsSummary(agent)}
-                        {agent.approvalMode === "ask" ? " · Always asks" : ""}
-                      </span>
+                <ContextMenu>
+                  <ContextMenuTrigger
+                    render={
+                      <Link
+                        to="/settings/agents/$agentId"
+                        params={{ agentId: agent.id }}
+                        aria-label={agent.name}
+                        aria-describedby={summaryId}
+                        className={`${settingsLinkRow} data-popup-open:bg-hover`}
+                      />
                     }
                   >
-                    <SettingsRowChevron />
-                  </SettingsRow>
-                </Link>
+                    <SettingsRow
+                      icon={<AgentAvatarBadge avatar={botAvatar(agent)} className="size-6" />}
+                      title={agent.name}
+                      description={
+                        <span id={summaryId} className="break-words">
+                          {agent.title} · {skillsSummary(agent)}
+                          {agent.approvalMode === "ask" ? " · Always asks" : ""}
+                        </span>
+                      }
+                    >
+                      <SettingsRowChevron />
+                    </SettingsRow>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>
+                    <ContextMenuItem
+                      render={
+                        <Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />
+                      }
+                    >
+                      <IconSettingsSliderHor aria-hidden="true" />
+                      Edit agent
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem variant="destructive" onClick={() => setDeleting(agent)}>
+                      <IconTrashCan aria-hidden="true" />
+                      Delete agent
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
               </li>
             );
           })}
         </SettingsCard>
+      )}
+      {deleting && (
+        <DeleteAgentDialog
+          agent={deleting}
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeleting(null);
+          }}
+        />
       )}
     </SettingsPage>
   );
