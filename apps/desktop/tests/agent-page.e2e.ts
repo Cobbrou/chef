@@ -159,17 +159,39 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await expect(chat).toContainText("Implements features and fixes bugs across the codebase.");
     await expect(window.getByRole("button", { name: "Start mission" })).toHaveCount(0);
 
-    const details = window.getByRole("complementary", { name: "About Dev", exact: true });
+    const agentSidebar = window.getByRole("complementary", { name: "Agent sidebar", exact: true });
+    const toggle = window.getByRole("button", { name: "Agent sidebar", exact: true });
 
-    await expect(details).toContainText("Pi’s default, Fixture Opus");
-    await expect(details).toContainText("Every Project, and missions outside Projects");
-    await expect(details).toContainText("Follows the mission’s approval mode");
-    await expect(details.getByRole("link", { name: "Edit agent", exact: true })).toBeVisible();
-    await expect(details.getByRole("button", { name: "Delete agent", exact: true })).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(agentSidebar).toHaveCount(0);
 
-    const toggleDetails = window.getByRole("button", { name: "Agent details", exact: true });
+    await toggle.click();
+    await agentSidebar.getByRole("tab", { name: "Details", exact: true }).click();
 
-    await expect(toggleDetails).toHaveAttribute("aria-expanded", "true");
+    await expect(agentSidebar).toContainText("Pi’s default, Fixture Opus");
+    await expect(agentSidebar).toContainText("Every Project, and missions outside Projects");
+    await expect(agentSidebar).toContainText("Follows the mission’s approval mode");
+    await expect(agentSidebar.getByRole("link", { name: "Edit agent", exact: true })).toBeVisible();
+    await expect(
+      agentSidebar.getByRole("button", { name: "Delete agent", exact: true }),
+    ).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("agent-sidebar-details.png"));
+    await toggle.click();
+
+    await expect(agentSidebar).toHaveCount(0);
+
+    await window.getByRole("heading", { level: 1 }).getByRole("button").click();
+
+    const agentPopover = window.getByRole("dialog", { name: "Dev", exact: true });
+
+    await expect(agentPopover).toContainText("Pi’s default, Fixture Opus");
+    await expect(agentPopover).toContainText("Follows the mission");
+
+    await desktop.screenshot(test.info().outputPath("agent-popover.png"));
+    await window.keyboard.press("Escape");
+
+    await expect(agentPopover).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("agent-chat-empty.png"));
 
@@ -279,11 +301,19 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await expect(you.last()).toContainText("plate the dish fixture:agent-page");
     await expect(answers.last()).toContainText("Dish plated.");
 
+    await window.getByRole("button", { name: "Agent sidebar", exact: true }).click();
+
+    await expect(window.getByRole("tab", { name: "Missions", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    await desktop.screenshot(test.info().outputPath("agent-sidebar-missions.png"));
     await window.getByRole("tab", { name: "Activity", exact: true }).click();
 
     await expect(window.getByRole("region", { name: "Overview", exact: true })).toBeVisible();
 
-    await window.getByRole("tab", { name: "Chat", exact: true }).click();
+    await desktop.screenshot(test.info().outputPath("agent-sidebar-activity.png"));
 
     await window
       .getByRole("log", { name: "Messages", exact: true })

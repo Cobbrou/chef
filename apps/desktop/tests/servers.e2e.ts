@@ -12,6 +12,7 @@ import type { Locator, Page } from "playwright";
 import WebSocket from "ws";
 
 import { openMoreLink } from "./desktop-fixture";
+import { openMissionTool } from "./mission-sidebar";
 import { piFixtureModelId, withPiDesktop, writeFixtureModels } from "./pi-fixture";
 import type { PiModelServer } from "./pi-model-server";
 
@@ -458,9 +459,7 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
         window.getByRole("heading", { name: "Remote larder", exact: true }),
       ).toBeVisible();
 
-      const panels = window.getByRole("navigation", { name: "Side panels", exact: true });
-
-      await panels.getByRole("button", { name: /^Terminal(, \d+)?$/ }).click();
+      await openMissionTool(window, "Terminal");
       const terminal = window.getByRole("textbox", { name: "Terminal input", exact: true });
 
       await expect(terminal).toBeEnabled({ timeout: 20_000 });
@@ -483,7 +482,7 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
         })
         .toBe(true);
 
-      await panels.getByRole("button", { name: /^Changes(, \d+)?$/ }).click();
+      await openMissionTool(window, "Changes");
 
       await expect(
         window.getByText("shelf.txt", { exact: true }).filter({ visible: true }).first(),

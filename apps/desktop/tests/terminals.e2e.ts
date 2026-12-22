@@ -20,6 +20,7 @@ import WebSocket from "ws";
 
 import { withDesktop } from "./desktop-fixture";
 import { runEffect, runEffectSync } from "./effect-runner";
+import { openMissionTool } from "./mission-sidebar";
 
 type Desktop = Parameters<Parameters<typeof withDesktop>[0]>[0];
 
@@ -310,7 +311,7 @@ async function withTerminal(
           ).toBeVisible();
 
           await options.beforeTerminal?.(fixture);
-          await window.getByRole("button", { name: /^Terminal(, \d+)?$/ }).click();
+          await openMissionTool(window, "Terminal");
 
           await run(fixture);
         },
@@ -721,7 +722,7 @@ for (const failure of [
             try: async () => {
               await expect(
                 fixture.window
-                  .getByRole("complementary", { name: "Terminal", exact: true })
+                  .getByRole("region", { name: "Terminal panel", exact: true })
                   .getByRole("alert"),
               ).toHaveText(failure.message);
 
@@ -779,7 +780,7 @@ test("a stored worktree redirected to the primary checkout is rejected without a
           try: async () => {
             await expect(
               fixture.window
-                .getByRole("complementary", { name: "Terminal", exact: true })
+                .getByRole("region", { name: "Terminal panel", exact: true })
                 .getByRole("alert"),
             ).toHaveText(
               "This Mission's workspace is unavailable. Restore it before opening a terminal.",
@@ -838,7 +839,7 @@ test("a clean shell exit keeps the Terminal panel and its saved Session", async 
       .toBe("exited");
 
     await expect(
-      fixture.window.getByRole("complementary", { name: "Terminal", exact: true }),
+      fixture.window.getByRole("region", { name: "Terminal panel", exact: true }),
     ).toBeVisible();
 
     expect(await sessionFor(fixture.window, fixture.mission.id)).toMatchObject({ exitCode: 0 });

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { missionTitle } from "./mission-sidebar";
 import { choosePi, piFixtureModel, withPiDesktop } from "./pi-fixture";
 import { firstUserText, messageText, type PiTurn, submit } from "./pi-model-server";
 
@@ -63,13 +64,13 @@ test("a mission an agent starts with create_mission on another model and effort 
         window.getByRole("article", { name: "Pi message", exact: true }).last(),
       ).toContainText("Started the quick chore.", { timeout: 20_000 });
 
-      const header = window
-        .locator("header")
-        .filter({ has: window.getByRole("heading", { level: 1 }) });
+      const details = window.getByRole("region", { name: "Mission details", exact: true });
 
-      await expect(
-        header.getByLabel(`Model: ${piFixtureModel.name}, effort: Default`, { exact: true }),
-      ).toBeVisible();
+      await missionTitle(window).click();
+
+      await expect(details).toContainText(`${piFixtureModel.name}· Default`);
+
+      await window.keyboard.press("Escape");
 
       const refusal = parent.requests[1]?.messages
         .filter((message) => message.role === "tool")
@@ -91,9 +92,9 @@ test("a mission an agent starts with create_mission on another model and effort 
         window.getByRole("article", { name: "Pi message", exact: true }).last(),
       ).toContainText("Chore done.", { timeout: 20_000 });
 
-      await expect(
-        header.getByLabel(`Model: ${quick.name}, effort: High`, { exact: true }),
-      ).toBeVisible();
+      await missionTitle(window).click();
+
+      await expect(details).toContainText(`${quick.name}· High`);
 
       expect(child.requests.map((sent) => [sent.model, sent.reasoningEffort])).toEqual([
         [quick.id, "high"],

@@ -11,6 +11,7 @@ import {
   setApprovalMode,
   openMoreLink,
 } from "./desktop-fixture";
+import { closeMissionSidebar, missionTitle, openMissionTool } from "./mission-sidebar";
 import {
   choosePi,
   fixtureGenerations,
@@ -934,11 +935,9 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     expect(mission.harnessId).toBe("pi");
     expect(mission.workspaces).toEqual([]);
 
-    await window.getByRole("button", { name: /^Terminal(, \d+)?$/ }).click();
+    await openMissionTool(window, "Terminal");
 
-    await expect(
-      window.getByRole("complementary", { name: "Terminal", exact: true }),
-    ).toBeVisible();
+    await expect(window.getByRole("region", { name: "Terminal panel", exact: true })).toBeVisible();
 
     await expect(window.getByRole("textbox", { name: "Terminal input", exact: true })).toHaveCount(
       0,
@@ -1049,9 +1048,8 @@ test("Mission usage preserves reported model costs across resume and exposes opt
     async (desktop, pi) => {
       const { window } = await openUsageThread(pi);
 
-      const details = window.getByRole("button", { name: "Mission details", exact: true });
+      const details = missionTitle(window);
       const trigger = window.getByRole("button", { name: /^Mission usage:/ });
-      // SAFETY: the usage button sits in the Mission details popover behind the header's "⋯".
       const showTrigger = async () => {
         if ((await details.getAttribute("aria-expanded")) !== "true") await details.click();
 
@@ -1351,7 +1349,7 @@ test("Analytics totals mission replies, titles and rephrases, and links the pric
 
       await page.getByRole("link", { name: /Priciest mission.*\$1\.00/ }).click();
 
-      await window.getByRole("button", { name: "Mission details", exact: true }).click();
+      await missionTitle(window).click();
 
       await expect(window.getByRole("button", { name: /^Mission usage: \$1\.00/ })).toBeVisible();
     },
@@ -2709,7 +2707,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     }
 
     await desktop.resize(960, 700);
-    await window.getByRole("button", { name: /^Changes(, \d+)?$/ }).click();
+    await openMissionTool(window, "Changes");
     await expectNoPaneScrollAbove(transcript, pane);
     await expectReachableWithoutScrolling(draft);
     await expectReachableWithoutScrolling(send);
@@ -2720,7 +2718,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await expect(summary).toHaveAttribute("aria-expanded", "false");
 
     await desktop.screenshot(proof("primary-tools-collapsed-thread-changes-side-panel.png"));
-    await window.getByRole("button", { name: "Close Changes", exact: true }).click();
+    await closeMissionSidebar(window);
     await desktop.resize(1280, 900);
 
     await summary.focus();
