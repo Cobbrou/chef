@@ -1,6 +1,7 @@
 {
   "name": "chef",
   "private": true,
+  "license": "AGPL-3.0-only",
   "workspaces": [
     "apps/*",
     "packages/*",
@@ -13,6 +14,7 @@
     "package:daemon": "bun run --cwd apps/daemon package",
     "package:daemon:linux": "docker buildx build -f apps/daemon/Dockerfile --target tarball --build-arg CHEF_DAEMON_BUILD_VERSION=$(node -p \"require('./apps/daemon/package.json').version\")-$(git rev-parse --short HEAD) --platform linux/amd64,linux/arm64 --output type=local,dest=apps/daemon/out,platform-split=false .",
     "docker:daemon": "docker buildx build -f apps/daemon/Dockerfile --target runtime --build-arg CHEF_DAEMON_BUILD_VERSION=$(node -p \"require('./apps/daemon/package.json').version\")-$(git rev-parse --short HEAD) -t chef-daemon .",
+    "showcase": "bun run --cwd apps/desktop showcase",
     "typecheck": "turbo run typecheck",
     "check:imports": "node tooling/check-imports.mjs",
     "check:slices": "cd apps/desktop && steiger src/renderer",

@@ -96,45 +96,91 @@ export const defaultAgentName = "Pi";
 export const nameList = (names: ReadonlyArray<string>): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
 
-export const agentAvatarIds = [
-  "egg",
-  "rocket",
-  "magnifier",
-  "shield",
-  "palette",
-  "book",
-  "mug",
+export const avatarPresetIds = [
+  "chef",
+  "fox",
+  "pup",
+  "alien",
+  "spider",
+  "turtle",
   "cat",
-  "ghost",
-  "cloud",
-  "star",
-  "sprout",
-  "lightbulb",
-  "chat",
-  "brain",
+  "moth",
+  "squid",
+  "imp",
+  "chick",
+  "rabbit",
+  "snail",
+  "crab",
+  "whale",
+  "hedgehog",
+  "snake",
+  "elephant",
   "bull",
-  "controller",
-  "watering-can",
-  "crown",
-  "laptop",
-  "hatching-egg",
+  "bat",
+  "dino",
+  "caterpillar",
+  "sheep",
+  "octopus",
 ] as const;
 
-export const AgentAvatarId = Schema.Literals(agentAvatarIds);
+export const AvatarPresetId = Schema.Literals(avatarPresetIds);
+
+export type AvatarPresetId = typeof AvatarPresetId.Type;
+
+export const avatarShapes = [
+  "circle",
+  "halfCircle",
+  "triangle",
+  "square",
+  "diamond",
+  "pentagon",
+  "hexagon",
+  "pill",
+] as const;
+
+export type AvatarShape = (typeof avatarShapes)[number];
+
+export const avatarEyes = [
+  "round",
+  "lean",
+  "wide",
+  "wink",
+  "odd",
+  "sleepy",
+  "sly",
+  "angry",
+] as const;
+
+export type AvatarEyes = (typeof avatarEyes)[number];
+
+export const CustomAvatarId = Schema.TemplateLiteral([
+  Schema.Literals(avatarShapes),
+  "-",
+  Schema.String,
+  "-",
+  Schema.Literals(avatarEyes),
+]).check(Schema.isPattern(/^[a-zA-Z]+-[0-9a-f]{6}-[a-z]+$/));
+
+export type CustomAvatarId = typeof CustomAvatarId.Type;
+
+export const AgentAvatarId = Schema.Union([AvatarPresetId, CustomAvatarId]);
 
 export type AgentAvatarId = typeof AgentAvatarId.Type;
 
-export const piAvatar: AgentAvatarId = "egg";
+export const piAvatar = "chef" satisfies AvatarPresetId;
 
-export const botAvatarIds = agentAvatarIds.filter((id) => id !== piAvatar);
+const botPresetIds = avatarPresetIds.filter((id) => id !== piAvatar);
 
-export function botAvatar(bot: { readonly id: string; readonly avatar: AgentAvatarId | null }) {
+export function botAvatar(bot: {
+  readonly id: string;
+  readonly avatar: AgentAvatarId | null;
+}): AgentAvatarId {
   if (bot.avatar) return bot.avatar;
   let hash = 0;
 
   for (const character of bot.id) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
 
-  return botAvatarIds[hash % botAvatarIds.length]!;
+  return botPresetIds[hash % botPresetIds.length]!;
 }
 
 export const HarnessId = Schema.Literals(["pi"]);
@@ -346,6 +392,10 @@ export const defaultThreadSettings: ThreadSettings = {
 
 export function threadApprovalMode(settings: ThreadSettings): ApprovalMode {
   return settings.approvalMode ?? "auto";
+}
+
+export function strictestApprovalMode(left: ApprovalMode, right: ApprovalMode): ApprovalMode {
+  return ApprovalMode.literals.find((mode) => mode === left || mode === right) ?? "ask";
 }
 
 export function threadGenerativeUi(settings: ThreadSettings): GenerativeUiMode {
@@ -1177,6 +1227,50 @@ export const WorkspaceFileDiff = Schema.Struct({
 
 export type WorkspaceFileDiff = typeof WorkspaceFileDiff.Type;
 
+export const WorkspaceDirectoryEntry = Schema.Struct({
+  name: Schema.NonEmptyString,
+  kind: Schema.Literals(["file", "folder"]),
+});
+
+export type WorkspaceDirectoryEntry = typeof WorkspaceDirectoryEntry.Type;
+
+export const WorkspaceFileContent = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("text"),
+    text: Schema.String,
+    version: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["image", "audio", "video"]),
+    mediaType: Schema.NonEmptyString,
+    data: Schema.String,
+  }),
+  Schema.Struct({ kind: Schema.Literal("binary") }),
+  Schema.Struct({ kind: Schema.Literal("too-large") }),
+]);
+
+export type WorkspaceFileContent = typeof WorkspaceFileContent.Type;
+
+export const WorkspaceFile = Schema.Struct({
+  path: Schema.NonEmptyString,
+  size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  content: WorkspaceFileContent,
+});
+
+export type WorkspaceFile = typeof WorkspaceFile.Type;
+
+export const workspaceTextByteLimit = 2 * 1024 * 1024;
+
+export const WorkspaceFileSave = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("saved"), version: Schema.NonEmptyString }),
+  Schema.Struct({
+    kind: Schema.Literal("conflict"),
+    reason: Schema.Literals(["changed", "deleted"]),
+  }),
+]);
+
+export type WorkspaceFileSave = typeof WorkspaceFileSave.Type;
+
 // SAFETY: who wrote or did something in a thread. A person without a personId is the person running this Chef instance; any other person carries their own id and name, so new kinds of people need no change to stored events. A bot author carries its name as it was when it wrote, so the message still reads right after the bot is renamed or deleted.
 export const Author = Schema.Union([
   Schema.Struct({
@@ -1498,7 +1592,6 @@ export const PiExtensionEntry = Schema.Struct({
   path: Schema.String,
   enabled: Schema.Boolean,
   source: Schema.NullOr(Schema.String),
-  builtin: Schema.Boolean,
 });
 
 export type PiExtensionEntry = typeof PiExtensionEntry.Type;
@@ -1531,6 +1624,7 @@ export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
   Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
+  Schema.Struct({ type: Schema.Literal("project"), projectId: ProjectId }),
   Schema.Struct({
     type: Schema.Literal("forge-item"),
     ...ForgeItemTarget.fields,
@@ -2357,10 +2451,7 @@ export const MarketplacePlugin = Schema.Struct({
   description: Schema.String,
   license: Schema.NonEmptyString,
   author: Schema.NonEmptyString,
-  origin: Schema.Union([
-    Schema.Struct({ type: Schema.Literal("builtin"), extension: Schema.NonEmptyString }),
-    Schema.Struct({ type: Schema.Literal("package"), source: PiPackageSource }),
-  ]),
+  source: PiPackageSource,
 });
 
 export type MarketplacePlugin = typeof MarketplacePlugin.Type;

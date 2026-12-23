@@ -1,0 +1,36 @@
+.facts {
+  display: grid;
+  gap: 32px;
+}
+
+.fact {
+  display: grid;
+  gap: 6px;
+  padding-block: 22px;
+  border-top: 1px solid var(--line);
+  line-height: 1.45;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.detail {
+  text-wrap: pretty;
+}
+
+@media (min-width: 761px) {
+  .fact {
+    grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
+    gap: 32px;
+    padding-block: 28px;
+    font-size: 20px;
+  }
+}
+
+@media (min-width: 1101px) {
+  .facts {
+    grid-template-columns: 392px minmax(0, 1fr);
+    gap: 40px;
+  }
+}

@@ -1,0 +1,65 @@
+import wokStill from "../assets/wok-still.png";
+import wok from "../assets/wok.gif";
+import { linuxDownload, macDownload, newIssue, releases, repository } from "../lib/links";
+import { ButtonLink } from "./ButtonLink";
+import { GitHubIcon } from "./GitHubIcon";
+import { Lockup } from "./Lockup";
+
+import shared from "../styles/shared.module.css";
+import styles from "./Footer.module.css";
+
+export function Footer() {
+  return (
+    <footer className={styles.footer} id="download">
+      <div className={styles.kitchen}>
+        <picture className={styles.picture}>
+          <source media="(prefers-reduced-motion: reduce)" srcSet={wokStill} />
+          <img
+            className={`${shared.dots} ${styles.wok}`}
+            loading="lazy"
+            src={wok}
+            width="876"
+            height="720"
+            alt="A chef tossing fried rice in a flaming wok"
+          />
+        </picture>
+        <div className={`${shared.wrap} ${styles.pitch}`}>
+          <h2 className={styles.title}>
+            Come and
+            <br />
+            get it
+          </h2>
+          <p className={`${shared.lead} ${styles.lead}`}>
+            Chef 0.1 is ready for macOS on Apple silicon, and for Linux on x86-64.
+          </p>
+          <div className={`${shared.actions} ${styles.actions}`}>
+            <ButtonLink href={macDownload} tone="cotton">
+              Download for macOS
+            </ButtonLink>
+            <ButtonLink href={linuxDownload} tone="outline">
+              Download for Linux
+            </ButtonLink>
+            <ButtonLink href={repository} tone="outline" icon={<GitHubIcon />}>
+              View on GitHub
+            </ButtonLink>
+          </div>
+          <p className={`${shared.note} ${styles.note}`}>
+            macOS blocks Chef the first time, because the app isn’t notarized yet. Go to System
+            Settings, then Privacy &amp; Security, and click Open Anyway.
+          </p>
+        </div>
+      </div>
+      <div className={`${shared.wrap} ${styles.foot}`}>
+        <Lockup light />
+        <nav className={`${shared.note} ${styles.links}`} aria-label="More">
+          <a className={shared.link} href={releases}>
+            Release notes
+          </a>
+          <a className={shared.link} href={newIssue}>
+            Report a problem
+          </a>
+        </nav>
+      </div>
+    </footer>
+  );
+}

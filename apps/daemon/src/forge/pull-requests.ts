@@ -44,7 +44,10 @@ export const unavailable = (
 const runGit = (workspacePath: string, args: ReadonlyArray<string>) =>
   attempt(() =>
     gitProcess(args, () =>
-      execute("git", ["-C", workspacePath, ...args], { encoding: "utf8", timeout: 5000 }),
+      execute("git", ["--no-optional-locks", "-C", workspacePath, ...args], {
+        encoding: "utf8",
+        timeout: 5000,
+      }),
     ),
   ).pipe(Effect.map(({ stdout }) => stdout.trim()));
 

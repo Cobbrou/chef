@@ -1,12 +1,3 @@
-import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconChevronTopSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronTopSmall";
-import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
-import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
 import type { Bot, Mission, Project, Session, TerminalSession } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
@@ -25,6 +16,14 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconBack } from "@pixilui/icons/react/back";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconGitFork } from "@pixilui/icons/react/git-fork";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconTerminal } from "@pixilui/icons/react/terminal";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 
@@ -39,15 +38,19 @@ import {
   type ThreadProjection,
   WorkStatus,
 } from "../../../widgets/chat-transcript";
+import type { FileExplorer } from "../model/file-explorer";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";
 import { MissionChanges } from "./MissionChanges";
+import { MissionFiles } from "./MissionFiles";
 import { MissionPullRequestPage } from "./MissionPullRequestPage";
 import { MissionPullRequests } from "./MissionPullRequests";
 import { MissionPullRequestWatch } from "./MissionPullRequestWatch";
 import { MissionTerminal } from "./MissionTerminal";
 
-export type MissionSidebarTab = "activity" | "changes";
+const sidebarTabs = ["activity", "changes", "files"] as const;
+
+export type MissionSidebarTab = (typeof sidebarTabs)[number];
 
 export function MissionSidebar({
   id,
@@ -62,6 +65,7 @@ export function MissionSidebar({
   selected,
   onSelect,
   changed,
+  explorer,
   revision,
   threadId,
   onPromptSent,
@@ -78,6 +82,7 @@ export function MissionSidebar({
   selected: string | null;
   onSelect(id: string | null): void;
   changed: number | undefined;
+  explorer: FileExplorer;
   revision: string;
   threadId: string | undefined;
   onPromptSent(): void;
@@ -102,13 +107,16 @@ export function MissionSidebar({
         <ResizablePanel id="views" minSize="20%" className="flex min-h-0 flex-col">
           <Tabs
             value={tab}
-            onValueChange={(value) => onTabChange(value === "changes" ? "changes" : "activity")}
+            onValueChange={(value) =>
+              onTabChange(sidebarTabs.find((item) => item === value) ?? "activity")
+            }
             className="min-h-0 min-w-0 flex-1"
           >
             <div className="-mb-2 flex min-h-11 shrink-0 items-center border-b px-2">
               <TabsList size="compact" aria-label="Mission views">
                 <CountedTab value="activity" title="Activity" count={handedOff} />
                 <CountedTab value="changes" title="Changes" count={changed} />
+                <TabsTrigger value="files">Files</TabsTrigger>
               </TabsList>
             </div>
             <TabsContent value="activity" className="flex min-h-0 flex-col">
@@ -128,6 +136,9 @@ export function MissionSidebar({
                 threadId={threadId}
                 onPromptSent={onPromptSent}
               />
+            </TabsContent>
+            <TabsContent value="files" className="flex min-h-0 min-w-0 flex-col">
+              <MissionFiles mission={mission} project={project} explorer={explorer} />
             </TabsContent>
           </Tabs>
         </ResizablePanel>
@@ -201,13 +212,9 @@ function TerminalToggle({
       aria-expanded={open}
       onClick={() => onOpenChange(!open)}
     >
-      <IconConsole aria-hidden="true" />
+      <IconTerminal aria-hidden="true" />
       Terminal
-      {open ? (
-        <IconChevronDownSmall aria-hidden="true" />
-      ) : (
-        <IconChevronTopSmall aria-hidden="true" />
-      )}
+      <IconDisclosure aria-hidden="true" className="rotate-180" />
     </Button>
   );
 }
@@ -230,7 +237,7 @@ function DetailHeader({
         aria-label={`Back to ${back}`}
         onClick={onBack}
       >
-        <IconChevronLeft aria-hidden="true" />
+        <IconBack aria-hidden="true" />
       </Button>
       {children}
     </header>
@@ -283,7 +290,7 @@ function Activity({
         className="flex min-h-0 flex-1 flex-col"
       >
         <DetailHeader back="Activity" onBack={() => onSelect(null)}>
-          <IconAgents aria-hidden="true" className="size-5 shrink-0" />
+          <IconAgentTeam aria-hidden="true" className="size-5 shrink-0" />
           <h2 className="min-w-0 truncate text-sm font-medium" title={opened.mission}>
             {opened.mission}
           </h2>
@@ -322,7 +329,7 @@ function Activity({
               <ActivitySection
                 title="Started missions"
                 count={activity.startedMissions.length}
-                Icon={IconForkCode}
+                Icon={IconGitFork}
               >
                 {activity.startedMissions.map((started) => {
                   const status = missionStatus(running(started.id));
@@ -336,7 +343,7 @@ function Activity({
                         }
                       >
                         {started.ownerBotId === null ? (
-                          <IconCircleDashed aria-hidden="true" className="size-4 shrink-0" />
+                          <IconProgress aria-hidden="true" className="size-4 shrink-0" />
                         ) : (
                           <AgentAvatar
                             avatar={botAvatarById(bots, started.ownerBotId)}
@@ -369,7 +376,12 @@ function Activity({
               );
 
               return listed.length > 0 ? (
-                <ActivitySection key={title} title={title} count={listed.length} Icon={IconAgents}>
+                <ActivitySection
+                  key={title}
+                  title={title}
+                  count={listed.length}
+                  Icon={IconAgentTeam}
+                >
                   {listed.map((delegation) => (
                     <div key={delegation.id} role="listitem">
                       <Item
@@ -377,7 +389,7 @@ function Activity({
                         className="text-start"
                         render={<button type="button" onClick={() => onSelect(delegation.id)} />}
                       >
-                        <IconAgents aria-hidden="true" className="size-5 shrink-0" />
+                        <IconAgentTeam aria-hidden="true" className="size-5 shrink-0" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium">{noun}</span>
                           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -385,7 +397,7 @@ function Activity({
                             <WorkStatus status={delegation.status} />
                           </span>
                         </span>
-                        <IconChevronRight
+                        <IconForward
                           aria-hidden="true"
                           className="size-4 shrink-0 text-muted-foreground"
                         />
@@ -476,16 +488,6 @@ function Changes({
 
   return (
     <>
-      {mission.workspaces.length > 0 && !archived && (
-        <div className="shrink-0 px-3 pt-3 empty:hidden">
-          <MissionPullRequests
-            mission={mission}
-            project={project}
-            prompt={threadId ? prompt : undefined}
-            onDetails={() => setPullRequest(true)}
-          />
-        </div>
-      )}
       <MissionChanges
         mission={mission}
         project={project}
@@ -494,7 +496,18 @@ function Changes({
         revision={revision}
         onSelect={setRepositoryId}
         onShowPullRequest={() => setPullRequest(true)}
-      />
+      >
+        {mission.workspaces.length > 0 && !archived && (
+          <div className="shrink-0 px-3 pt-3 empty:hidden">
+            <MissionPullRequests
+              mission={mission}
+              project={project}
+              prompt={threadId ? prompt : undefined}
+              onDetails={() => setPullRequest(true)}
+            />
+          </div>
+        )}
+      </MissionChanges>
       {mission.workspaces.length > 0 && mission.harnessId && (
         <div className="shrink-0 border-t px-2 py-1.5">
           <MissionPullRequestWatch mission={mission} project={project} />

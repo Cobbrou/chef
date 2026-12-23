@@ -1,7 +1,3 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { botAvatar, type Bot } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -19,12 +15,17 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEqualizer } from "@pixilui/icons/react/equalizer";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
+import { addAgent } from "../../../widgets/agent-form";
 import {
   SettingsPage,
   SettingsRow,
@@ -33,9 +34,9 @@ import {
   settingsLinkRow,
 } from "./SettingsLayout";
 
-const addAgent = (
-  <Button size="sm" render={<Link to="/settings/agents/new" />}>
-    <IconPlusMedium aria-hidden="true" />
+const addAgentButton = (
+  <Button type="button" size="sm" onClick={addAgent}>
+    <IconAdd aria-hidden="true" />
     Add agent
   </Button>
 );
@@ -59,7 +60,7 @@ export function AgentsSettings() {
       eyebrow="Agents"
       title="Agents"
       description="Specialists you mention with @ in a mission."
-      actions={agents.length > 0 && addAgent}
+      actions={agents.length > 0 && addAgentButton}
     >
       {agents.length === 0 ? (
         <div className="rounded-lg border border-dashed">
@@ -74,7 +75,7 @@ export function AgentsSettings() {
                 mission.
               </EmptyDescription>
             </EmptyHeader>
-            <EmptyContent>{addAgent}</EmptyContent>
+            <EmptyContent>{addAgentButton}</EmptyContent>
           </Empty>
         </div>
       ) : (
@@ -97,7 +98,13 @@ export function AgentsSettings() {
                     }
                   >
                     <SettingsRow
-                      icon={<AgentAvatarBadge avatar={botAvatar(agent)} className="size-6" />}
+                      icon={
+                        <AgentAvatarBadge
+                          avatar={botAvatar(agent)}
+                          mood="idle"
+                          className="size-6"
+                        />
+                      }
                       title={agent.name}
                       description={
                         <span id={summaryId} className="break-words">
@@ -115,12 +122,12 @@ export function AgentsSettings() {
                         <Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />
                       }
                     >
-                      <IconSettingsSliderHor aria-hidden="true" />
+                      <IconEqualizer aria-hidden="true" />
                       Edit agent
                     </ContextMenuItem>
                     <ContextMenuSeparator />
                     <ContextMenuItem variant="destructive" onClick={() => setDeleting(agent)}>
-                      <IconTrashCan aria-hidden="true" />
+                      <IconDelete aria-hidden="true" />
                       Delete agent
                     </ContextMenuItem>
                   </ContextMenuContent>

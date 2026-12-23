@@ -1,9 +1,3 @@
-import { IconArrowUpCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpCircle";
-import { IconClipboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClipboard";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type {
   MarketplacePlugin,
   PiExtensionCatalog,
@@ -22,6 +16,12 @@ import {
 import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
+import { IconClipboard } from "@pixilui/icons/react/clipboard";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconMore } from "@pixilui/icons/react/more";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -103,7 +103,7 @@ export function MarketplacePlugins({ search }: { search: SectionSearch }) {
 
   const add = (
     <Button type="button" variant="outline" onClick={() => setAdding(true)}>
-      <IconPlusMedium data-icon="inline-start" aria-hidden="true" />
+      <IconAdd data-icon="inline-start" aria-hidden="true" />
       Add plug-in
     </Button>
   );
@@ -175,11 +175,11 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
   const groups = [
     {
       title: "From the Marketplace",
-      rows: rows.filter((row) => row.entry || row.extension?.builtin),
+      rows: rows.filter((row) => row.entry),
     },
     {
       title: "Added by you",
-      rows: rows.filter((row) => !row.entry && !row.extension?.builtin),
+      rows: rows.filter((row) => !row.entry),
     },
   ].filter((group) => group.rows.length > 0);
 
@@ -210,9 +210,14 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
         </UpdateNotice>
       )}
       {groups.length === 0 && (
-        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No plug-ins yet. Install one from Browse, or add your own.
-        </p>
+        <div>
+          <div className="mb-2 flex justify-end gap-1">
+            <ListActions catalog={catalog} />
+          </div>
+          <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+            No plug-ins yet. Install one from Browse, or add your own.
+          </p>
+        </div>
       )}
       {groups.map((group, index) => (
         <EntrySection
@@ -277,7 +282,6 @@ function InstalledPlugin({
       name={name}
       badges={
         <>
-          {extension?.builtin && <Badge variant="secondary">Built-in</Badge>}
           {pkg?.local && <Badge variant="outline">Local</Badge>}
           {pkg?.updateAvailable && <Badge variant="secondary">Update available</Badge>}
           {pkg?.pinned && <PinnedBadge pkg={pkg} />}
@@ -288,9 +292,7 @@ function InstalledPlugin({
           ? [origin(pkg), !pkg.pinned && pkg.version, !extension && "No extensions"]
               .filter(Boolean)
               .join(" · ")
-          : extension?.builtin
-            ? "Updates with Chef"
-            : "Extensions folder"
+          : "Extensions folder"
       }
       link={
         entry &&
@@ -349,7 +351,7 @@ function FoldersMenu({ catalog }: { catalog: PiExtensionCatalog }) {
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Extension folders" />
         }
       >
-        <IconDotGrid1x3Horizontal aria-hidden="true" />
+        <IconMore aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuItem onClick={() => void reveal(catalog.directory)}>
@@ -392,7 +394,7 @@ export function PluginMenu({
             />
           }
         >
-          <IconDotGrid1x3Horizontal aria-hidden="true" />
+          <IconMore aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {pkg?.updateAvailable && (
@@ -423,7 +425,7 @@ export function PluginMenu({
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
-                <IconTrashCan aria-hidden="true" />
+                <IconDelete aria-hidden="true" />
                 Remove…
               </DropdownMenuItem>
             </>

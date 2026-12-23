@@ -173,6 +173,23 @@ await runPromise(
         assert.deepEqual(replies(older.events), ["Hi, Dev here."], "older messages page in");
         assert.ok(older.events.every((event) => event.sequence < lastRunStart));
 
+        await database.setThreadSettings({ approvalMode: "ask" });
+        pi.script(act(bash("chat-setting", "ls")), reply("Listed under the setting."));
+
+        const following = threads.events.length;
+
+        await threads.manager.sendToAgent(message(dev.id, "List your folder first"));
+        const followed = await threads.approval("chat-setting");
+
+        await threads.manager.respond(
+          await threads.manager.target(null, first.threadId),
+          followed.approvalId,
+          "allow",
+        );
+
+        assert.equal((await ended(threads, first.threadId, following)).status, "completed");
+
+        await database.setThreadSettings({ approvalMode: "auto" });
         await new Bots(database).update(dev.id, { approvalMode: "ask" });
         pi.script(act(bash("chat-lists", "ls")), reply("Listed."));
 
@@ -207,6 +224,43 @@ await runPromise(
         await threads.manager.cancel(first.threadId);
         assert.equal((await ended(threads, first.threadId, stopping)).status, "cancelled");
         assert.deepEqual(threads.manager.chatActivity(), [], "a stopped chat is no longer working");
+
+        const { projects } = await database.snapshot();
+        const pantry = projects.find((project) => project.name === "Pantry");
+
+        assert.ok(pantry);
+        pi.script(observed(seen, "On it."));
+
+        const mentioning = threads.events.length;
+        const mentioned = "Ask @Reviewer about @Pantry";
+
+        await threads.manager.sendToAgent({
+          ...message(dev.id, mentioned),
+          context: {
+            mentions: [
+              { start: 4, end: 13, target: { type: "bot", botId: reviewer.id } },
+              { start: 20, end: 27, target: { type: "project", projectId: pantry.id } },
+            ],
+            attachmentIds: [],
+          },
+        });
+
+        assert.equal((await ended(threads, first.threadId, mentioning)).status, "completed");
+        assert.match(seen.at(-1) ?? "", /means the Chef agent Reviewer \(Code reviewer\)/);
+        assert.match(seen.at(-1) ?? "", /means the Chef Project \\+"Pantry\\+" \(id /);
+
+        await assert.rejects(
+          threads.manager.sendToAgent({
+            ...message(dev.id, "@Gone"),
+            context: {
+              mentions: [
+                { start: 0, end: 5, target: { type: "project", projectId: crypto.randomUUID() } },
+              ],
+              attachmentIds: [],
+            },
+          }),
+          /A mentioned Project no longer exists/,
+        );
 
         pi.script(reply("Reviewer here."));
         const reviewed = await threads.manager.sendToAgent(message(reviewer.id, "Hello Reviewer"));

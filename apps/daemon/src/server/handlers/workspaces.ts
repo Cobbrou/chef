@@ -3,6 +3,11 @@ import { Effect } from "effect";
 import { RepositoryError } from "../../projects/repositories";
 import { attempt } from "../../shared/errors";
 import { readWorkspaceChanges } from "../../workspaces/changes";
+import {
+  listWorkspaceDirectory,
+  readWorkspaceFile,
+  writeWorkspaceFile,
+} from "../../workspaces/explorer";
 import { readWorkspaceFileDiff } from "../../workspaces/file-diff";
 import { listWorkspaceFiles } from "../../workspaces/file-search";
 import { runWorkspaceGit } from "../../workspaces/git-actions";
@@ -12,6 +17,9 @@ const types = [
   "workspace-changes",
   "workspace-file-diff",
   "workspace-git",
+  "list-workspace-directory",
+  "read-workspace-file",
+  "write-workspace-file",
   "search-files",
   "open-diff",
   "select-diff-file",
@@ -28,7 +36,10 @@ export const workspaceCommand: Handler<CommandOf<(typeof types)[number]>> = (
     if (
       command.type === "workspace-changes" ||
       command.type === "workspace-file-diff" ||
-      command.type === "workspace-git"
+      command.type === "workspace-git" ||
+      command.type === "list-workspace-directory" ||
+      command.type === "read-workspace-file" ||
+      command.type === "write-workspace-file"
     ) {
       const mission = (yield* attempt(() => store.snapshot())).missions.find(
         (item) => item.id === command.missionId,
@@ -51,6 +62,22 @@ export const workspaceCommand: Handler<CommandOf<(typeof types)[number]>> = (
         );
 
         send({ id, type: "workspace-changes", changes });
+      } else if (command.type === "list-workspace-directory") {
+        const entries = yield* attempt(() =>
+          listWorkspaceDirectory(workspace.workspacePath, command.path),
+        );
+
+        send({ id, type: "workspace-directory", entries });
+      } else if (command.type === "read-workspace-file") {
+        const file = yield* attempt(() => readWorkspaceFile(workspace.workspacePath, command.path));
+
+        send({ id, type: "workspace-file", file });
+      } else if (command.type === "write-workspace-file") {
+        const result = yield* attempt(() =>
+          writeWorkspaceFile(workspace.workspacePath, command.path, command.text, command.version),
+        );
+
+        send({ id, type: "workspace-file-written", result });
       } else {
         const diff = yield* attempt(() =>
           readWorkspaceFileDiff(workspace, command.path, command.staged, shutdown),

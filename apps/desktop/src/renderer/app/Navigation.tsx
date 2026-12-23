@@ -1,17 +1,3 @@
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
-import { IconFolderAddLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderAddLeft";
-import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
-import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
-import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import { IconSortArrowUpDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSortArrowUpDown";
-import { IconStore1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStore1";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   isThreadUnread,
   missionActivityStatuses,
@@ -64,7 +50,22 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@chef/ui/components/sidebar";
+import { Speck } from "@chef/ui/components/speck";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconEqualizer } from "@pixilui/icons/react/equalizer";
+import { IconFolderAdd } from "@pixilui/icons/react/folder-add";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconNote } from "@pixilui/icons/react/note";
+import { IconPieChart } from "@pixilui/icons/react/pie-chart";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconSettings } from "@pixilui/icons/react/settings";
+import { IconSort } from "@pixilui/icons/react/sort";
+import { IconStore } from "@pixilui/icons/react/store";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
   type ComponentType,
@@ -77,7 +78,7 @@ import {
 } from "react";
 
 import chefLogo from "../../../assets/chef.svg";
-import { MissionStatusIcon } from "../entities/mission";
+import { missionStatus, MissionStatusIcon, type MissionStatus } from "../entities/mission";
 import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { DeleteAgentDialog } from "../features/manage-agent";
@@ -97,10 +98,13 @@ import {
   type ActivityPeriod,
 } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
-import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
+import { AgentAvatarBadge, type AgentMood } from "../shared/ui/agent-avatar";
+import { addAgent } from "../widgets/agent-form";
 import { ArchivedMissions } from "./ArchivedMissions";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 import { InServer, listedServers } from "./ServerScope";
+import { useSidebarSelection } from "./sidebar-selection";
+import { SelectionMenuItems, SidebarSelection } from "./SidebarSelection";
 
 function MissionTree({
   missions,
@@ -151,7 +155,7 @@ function MissionTree({
 
 type ProjectMenuAction = {
   label: string;
-  Icon: typeof IconSettingsSliderHor;
+  Icon: typeof IconEqualizer;
   link: ReactElement;
 };
 
@@ -191,10 +195,13 @@ function ProjectEntry({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const name = project?.name ?? noProjectLabel;
+  const selectionKey = project && !server ? (`project:${project.id}` as const) : undefined;
+
+  const { selected, bulk } = useSidebarSelection(selectionKey);
 
   const newMission: ProjectMenuAction = {
     label: project ? "New mission" : "New mission without a project",
-    Icon: IconPlusMedium,
+    Icon: IconAdd,
     link: (
       <Link
         to="/"
@@ -210,7 +217,7 @@ function ProjectEntry({
       ? [
           {
             label: "Project settings",
-            Icon: IconSettingsSliderHor,
+            Icon: IconEqualizer,
             link: (
               <Link
                 to="/settings/projects/$projectId"
@@ -242,6 +249,9 @@ function ProjectEntry({
             size="sm"
             tooltip={server ? `${name} on ${server.name}` : name}
             aria-label={server ? `${name} on ${server.name}` : undefined}
+            aria-description={selected ? "Selected" : undefined}
+            data-selection-key={selectionKey}
+            isSelected={selected}
             render={<ContextMenuTrigger render={<CollapsibleTrigger />} />}
           >
             {project ? (
@@ -253,7 +263,7 @@ function ProjectEntry({
                 />
               </ProjectIcon>
             ) : (
-              <IconCircleDashed aria-hidden="true" />
+              <IconProgress aria-hidden="true" />
             )}
             <span className="min-w-0 truncate">{name}</span>
             {server && (
@@ -273,14 +283,18 @@ function ProjectEntry({
                 className="hidden w-12 shrink-0 group-focus-within/project-row:block group-hover/project-row:block group-data-menu-open/project-row:block group-data-[collapsible=icon]:hidden!"
               />
             )}
-            <IconChevronRight
+            <IconForward
               aria-hidden="true"
-              className="ml-auto size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
+              className="ml-auto size-2! text-sidebar-foreground group-data-[collapsible=icon]:hidden"
             />
           </SidebarMenuButton>
           {!server && (
             <ContextMenuContent>
-              <ProjectMenuItems actions={[newMission, ...moreActions]} Item={ContextMenuItem} />
+              {bulk ? (
+                <SelectionMenuItems />
+              ) : (
+                <ProjectMenuItems actions={[newMission, ...moreActions]} Item={ContextMenuItem} />
+              )}
             </ContextMenuContent>
           )}
         </ContextMenu>
@@ -303,7 +317,7 @@ function ProjectEntry({
                       />
                     }
                   >
-                    <IconDotGrid1x3Horizontal aria-hidden="true" />
+                    <IconMore aria-hidden="true" />
                   </TooltipTrigger>
                   <TooltipContent>More actions</TooltipContent>
                 </Tooltip>
@@ -324,7 +338,7 @@ function ProjectEntry({
                   />
                 }
               >
-                <IconPlusMedium aria-hidden="true" />
+                <IconAdd aria-hidden="true" />
               </TooltipTrigger>
               <TooltipContent>{newMission.label}</TooltipContent>
             </Tooltip>
@@ -352,6 +366,19 @@ const agentChatStateLabels: Record<AgentChatState, string> = {
   unread: "Unread replies",
 };
 
+function agentMood(view: DesktopView, agentId: string): AgentMood {
+  const status =
+    view.status === "ready"
+      ? view.snapshot.chatActivity.find((entry) => entry.botId === agentId)?.status
+      : undefined;
+
+  if (status === "preparing") return "thinking";
+  if (status === "running") return "working";
+  if (status === "awaiting-approval") return "waiting";
+
+  return agentChatState(view, agentId) === "unread" ? "news" : "idle";
+}
+
 function agentChatState(view: DesktopView, agentId: string): AgentChatState | undefined {
   if (view.status !== "ready") return undefined;
   const activity = view.snapshot.chatActivity.find((entry) => entry.botId === agentId);
@@ -367,10 +394,12 @@ function agentChatState(view: DesktopView, agentId: string): AgentChatState | un
 
 function AgentEntry({
   agent,
+  mood,
   state,
   onDelete,
 }: {
   agent: Bot;
+  mood: AgentMood;
   state: AgentChatState | undefined;
   onDelete(): void;
 }) {
@@ -379,6 +408,11 @@ function AgentEntry({
   const pathname = useLocation({ select: (location) => location.pathname });
   const current = pathname === `/agents/${agent.id}`;
   const shown = state === "unread" && current ? undefined : state;
+  const { selected, bulk } = useSidebarSelection(`agent:${agent.id}`);
+  const description = [shown && agentChatStateLabels[shown], selected && "Selected"]
+    .filter(Boolean)
+    .join(" · ");
+
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const edit = (
@@ -392,14 +426,14 @@ function AgentEntry({
   const actions = [
     {
       label: "Edit agent",
-      Icon: IconSettingsSliderHor,
+      Icon: IconEqualizer,
       link: edit,
       run: undefined,
       destructive: false,
     },
     {
       label: "Delete agent",
-      Icon: IconTrashCan,
+      Icon: IconDelete,
       link: undefined,
       run: onDelete,
       destructive: true,
@@ -419,6 +453,7 @@ function AgentEntry({
               .filter(Boolean)
               .join(" · ")}
             isActive={current}
+            isSelected={selected}
             render={
               <ContextMenuTrigger
                 render={
@@ -426,7 +461,8 @@ function AgentEntry({
                     to="/agents/$agentId"
                     params={{ agentId: agent.id }}
                     aria-label={`${agent.name}, ${agent.title}`}
-                    aria-describedby={shown ? descriptionId : undefined}
+                    data-selection-key={`agent:${agent.id}`}
+                    aria-describedby={description ? descriptionId : undefined}
                     onClick={() => setOpenMobile(false)}
                   />
                 }
@@ -435,6 +471,7 @@ function AgentEntry({
           >
             <AgentAvatarBadge
               avatar={botAvatar(agent)}
+              mood={mood}
               className="size-8 group-data-[collapsible=icon]:ml-1 group-data-[collapsible=icon]:size-6 [&>svg]:size-full!"
             />
             <span className="flex min-w-0 flex-1 flex-col">
@@ -453,30 +490,34 @@ function AgentEntry({
                 {shown === "working" ? (
                   <MissionStatusIcon status="In progress" />
                 ) : (
-                  <span className="size-1.5 rounded-full bg-sidebar-primary" />
+                  <Speck state={shown === "waiting" ? "attention" : "unread"} />
                 )}
               </span>
             )}
           </SidebarMenuButton>
           <ContextMenuContent>
-            {actions.map(({ label, Icon, link, run, destructive }) => (
-              <Fragment key={label}>
-                {destructive && <ContextMenuSeparator />}
-                <ContextMenuItem
-                  variant={destructive ? "destructive" : "default"}
-                  render={link}
-                  onClick={run}
-                >
-                  <Icon aria-hidden="true" />
-                  {label}
-                </ContextMenuItem>
-              </Fragment>
-            ))}
+            {bulk ? (
+              <SelectionMenuItems />
+            ) : (
+              actions.map(({ label, Icon, link, run, destructive }) => (
+                <Fragment key={label}>
+                  {destructive && <ContextMenuSeparator />}
+                  <ContextMenuItem
+                    variant={destructive ? "destructive" : "default"}
+                    render={link}
+                    onClick={run}
+                  >
+                    <Icon aria-hidden="true" />
+                    {label}
+                  </ContextMenuItem>
+                </Fragment>
+              ))
+            )}
           </ContextMenuContent>
         </ContextMenu>
-        {shown && (
+        {description && (
           <span id={descriptionId} hidden>
-            {agentChatStateLabels[shown]}
+            {description}
           </span>
         )}
         <div className="absolute top-3 right-2 hidden items-center group-focus-within/agent-row:flex group-hover/agent-row:flex group-data-menu-open/agent-row:flex group-data-[collapsible=icon]:hidden!">
@@ -496,7 +537,7 @@ function AgentEntry({
                   />
                 }
               >
-                <IconDotGrid1x3Horizontal aria-hidden="true" />
+                <IconMore aria-hidden="true" />
               </TooltipTrigger>
               <TooltipContent>More actions</TooltipContent>
             </Tooltip>
@@ -538,10 +579,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
           render={<CollapsibleTrigger />}
         >
           Agents
-          <IconChevronRight
-            aria-hidden="true"
-            className="ml-auto size-1.5! text-sidebar-foreground transition-transform group-data-panel-open/agents-trigger:rotate-90 motion-reduce:transition-none"
-          />
+          <IconForward aria-hidden="true" className="ml-auto size-2! text-sidebar-foreground" />
         </SidebarGroupLabel>
         <Tooltip>
           <TooltipTrigger
@@ -552,11 +590,15 @@ function AgentsGroup({ view }: { view: DesktopView }) {
                 size="icon-xs"
                 className="absolute top-0.5 right-5"
                 aria-label="Add agent"
-                render={<Link to="/settings/agents/new" onClick={() => setOpenMobile(false)} />}
+                disabled={view.status !== "ready"}
+                onClick={() => {
+                  setOpenMobile(false);
+                  addAgent();
+                }}
               />
             }
           >
-            <IconPlusMedium aria-hidden="true" />
+            <IconAdd aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent>Add agent</TooltipContent>
         </Tooltip>
@@ -572,6 +614,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
               <AgentEntry
                 key={agent.id}
                 agent={agent}
+                mood={agentMood(view, agent.id)}
                 state={agentChatState(view, agent.id)}
                 onDelete={() => setDeleting(agent)}
               />
@@ -611,7 +654,7 @@ function NewMission({ disabled }: { disabled: boolean }) {
         />
       }
     >
-      <IconEditSmall1 aria-hidden="true" />
+      <IconEdit aria-hidden="true" />
       <span>New mission</span>
     </SidebarMenuButton>
   );
@@ -622,11 +665,27 @@ const noProjectLabel = "No project";
 // SAFETY: Missions outside any Project share one sidebar group; its key can't collide with a Project id, which is a UUID.
 const noProjectGroup = "no-project";
 
-const missionSorts = ["project", "activity", "status"] as const;
+const missionSorts = ["project", "activity", "mission-status", "pull-request-status"] as const;
 
 type MissionSort = (typeof missionSorts)[number];
 
+const missionSortLabels: Record<MissionSort, string> = {
+  project: "Project",
+  activity: "Activity",
+  "mission-status": "Mission status",
+  "pull-request-status": "Pull request status",
+};
+
 const missionSortKey = "chef.mission-sort";
+
+const missionStatusSections = ["Waiting for approval", "In progress", "Completed"] as const;
+
+type MissionStatusSection = MissionStatus | "Waiting for approval";
+
+const missionStatusSection = (
+  activity: MissionActivity["status"] | undefined,
+): MissionStatusSection =>
+  activity === "awaiting-approval" ? "Waiting for approval" : missionStatus(activity !== undefined);
 
 const pullRequestSections = ["Open", "Draft", "Merged", "Closed", "No pull request"] as const;
 
@@ -678,10 +737,7 @@ function MissionSectionEntry({
         <span aria-hidden="true" className="text-sidebar-foreground/60 tabular-nums">
           {missions}
         </span>
-        <IconChevronRight
-          aria-hidden="true"
-          className="ml-auto size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90"
-        />
+        <IconForward aria-hidden="true" className="ml-auto size-2! text-sidebar-foreground" />
       </SidebarMenuButton>
       <CollapsibleContent>
         <SidebarMenu className="mt-1">{children}</SidebarMenu>
@@ -692,6 +748,8 @@ function MissionSectionEntry({
 
 function readMissionSort(): MissionSort {
   const stored = localStorage.getItem(missionSortKey);
+
+  if (stored === "status") return "pull-request-status";
 
   return missionSorts.find((sort) => sort === stored) ?? "project";
 }
@@ -740,13 +798,22 @@ function MissionsSection({
   const pullRequests = usePullRequestStore((store) => store.missions);
   const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(() => new Set());
 
-  const sectionOf = (mission: Mission): ActivityPeriod | PullRequestSection =>
-    sort === "status"
-      ? pullRequestSection(mission, pullRequests[mission.id])
-      : activityPeriod(mission.lastActivityAt, now);
+  const sectionOf = (
+    mission: Mission,
+  ): ActivityPeriod | MissionStatusSection | PullRequestSection => {
+    if (sort === "mission-status") return missionStatusSection(activity.get(mission.id));
+    if (sort === "pull-request-status")
+      return pullRequestSection(mission, pullRequests[mission.id]);
+
+    return activityPeriod(mission.lastActivityAt, now);
+  };
 
   const sectionOrder: ReadonlyArray<string> =
-    sort === "status" ? pullRequestSections : activityPeriods;
+    sort === "mission-status"
+      ? missionStatusSections
+      : sort === "pull-request-status"
+        ? pullRequestSections
+        : activityPeriods;
 
   const bySection = Map.groupBy<string, Mission>(
     missions.toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt)),
@@ -768,19 +835,19 @@ function MissionsSection({
     });
   }, [activeSection, pathname]);
 
-  // SAFETY: rows load their change requests when they render, but a collapsed section renders none, so sorting by status asks for every Mission up front; load ignores fresh or in-flight requests.
-  const statusLoads =
-    sort === "status"
+  // SAFETY: rows load their change requests when they render, but a collapsed section renders none, so sorting by pull request status asks for every Mission up front; load ignores fresh or in-flight requests.
+  const pullRequestLoads =
+    sort === "pull-request-status"
       ? missions.map((mission) => `${mission.id}=${workspacesKey(mission)}`).join(";")
       : "";
 
   useEffect(() => {
-    for (const entry of statusLoads ? statusLoads.split(";") : []) {
+    for (const entry of pullRequestLoads ? pullRequestLoads.split(";") : []) {
       const [missionId = "", workspaces = ""] = entry.split("=");
 
       if (workspaces) usePullRequestStore.getState().load(missionId, workspaces);
     }
-  }, [statusLoads]);
+  }, [pullRequestLoads]);
 
   function setSectionOpen(key: string, open: boolean) {
     setCollapsedSections((current) => {
@@ -819,7 +886,7 @@ function MissionsSection({
                   />
                 }
               >
-                <IconDotGrid1x3Horizontal aria-hidden="true" />
+                <IconMore aria-hidden="true" />
               </TooltipTrigger>
               <TooltipContent>More actions</TooltipContent>
             </Tooltip>
@@ -835,36 +902,32 @@ function MissionsSection({
                   />
                 }
               >
-                <IconPlusMedium aria-hidden="true" />
+                <IconAdd aria-hidden="true" />
                 New mission
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={view.status !== "ready"}
                 onClick={() => addProject.open(null)}
               >
-                <IconFolderAddLeft aria-hidden="true" />
+                <IconFolderAdd aria-hidden="true" />
                 Add a project
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
-                  <IconSortArrowUpDown aria-hidden="true" />
+                  <IconSort aria-hidden="true" />
                   Sort by
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-40">
+                <DropdownMenuSubContent className="w-48">
                   <DropdownMenuRadioGroup
                     value={sort}
                     onValueChange={(next: MissionSort) => changeSort(next)}
                   >
-                    <DropdownMenuRadioItem value="project" closeOnClick>
-                      Project
-                    </DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="activity" closeOnClick>
-                      Activity
-                    </DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="status" closeOnClick>
-                      Status
-                    </DropdownMenuRadioItem>
+                    {missionSorts.map((option) => (
+                      <DropdownMenuRadioItem key={option} value={option} closeOnClick>
+                        {missionSortLabels[option]}
+                      </DropdownMenuRadioItem>
+                    ))}
                   </DropdownMenuRadioGroup>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
@@ -885,7 +948,7 @@ function MissionsSection({
                     />
                   }
                 >
-                  <IconFolderAddLeft aria-hidden="true" />
+                  <IconFolderAdd aria-hidden="true" />
                 </TooltipTrigger>
               }
             />
@@ -904,7 +967,7 @@ function MissionsSection({
               No missions yet
             </p>
           ) : (
-            <SidebarMenu aria-label={`Missions by ${sort}`}>
+            <SidebarMenu aria-label={`Missions by ${missionSortLabels[sort].toLowerCase()}`}>
               {sectionOrder.flatMap((section) => {
                 const entries = bySection.get(section);
                 const key = `${sort}:${section}`;
@@ -977,7 +1040,7 @@ function ChefHeader() {
         onClick={() => setOpenMobile(false)}
         className="flex h-6 items-center gap-2 rounded-md px-1 text-base font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <img src={chefLogo} alt="" className="size-6 shrink-0" />
+        <img src={chefLogo} alt="" className="size-6 shrink-0 dark:invert" />
         <span className="group-data-[collapsible=icon]:hidden">chef.</span>
       </Link>
     </SidebarHeader>
@@ -1002,11 +1065,11 @@ function MoreNavigation() {
       render={<SidebarMenuItem />}
     >
       <SidebarMenuButton size="sm" tooltip="More" render={<CollapsibleTrigger />}>
-        <IconDotGrid1x3Horizontal aria-hidden="true" />
+        <IconMore aria-hidden="true" />
         <span>More</span>
-        <IconChevronRight
+        <IconForward
           aria-hidden="true"
-          className="ml-auto size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
+          className="ml-auto size-2! text-sidebar-foreground group-data-[collapsible=icon]:hidden"
         />
       </SidebarMenuButton>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
@@ -1017,7 +1080,7 @@ function MoreNavigation() {
               isActive={pathname === "/analytics"}
               render={<Link to="/analytics" onClick={() => setOpenMobile(false)} />}
             >
-              <IconPieChart1 aria-hidden="true" />
+              <IconPieChart aria-hidden="true" />
               <span>Analytics</span>
             </SidebarMenuSubButton>
           </SidebarMenuSubItem>
@@ -1026,7 +1089,7 @@ function MoreNavigation() {
               size="sm"
               render={<Link to="/settings/general" onClick={() => setOpenMobile(false)} />}
             >
-              <IconSettingsGear2 aria-hidden="true" />
+              <IconSettings aria-hidden="true" />
               <span>Settings</span>
             </SidebarMenuSubButton>
           </SidebarMenuSubItem>
@@ -1080,7 +1143,7 @@ function MainNavigation({
                 isActive={pathname === "/drafts"}
                 render={<Link to="/drafts" onClick={() => setOpenMobile(false)} />}
               >
-                <IconNoteText aria-hidden="true" />
+                <IconNote aria-hidden="true" />
                 <span>Drafts</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -1090,7 +1153,7 @@ function MainNavigation({
                 tooltip="Marketplace"
                 render={<Link to="/marketplace/agents" onClick={() => setOpenMobile(false)} />}
               >
-                <IconStore1 aria-hidden="true" />
+                <IconStore aria-hidden="true" />
                 <span>Marketplace</span>
               </SidebarMenuButton>
               {updates > 0 && (
@@ -1178,14 +1241,14 @@ export function Navigation({ view }: { view: DesktopView }) {
       ) : inSettings ? (
         <SettingsNavigation pathname={pathname} />
       ) : (
-        <>
+        <SidebarSelection>
           <MainNavigation
             view={view}
             openProjects={openProjects}
             onProjectOpenChange={setProjectOpen}
           />
           <ArchivedMissions view={view} />
-        </>
+        </SidebarSelection>
       )}
     </Sidebar>
   );

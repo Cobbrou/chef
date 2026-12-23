@@ -6,6 +6,7 @@ import { useShape } from "../fluid/lib/shape-context"
 import { useSizeVariant, typeClass } from "../fluid/lib/size-context"
 import { KeyCaps, ariaKeyShortcuts } from "../fluid/lib/key-cap"
 import type { IconComponent } from "../fluid/lib/icon-context"
+import { Spinner } from "./spinner"
 
 type ButtonVariant =
   | "default"
@@ -218,26 +219,6 @@ function renderLabel(children: ReactNode): ReactNode {
   return parts
 }
 
-function Spinner({ size }: { size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
-      <g className="origin-center animate-[spinner-turn_1s_cubic-bezier(0.65,0,0.35,1)_infinite] [transform-box:fill-box] motion-reduce:[animation-duration:2s]">
-        <circle
-          cx="8"
-          cy="8"
-          r="6.25"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          pathLength="100"
-          transform="rotate(-90 8 8)"
-          className="animate-[spinner-breathe_1s_cubic-bezier(0.65,0,0.35,1)_infinite] motion-reduce:[animation-duration:2s]"
-        />
-      </g>
-    </svg>
-  )
-}
-
 type ButtonProps = ButtonPrimitive.Props & {
   variant?: ButtonVariant | null
   size?: ButtonSize | null
@@ -317,7 +298,7 @@ function Button({
               {content}
             </span>
             <span className="absolute inset-0 flex items-center justify-center">
-              <Spinner size={iconSize} />
+              <Spinner aria-hidden="true" role={undefined} />
             </span>
           </>
         ) : (

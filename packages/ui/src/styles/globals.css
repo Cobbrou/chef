@@ -383,21 +383,99 @@
   }
 }
 
-@keyframes spinner-turn {
+.speck {
+  width: 10px;
+  height: 10px;
+  overflow: visible;
+}
+
+.speck * {
+  stroke-width: 3.8;
+  stroke-linecap: round;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.speck-track,
+.speck-arc {
+  opacity: 0;
+}
+
+.speck-arc {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0.72;
+}
+
+.speck-dot {
+  opacity: 0.55;
+  transform: scale(1.5);
+}
+
+.speck[data-state="busy"] .speck-track {
+  opacity: 0.22;
+}
+
+.speck[data-state="busy"] .speck-arc {
+  opacity: 1;
+}
+
+.speck[data-state="busy"] .speck-dot {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.speck[data-state="attention"] .speck-arc {
+  opacity: 1;
+  stroke-dashoffset: 0;
+}
+
+.speck[data-state="attention"] .speck-dot {
+  opacity: 1;
+}
+
+.speck[data-state="unread"] .speck-dot {
+  opacity: 1;
+  transform: scale(3.5);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .speck-track,
+  .speck-arc {
+    transition:
+      opacity 200ms var(--ease-out-strong),
+      stroke-dashoffset 400ms var(--ease-out-strong);
+  }
+
+  .speck-dot {
+    transition:
+      opacity 160ms var(--ease-out-strong) 120ms,
+      transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1) 120ms;
+  }
+
+  .speck:not([data-state="idle"]) .speck-turn {
+    animation: speck-turn 1s linear infinite;
+  }
+
+  .speck:not([data-state="busy"]) .speck-turn {
+    animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speck[data-state="busy"] .speck-turn {
+    animation: speck-fade 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes speck-turn {
   to {
     transform: rotate(360deg);
   }
 }
 
-@keyframes spinner-breathe {
-  0%,
-  100% {
-    stroke-dasharray: 0.01 49.99;
-    stroke-dashoffset: -25;
-  }
+@keyframes speck-fade {
   50% {
-    stroke-dasharray: 26 24;
-    stroke-dashoffset: -12;
+    opacity: 0.4;
   }
 }
 
@@ -746,6 +824,32 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+/*
+ * PixilUI icons follow the attributes of the elements around them. These rules keep an icon still
+ * where an ancestor's attribute is about the ancestor: a busy region, a submenu, an attachment.
+ */
+[aria-busy="true"]:not(button)
+  .pxi:not(
+    :is(button[aria-busy="true"], [data-working], [data-pxi-play]) *,
+    :is(button, a, [role="button"], [data-pxi]):is(:hover, :focus-visible) *
+  )
+  * {
+  animation: none !important;
+}
+
+[data-slot$="sub-trigger"][aria-expanded="true"] .pxi-forward .r {
+  rotate: none;
+}
+
+[data-slot="attachment"][data-state] {
+  --pxi-re: 1;
+  --pxi-do: 0;
+}
+
+[data-instant] > [aria-expanded] .pxi * {
+  transition: none;
 }
 
 /*

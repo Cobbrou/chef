@@ -1,4 +1,4 @@
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
+import { LoadingText } from "@chef/ui/components/spinner";
 import {
   BuiltinActionType,
   Renderer,
@@ -58,7 +58,7 @@ export const GenerativeUi = memo(function GenerativeUi({
 
   return (
     <section aria-label={title || "Interface"} aria-busy={streaming} className="min-w-0">
-      {streaming && !renderable && <ThinkingShimmer>Building interface…</ThinkingShimmer>}
+      {streaming && !renderable && <LoadingText>Building interface…</LoadingText>}
       <ThemeProvider
         mode={resolvedTheme === "dark" ? "dark" : "light"}
         lightTheme={chefLightTheme}

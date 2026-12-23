@@ -1,12 +1,3 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { IconCalendar1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCalendar1";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconLayoutRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLayoutRight";
-import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { botAvatar, type Bot, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -31,6 +22,15 @@ import {
   PopoverTrigger,
 } from "@chef/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
+import { IconCalendar } from "@pixilui/icons/react/calendar";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEqualizer } from "@pixilui/icons/react/equalizer";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useId, useState } from "react";
 
@@ -38,7 +38,7 @@ import { effortLabels } from "../../../entities/agent-model";
 import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { usePageTab } from "../../../shared/model";
-import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge, type AgentMood } from "../../../shared/ui/agent-avatar";
 import { DetailRow } from "../../../shared/ui/detail-row";
 import { ActivityLinkContext } from "../../../widgets/chat-transcript";
 import { AgentChat } from "./AgentChat";
@@ -68,10 +68,12 @@ function MissingAgent() {
 
 function AgentTitle({
   agent,
+  mood,
   projects,
   onDelete,
 }: {
   agent: Bot;
+  mood: AgentMood | undefined;
   projects: ReadonlyArray<Project>;
   onDelete(): void;
 }) {
@@ -92,7 +94,7 @@ function AgentTitle({
             />
           }
         >
-          <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5 shrink-0" />
+          <AgentAvatarBadge avatar={botAvatar(agent)} mood={mood} className="size-5 shrink-0" />
           <span className="truncate font-medium text-foreground">{agent.name}</span>
         </PopoverTrigger>
       </h1>
@@ -105,13 +107,13 @@ function AgentTitle({
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />
               }
             >
-              <IconDotGrid1x3Horizontal aria-hidden="true" />
+              <IconMore aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuItem
                 render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
               >
-                <IconSettingsSliderHor aria-hidden="true" />
+                <IconEqualizer aria-hidden="true" />
                 Edit agent
               </DropdownMenuItem>
               <DropdownMenuItem
@@ -120,7 +122,7 @@ function AgentTitle({
                   onDelete();
                 }}
               >
-                <IconTrashCan aria-hidden="true" />
+                <IconDelete aria-hidden="true" />
                 Delete agent
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -128,23 +130,23 @@ function AgentTitle({
         </div>
         {agent.description && <PopoverDescription>{agent.description}</PopoverDescription>}
         <dl>
-          <DetailRow Icon={IconBrain} label="Model">
+          <DetailRow Icon={IconAiBrain} label="Model">
             <span className="truncate" title={model}>
               {model}
             </span>
             {agent.effort && <span className="shrink-0">· {effortLabels[agent.effort]}</span>}
           </DetailRow>
-          <DetailRow Icon={IconShieldCheck} label="Approvals">
+          <DetailRow Icon={IconGuardrail} label="Approvals">
             {agent.approvalMode === "ask" ? "Asks first" : "Follows the mission"}
           </DetailRow>
-          <DetailRow Icon={IconFolder1} label="Works in">
+          <DetailRow Icon={IconKnowledge} label="Works in">
             <span className="truncate" title={availabilityText(agent, projects)}>
               {agent.availability.type === "everywhere"
                 ? "Every project"
                 : availabilityText(agent, projects)}
             </span>
           </DetailRow>
-          <DetailRow Icon={IconCalendar1} label="Added">
+          <DetailRow Icon={IconCalendar} label="Added">
             {addedText(agent)}
           </DetailRow>
         </dl>
@@ -161,6 +163,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
   const [tab, setTab] = useState<AgentSidebarTab>("missions");
   const [sidebar, setSidebar] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [mood, setMood] = useState<AgentMood>();
   const openMissions = useCallback(() => {
     setTab("missions");
     setSidebar(true);
@@ -175,7 +178,12 @@ export function AgentPage({ agentId }: { agentId: string }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-1 border-b px-2">
-        <AgentTitle agent={agent} projects={projects} onDelete={() => setDeleting(true)} />
+        <AgentTitle
+          agent={agent}
+          mood={mood}
+          projects={projects}
+          onDelete={() => setDeleting(true)}
+        />
         <Tooltip>
           <TooltipTrigger
             render={
@@ -191,7 +199,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
               />
             }
           >
-            <IconLayoutRight aria-hidden="true" />
+            <IconSidebarRight aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent>{sidebar ? "Hide sidebar" : "Show sidebar"}</TooltipContent>
         </Tooltip>
@@ -199,13 +207,14 @@ export function AgentPage({ agentId }: { agentId: string }) {
       <div className="@container relative flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <ActivityLinkContext value={openMissions}>
-            <AgentChat key={agent.id} agent={agent} />
+            <AgentChat key={agent.id} agent={agent} onMoodChange={setMood} />
           </ActivityLinkContext>
         </div>
         {sidebar && (
           <AgentSidebar
             id={sidebarId}
             agent={agent}
+            mood={mood}
             projects={projects}
             tab={tab}
             onTabChange={setTab}

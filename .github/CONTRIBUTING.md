@@ -9,6 +9,12 @@ The steps live in the repository:
 
 Releases are done by maintainers, as [Releasing](../docs/releasing.md) describes. Do not tag, and do not bump a version unless a maintainer asks.
 
+## License of your contributions
+
+Chef is licensed under the [AGPL-3.0-only](../LICENSE). By opening a pull request, you agree to license your contribution under the same license, and you confirm that you have the right to do so. If an employer or a client may own your work, get their agreement first. You keep your copyright.
+
+A change to a part that has its own license, such as `extensions/chef-claude-bridge`, is under that part's license.
+
 ## Working on an Issue
 
 Anyone can contribute, and you do not need to be a maintainer or ask first to open a pull request for a fix. For an issue that is already open, this is how work is shared.

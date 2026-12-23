@@ -1,5 +1,4 @@
 import type { Snapshot } from "@chef/protocol";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -10,6 +9,7 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { forgetWorkspaceRefreshes } from "../pages/mission";
@@ -22,7 +22,8 @@ import {
   type ServerView,
 } from "../shared/api";
 import { reuseEqual } from "../shared/lib/reuse-equal";
-import { useEnvironmentStore } from "../shared/model";
+import { environmentStore } from "../shared/model";
+import { AddAgentDialog } from "../widgets/agent-form";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
@@ -39,6 +40,10 @@ function useRemoteServers(): ReadonlyArray<ServerView> {
     const receive = (serverId: string, snapshot: Snapshot) => {
       if (!active || snapshot.revision <= (revisions.get(serverId) ?? 0)) return;
       revisions.set(serverId, snapshot.revision);
+      environmentStore(serverId)
+        .getState()
+        .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
+
       setServers((current) =>
         current.map((server) =>
           server.info.id === serverId
@@ -58,6 +63,7 @@ function useRemoteServers(): ReadonlyArray<ServerView> {
       for (const info of remote) {
         if (info.status !== "connected" || statuses.get(info.id) === "connected") continue;
         revisions.delete(info.id);
+        environmentStore(info.id).getState().revalidate();
         void desktop.serverSnapshot(info.id).then(
           (snapshot) => receive(info.id, snapshot),
           () => undefined,
@@ -106,7 +112,7 @@ export function Layout() {
 
     if (snapshot.revision <= shownRevision.current) return;
     shownRevision.current = snapshot.revision;
-    useEnvironmentStore
+    environmentStore()
       .getState()
       .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
 
@@ -152,12 +158,12 @@ export function Layout() {
         disconnected.current = false;
         forgetWorkspaceRefreshes();
         void refresh();
-        useEnvironmentStore.getState().revalidate();
+        environmentStore().getState().revalidate();
       }
     });
 
     const unsubscribeLogin = desktop.onAgentAccountLogin((login) =>
-      useEnvironmentStore.getState().receiveLogin(login),
+      environmentStore().getState().receiveLogin(login),
     );
 
     void refresh();
@@ -185,6 +191,7 @@ export function Layout() {
           Skip to content
         </button>
         <Navigation view={view} />
+        <AddAgentDialog />
         <SidebarInset className="min-h-0 min-w-0">
           <header
             data-title-bar
@@ -222,7 +229,7 @@ export function Layout() {
             )}
             {view.status === "loading" ? (
               <div role="status" className="flex flex-1 items-center justify-center p-8">
-                <ThinkingShimmer>Connecting to your local workspace…</ThinkingShimmer>
+                <LoadingText>Connecting to your local workspace…</LoadingText>
               </div>
             ) : view.status === "error" ? (
               <Empty>

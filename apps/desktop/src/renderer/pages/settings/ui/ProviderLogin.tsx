@@ -1,16 +1,15 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import type {
   AgentAccountLogin,
   AgentAccountLoginPrompt,
   AgentAccountProviderLogin,
 } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { InputCopy } from "@chef/ui/components/input-copy";
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useEnvironmentStore, type AgentAccountLoginLoad } from "../../../shared/model";
@@ -79,9 +78,9 @@ export function ProviderLoginPanel({
         !deviceCode &&
         !flow.progress && (
           <p role="status" className="text-sm">
-            <ThinkingShimmer>
+            <LoadingText>
               {pending === "answer" ? "Checking…" : `Connecting to ${flow.providerName}…`}
-            </ThinkingShimmer>
+            </LoadingText>
           </p>
         )
       )}

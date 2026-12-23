@@ -220,7 +220,7 @@ export function ConfirmStep({
             icon="check"
             tone="granted"
             title="Operate"
-            detail="Prompts, approvals, start and stop runs"
+            detail="Prompts, approvals, runs, reading and editing files"
           />
         ) : null}
         {sensitive.map((scope) => (

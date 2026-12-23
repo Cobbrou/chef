@@ -1,15 +1,3 @@
-import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop";
-import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
-import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
-import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
-import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import {
   attachmentByteLimit,
   attachmentCountLimit,
@@ -22,6 +10,7 @@ import {
   type ForgeItems,
   type MentionTarget,
   type MessageAttachment,
+  type Project,
   type Repository,
   type Skill,
   type Mission,
@@ -57,6 +46,19 @@ import {
   type ComposerTrigger,
 } from "@chef/ui/components/composer-editor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconAttach } from "@pixilui/icons/react/attach";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconEnhance } from "@pixilui/icons/react/enhance";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconFolders } from "@pixilui/icons/react/folders";
+import { IconGitMerge } from "@pixilui/icons/react/git-merge";
+import { IconIssue } from "@pixilui/icons/react/issue";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed";
+import { IconStop } from "@pixilui/icons/react/stop";
 import {
   useCallback,
   useEffect,
@@ -78,6 +80,7 @@ import { forgeCopy, forgeKindOf } from "../lib/forge-copy";
 import { formatByteSize } from "../lib/format-bytes";
 import { playSound } from "../lib/sound";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
+import { FindBar, isFindShortcut } from "./find";
 
 export type ComposerAttachment = {
   key: string;
@@ -95,6 +98,7 @@ type MentionPayload = { target: MentionTarget; projectScoped: boolean; attachmen
 export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
 
 const noBots: ReadonlyArray<Bot> = [];
+const noProjects: ReadonlyArray<Project> = [];
 
 function payloadOf(mention: ComposerMentionData) {
   // SAFETY: every mention in the editor is built by the mention constructors below.
@@ -103,6 +107,29 @@ function payloadOf(mention: ComposerMentionData) {
 
 function basename(path: string) {
   return path.slice(path.lastIndexOf("/") + 1);
+}
+
+export function projectMention(project: Pick<Project, "id" | "name">): ComposerMentionData {
+  return {
+    key: `project:${project.id}`,
+    kind: "project",
+    text: `@${project.name}`,
+    label: project.name,
+    title: project.name,
+    description: "Project",
+    payload: {
+      target: { type: "project", projectId: project.id },
+      projectScoped: false,
+    } satisfies MentionPayload,
+  };
+}
+
+function ProjectMentionIcon({ project }: { project: Pick<Project, "image"> | undefined }) {
+  return project?.image ? (
+    <img src={project.image} alt="" className="size-4 shrink-0 rounded-sm object-cover" />
+  ) : (
+    <IconFolders aria-hidden="true" />
+  );
 }
 
 export function repositoryMention(repository: Repository): ComposerMentionData {
@@ -231,16 +258,16 @@ export function ForgeItemIcon({
 }) {
   if (kind === "issue")
     return (
-      <IconRecord
+      <IconIssue
         aria-hidden="true"
         className={state === "open" ? "text-diff-added-foreground" : "text-muted-foreground"}
       />
     );
 
-  if (state === "merged") return <IconMerged aria-hidden="true" className="text-chart-2" />;
+  if (state === "merged") return <IconGitMerge aria-hidden="true" className="text-chart-2" />;
 
   if (state === "closed")
-    return <IconPullRequestClosedSimple aria-hidden="true" className="text-destructive" />;
+    return <IconPullRequestClosed aria-hidden="true" className="text-destructive" />;
 
   return (
     <IconPullRequest
@@ -364,6 +391,9 @@ export function sentMention(
   if (target.type === "mission")
     return missionMention({ id: target.missionId, name: text.replace(/^#/, "") || "Mission" });
 
+  if (target.type === "project")
+    return projectMention({ id: target.projectId, name: withoutAtSign(text) || "Project" });
+
   if (target.type === "forge-item") {
     const mention = forgeItemMention(target);
 
@@ -451,7 +481,18 @@ export function promptContext(
 }
 
 export function projectIndependentValue(value: ComposerEditorValue): ComposerEditorValue {
-  if (!value.mentions.some(({ mention }) => payloadOf(mention).projectScoped)) return value;
+  return withoutMentions(value, (mention) => payloadOf(mention).projectScoped);
+}
+
+export function serverIndependentValue(value: ComposerEditorValue): ComposerEditorValue {
+  return withoutMentions(value, (mention) => payloadOf(mention).target.type !== "pi");
+}
+
+function withoutMentions(
+  value: ComposerEditorValue,
+  dropped: (mention: ComposerMentionData) => boolean,
+): ComposerEditorValue {
+  if (!value.mentions.some(({ mention }) => dropped(mention))) return value;
 
   const mentions: Array<ComposerEditorValue["mentions"][number]> = [];
   let text = "";
@@ -460,7 +501,7 @@ export function projectIndependentValue(value: ComposerEditorValue): ComposerEdi
   for (const item of value.mentions.toSorted((a, b) => a.start - b.start)) {
     text += value.text.slice(cursor, item.start);
 
-    if (payloadOf(item.mention).projectScoped) {
+    if (dropped(item.mention)) {
       const detached = item.start === 0 || /\s/.test(value.text[item.start - 1]!);
       cursor = detached && value.text[item.end] === " " ? item.end + 1 : item.end;
     } else {
@@ -523,8 +564,9 @@ const menuGroups = [
   "Repositories",
   "Folders",
   "Files",
-  "Skills",
+  "Projects",
   "Missions",
+  "Skills",
   "Pull requests",
   "Merge requests",
   "Issues",
@@ -557,10 +599,18 @@ function mentionItem(
   return { key: mention.key, group, icon, label: mention.label, description, truncate, mention };
 }
 
-const fileResultLimit = 8;
-const missionResultLimit = 8;
-const forgeResultLimit = 8;
+const resultLimit = 8;
+const mixedResultLimit = 4;
 const forgeQueryLimit = 512;
+
+function forgeQueryOf(trigger: ComposerTrigger) {
+  if (trigger?.character === "!") return trigger.query.slice(0, forgeQueryLimit);
+  if (trigger?.character !== "@" || trigger.query.includes("/")) return null;
+
+  return trigger.query.length > 1 || /^\d$/.test(trigger.query)
+    ? trigger.query.slice(0, forgeQueryLimit)
+    : null;
+}
 
 type ForgeResults = {
   scope: string;
@@ -602,6 +652,7 @@ export function PromptComposer({
   onAttachmentsChange,
   projectId,
   missionId,
+  chatBotId = null,
   agentAccountId,
   repositories,
   onSubmit,
@@ -624,6 +675,7 @@ export function PromptComposer({
   onAttachmentsChange: Dispatch<SetStateAction<ReadonlyArray<ComposerAttachment>>>;
   projectId: string | null;
   missionId: string | null;
+  chatBotId?: string | null;
   agentAccountId: string | null;
   repositories: ReadonlyArray<Repository>;
   onSubmit(): void;
@@ -640,11 +692,13 @@ export function PromptComposer({
   submit: ReactNode;
 }) {
   const id = useId();
-  const { view } = useDesktopState();
+  const { view, server } = useDesktopState();
+  const serverId = server?.id;
   const form = useRef<HTMLFormElement>(null);
   const editor = useRef<ComposerEditorHandle>(null);
   const activeRephrase = useRef<string | null>(null);
   const [rephrasing, setRephrasing] = useState(false);
+  const [refocused, setRefocused] = useState(0);
   const [rephrased, setRephrased] = useState<ComposerEditorValue | null>(null);
   const [landed, setLanded] = useState(false);
   const shown = useRef(value);
@@ -652,9 +706,10 @@ export function PromptComposer({
   const [trigger, setTrigger] = useState<ComposerTrigger>(null);
   const latestTrigger = useRef<ComposerTrigger>(null);
   const [dismissed, setDismissed] = useState<string>();
-  const [cursor, setCursor] = useState(0);
+  const [cursor, setCursor] = useState<string | null>(null);
   const [notice, setNotice] = useState<string>();
   const [dragging, setDragging] = useState(false);
+  const [findRequest, setFindRequest] = useState(0);
   const [fileResults, setFileResults] = useState<{
     scope: string;
     files: ReadonlyArray<WorkspaceEntry>;
@@ -665,8 +720,8 @@ export function PromptComposer({
 
   const fileQuery = trigger?.character === "@" ? trigger.query : "";
   const fileScope = `${projectId}:${missionId}`;
-  const forgeScope = String(projectId);
-  const forgeQuery = trigger?.character === "!" ? trigger.query.slice(0, forgeQueryLimit) : null;
+  const forgeScope = `${serverId}:${projectId}`;
+  const forgeQuery = forgeQueryOf(trigger);
 
   useImperativeHandle(
     ref,
@@ -715,11 +770,22 @@ export function PromptComposer({
     if (upgraded !== value) onValueChange(upgraded);
   }, [value, attachments, onValueChange]);
 
+  useEffect(() => {
+    if (refocused === 0) return;
+    const frame = requestAnimationFrame(() => editor.current?.focus());
+
+    return () => cancelAnimationFrame(frame);
+  }, [refocused]);
+
   useLayoutEffect(() => {
     if (value === shown.current) return;
     shown.current = value;
     editor.current?.setValue(value);
   }, [value]);
+
+  useEffect(() => {
+    if (!value.text) setFindRequest(0);
+  }, [value.text]);
 
   useEffect(() => {
     if (projectId === null || fileQuery === "") return;
@@ -749,7 +815,7 @@ export function PromptComposer({
     };
 
     const timer = setTimeout(() => {
-      desktop.searchForgeItems(projectId, forgeQuery).then(
+      desktop.searchForgeItems(projectId, forgeQuery, serverId).then(
         ({ items, problems }) =>
           settle({
             items,
@@ -764,7 +830,7 @@ export function PromptComposer({
       current = false;
       clearTimeout(timer);
     };
-  }, [projectId, forgeQuery, forgeScope]);
+  }, [projectId, serverId, forgeQuery, forgeScope]);
 
   useEffect(() => {
     let current = true;
@@ -773,7 +839,7 @@ export function PromptComposer({
       .listSkills(
         30_000,
         projectId === null ? undefined : { type: "project", projectId, missionId },
-        missionId ?? undefined,
+        serverId,
       )
       .then(
         (listed) => {
@@ -787,17 +853,18 @@ export function PromptComposer({
     return () => {
       current = false;
     };
-  }, [projectId, missionId]);
+  }, [projectId, missionId, serverId]);
 
   useEffect(
     () => () => {
       const rephraseId = activeRephrase.current;
       activeRephrase.current = null;
       setRephrasing(false);
+      setRephrased(null);
 
-      if (rephraseId) void desktop.cancelRephrase(rephraseId).catch(() => undefined);
+      if (rephraseId) void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
     },
-    [],
+    [serverId],
   );
 
   useEffect(() => {
@@ -817,7 +884,7 @@ export function PromptComposer({
       ? view.snapshot.missions
           .filter(
             (mission) =>
-              mission.projectId === projectId &&
+              (chatBotId !== null || mission.projectId === projectId) &&
               mission.id !== missionId &&
               mission.archivedAt === null,
           )
@@ -826,8 +893,17 @@ export function PromptComposer({
 
   const mentionableAgents =
     view.status === "ready"
-      ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, projectId))
+      ? view.snapshot.bots.filter((bot) =>
+          chatBotId === null
+            ? botAvailableIn(bot, projectId)
+            : bot.archivedAt === null && bot.id !== chatBotId,
+        )
       : [];
+
+  const projects = view.status === "ready" ? view.snapshot.projects : noProjects;
+  const mentionableProjects = projects.filter(
+    (project) => project.archivedAt === null && project.id !== projectId,
+  );
 
   const bots = view.status === "ready" ? view.snapshot.bots : noBots;
   const renderMentionIcon = useCallback(
@@ -836,10 +912,14 @@ export function PromptComposer({
 
       if (target.type === "pi") return <AgentAvatar avatar={piAvatar} />;
       if (target.type === "bot") return <AgentAvatar avatar={botAvatarById(bots, target.botId)} />;
+      if (target.type === "project")
+        return (
+          <ProjectMentionIcon project={projects.find((item) => item.id === target.projectId)} />
+        );
 
       return mentionIcon(mention);
     },
-    [bots],
+    [bots, projects],
   );
 
   function forgeSearch(query: string) {
@@ -850,7 +930,15 @@ export function PromptComposer({
   }
 
   function menuNotes(current: ComposerTrigger, found: number): ReadonlyArray<string> {
-    if (current?.character !== "!" || dismissed === `!${current.query}`) return [];
+    if (current === null || dismissed === `${current.character}${current.query}`) return [];
+    if (current.character === "@" && current.query === "")
+      return [
+        repositories.length > 0
+          ? "Keep typing to find files, folders, issues and pull requests"
+          : "Keep typing to find issues and pull requests",
+      ];
+
+    if (current.character !== "!") return [];
     const { results, settled } = forgeSearch(current.query);
 
     if (!results || !settled) return ["Searching…"];
@@ -880,8 +968,10 @@ export function PromptComposer({
     if (current === null || dismissed === `${current.character}${current.query}`) return items;
 
     const query = current.query.toLocaleLowerCase();
+    const everything = current.character === "@";
+    const limit = everything ? mixedResultLimit : resultLimit;
 
-    if (current.character === "@") {
+    if (everything) {
       for (const agent of mentionableAgents) {
         const mention = agentMention(agent);
 
@@ -904,7 +994,7 @@ export function PromptComposer({
           items.push(
             mentionItem(
               "Repositories",
-              <IconFolder1 />,
+              <IconKnowledge />,
               repository.repositoryPath,
               "start",
               mention,
@@ -919,7 +1009,7 @@ export function PromptComposer({
         const first = items.length;
 
         for (const entry of entries) {
-          if (items.length - first === fileResultLimit) break;
+          if (items.length - first === resultLimit) break;
           const repository = repositories.find((item) => item.id === entry.repositoryId);
 
           if (entry.kind !== kind || !repository) continue;
@@ -930,7 +1020,7 @@ export function PromptComposer({
             items.push(
               mentionItem(
                 kind === "folder" ? "Folders" : "Files",
-                kind === "folder" ? <IconFolderOpen /> : <IconFileText />,
+                kind === "folder" ? <IconFolderOpen /> : <IconFile />,
                 `${repository.name}/${entry.path}`,
                 "start",
                 mention,
@@ -938,26 +1028,75 @@ export function PromptComposer({
             );
         }
       }
+
+      const first = items.length;
+
+      for (const project of mentionableProjects) {
+        if (items.length - first === limit) break;
+        const mention = projectMention(project);
+
+        if (!mentioned.has(mention.key) && project.name.toLocaleLowerCase().includes(query))
+          items.push(
+            mentionItem(
+              "Projects",
+              <ProjectMentionIcon project={project} />,
+              project.repositories.map((repository) => repository.name).join(", "),
+              "end",
+              mention,
+            ),
+          );
+      }
     }
 
-    if (current.character === "#")
+    if (everything || current.character === "#") {
+      const first = items.length;
+
       for (const mission of mentionableMissions) {
-        if (items.length === missionResultLimit) break;
+        if (items.length - first === limit) break;
         const mention = missionMention(mission);
 
         if (!mentioned.has(mention.key) && mission.name.toLocaleLowerCase().includes(query))
           items.push(
             mentionItem(
               "Missions",
-              <IconBubbleText />,
+              <IconChat />,
               mission.workspaces.flatMap((workspace) => workspace.branch ?? []).join(", "),
               "end",
               mention,
             ),
           );
       }
+    }
 
-    if (current.character === "!") {
+    if (
+      current.character === "/" &&
+      rephraseAvailable &&
+      "rephrase".startsWith(query) &&
+      draft.text.replace(`/${current.query}`, "").trim() !== ""
+    )
+      items.push({
+        key: "action:rephrase",
+        group: "Actions",
+        icon: <IconEnhance />,
+        label: "rephrase",
+        description: "Rewrite this prompt with AI",
+        truncate: "end",
+        mention: null,
+      });
+
+    if (everything || current.character === "/") {
+      const first = items.length;
+
+      for (const skill of skills) {
+        if (everything && items.length - first === limit) break;
+        const mention = skillMention(skill);
+
+        if (!mentioned.has(mention.key) && skill.name.toLocaleLowerCase().includes(query))
+          items.push(mentionItem("Skills", <IconAi />, skill.description, "end", mention));
+      }
+    }
+
+    if (forgeQueryOf(current) !== null) {
       const { results, settled } = forgeSearch(current.query);
       const found = (results?.items ?? []).map((item) => ({ item, mention: foundForgeItem(item) }));
       const requests = found.filter(({ item }) => item.kind === "pull-request");
@@ -970,7 +1109,7 @@ export function PromptComposer({
         const first = items.length;
 
         for (const { item, mention } of found) {
-          if (items.length - first === forgeResultLimit) break;
+          if (items.length - first === limit) break;
 
           if (
             item.kind === kind &&
@@ -990,30 +1129,6 @@ export function PromptComposer({
       }
     }
 
-    if (
-      current.character === "/" &&
-      rephraseAvailable &&
-      "rephrase".startsWith(query) &&
-      draft.text.replace(`/${current.query}`, "").trim() !== ""
-    )
-      items.push({
-        key: "action:rephrase",
-        group: "Actions",
-        icon: <IconMagicWand />,
-        label: "rephrase",
-        description: "Rewrite this prompt with AI",
-        truncate: "end",
-        mention: null,
-      });
-
-    if (current.character === "/")
-      for (const skill of skills) {
-        const mention = skillMention(skill);
-
-        if (!mentioned.has(mention.key) && skill.name.toLocaleLowerCase().includes(query))
-          items.push(mentionItem("Skills", <IconSparklesTwo />, skill.description, "end", mention));
-      }
-
     return items;
   }
 
@@ -1021,7 +1136,11 @@ export function PromptComposer({
   const listed = items.length > 0;
   const notes = menuNotes(trigger, items.length);
 
-  const active = Math.min(cursor, Math.max(0, items.length - 1));
+  const active = Math.max(
+    0,
+    items.findIndex((item) => item.key === cursor),
+  );
+
   const groups = menuGroups.flatMap((group) => {
     const entries = items.flatMap((item, index) => (item.group === group ? [{ item, index }] : []));
 
@@ -1094,7 +1213,7 @@ export function PromptComposer({
       if (activeRephrase.current === rephraseId) {
         activeRephrase.current = null;
         setRephrasing(false);
-        requestAnimationFrame(() => editor.current?.focus());
+        setRefocused((count) => count + 1);
       }
     }
   }
@@ -1105,11 +1224,8 @@ export function PromptComposer({
     if (!rephraseId) return;
     activeRephrase.current = null;
     setRephrasing(false);
-    void desktop
-      .cancelRephrase(rephraseId, missionId ?? projectId ?? undefined)
-      .catch(() => undefined);
-
-    requestAnimationFrame(() => editor.current?.focus());
+    setRefocused((count) => count + 1);
+    void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
   }
 
   function undoRephrase() {
@@ -1136,7 +1252,9 @@ export function PromptComposer({
     const position = rendered ? active : 0;
 
     if (key === "ArrowDown" || key === "ArrowUp")
-      setCursor((position + (key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length);
+      setCursor(
+        entries[(position + (key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length]!.key,
+      );
     else if (key === "Escape") setDismissed(`${current.character}${current.query}`);
     else choose(entries[position]!);
 
@@ -1151,7 +1269,7 @@ export function PromptComposer({
 
     readBase64(file)
       .then((data) =>
-        desktop.stageAttachment({ name: entry.name, mediaType: entry.mediaType, data }),
+        desktop.stageAttachment({ name: entry.name, mediaType: entry.mediaType, data }, serverId),
       )
       .then(
         (attachment) => settle({ status: "ready", attachment }),
@@ -1204,6 +1322,23 @@ export function PromptComposer({
     for (const { entry, file } of accepted) stage(entry, file);
   }
 
+  const promptInput = () => document.getElementById(`${id}-prompt`);
+
+  function closeFind(current: Range | undefined) {
+    setFindRequest(0);
+    promptInput()?.focus();
+
+    if (current)
+      window
+        .getSelection()
+        ?.setBaseAndExtent(
+          current.startContainer,
+          current.startOffset,
+          current.endContainer,
+          current.endOffset,
+        );
+  }
+
   const issue = error ?? notice;
 
   return (
@@ -1230,6 +1365,13 @@ export function PromptComposer({
       }}
     >
       <Composer
+        onKeyDown={(event) => {
+          const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
+
+          if (!inside || !value.text || !isFindShortcut(event)) return;
+          event.preventDefault();
+          setFindRequest((current) => current + 1);
+        }}
         onDragEnter={(event) => {
           if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
           event.preventDefault();
@@ -1253,6 +1395,16 @@ export function PromptComposer({
           editor.current?.focus();
         }}
       >
+        {findRequest > 0 && (
+          <div className="px-2 pt-2">
+            <FindBar
+              label="Find in message"
+              request={findRequest}
+              getTarget={promptInput}
+              onClose={closeFind}
+            />
+          </div>
+        )}
         {header}
         <ComposerMenuPopover
           open={listed || notes.length > 0}
@@ -1299,7 +1451,7 @@ export function PromptComposer({
           onTriggerChange={(next) => {
             latestTrigger.current = next;
             setTrigger(next);
-            setCursor(0);
+            setCursor(null);
 
             if (next === null) setDismissed(undefined);
           }}
@@ -1329,7 +1481,7 @@ export function PromptComposer({
               <TooltipTrigger
                 render={
                   <ComposerControl
-                    icon={<IconPaperclip2 />}
+                    icon={<IconAttach />}
                     aria-label="Attach files"
                     disabled={disabled}
                     onClick={() => picker.current?.click()}
@@ -1344,7 +1496,7 @@ export function PromptComposer({
                   render={
                     <ComposerControl
                       id={`${id}-rephrase`}
-                      icon={rephrasing ? <IconStop /> : <IconMagicWand />}
+                      icon={rephrasing ? <IconStop fill="currentColor" /> : <IconEnhance />}
                       aria-label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
                       disabled={!rephrasing && rephraseBlocked}
                       onClick={() => (rephrasing ? stopRephrasing() : void rephrase())}
@@ -1367,7 +1519,7 @@ export function PromptComposer({
           <ComposerFooterEnd>
             {rephrased && !issue && (
               <span className="flex items-center gap-1 ps-1.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
-                <IconSparklesTwo aria-hidden="true" className="size-4 text-chart-2" />
+                <IconAi aria-hidden="true" className="size-4 text-chart-2" />
                 Rephrased
                 <Button type="button" variant="ghost" size="sm" onClick={undoRephrase}>
                   Undo
@@ -1395,9 +1547,7 @@ export function PromptComposer({
         }}
       />
       <p id={`${id}-help`} className="sr-only">
-        {repositories.length > 0
-          ? "Type @ to address an agent or mention a repository, folder or file, # to mention another mission, ! to mention an issue or pull request, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
-          : "Type @ to address an agent, # to mention another mission, ! to mention an issue or pull request, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+        {`Type @ to mention an agent, a project, a mission, a skill, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for missions, ! for issues and pull requests, or / for skills. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>

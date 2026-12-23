@@ -52,7 +52,7 @@ test("Marketplace > Plug-ins lists and toggles Pi extensions, and a conversation
     const installed = window.getByRole("tabpanel", { name: "Marketplace" });
     const quiet = installed.getByRole("switch", { name: "Enable quiet", exact: true });
 
-    await expect(installed.getByRole("listitem")).toHaveCount(3);
+    await expect(installed.getByRole("listitem")).toHaveCount(2);
     await expect(
       installed.getByRole("switch", { name: "Enable kitchen", exact: true }),
     ).toBeChecked();
@@ -292,49 +292,5 @@ test("A model provider registered by a Pi extension shows in the model picker an
       "Bridged reply.",
       { timeout: 20_000 },
     );
-  });
-});
-
-test("Marketplace > Plug-ins lists Chef's built-in Claude bridge turned off, turns it on and off across a refresh, and offers no Remove", async () => {
-  test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
-
-    await window.emulateMedia({ reducedMotion: "reduce" });
-
-    await openInstalled(window, "Plug-ins");
-
-    const installed = window.getByRole("tabpanel", { name: "Marketplace" });
-    const bridge = installed.getByRole("listitem").filter({ hasText: "claude-bridge" });
-    const toggle = bridge.getByRole("switch", { name: "Enable claude-bridge", exact: true });
-
-    await expect(bridge).toHaveCount(1);
-    await expect(bridge.getByText("Built-in", { exact: true })).toBeVisible();
-    await expect(bridge).toContainText("Updates with Chef");
-    await expect(toggle).not.toBeChecked();
-
-    await desktop.screenshot(test.info().outputPath("extensions-builtin.png"));
-
-    await bridge
-      .getByRole("button", { name: "More actions for claude-bridge", exact: true })
-      .click();
-
-    await expect(window.getByRole("menu")).toBeVisible();
-    await expect(window.getByRole("menuitem", { name: "Remove…" })).toHaveCount(0);
-    await expect(window.getByRole("menuitem", { name: "Copy source" })).toHaveCount(0);
-
-    await window.keyboard.press("Escape");
-
-    await toggle.click();
-
-    await expect(toggle).toBeChecked();
-
-    await window.getByRole("button", { name: "Refresh", exact: true }).click();
-
-    await expect(toggle).toBeChecked();
-
-    await toggle.click();
-
-    await expect(toggle).not.toBeChecked();
   });
 });

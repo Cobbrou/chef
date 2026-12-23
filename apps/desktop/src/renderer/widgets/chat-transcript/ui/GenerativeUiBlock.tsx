@@ -1,4 +1,4 @@
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { Component, lazy, Suspense, type ReactNode } from "react";
 
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
@@ -32,7 +32,7 @@ class SourceOnFailure extends Component<
 export function GenerativeUiBlock({ title, program, streaming, onPrompt }: GenerativeUiProps) {
   return (
     <SourceOnFailure program={program}>
-      <Suspense fallback={<ThinkingShimmer>Loading interface…</ThinkingShimmer>}>
+      <Suspense fallback={<LoadingText>Loading interface…</LoadingText>}>
         <GenerativeUi title={title} program={program} streaming={streaming} onPrompt={onPrompt} />
       </Suspense>
     </SourceOnFailure>

@@ -1,5 +1,3 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconBookSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBookSimple";
 import {
   botAvatar,
   type Bot,
@@ -7,7 +5,9 @@ import {
   type PullRequest,
   type WorkspacePullRequest,
 } from "@chef/domain";
-import { DotMatrixStatus, type DotMatrixStatusState } from "@chef/ui/components/dot-matrix-status";
+import { Speck, type SpeckState } from "@chef/ui/components/speck";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconRepository } from "@pixilui/icons/react/repository";
 
 import { useDesktopState } from "../shared/api";
 import { forgeCopy } from "../shared/lib/forge-copy";
@@ -43,7 +43,7 @@ function WorkspaceRow({ repository, workspace, pullRequest }: WorkspaceEntry) {
   const request = pullRequest?.result.status === "found" ? pullRequest.result.pullRequest : null;
   const details = (
     <>
-      <IconBookSimple
+      <IconRepository
         aria-hidden="true"
         className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
       />
@@ -81,7 +81,7 @@ function WorkspaceRow({ repository, workspace, pullRequest }: WorkspaceEntry) {
   );
 }
 
-const statusWords: Record<DotMatrixStatusState, string> = {
+const statusWords: Record<SpeckState, string> = {
   idle: "Idle",
   busy: "Working",
   unread: "Finished since you last looked",
@@ -95,7 +95,7 @@ export function MissionHoverCard({
   pullRequests,
 }: {
   mission: Mission;
-  state: DotMatrixStatusState;
+  state: SpeckState;
   owner: Pick<Bot, "id" | "name" | "avatar"> | undefined;
   pullRequests: ReadonlyArray<WorkspacePullRequest>;
 }) {
@@ -116,19 +116,18 @@ export function MissionHoverCard({
   }));
 
   const elapsed = formatCompactRelativeTime(mission.lastActivityAt, now);
-  const urgent = state === "attention" || state === "unread";
+  const tone =
+    state === "attention"
+      ? "min-w-0 truncate font-medium text-diff-modified-foreground"
+      : state === "unread"
+        ? "min-w-0 truncate font-medium text-foreground"
+        : "min-w-0 truncate";
 
   return (
     <div className="flex flex-col gap-2">
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
-        <DotMatrixStatus state={state} />
-        <span
-          className={
-            urgent ? "min-w-0 truncate font-medium text-sidebar-primary" : "min-w-0 truncate"
-          }
-        >
-          {statusWords[state]}
-        </span>
+        <Speck state={state} />
+        <span className={tone}>{statusWords[state]}</span>
         <span className="ml-auto shrink-0 tabular-nums">
           {elapsed === "now" ? "now" : `${elapsed} ago`}
         </span>

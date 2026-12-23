@@ -35,7 +35,7 @@
       "author": "Chef",
       "license": "MIT",
       "default": true,
-      "avatar": "crown",
+      "avatar": "fox",
       "focused": false,
       "requires": [],
       "builtinSkills": [],
@@ -60,7 +60,7 @@
       "author": "Chef",
       "license": "MIT",
       "default": true,
-      "avatar": "laptop",
+      "avatar": "pup",
       "focused": false,
       "requires": [],
       "builtinSkills": [],
@@ -83,7 +83,7 @@
       "author": "Chef",
       "license": "MIT",
       "default": true,
-      "avatar": "magnifier",
+      "avatar": "alien",
       "focused": false,
       "requires": [],
       "builtinSkills": [],
@@ -106,7 +106,7 @@
       "author": "Chef",
       "license": "MIT",
       "default": true,
-      "avatar": "hatching-egg",
+      "avatar": "chick",
       "focused": true,
       "requires": ["agent-designer", "eggbot-getting-started", "working-with-teammates", "pstack"],
       "builtinSkills": ["manage-agents"],
@@ -244,15 +244,12 @@
   ],
   "plugins": [
     {
-      "slug": "claude-bridge",
+      "slug": "chef-claude-bridge",
       "summary": "Use Claude Code as a model provider",
-      "description": "Runs Claude models through the Claude Code installed on this computer, with the account it is signed in to.",
+      "description": "Runs Claude models through the Claude Code installed on this computer, with the account it is signed in to. Installs Anthropic's Claude Agent SDK, which has its own terms.",
       "author": "Chef",
       "license": "MIT",
-      "origin": {
-        "type": "builtin",
-        "extension": "claude-bridge"
-      }
+      "source": "npm:chef-claude-bridge"
     },
     {
       "slug": "pi-web-access",
@@ -260,10 +257,7 @@
       "description": "Gives agents web search, page and PDF reading, GitHub repository cloning and video understanding. Some search providers need an API key.",
       "author": "nicobailon",
       "license": "MIT",
-      "origin": {
-        "type": "package",
-        "source": "npm:pi-web-access"
-      }
+      "source": "npm:pi-web-access"
     }
   ],
   "connectorsUpdatedAt": "2026-12-22T15:34:42.000Z",

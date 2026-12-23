@@ -1,6 +1,3 @@
-import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
-import { IconHistory } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHistory";
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import {
   Sidebar,
   SidebarContent,
@@ -22,6 +19,9 @@ import {
   useSidebar,
 } from "@chef/ui/components/sidebar";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
+import { IconFolders } from "@pixilui/icons/react/folders";
+import { IconHistory } from "@pixilui/icons/react/history";
+import { IconSettings } from "@pixilui/icons/react/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent } from "storybook/test";
@@ -123,7 +123,7 @@ function NestedNavigation() {
                         isActive={page === "General"}
                         onClick={() => setPage("General")}
                       >
-                        <IconSettingsGear2 aria-hidden="true" />
+                        <IconSettings aria-hidden="true" />
                         <span>General</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
@@ -181,6 +181,40 @@ function NestedNavigation() {
   );
 }
 
+function SelectableNavigation() {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+
+  return (
+    <TooltipProvider>
+      <SidebarProvider>
+        <Sidebar>
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <SidebarMenu aria-label="Project pages">
+                  {projectPages.map((name) => (
+                    <SidebarMenuItem key={name}>
+                      <SidebarMenuButton
+                        type="button"
+                        isActive={name === "Overview"}
+                        isSelected={selected.has(name)}
+                        aria-pressed={selected.has(name)}
+                        onClick={() => setSelected((current) => new Set([...current, name]))}
+                      >
+                        <span>{name}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+        </Sidebar>
+      </SidebarProvider>
+    </TooltipProvider>
+  );
+}
+
 const meta = {
   title: "Primitives/Sidebar",
   component: Sidebar,
@@ -233,5 +267,20 @@ export const NestedRows: Story = {
     await expect(canvas.getByRole("button", { name: "Activity" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
+  },
+};
+
+export const SelectedRows: Story = {
+  render: () => <SelectableNavigation />,
+  play: async ({ canvas }) => {
+    const row = (name: string) => canvas.getByRole("button", { name });
+
+    await userEvent.click(row("Members"));
+    await userEvent.click(row("Billing"));
+
+    const background = (name: string) => getComputedStyle(row(name)).backgroundColor;
+
+    await expect(background("Members")).toBe(background("Billing"));
+    await expect(background("Members")).not.toBe(background("Overview"));
   },
 };

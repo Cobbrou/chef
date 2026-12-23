@@ -1,5 +1,3 @@
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import type { Mission, MissionActivity, PullRequest, WorkspacePullRequest } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -7,7 +5,6 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
-import { DotMatrixStatus, type DotMatrixStatusState } from "@chef/ui/components/dot-matrix-status";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,7 +13,10 @@ import {
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@chef/ui/components/hover-card";
 import { Kbd } from "@chef/ui/components/kbd";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@chef/ui/components/sidebar";
+import { Speck, type SpeckState } from "@chef/ui/components/speck";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconMore } from "@pixilui/icons/react/more";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
@@ -32,6 +32,8 @@ import {
 } from "../widgets/mission-actions";
 import { MissionHoverCard } from "./MissionHoverCard";
 import { pullRequestLook, pullRequestStates } from "./pull-request-state";
+import { useSidebarSelection } from "./sidebar-selection";
+import { SelectionMenuItems } from "./SidebarSelection";
 
 type ActivityStatus = MissionActivity["status"];
 
@@ -79,6 +81,7 @@ export function MissionNavigationItem({
   projectLabel?: string;
 }) {
   const { setOpenMobile } = useSidebar();
+  const { selected, bulk } = useSidebarSelection(`mission:${mission.id}`);
   const descriptionId = useId();
   const workspacePullRequests = useMissionPullRequests(mission);
   const pullRequests = foundPullRequests(workspacePullRequests);
@@ -98,7 +101,7 @@ export function MissionNavigationItem({
         ? "Finished since you last looked"
         : undefined;
 
-  const glyph: DotMatrixStatusState =
+  const glyph: SpeckState =
     activity === "awaiting-approval"
       ? "attention"
       : activity
@@ -120,6 +123,7 @@ export function MissionNavigationItem({
     status,
     pullRequestLabel,
     attention,
+    selected && "Selected",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -134,6 +138,7 @@ export function MissionNavigationItem({
           <SidebarMenuButton
             size="sm"
             isActive={current}
+            isSelected={selected}
             aria-describedby={descriptionId}
             render={
               <HoverCardTrigger
@@ -144,6 +149,7 @@ export function MissionNavigationItem({
                       <Link
                         to="/missions/$missionId"
                         params={{ missionId: mission.id }}
+                        data-selection-key={`mission:${mission.id}`}
                         aria-current={current ? "page" : undefined}
                         aria-label={owner ? `${mission.name}, owned by ${owner.name}` : undefined}
                         onClick={() => setOpenMobile(false)}
@@ -156,10 +162,10 @@ export function MissionNavigationItem({
           >
             {offline ? (
               <span className="flex shrink-0 opacity-50">
-                <DotMatrixStatus state={glyph} />
+                <Speck state={glyph} />
               </span>
             ) : (
-              <DotMatrixStatus state={glyph} />
+              <Speck state={glyph} />
             )}
             <span
               className={
@@ -167,7 +173,7 @@ export function MissionNavigationItem({
                   ? "min-w-0 flex-1 truncate text-sidebar-foreground/40"
                   : attention
                     ? "min-w-0 flex-1 truncate font-medium"
-                    : current
+                    : current || selected
                       ? "min-w-0 flex-1 truncate"
                       : "min-w-0 flex-1 truncate text-sidebar-foreground/60"
               }
@@ -203,7 +209,11 @@ export function MissionNavigationItem({
           </HoverCardContent>
         </HoverCard>
         <ContextMenuContent>
-          <MissionContextMenuItems mission={mission} menu={menu} />
+          {bulk ? (
+            <SelectionMenuItems />
+          ) : (
+            <MissionContextMenuItems mission={mission} menu={menu} />
+          )}
         </ContextMenuContent>
       </ContextMenu>
       <span id={descriptionId} hidden>
@@ -239,7 +249,7 @@ export function MissionNavigationItem({
               />
             }
           >
-            <IconDotGrid1x3Horizontal aria-hidden="true" />
+            <IconMore aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-44">
             <MissionDropdownMenuItems mission={mission} menu={menu} />

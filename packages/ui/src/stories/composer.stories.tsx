@@ -1,17 +1,3 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft";
-import { IconAsterisk } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAsterisk";
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
-import { IconLightning } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLightning";
-import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import {
   Composer,
   ComposerChip,
@@ -40,6 +26,21 @@ import {
   type ComposerTrigger,
 } from "@chef/ui/components/composer-editor";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
+import { IconAddImage } from "@pixilui/icons/react/add-image";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
+import { IconAttach } from "@pixilui/icons/react/attach";
+import { IconBolt } from "@pixilui/icons/react/bolt";
+import { IconBrandClaude } from "@pixilui/icons/react/brand-claude";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconFolders } from "@pixilui/icons/react/folders";
+import { IconIssue } from "@pixilui/icons/react/issue";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconReply } from "@pixilui/icons/react/reply";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type DragEvent as ReactDragEvent, type ReactNode, useId, useRef, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -85,15 +86,15 @@ function ComposerDemo({ disabled = false }: { disabled?: boolean }) {
         />
         <ComposerFooter>
           <ComposerFooterStart>
-            <ComposerControl icon={<IconAsterisk />} chevron disabled={disabled}>
+            <ComposerControl icon={<IconBrandClaude />} chevron disabled={disabled}>
               Sonnet 4.5
             </ComposerControl>
             <ComposerControlSeparator />
-            <ComposerControl icon={<IconBrain />} chevron disabled={disabled}>
+            <ComposerControl icon={<IconAiBrain />} chevron disabled={disabled}>
               High
             </ComposerControl>
             <ComposerControl
-              icon={<IconLightning />}
+              icon={<IconBolt />}
               aria-pressed={fast}
               disabled={disabled}
               onClick={() => setFast((value) => !value)}
@@ -168,6 +169,19 @@ const folders: ComposerMentionData[] = [
   payload: { type: "folder", repositoryId: folder.repository, path: folder.path },
 }));
 
+const projects: ComposerMentionData[] = [
+  { id: "p1", name: "Pantry" },
+  { id: "p2", name: "Wine cellar" },
+].map((project) => ({
+  key: `project:${project.id}`,
+  kind: "project",
+  text: `@${project.name}`,
+  label: project.name,
+  title: project.name,
+  description: "Project",
+  payload: { type: "project", projectId: project.id },
+}));
+
 const missions: ComposerMentionData[] = [
   { id: "t1", name: "Fix the login redirect" },
   { id: "t2", name: "Polish the settings page" },
@@ -237,15 +251,16 @@ const reply: ComposerMentionData = {
 };
 
 const mentionIcons = {
-  repository: <IconFolder1 />,
+  project: <IconFolders />,
+  repository: <IconKnowledge />,
   folder: <IconFolderOpen />,
-  file: <IconFileText />,
-  skill: <IconSparklesTwo />,
-  mission: <IconBubbleText />,
-  message: <IconArrowShareLeft />,
-  image: <IconImages1 />,
+  file: <IconFile />,
+  skill: <IconAi />,
+  mission: <IconChat />,
+  message: <IconReply />,
+  image: <IconAddImage />,
   agent: <IconAgent />,
-  issue: <IconRecord />,
+  issue: <IconIssue />,
   "pull-request": <IconPullRequest />,
 };
 
@@ -270,6 +285,7 @@ function sentence(
 type MenuGroup = {
   label:
     | "Agents"
+    | "Projects"
     | "Repositories"
     | "Folders"
     | "Files"
@@ -333,6 +349,10 @@ function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
                 needle.length === 0
                   ? []
                   : files.filter((file) => file.description!.toLowerCase().includes(needle)),
+            },
+            {
+              label: "Projects",
+              options: projects.filter((project) => project.label.toLowerCase().includes(needle)),
             },
           ];
 
@@ -486,7 +506,7 @@ function InlineComposerDemo({
             {attachments.map((attachment) => (
               <ComposerChip
                 key={attachment.id}
-                icon={<IconPaperclip2 />}
+                icon={<IconAttach />}
                 thumbnail={attachment.thumbnail}
                 status={attachment.status}
                 description={attachment.description}
@@ -588,12 +608,12 @@ function InlineComposerDemo({
           <ComposerFooter>
             <ComposerFooterStart>
               <ComposerControl
-                icon={<IconPaperclip2 />}
+                icon={<IconAttach />}
                 aria-label="Attach files"
                 onClick={() => fileInputRef.current?.click()}
               />
               <ComposerControlSeparator />
-              <ComposerControl icon={<IconAsterisk />} chevron>
+              <ComposerControl icon={<IconBrandClaude />} chevron>
                 Sonnet 4.5
               </ComposerControl>
             </ComposerFooterStart>
@@ -896,6 +916,27 @@ export const PickFolder: Story = {
     await expectSerialized(canvas, {
       text: "Restyle @ui ",
       mentions: [{ start: 8, end: 11, key: folders[0]!.key }],
+    });
+  },
+};
+
+export const PickProject: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Compare with `} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.keyboard("@cellar");
+    const menu = await body.findByRole("listbox", { name: "Mentions" });
+    const group = within(menu).getByRole("group", { name: "Projects" });
+    await expect(within(group).getAllByRole("option")).toHaveLength(1);
+    await userEvent.keyboard("{Enter}");
+
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expect(input.querySelector('[data-kind="project"]')).toHaveTextContent("Wine cellar");
+    await expectSerialized(canvas, {
+      text: "Compare with @Wine cellar ",
+      mentions: [{ start: 13, end: 25, key: projects[1]!.key }],
     });
   },
 };
@@ -1250,7 +1291,7 @@ function RephraseDemo() {
         />
         <ComposerFooter>
           <ComposerFooterStart>
-            <ComposerControl icon={<IconSparklesTwo />} disabled={busy} onClick={rephrase}>
+            <ComposerControl icon={<IconAi />} disabled={busy} onClick={rephrase}>
               Rephrase
             </ComposerControl>
           </ComposerFooterStart>
@@ -1271,7 +1312,7 @@ export const ContextUsage: Story = {
         <Composer key={percent}>
           <ComposerFooter>
             <ComposerFooterStart>
-              <ComposerControl icon={<IconSparklesTwo />}>Fixture Opus</ComposerControl>
+              <ComposerControl icon={<IconAi />}>Fixture Opus</ComposerControl>
             </ComposerFooterStart>
             <ComposerFooterEnd>
               <ComposerUsage
