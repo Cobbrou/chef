@@ -223,7 +223,24 @@ export class PiAccountRuntime {
   async discoverModels(signal: AbortSignal): Promise<void> {
     const runtime = await this.models();
 
-    await this.discovery?.refresh(runtime, signal);
+    await Promise.all([
+      this.discovery?.refresh(runtime, signal),
+      this.refreshExtensionProviders(runtime, signal),
+    ]);
+  }
+
+  private async refreshExtensionProviders(
+    runtime: ModelRuntime,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const providers = [...this.providerOwners.keys()];
+
+    if (process.env.PI_OFFLINE !== undefined || providers.length === 0) return;
+
+    const { errors } = await runtime.refresh({ allowNetwork: true, providers, signal });
+
+    for (const [provider, error] of errors)
+      log.warn({ action: "pi_extension_models_failed", provider, error: error.message });
   }
 
   async availableModel(provider: string, id: string): Promise<PiModel | undefined> {

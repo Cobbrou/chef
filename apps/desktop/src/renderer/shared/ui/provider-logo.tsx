@@ -35,6 +35,7 @@ const logos: Readonly<Record<string, string>> = {
   "ant-ling": ling,
   anthropic,
   antigravity,
+  "antigravity-bridge": antigravity,
   azure,
   baseten,
   cerebras,

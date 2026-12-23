@@ -49,9 +49,13 @@ export const chefTools: ReadonlyMap<string, readonly string[]> = new Map([
   ["Write", ["write"]],
 ]);
 
-const chefNames: ReadonlyMap<string, string> = new Map(
-  [...chefTools].flatMap(([chef, names]) => names.map((name) => [name, chef] as const)),
-);
+const chefNames: ReadonlyMap<string, string> = new Map([
+  ...[...chefTools].flatMap(([chef, names]) => names.map((name) => [name, chef] as const)),
+  ["antigravity_command", "Bash"],
+  ["antigravity_edit", "Edit"],
+  ["antigravity_read", "Read"],
+  ["antigravity_search", "Grep"],
+]);
 
 const questionToolName = "ask_user_question";
 const effortToolName = "set_effort";
@@ -60,10 +64,10 @@ export const messageToolName = "send_message";
 
 const sentMessageLimit = 32768;
 
-const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
-const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
-const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
-const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
+const commandTools: ReadonlySet<string> = new Set(["bash", "powershell", "antigravity_command"]);
+const editTools: ReadonlySet<string> = new Set(["edit", "write", "antigravity_edit"]);
+const lookupTools: ReadonlySet<string> = new Set(["read", "ls", "antigravity_read"]);
+const searchTools: ReadonlySet<string> = new Set(["grep", "find", "antigravity_search"]);
 
 // SAFETY: showing an interface only adds to the thread, so, like the reference, it never waits on an approval. Starting sub-agents doesn't either: each sub-agent's own commands and edits ask under the chat's approval mode.
 const answeredTools: ReadonlySet<string> = new Set([
