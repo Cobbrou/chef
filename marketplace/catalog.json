@@ -244,12 +244,12 @@
   ],
   "plugins": [
     {
-      "slug": "claude-bridge",
+      "slug": "chef-claude-bridge",
       "summary": "Use Claude Code as a model provider",
       "description": "Runs Claude models through the Claude Code installed on this computer, with the account it is signed in to. Installs Anthropic's Claude Agent SDK, which has its own terms.",
       "author": "Chef",
       "license": "MIT",
-      "source": "npm:@suiramdev/claude-bridge"
+      "source": "npm:chef-claude-bridge"
     },
     {
       "slug": "pi-web-access",

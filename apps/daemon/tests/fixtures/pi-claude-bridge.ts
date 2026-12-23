@@ -25,7 +25,7 @@ import {
 } from "../controlled-pi";
 
 const bridgeModel = "claude-bridge/claude-haiku-4-5";
-const bridgeSource = "npm:@suiramdev/claude-bridge";
+const bridgeSource = "npm:chef-claude-bridge";
 
 type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
@@ -293,7 +293,7 @@ await runPromise(
               .filter((line) => line.startsWith("install "));
 
             assert.equal(installs.length, 1, installs.join("\n"));
-            assert.ok(installs[0]?.includes("@suiramdev/claude-bridge"), installs[0]);
+            assert.ok(installs[0]?.includes("chef-claude-bridge"), installs[0]);
             process.env.PATH = originalPath;
 
             const [installed] = (await extensions.catalog()).extensions;
@@ -301,7 +301,7 @@ await runPromise(
             assert.ok(installed);
             assert.deepEqual(
               [installed.name, installed.enabled, installed.source],
-              ["claude-bridge", true, bridgeSource],
+              ["chef-claude-bridge", true, bridgeSource],
             );
 
             assert.equal(

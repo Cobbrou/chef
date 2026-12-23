@@ -31,13 +31,13 @@ test("A conversation on the Claude bridge answers through the user's claude", as
 
     await dialog
       .getByLabel("Source", { exact: true })
-      .fill(path.resolve(__dirname, "../../../extensions/claude-bridge"));
+      .fill(path.resolve(__dirname, "../../../extensions/chef-claude-bridge"));
 
     await dialog.getByRole("button", { name: "Install", exact: true }).click();
 
     const toggle = window
       .getByRole("tabpanel", { name: "Marketplace" })
-      .getByRole("switch", { name: "Enable claude-bridge", exact: true });
+      .getByRole("switch", { name: "Enable chef-claude-bridge", exact: true });
 
     await expect(toggle).toBeChecked();
 

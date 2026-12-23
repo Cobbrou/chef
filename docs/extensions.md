@@ -50,6 +50,6 @@ A provider that needs no key, such as one that drives a locally signed-in CLI, w
 
 ## Example: the Claude bridge
 
-1. Install `claude-bridge` in Marketplace › Plug-ins. It comes from npm (`npm:@suiramdev/claude-bridge`), and its `claude-bridge/*` models appear in the model picker under Claude Code. Its source is in [`extensions/claude-bridge`](../extensions/claude-bridge/README.md).
+1. Install `chef-claude-bridge` in Marketplace › Plug-ins. It comes from npm (`npm:chef-claude-bridge`), and its `claude-bridge/*` models appear in the model picker under Claude Code. Its source is in [`extensions/chef-claude-bridge`](../extensions/chef-claude-bridge/README.md).
 2. The bridge drives the `claude` command with its own sign-in. If Claude Code isn't signed in, the thread fails with Claude Code's message, such as "Not logged in · Please run /login".
 3. Optional settings go in `<data>/pi/agent/claude-bridge.json`.

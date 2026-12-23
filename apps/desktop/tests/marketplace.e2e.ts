@@ -169,13 +169,13 @@ test("a changed skill is marked as edited, and old Settings links open the Marke
 
     await page.getByRole("tab", { name: "Browse" }).click();
 
-    const bridge = page.getByRole("listitem").filter({ hasText: "claude-bridge" });
+    const bridge = page.getByRole("listitem").filter({ hasText: "chef-claude-bridge" });
 
-    await expect(bridge.getByRole("button", { name: "Install claude-bridge" })).toBeVisible();
+    await expect(bridge.getByRole("button", { name: "Install chef-claude-bridge" })).toBeVisible();
 
     await bridge.getByRole("link").click();
 
-    await expect(page).toContainText("npm:@suiramdev/claude-bridge");
+    await expect(page).toContainText("npm:chef-claude-bridge");
 
     await desktop.screenshot(test.info().outputPath("plugin-claude-bridge.png"));
 
