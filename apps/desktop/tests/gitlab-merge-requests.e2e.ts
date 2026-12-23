@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
-import { openMissionTool } from "./mission-sidebar";
+import { missionSidebar, openMissionTool } from "./mission-sidebar";
 import { withPiDesktop } from "./pi-fixture";
 
 const host = "gitlab.example.org";
@@ -425,7 +425,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           ).toHaveText([/^lint\s*Passed$/, /^test\s*Passed$/]);
 
           await expect(
-            window.getByRole("complementary", { name: "Merge request", exact: true }),
+            missionSidebar(window).getByRole("region", { name: "Merge request", exact: true }),
           ).toBeVisible();
 
           await desktop.screenshot(test.info().outputPath("gitlab-mr-detail.png"));

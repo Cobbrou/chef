@@ -66,7 +66,7 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     await expect(
       side.byProject
         .getByRole("listitem")
-        .filter({ has: noProject })
+        .filter({ has: window.getByRole("button", { name: "No project", exact: true }) })
         .locator(`a[href="/missions/${dinner.id}"]`),
     ).toBeVisible();
 
