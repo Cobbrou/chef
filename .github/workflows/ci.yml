@@ -101,6 +101,5 @@ jobs:
         working-directory: packages/ui
         run: bunx playwright install --with-deps chromium
 
-      # One retry: Switch's Drag To Toggle story fails now and then on its timing.
       - name: Story tests
-        run: bun run --cwd packages/ui test:storybook --retry 1
+        run: bun run --cwd packages/ui test:storybook

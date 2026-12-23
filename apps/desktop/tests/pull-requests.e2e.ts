@@ -144,6 +144,7 @@ const headReply = (open: unknown[], latest: unknown[]) => ({
 });
 
 test("a Mission shows the GitHub pull request of its published branch and all its checks through the real gh, with explicit no-PR, sign-in, failure and missing-CLI states", async () => {
+  test.setTimeout(120_000);
   await runEffect(
     Effect.try({
       try: () => execFileSync("gh", ["--version"]),
