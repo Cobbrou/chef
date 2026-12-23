@@ -1,0 +1,13 @@
+.lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 44px;
+  letter-spacing: -0.03em;
+}
+
+.light {
+  filter: invert(1);
+}

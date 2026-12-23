@@ -1,0 +1,115 @@
+.intro {
+  display: grid;
+  gap: 28px;
+  padding-top: 32px;
+}
+
+.lead {
+  max-width: 600px;
+  text-wrap: balance;
+}
+
+.note {
+  margin-top: 14px;
+}
+
+.sky {
+  position: relative;
+  margin-top: 40px;
+  padding: 40px 24px;
+  overflow: hidden;
+}
+
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  background-image: url("../assets/dusk.png");
+  background-position: -884px 0;
+  background-size: 1920px 960px;
+}
+
+.window {
+  position: relative;
+  max-width: 1264px;
+  margin-inline: auto;
+  padding-top: 40px;
+  border-radius: 13px;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 28px 64px oklch(0 0 0 / 0.22);
+  overflow: hidden;
+}
+
+.capture {
+  width: 100%;
+  height: auto;
+}
+
+.lights {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  gap: 8px;
+}
+
+.light {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+
+.light:nth-child(2) {
+  background: #febc2e;
+}
+
+.light:nth-child(3) {
+  background: #28c840;
+}
+
+@media (min-width: 761px) {
+  .secondLine {
+    display: block;
+  }
+
+  .sky {
+    max-width: 1392px;
+    margin: 56px 24px 0;
+    padding: 52px clamp(24px, 4.5vw, 64px);
+    border-radius: 24px;
+  }
+
+  .wallpaper {
+    background-position: -264px 0;
+  }
+
+  .window {
+    padding-top: 0;
+  }
+
+  .lights {
+    top: 1.6%;
+    left: 1.2%;
+    gap: 0.65cqw;
+  }
+}
+
+@media (min-width: 1101px) {
+  .intro {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 32px 48px;
+  }
+
+  .title {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1440px) {
+  .sky {
+    margin-inline: auto;
+  }
+}
