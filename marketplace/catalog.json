@@ -252,6 +252,14 @@
       "source": "npm:chef-claude-bridge"
     },
     {
+      "slug": "chef-antigravity",
+      "summary": "Use your Google AI plan",
+      "description": "Runs Gemini and the other models of a Google AI Pro or Ultra plan through the Antigravity CLI installed on this computer. Antigravity uses its own tools, and Chef asks you before they run as usual.",
+      "author": "Chef",
+      "license": "MIT",
+      "source": "npm:chef-antigravity"
+    },
+    {
       "slug": "pi-web-access",
       "summary": "Search the web and read pages and PDFs",
       "description": "Gives agents web search, page and PDF reading, GitHub repository cloning and video understanding. Some search providers need an API key.",

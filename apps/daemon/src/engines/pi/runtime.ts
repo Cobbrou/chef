@@ -1,6 +1,7 @@
 import { join, relative, resolve, isAbsolute } from "node:path";
 
 import type { CredentialStore, Provider } from "@earendil-works/pi-ai";
+import type { GoogleAiUltraClient } from "@earendil-works/pi-ai/providers/google-ai-ultra";
 
 import type { SecretStore } from "../../shared/secrets";
 import { skillLocation } from "../../skills/catalog";
@@ -17,6 +18,7 @@ export interface PiRuntimeOptions {
   readonly database: ProviderAccountDatabase;
   readonly secrets: SecretStore;
   readonly nativeProviders?: ReadonlyArray<Provider>;
+  readonly googleClient?: GoogleAiUltraClient;
   readonly mcp?: PiMcpHost;
   readonly extensions?: PiExtensionsHost;
   readonly stallWatch?: StallWatch;
@@ -52,6 +54,7 @@ export class PiRuntime {
   readonly skillStates: () => Promise<SkillStates>;
 
   readonly nativeProviders: ReadonlyArray<Provider>;
+  readonly googleClient: GoogleAiUltraClient | undefined;
   readonly mcp: PiMcpHost | undefined;
   readonly extensions: PiExtensionsHost | undefined;
   readonly stallWatch: StallWatch;
@@ -74,6 +77,7 @@ export class PiRuntime {
     this.skillStates = options.skills?.states ?? (async () => new Map());
 
     this.nativeProviders = options.nativeProviders ?? [];
+    this.googleClient = options.googleClient;
     this.mcp = options.mcp;
     this.extensions = options.extensions;
     this.stallWatch = options.stallWatch ?? defaultStallWatch;

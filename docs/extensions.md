@@ -53,3 +53,10 @@ A provider that needs no key, such as one that drives a locally signed-in CLI, w
 1. Install `chef-claude-bridge` in Marketplace › Plug-ins. It comes from npm (`npm:chef-claude-bridge`), and its `claude-bridge/*` models appear in the model picker under Claude Code. Its source is in [`extensions/chef-claude-bridge`](../extensions/chef-claude-bridge/README.md).
 2. The bridge drives the `claude` command with its own sign-in. If Claude Code isn't signed in, the thread fails with Claude Code's message, such as "Not logged in · Please run /login".
 3. Optional settings go in `<data>/pi/agent/claude-bridge.json`.
+
+## Example: a Google AI plan
+
+1. Install `chef-antigravity` in Marketplace › Plug-ins, then sign in to **Antigravity** in Settings › Models. Its source and limits are in [`extensions/chef-antigravity`](../extensions/chef-antigravity/README.md).
+2. The extension runs the unmodified `agy` command in headless mode. Antigravity's own agent does the work, and each of its tools goes through Chef's approvals.
+
+Pi also has its own sign-in for Google AI Ultra, listed as **Google AI Ultra plan**. It uses the OAuth client Google approved for Pi. To use a client Google approved for Chef, set `CHEF_GOOGLE_CLIENT_ID` and `CHEF_GOOGLE_CLIENT_SECRET` when you build the daemon, or in the environment it starts in. Requests on that client identify themselves as Chef.
