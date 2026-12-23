@@ -1,5 +1,3 @@
-import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { cloneFolderName, projectFolderName, remoteKey, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
@@ -15,6 +13,8 @@ import {
   SheetTrigger,
 } from "@chef/ui/components/sheet";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAddImage } from "@pixilui/icons/react/add-image";
+import { IconClose } from "@pixilui/icons/react/close";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { toast } from "sonner";
@@ -297,7 +297,7 @@ function ProjectForm({
                 aria-describedby={error?.field === "image" ? "project-error" : "project-image-hint"}
                 onClick={() => imageInput.current?.click()}
               >
-                <IconImages1 aria-hidden="true" />
+                <IconAddImage aria-hidden="true" />
                 {image ? "Change image" : "Choose image"}
               </Button>
               {image && (
@@ -382,7 +382,7 @@ function ProjectForm({
                         aria-label={`Remove ${draft.label}`}
                         onClick={() => toggle(draft)}
                       >
-                        <IconCrossSmall aria-hidden="true" />
+                        <IconClose aria-hidden="true" />
                       </Button>
                     </li>
                   );

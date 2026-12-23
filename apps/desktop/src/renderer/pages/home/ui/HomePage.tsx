@@ -1,5 +1,5 @@
-import { IconCompassRound } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCompassRound";
 import { Button } from "@chef/ui/components/button";
+import { IconCompass } from "@pixilui/icons/react/compass";
 import { Link } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -69,7 +69,7 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string | nul
 export function NotFoundPage() {
   return (
     <EmptyState
-      icon={<IconCompassRound />}
+      icon={<IconCompass />}
       title="Page not found"
       description="This destination isn’t available."
       action={
