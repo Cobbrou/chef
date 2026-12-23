@@ -44,6 +44,13 @@ try {
     path.join(licensesDir, "pierre-theming.txt"),
   );
 
+  const monacoDir = fileURLToPath(new URL("../../", import.meta.resolve("monaco-editor")));
+  await cp(path.join(monacoDir, "LICENSE"), path.join(licensesDir, "monaco-editor.txt"));
+  await cp(
+    path.join(monacoDir, "ThirdPartyNotices.txt"),
+    path.join(licensesDir, "monaco-editor-notices.txt"),
+  );
+
   const streamdownEntry = fileURLToPath(import.meta.resolve("streamdown"));
 
   const remendDir = createRequire(streamdownEntry)

@@ -34,7 +34,10 @@ import {
   type WorkspacePullRequest,
   type WorkspaceChanges,
   type WorkspaceEntry,
+  type WorkspaceDirectoryEntry,
+  type WorkspaceFile,
   type WorkspaceFileDiff,
+  type WorkspaceFileSave,
   type WorkspaceGitAction,
 } from "@chef/domain";
 import {
@@ -636,6 +639,45 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response.diff;
+  },
+  workspaceDirectory: async (
+    missionId: string,
+    repositoryId: string,
+    path: string,
+  ): Promise<ReadonlyArray<WorkspaceDirectoryEntry>> => {
+    const response = await send({
+      type: "list-workspace-directory",
+      missionId,
+      repositoryId,
+      path,
+    });
+
+    if (response.type !== "workspace-directory")
+      throw new Error("Unexpected response from the local service");
+
+    return response.entries;
+  },
+  workspaceFile: async (
+    missionId: string,
+    repositoryId: string,
+    path: string,
+  ): Promise<WorkspaceFile> => {
+    const response = await send({ type: "read-workspace-file", missionId, repositoryId, path });
+
+    if (response.type !== "workspace-file")
+      throw new Error("Unexpected response from the local service");
+
+    return response.file;
+  },
+  saveWorkspaceFile: async (
+    file: Omit<Extract<Command, { type: "write-workspace-file" }>, "type">,
+  ): Promise<WorkspaceFileSave> => {
+    const response = await send({ type: "write-workspace-file", ...file });
+
+    if (response.type !== "workspace-file-written")
+      throw new Error("Unexpected response from the local service");
+
+    return response.result;
   },
   openTerminal: async (
     command: Extract<TerminalCommand, { type: "open-terminal" }>,

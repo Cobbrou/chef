@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-export type MissionTool = "Activity" | "Changes" | "Terminal";
+export type MissionTool = "Activity" | "Changes" | "Files" | "Terminal";
 
 export const missionSidebar = (window: Page): Locator =>
   window.getByRole("complementary", { name: "Mission sidebar", exact: true });
