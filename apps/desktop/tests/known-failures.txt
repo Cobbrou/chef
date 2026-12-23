@@ -7,16 +7,9 @@ missions.e2e.ts › controlled CLI: Archived missions deletes the selected missi
 missions.e2e.ts › controlled CLI: Prune deletes only missions archived longer ago than the chosen hours, with their worktrees
 missions.e2e.ts › Mission changes read external edits from the selected workspace and never retain another Mission's diff
 missions.e2e.ts › New Mission onboarding and restored empty Mission offer real recovery destinations
-missions.e2e.ts › released historical Mission migration preserves Project, route, Session identity and real terminal history
 missions.e2e.ts › the configured modifier+click archives without confirmation while a plain click still asks
 model-accounts.e2e.ts › A used-up account hands over to the next one, and Models shows who is in use
 projects.e2e.ts › Source Control lists CLI sign-ins and keeps disabled hosts out of the picker after daemon restart
 rephrase.e2e.ts › Rephrase rewrites the prompt with its image and mentions, can be stopped and undone, and follows Settings
 servers.e2e.ts › the desktop app uses a second server over TCP next to This computer: add, use, offline, off, rename and remove
 subagents.e2e.ts › sub-agents started in a turn show live in the chain of thought with their task and latest step, then fold into it as actions, and their answers reach the agent
-terminals.e2e.ts › a killed daemon recovers stale running Sessions as interrupted exactly once and preserves committed terminal output
-terminals.e2e.ts › a stored worktree redirected to the primary checkout is rejected without a Session or primary-checkout writes
-terminals.e2e.ts › daemon shutdown terminates the foreground tree and restart retains an interrupted Session without silently opening a shell
-terminals.e2e.ts › missing shell executable surfaces a safe error without a fake running Session
-terminals.e2e.ts › terminal runs in its worktree, preserves shell state through navigation and desktop closure, and replays detached output
-terminals.e2e.ts › unavailable Mission workspace surfaces a safe error without a fake running Session
