@@ -28,7 +28,6 @@ import {
   openMoreLink,
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
-import { legacyNamesScript } from "./legacy-names";
 import { missionSidebar, missionTitle, openMissionTool } from "./mission-sidebar";
 import { fixtureGenerations, fixtureReply, piAccount, withPiDesktop } from "./pi-fixture";
 import {
@@ -3768,8 +3767,21 @@ test("released historical Mission migration preserves Project, route, Session id
       import { DatabaseSync } from 'node:sqlite';
       const [filename, missionId, projectId, repositoryId, workspacePath, sessionId, executionId] = process.argv.slice(1);
       const db = new DatabaseSync(filename);
-      ${legacyNamesScript}
-      db.exec('PRAGMA foreign_keys=OFF; BEGIN; DROP TABLE terminal_events; DROP TABLE sessions; DROP TABLE thread_workspaces; DROP TABLE threads;');
+      const machine = db.prepare('SELECT id FROM machine').get();
+      const projects = db.prepare('SELECT id, name FROM projects').all();
+      const repositories = db.prepare('SELECT id, project_id, name, repository_path, git_directory, remote_url, provider, owner, avatar_url FROM repositories').all();
+      db.exec('PRAGMA foreign_keys=OFF; BEGIN;');
+      for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec('DROP TABLE "' + name + '"');
+      db.exec('PRAGMA user_version=0;');
+      db.exec('CREATE TABLE machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);');
+      db.exec('CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL);');
+      db.exec('CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), name TEXT NOT NULL, repository_path TEXT NOT NULL, git_directory TEXT NOT NULL, remote_url TEXT, provider TEXT, owner TEXT, avatar_url TEXT, UNIQUE(project_id,git_directory));');
+      db.exec('CREATE UNIQUE INDEX repositories_project_identity ON repositories(project_id,id);');
+      db.exec('CREATE TABLE navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id));');
+      db.prepare('INSERT INTO machine VALUES (1,?)').run(machine.id);
+      for (const row of projects) db.prepare('INSERT INTO projects VALUES (?,?)').run(...Object.values(row));
+      for (const row of repositories) db.prepare('INSERT INTO repositories VALUES (?,?,?,?,?,?,?,?,?)').run(...Object.values(row));
+      db.prepare('INSERT INTO navigation VALUES (1,?)').run(projectId);
       db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, repository_id TEXT NOT NULL, name TEXT NOT NULL, branch TEXT NOT NULL, workspace_path TEXT NOT NULL UNIQUE, FOREIGN KEY(project_id,repository_id) REFERENCES repositories(project_id,id));');
       db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), kind TEXT NOT NULL, execution_id TEXT NOT NULL, status TEXT NOT NULL, exit_code INTEGER);");
       db.exec('CREATE TABLE terminal_events (session_id TEXT NOT NULL REFERENCES sessions(id), sequence INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY(session_id,sequence));');
@@ -3797,6 +3809,8 @@ test("released historical Mission migration preserves Project, route, Session id
     await expect(
       window.getByRole("heading", { name: "Historical terminal", exact: true }),
     ).toBeVisible();
+
+    await openMissionTool(window, "Terminal");
 
     await expect(window.locator(".xterm-accessibility-tree")).toContainText(
       "Saved historical terminal output",
@@ -3844,6 +3858,7 @@ test("released historical Mission migration preserves Project, route, Session id
     });
 
     await window.reload();
+    await openMissionTool(window, "Terminal");
 
     await expect(window.locator(".xterm-accessibility-tree")).toContainText(
       "Saved historical terminal output",
