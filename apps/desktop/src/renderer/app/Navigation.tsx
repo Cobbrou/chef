@@ -77,7 +77,7 @@ import {
 } from "react";
 
 import chefLogo from "../../../assets/chef.svg";
-import { MissionStatusIcon } from "../entities/mission";
+import { missionStatus, MissionStatusIcon, type MissionStatus } from "../entities/mission";
 import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { DeleteAgentDialog } from "../features/manage-agent";
@@ -644,11 +644,27 @@ const noProjectLabel = "No project";
 // SAFETY: Missions outside any Project share one sidebar group; its key can't collide with a Project id, which is a UUID.
 const noProjectGroup = "no-project";
 
-const missionSorts = ["project", "activity", "status"] as const;
+const missionSorts = ["project", "activity", "mission-status", "pull-request-status"] as const;
 
 type MissionSort = (typeof missionSorts)[number];
 
+const missionSortLabels: Record<MissionSort, string> = {
+  project: "Project",
+  activity: "Activity",
+  "mission-status": "Mission status",
+  "pull-request-status": "Pull request status",
+};
+
 const missionSortKey = "chef.mission-sort";
+
+const missionStatusSections = ["Waiting for approval", "In progress", "Completed"] as const;
+
+type MissionStatusSection = MissionStatus | "Waiting for approval";
+
+const missionStatusSection = (
+  activity: MissionActivity["status"] | undefined,
+): MissionStatusSection =>
+  activity === "awaiting-approval" ? "Waiting for approval" : missionStatus(activity !== undefined);
 
 const pullRequestSections = ["Open", "Draft", "Merged", "Closed", "No pull request"] as const;
 
@@ -715,6 +731,8 @@ function MissionSectionEntry({
 function readMissionSort(): MissionSort {
   const stored = localStorage.getItem(missionSortKey);
 
+  if (stored === "status") return "pull-request-status";
+
   return missionSorts.find((sort) => sort === stored) ?? "project";
 }
 
@@ -762,13 +780,22 @@ function MissionsSection({
   const pullRequests = usePullRequestStore((store) => store.missions);
   const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(() => new Set());
 
-  const sectionOf = (mission: Mission): ActivityPeriod | PullRequestSection =>
-    sort === "status"
-      ? pullRequestSection(mission, pullRequests[mission.id])
-      : activityPeriod(mission.lastActivityAt, now);
+  const sectionOf = (
+    mission: Mission,
+  ): ActivityPeriod | MissionStatusSection | PullRequestSection => {
+    if (sort === "mission-status") return missionStatusSection(activity.get(mission.id));
+    if (sort === "pull-request-status")
+      return pullRequestSection(mission, pullRequests[mission.id]);
+
+    return activityPeriod(mission.lastActivityAt, now);
+  };
 
   const sectionOrder: ReadonlyArray<string> =
-    sort === "status" ? pullRequestSections : activityPeriods;
+    sort === "mission-status"
+      ? missionStatusSections
+      : sort === "pull-request-status"
+        ? pullRequestSections
+        : activityPeriods;
 
   const bySection = Map.groupBy<string, Mission>(
     missions.toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt)),
@@ -790,19 +817,19 @@ function MissionsSection({
     });
   }, [activeSection, pathname]);
 
-  // SAFETY: rows load their change requests when they render, but a collapsed section renders none, so sorting by status asks for every Mission up front; load ignores fresh or in-flight requests.
-  const statusLoads =
-    sort === "status"
+  // SAFETY: rows load their change requests when they render, but a collapsed section renders none, so sorting by pull request status asks for every Mission up front; load ignores fresh or in-flight requests.
+  const pullRequestLoads =
+    sort === "pull-request-status"
       ? missions.map((mission) => `${mission.id}=${workspacesKey(mission)}`).join(";")
       : "";
 
   useEffect(() => {
-    for (const entry of statusLoads ? statusLoads.split(";") : []) {
+    for (const entry of pullRequestLoads ? pullRequestLoads.split(";") : []) {
       const [missionId = "", workspaces = ""] = entry.split("=");
 
       if (workspaces) usePullRequestStore.getState().load(missionId, workspaces);
     }
-  }, [statusLoads]);
+  }, [pullRequestLoads]);
 
   function setSectionOpen(key: string, open: boolean) {
     setCollapsedSections((current) => {
@@ -873,20 +900,16 @@ function MissionsSection({
                   <IconSortArrowUpDown aria-hidden="true" />
                   Sort by
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-40">
+                <DropdownMenuSubContent className="w-48">
                   <DropdownMenuRadioGroup
                     value={sort}
                     onValueChange={(next: MissionSort) => changeSort(next)}
                   >
-                    <DropdownMenuRadioItem value="project" closeOnClick>
-                      Project
-                    </DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="activity" closeOnClick>
-                      Activity
-                    </DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="status" closeOnClick>
-                      Status
-                    </DropdownMenuRadioItem>
+                    {missionSorts.map((option) => (
+                      <DropdownMenuRadioItem key={option} value={option} closeOnClick>
+                        {missionSortLabels[option]}
+                      </DropdownMenuRadioItem>
+                    ))}
                   </DropdownMenuRadioGroup>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
@@ -926,7 +949,7 @@ function MissionsSection({
               No missions yet
             </p>
           ) : (
-            <SidebarMenu aria-label={`Missions by ${sort}`}>
+            <SidebarMenu aria-label={`Missions by ${missionSortLabels[sort].toLowerCase()}`}>
               {sectionOrder.flatMap((section) => {
                 const entries = bySection.get(section);
                 const key = `${sort}:${section}`;
