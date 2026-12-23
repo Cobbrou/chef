@@ -1,7 +1,7 @@
 import appDesktopSmall from "../assets/app/desktop-small.webp";
 import appDesktop from "../assets/app/desktop.webp";
 import appPhone from "../assets/app/phone.webp";
-import { linuxDownload, macDownload, repository } from "../lib/links";
+import { linuxDownload, macDownload, repository, windowsDownload } from "../lib/links";
 import { ButtonLink } from "./ButtonLink";
 import { GitHubIcon } from "./GitHubIcon";
 
@@ -28,6 +28,10 @@ export function Hero() {
           </div>
           <p className={`${shared.note} ${styles.note}`}>
             Needs Apple silicon. Also on{" "}
+            <a className={shared.link} href={windowsDownload}>
+              Windows
+            </a>{" "}
+            and{" "}
             <a className={shared.link} href={linuxDownload}>
               Linux
             </a>

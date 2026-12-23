@@ -1,6 +1,13 @@
 import wokStill from "../assets/wok-still.png";
 import wok from "../assets/wok.gif";
-import { linuxDownload, macDownload, newIssue, releases, repository } from "../lib/links";
+import {
+  linuxDownload,
+  macDownload,
+  newIssue,
+  releases,
+  repository,
+  windowsDownload,
+} from "../lib/links";
 import { ButtonLink } from "./ButtonLink";
 import { GitHubIcon } from "./GitHubIcon";
 import { Lockup } from "./Lockup";
@@ -30,11 +37,14 @@ export function Footer() {
             get it
           </h2>
           <p className={`${shared.lead} ${styles.lead}`}>
-            Chef is ready for macOS on Apple silicon, and for Linux on x86-64.
+            Chef is ready for macOS on Apple silicon, and for Windows and Linux on x86-64.
           </p>
           <div className={`${shared.actions} ${styles.actions}`}>
             <ButtonLink href={macDownload} tone="cotton">
               Download for macOS
+            </ButtonLink>
+            <ButtonLink href={windowsDownload} tone="outline">
+              Download for Windows
             </ButtonLink>
             <ButtonLink href={linuxDownload} tone="outline">
               Download for Linux
@@ -46,6 +56,10 @@ export function Footer() {
           <p className={`${shared.note} ${styles.note}`}>
             macOS blocks Chef the first time, because the app isn’t notarized yet. Go to System
             Settings, then Privacy &amp; Security, and click Open Anyway.
+          </p>
+          <p className={`${shared.note} ${styles.note}`}>
+            Windows may block it too, because the app isn’t signed yet. Click More info, then Run
+            anyway. Agents also need Git for Windows.
           </p>
         </div>
       </div>
