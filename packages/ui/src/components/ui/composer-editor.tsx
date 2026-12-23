@@ -425,7 +425,7 @@ function ComposerEditorBridge({
   const [editor] = useLexicalComposerContext()
   const trigger = React.useRef<ActiveTrigger | null>(null)
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     editor.setEditable(!disabled)
   }, [editor, disabled])
 

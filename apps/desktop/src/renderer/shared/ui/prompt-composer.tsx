@@ -698,6 +698,7 @@ export function PromptComposer({
   const editor = useRef<ComposerEditorHandle>(null);
   const activeRephrase = useRef<string | null>(null);
   const [rephrasing, setRephrasing] = useState(false);
+  const [refocused, setRefocused] = useState(0);
   const [rephrased, setRephrased] = useState<ComposerEditorValue | null>(null);
   const [landed, setLanded] = useState(false);
   const shown = useRef(value);
@@ -768,6 +769,13 @@ export function PromptComposer({
 
     if (upgraded !== value) onValueChange(upgraded);
   }, [value, attachments, onValueChange]);
+
+  useEffect(() => {
+    if (refocused === 0) return;
+    const frame = requestAnimationFrame(() => editor.current?.focus());
+
+    return () => cancelAnimationFrame(frame);
+  }, [refocused]);
 
   useLayoutEffect(() => {
     if (value === shown.current) return;
@@ -1205,7 +1213,7 @@ export function PromptComposer({
       if (activeRephrase.current === rephraseId) {
         activeRephrase.current = null;
         setRephrasing(false);
-        requestAnimationFrame(() => editor.current?.focus());
+        setRefocused((count) => count + 1);
       }
     }
   }
@@ -1216,9 +1224,8 @@ export function PromptComposer({
     if (!rephraseId) return;
     activeRephrase.current = null;
     setRephrasing(false);
+    setRefocused((count) => count + 1);
     void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
-
-    requestAnimationFrame(() => editor.current?.focus());
   }
 
   function undoRephrase() {
