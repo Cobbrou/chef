@@ -245,6 +245,12 @@ const freshInstall = (dataDir: string) =>
         assert.equal(skillsInstall(gone, "agent-designer"), undefined);
         assert.ok(skillsInstall(gone, "working-with-teammates"));
 
+        yield* marketplace(client, {
+          type: "install-marketplace-entry",
+          kind: "agent",
+          slug: "dev",
+        });
+
         refused(
           yield* client.request({
             type: "install-marketplace-entry",

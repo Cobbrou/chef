@@ -143,6 +143,19 @@ export async function piAccount(
   return account;
 }
 
+export async function installTeam(window: Page): Promise<void> {
+  for (const slug of ["lead", "dev", "reviewer"]) {
+    const reply = await request(window, {
+      type: "install-marketplace-entry",
+      kind: "agent",
+      slug,
+    });
+
+    if (reply.type !== "marketplace")
+      throw new Error(`Expected ${slug} from the Marketplace: ${JSON.stringify(reply)}`);
+  }
+}
+
 export async function choosePi(
   window: Page,
   scope: Page | Locator = window,

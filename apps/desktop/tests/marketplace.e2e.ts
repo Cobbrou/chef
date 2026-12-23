@@ -5,13 +5,15 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
-import { withPiDesktop } from "./pi-fixture";
+import { installTeam, withPiDesktop } from "./pi-fixture";
 import { messageText } from "./pi-model-server";
 
 test("the Marketplace browses, searches and installs entries, removes an agent with its skills, and brings them back", async () => {
   test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     const { window } = await pi.launch();
+
+    await installTeam(window);
     const shot = (name: string) => desktop.screenshot(test.info().outputPath(`${name}.png`));
 
     await window.emulateMedia({ reducedMotion: "reduce" });
@@ -187,7 +189,9 @@ test("a changed skill is marked as edited, and old Settings links open the Marke
 
       await page.getByRole("tab", { name: /^Installed/ }).click();
 
-      await expect(page.getByRole("list", { name: "From the Marketplace" })).toContainText("Lead");
+      await expect(page.getByRole("list", { name: "From the Marketplace" })).toContainText(
+        "Recruiter",
+      );
     }
   });
 });
