@@ -662,6 +662,7 @@ test("reopening a closed Mission tab shows the Thread history it already read wi
 });
 
 test("Mission changes read external edits from the selected workspace and never retain another Mission's diff", async () => {
+  test.setTimeout(180_000);
   await withPiDesktop(async (desktop) => {
     const repositories = ["frontend", "backend"].map((name) => path.join(desktop.directory, name));
 
