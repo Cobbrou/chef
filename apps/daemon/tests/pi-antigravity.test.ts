@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("the Antigravity plug-in signs in, asks Chef before each tool, resumes, steers and stops through a scripted agy", async () => {
+test("the Antigravity plug-in signs in with Google and runs a mission with Chef's tools and approvals", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
@@ -45,7 +45,6 @@ test("the Antigravity plug-in signs in, asks Chef before each tool, resumes, ste
               CHEF_TEST_PLUGIN: fileURLToPath(
                 new URL("../../../extensions/chef-antigravity", import.meta.url),
               ),
-              CHEF_TEST_AGY: fileURLToPath(new URL("./fixtures/scripted-agy.mjs", import.meta.url)),
             },
           });
 

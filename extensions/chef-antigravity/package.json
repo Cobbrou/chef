@@ -1,7 +1,7 @@
 {
   "name": "chef-antigravity",
   "version": "0.1.0",
-  "description": "Use a Google AI plan in Chef, through the Antigravity CLI (agy) installed on your computer.",
+  "description": "Sign in to Google Antigravity in Chef and use the models of your Google AI plan.",
   "keywords": [
     "antigravity",
     "chef",

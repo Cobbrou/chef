@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import type { AgentAccountLogin, ThreadEvent } from "@chef/domain";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { AgentAccountLogins } from "../../src/agents/account-logins";
 import { LiveSessions } from "../../src/agents/live-sessions";
@@ -13,55 +13,98 @@ import { PiExtensions } from "../../src/engines/pi/extensions";
 import { attempt, runPromise } from "../../src/shared/errors";
 import { Threads, createPantry, isolate, piAccounts, scriptedPi } from "../controlled-pi";
 
-const hydrogen = "antigravity/gemini-4-hydrogen";
-const shelf = "quince-7731";
+const neon = "antigravity/gemini-4-neon";
+const project = "pantry-project";
 
-const LogEntry = Schema.fromJsonString(
+const Envelope = Schema.fromJsonString(
   Schema.Struct({
-    args: Schema.optional(Schema.Array(Schema.String)),
-    cwd: Schema.optional(Schema.String),
-    pid: Schema.optional(Schema.Number),
-    prompt: Schema.optional(Schema.String),
-    steered: Schema.optional(Schema.String),
-    tool: Schema.optional(Schema.String),
-    decision: Schema.optional(Schema.String),
-    reason: Schema.optional(Schema.String),
+    project: Schema.optional(Schema.String),
+    model: Schema.optional(Schema.String),
+    request: Schema.optional(Schema.Json),
   }),
 );
 
-const decodeLogEntry = Schema.decodeUnknownSync(LogEntry);
+const decodeEnvelope = Schema.decodeUnknownSync(Envelope);
 
-const exists = (file: string): Promise<boolean> =>
-  access(file).then(
-    () => true,
-    () => false,
-  );
+interface Received {
+  readonly url: string;
+  readonly authorization: string | null;
+  readonly agent: string | null;
+  readonly body: typeof Envelope.Type;
+}
 
-const alive = (pid: number): boolean => Result.isSuccess(Result.try(() => process.kill(pid, 0)));
+const frame = (parts: ReadonlyArray<object>) =>
+  `data: ${JSON.stringify({
+    response: {
+      candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }],
+      usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 8, totalTokenCount: 128 },
+      responseId: "reply",
+    },
+  })}\r\n\r\n`;
 
-const said = (threads: Threads, missionId: string): string => {
-  const replies = new Set(
-    threads.events.flatMap((event) =>
-      event.type === "message-start" && event.role === "assistant" && event.missionId === missionId
-        ? [event.messageId]
-        : [],
-    ),
-  );
+function answer(body: typeof Envelope.Type): string {
+  const sent = JSON.stringify(body.request);
 
-  return threads.events
+  if (sent.includes('"functionResponse"')) return frame([{ text: "The label is written." }]);
+
+  return frame([
+    {
+      functionCall: { name: "bash", args: { command: "echo labelled > label.txt" }, id: "label" },
+      thoughtSignature: "c2lnbmF0dXJl",
+    },
+  ]);
+}
+
+const tokens = () =>
+  Response.json({ access_token: "ya29.pantry", refresh_token: "1//pantry", expires_in: 3600 });
+
+const headerOf = (init: RequestInit | undefined, name: string) =>
+  new Headers(init?.headers).get(name);
+
+function fakeGoogle() {
+  const received: Received[] = [];
+  let refusing = false;
+
+  const serve: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+
+    if (url === "https://oauth2.googleapis.com/token") return tokens();
+
+    assert.ok(url.startsWith("https://daily-cloudcode-pa.googleapis.com/v1internal:"), url);
+
+    const body = decodeEnvelope(String(init?.body));
+
+    received.push({
+      url,
+      authorization: headerOf(init, "authorization"),
+      agent: headerOf(init, "user-agent"),
+      body,
+    });
+
+    if (refusing) return Response.json({ error: { code: 401 } }, { status: 401 });
+    if (url.endsWith("loadCodeAssist"))
+      return Response.json({ cloudaicompanionProject: { id: project } });
+
+    return new Response(answer(body), { headers: { "content-type": "text/event-stream" } });
+  };
+
+  return {
+    received,
+    serve,
+    refuseSignIn: () => {
+      refusing = true;
+    },
+  };
+}
+
+const said = (threads: Threads, missionId: string): string =>
+  threads.events
     .flatMap((event) =>
-      event.type === "message-delta" && replies.has(event.messageId) ? [event.text] : [],
+      event.type === "message-delta" && event.missionId === missionId ? [event.text] : [],
     )
     .join("");
-};
 
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
-
-const approvalFor = (threads: Threads, command: string): Promise<Approval> =>
-  threads.next(
-    (event): event is Approval =>
-      event.type === "approval-requested" && event.input.includes(command),
-  );
 
 await runPromise(
   Effect.acquireUseRelease(
@@ -69,32 +112,21 @@ await runPromise(
     (directory) =>
       attempt(async () => {
         const plugin = process.env.CHEF_TEST_PLUGIN;
-        const scripted = process.env.CHEF_TEST_AGY;
 
-        assert.ok(plugin && scripted, "the test runner names the plug-in and the scripted agy.");
+        assert.ok(plugin, "the test runner names the plug-in.");
         await isolate(directory);
 
         const repository = await createPantry(directory);
         const dataDirectory = path.join(directory, "data");
-        const bin = path.join(directory, "bin");
-        const state = path.join(directory, "agy");
-        const shelfFile = path.join(repository.repositoryPath, "shelf.txt");
 
-        for (const folder of [dataDirectory, bin, state]) await mkdir(folder, { mode: 0o700 });
-        await writeFile(shelfFile, shelf);
+        await mkdir(dataDirectory, { mode: 0o700 });
 
-        const systemPath = process.env.PATH;
+        const google = fakeGoogle();
 
-        process.env.CHEF_TOOLS_PATH_ONLY = "1";
-        process.env.CHEF_TEST_AGY_STATE = state;
+        globalThis.fetch = google.serve;
 
-        const agyLog = async () =>
-          (await readFile(path.join(state, "agy.log"), "utf8"))
-            .trim()
-            .split("\n")
-            .map((line) => decodeLogEntry(line));
-
-        const database = await openDatabase(path.join(directory, "chef.sqlite"));
+        const filename = path.join(directory, "chef.sqlite");
+        const database = await openDatabase(filename);
 
         await runPromise(
           attempt(async () => {
@@ -102,78 +134,52 @@ await runPromise(
 
             await extensions.install(plugin);
 
-            const pi = scriptedPi();
             const { accounts, agentAccountId } = await piAccounts(
               database,
               dataDirectory,
-              pi,
+              scriptedPi(),
               extensions,
             );
 
-            const account = await accounts.piAccount(agentAccountId);
-            const published: AgentAccountLogin[] = [];
+            const { providers } = await accounts.providers(agentAccountId);
+
+            assert.ok(
+              providers.some(({ id, apiKey }) => id === "google" && apiKey),
+              "the plug-in replaced Pi's own Google provider",
+            );
+
+            assert.equal(providers.find(({ id }) => id === "antigravity")?.configured, false);
+
             const settled = Promise.withResolvers<AgentAccountLogin>();
             const logins = new AgentAccountLogins(accounts, (login) => {
-              published.push(login);
-
               const prompt = login.provider?.prompt;
 
-              if (prompt) logins.answer(agentAccountId, prompt.id, "4/code");
-              if (login.status !== "waiting" && published.some(({ url }) => url !== null))
-                settled.resolve(login);
+              if (prompt && login.url) {
+                const state = new URL(login.url).searchParams.get("state") ?? "";
+
+                assert.match(login.provider?.instructions ?? "", /may suspend/);
+                logins.answer(
+                  agentAccountId,
+                  prompt.id,
+                  `http://localhost:51121/oauth-callback?state=${state}&code=4%2Fcode`,
+                );
+              }
+
+              if (login.status !== "waiting") settled.resolve(login);
             });
 
-            const signIn = { providerId: "antigravity", method: "oauth" } as const;
-            const offered = (await accounts.providers(agentAccountId)).providers.find(
-              ({ id }) => id === "antigravity",
-            );
-
-            assert.deepEqual(
-              [offered?.name, offered?.oauth, offered?.configured],
-              ["Antigravity", true, false],
-            );
-
-            process.env.PATH = path.dirname(process.execPath);
-
-            const runtime = await account.models();
-
-            await assert.rejects(
-              runtime.login("antigravity", "oauth", {
-                signal: new AbortController().signal,
-                prompt: async () => "",
-                notify: () => undefined,
-              }),
-              /can't find the Antigravity CLI/,
-            );
-
-            await writeFile(
-              path.join(bin, "agy"),
-              `#!/bin/sh\nexec '${process.execPath}' '${scripted}' "$@"\n`,
-              { mode: 0o755 },
-            );
-
-            process.env.PATH = [bin, systemPath].join(path.delimiter);
-
-            await logins.start(agentAccountId, signIn);
+            await logins.start(agentAccountId, { providerId: "antigravity", method: "oauth" });
 
             const login = await settled.promise;
 
             assert.equal(login.status, "completed", login.message ?? "");
-            assert.ok(
-              published.some(({ url }) => url?.startsWith("https://accounts.google.com/")),
-              "Chef never showed Google's sign-in page",
+
+            const account = await accounts.piAccount(agentAccountId);
+            const models = (await account.availableModels()).filter(
+              ({ provider }) => provider === "antigravity",
             );
 
-            assert.deepEqual(
-              (await account.availableModels())
-                .filter(({ provider }) => provider === "antigravity")
-                .map(({ id, name }) => [id, name]),
-              [
-                ["default", "Antigravity default"],
-                ["gemini-4-hydrogen", "Gemini 4 Hydrogen"],
-                ["claude-opus-4-6-thinking", "Claude Opus 4.6 (Thinking)"],
-              ],
-            );
+            assert.ok(models.some(({ name }) => name === "Gemini 4 Neon"));
 
             const projectId = await database.createProject("Pantry", [repository]);
             const kept = new LiveSessions();
@@ -184,7 +190,7 @@ await runPromise(
                 type: "start-mission",
                 projectId,
                 agentAccountId,
-                model: hydrogen,
+                model: neon,
                 effort: "high",
                 approvalMode: "ask",
                 mode: "checkout",
@@ -192,116 +198,56 @@ await runPromise(
                 context: { mentions: [], attachmentIds: [] },
               });
 
-            const send = (missionId: string, prompt: string) =>
-              threads.manager.send({
-                type: "send-message",
-                missionId,
-                prompt,
-                model: hydrogen,
-                effort: "high",
-                approvalMode: "ask",
-                context: { mentions: [], attachmentIds: [] },
-              });
-
-            const mission = await start("Use the shelf");
-            const removal = await approvalFor(threads, "rm shelf.txt");
-
-            assert.equal(removal.toolName, "Bash");
-            assert.equal(
-              await exists(shelfFile),
-              true,
-              "agy ran a command before Chef approved it",
+            const mission = await start("Label the shelf");
+            const approval = await threads.next(
+              (event): event is Approval => event.type === "approval-requested",
             );
 
-            await send(mission.id, "Keep the lid on");
-            await threads.manager.respond(mission.id, removal.approvalId, "deny");
-
-            const label = await approvalFor(threads, "label.txt");
-
-            await threads.manager.respond(mission.id, label.approvalId, "allow");
+            assert.equal(approval.toolName, "Bash");
+            await threads.manager.respond(mission.id, approval.approvalId, "allow");
             await threads.completed(mission);
 
-            assert.equal(await exists(shelfFile), true, "a denied command still ran");
             assert.equal(
               await readFile(path.join(repository.repositoryPath, "label.txt"), "utf8"),
               "labelled\n",
             );
 
-            assert.match(said(threads, mission.id), /Looking at the shelf\./);
-            assert.match(said(threads, mission.id), new RegExp(`holds ${shelf} and stays`));
+            assert.match(said(threads, mission.id), /The label is written\./);
 
-            const tools = threads.events.flatMap((event) =>
-              event.type === "tool-activity" && event.status !== "pending"
-                ? [[event.toolName, event.status]]
-                : [],
+            const [turn] = google.received.filter(({ url }) => url.includes("streamGenerate"));
+
+            assert.equal(turn?.authorization, "Bearer ya29.pantry");
+            assert.deepEqual([turn.body.project, turn.body.model], [project, "gemini-4-neon-high"]);
+            assert.match(turn.agent ?? "", /^antigravity\/cli\//);
+            assert.match(JSON.stringify(turn.body.request), /"name":"send_message"/);
+            assert.doesNotMatch(
+              JSON.stringify(turn.body.request),
+              /additionalProperties|parametersJsonSchema/,
             );
 
-            assert.ok(
-              tools.some(([name, status]) => name === "antigravity_read" && status === "completed"),
-              JSON.stringify(tools),
+            const stored = Buffer.concat(
+              await Promise.all(
+                [filename, `${filename}-wal`].map((file) =>
+                  readFile(file).catch(() => Buffer.alloc(0)),
+                ),
+              ),
             );
 
-            const first = await agyLog();
-            const spawned = first.find(({ args }) => args !== undefined);
-
-            assert.equal(spawned?.cwd, repository.repositoryPath);
-            assert.ok(spawned.args?.join(" ").includes("--model gemini-4-hydrogen-high"));
-            assert.ok(!spawned.args.includes("--conversation"));
-            assert.ok(!first.some(({ prompt }) => prompt?.includes("## Talking to the user")));
-            assert.ok(first.some(({ steered }) => steered?.includes("Keep the lid on")));
-            assert.deepEqual(
-              first.flatMap(({ tool, decision }) => (tool ? [[tool, decision]] : [])),
-              [
-                ["read_file", "auto_approve"],
-                ["run_command", "deny"],
-                ["run_command", "auto_approve"],
-              ],
-            );
-
-            const before = threads.events.length;
-
+            assert.ok(!stored.includes("1//pantry"), "the refresh token is stored in the clear");
             await kept.close();
-            await send(mission.id, "And the jars?");
-            assert.equal((await threads.ended(mission.id, before)).status, "completed");
+            google.refuseSignIn();
 
-            const second = (await agyLog()).slice(first.length);
-
-            assert.ok(
-              second[0]?.args
-                ?.join(" ")
-                .includes("--conversation 0b8c3e1a-2d4f-4a6b-8c9d-1e2f3a4b5c6d"),
-              JSON.stringify(second[0]),
-            );
-
-            assert.ok(second[1]?.prompt?.includes("And the jars?"));
-            assert.ok(!second[1].prompt.includes("Use the shelf"), "the follow-up resent history");
-
-            const hanging = await start("Hang now");
-
-            await threads.settle(async () => said(threads, hanging.id).includes("Waiting"));
-
-            const pid = (await agyLog()).findLast((entry) => entry.pid !== undefined)?.pid;
-
-            assert.ok(pid);
-            await threads.manager.cancel(hanging.id);
-            await threads.ended(hanging.id);
-            await kept.close();
-            assert.equal(alive(pid), false, "Stop left agy running");
-
-            await rm(path.join(state, "signed-in"));
-
-            const signedOut = await start("Hello");
-            const status = await threads.ended(signedOut.id);
+            const refused = await start("Hello again");
+            const status = await threads.ended(refused.id);
 
             assert.equal(status.status, "failed");
-            assert.match(status.message ?? "", /isn't signed in/);
-
+            assert.match(status.message ?? "", /Sign in to Antigravity again/);
             await kept.close();
             await logins.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
-        process.stdout.write("Antigravity plug-in: signed in, gated, resumed, steered, stopped.\n");
+        process.stdout.write("Antigravity plug-in: signed in, ran Chef's tools, reported 401.\n");
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

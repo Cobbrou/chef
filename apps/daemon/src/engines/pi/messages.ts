@@ -148,27 +148,11 @@ const toolKinds: Readonly<Record<string, ToolKind>> = {
   write: "edit",
   grep: "search",
   find: "search",
-  antigravity_command: "execute",
-  antigravity_read: "read",
-  antigravity_edit: "edit",
-  antigravity_search: "search",
 };
 
-const commandTools: ReadonlySet<string> = new Set(["bash", "powershell", "antigravity_command"]);
-
-const pathTools: ReadonlySet<string> = new Set([
-  "read",
-  "edit",
-  "write",
-  "ls",
-  "grep",
-  "find",
-  "antigravity_read",
-  "antigravity_edit",
-  "antigravity_search",
-]);
-
-const patternTools: ReadonlySet<string> = new Set(["grep", "find", "antigravity_search"]);
+const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
+const pathTools: ReadonlySet<string> = new Set(["read", "edit", "write", "ls", "grep", "find"]);
+const patternTools: ReadonlySet<string> = new Set(["grep", "find"]);
 
 function clip(text: string, limit: number): string {
   let end = Math.min(text.length, limit);

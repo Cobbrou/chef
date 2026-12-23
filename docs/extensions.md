@@ -57,6 +57,6 @@ A provider that needs no key, such as one that drives a locally signed-in CLI, w
 ## Example: a Google AI plan
 
 1. Install `chef-antigravity` in Marketplace › Plug-ins, then sign in to **Antigravity** in Settings › Models. Its source and limits are in [`extensions/chef-antigravity`](../extensions/chef-antigravity/README.md).
-2. The extension runs the unmodified `agy` command in headless mode. Antigravity's own agent does the work, and each of its tools goes through Chef's approvals.
+2. The extension uses the Antigravity CLI's OAuth client and calls Antigravity's service directly. Google doesn't allow this and may suspend the user's Antigravity access.
 
 Pi also has its own sign-in for Google AI Ultra, listed as **Google AI Ultra plan**. It uses the OAuth client Google approved for Pi. To use a client Google approved for Chef, set `CHEF_GOOGLE_CLIENT_ID` and `CHEF_GOOGLE_CLIENT_SECRET` when you build the daemon, or in the environment it starts in. Requests on that client identify themselves as Chef.

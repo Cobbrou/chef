@@ -1,31 +1,25 @@
 # Antigravity
 
-A [Pi](https://pi.dev) extension that lets [Chef](https://github.com/suiramdev/chef) run missions on a Google AI plan. It runs Gemini and the other models of your plan through the [Antigravity CLI](https://antigravity.google/docs/cli/headless) (`agy`) installed on your computer.
+A [Pi](https://pi.dev) extension that lets [Chef](https://github.com/suiramdev/chef) use the models of a Google AI plan. It signs in to Google Antigravity with your Google account and sends requests straight to Antigravity's service.
+
+> [!WARNING]
+> Google [doesn't allow](https://antigravity.google/docs/faq) Antigravity sign-ins in other apps. It may suspend your access to Antigravity.
 
 ## Install
 
-1. Install the [Antigravity CLI](https://antigravity.google/download), version 1.5.22 or later.
-2. In Chef, open **Marketplace › Plug-ins** and install `chef-antigravity`. You need `npm` on your `PATH`.
-3. In **Settings › Models**, add an account, choose **Antigravity** and sign in with the Google account that has your plan. If `agy` is already signed in, Chef uses that account.
-4. Choose an **Antigravity** model in the model picker.
-
-If `agy` isn't on your `PATH`, set `pathToExecutable` in `<data>/pi/agent/antigravity.json`.
-
-## What to expect
-
-- Antigravity does the work with its own agent and tools. Before each tool runs, Chef applies the chat's approval mode, as it does for other models.
-- Chef's own tools aren't available on these models: missions, agent messages, sub-agents, interfaces, questions, and the MCP servers and skills set up in Chef. Antigravity uses the ones set up in `agy`.
-- Images aren't sent. Headless mode only takes text.
-- These models only run conversations. Background tasks, such as titles and read-only runs, need another model.
-- Commands left running in the background stop when the turn ends.
-- Usage counts against your Google plan. Run `agy usage` to see what is left.
-- Removing the account in Chef doesn't sign `agy` out. Run `agy logout` for that.
+1. In Chef, open **Marketplace › Plug-ins** and install `chef-antigravity`. You need `npm` on your `PATH`.
+2. In **Settings › Models**, add an account, choose **Antigravity** and sign in with the Google account that has your plan. If the last page doesn't load, for example because Chef runs on another computer, copy its address and paste it in Chef.
+3. Choose an **Antigravity** model in the model picker.
 
 ## How it works
 
-Each turn starts `agy` in headless mode in the mission's folder and continues the same Antigravity conversation. A [hook](https://antigravity.google/docs/hooks) passes each tool call to Chef for approval. Chef never reads Antigravity's tokens: `agy` keeps its own sign-in, and Chef only stores that you signed in.
+- The sign-in uses the Antigravity CLI's OAuth client, and requests carry the CLI's `User-Agent`. Google can change or block either at any time. Both are in [`src/client.ts`](src/client.ts).
+- The sign-in asks for access to your Google Cloud account, because that is what the Antigravity client requests. Chef only calls the Antigravity service with it.
+- Chef keeps the sign-in sealed in its own database.
+- Pi runs the agent, so Chef's tools, approvals, skills and MCP servers work as they do on other models.
+- The model list is in [`src/models.ts`](src/models.ts). Update it when Google adds or retires models.
 
-Google [allows](https://antigravity.google/docs/faq) running the unmodified CLI in headless mode from another app. It doesn't allow using it as a plain model behind another agent, so this extension leaves the work to Antigravity.
+The approach comes from [cortexkit/antigravity-auth](https://github.com/cortexkit/antigravity-auth) (MIT).
 
 ## Work on it
 
