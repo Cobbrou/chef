@@ -23,7 +23,6 @@
   "apps/daemon/src/engines/pi/stream-watchdog.ts": 9,
   "apps/daemon/src/engines/registry.ts": 1,
   "apps/daemon/src/engines/tool-states.ts": 1,
-  "apps/daemon/src/forge/cli-tools.ts": 1,
   "apps/daemon/src/generation/draft-assistant.ts": 3,
   "apps/daemon/src/generation/generation.ts": 1,
   "apps/daemon/src/generation/requests.ts": 1,
