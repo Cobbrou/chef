@@ -26,7 +26,6 @@ import {
 
 const bridgeModel = "claude-bridge/claude-haiku-4-5";
 const bridgeSource = "npm:@suiramdev/claude-bridge";
-const formerKey = "chef-builtin:claude-bridge/src/index.ts";
 
 type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
@@ -285,30 +284,9 @@ await runPromise(
             const extensions = new PiExtensions({ dataDirectory, database: first });
             const originalPath = process.env.PATH;
 
-            assert.equal(await extensions.adoptFormerBuiltins(), false);
-
-            await first.setPiExtensionEnabled(formerKey, false);
-            assert.equal(await extensions.adoptFormerBuiltins(), false);
-            assert.deepEqual(await first.piPackages(), [], "a bridge that was off got installed");
-            assert.deepEqual(await first.piExtensions(), []);
-
-            await first.setPiExtensionEnabled(formerKey, true);
-            process.env.PATH = path.join(directory, "empty-bin");
-            await assert.rejects(extensions.adoptFormerBuiltins(), (cause: Error) =>
-              cause.message.includes("npm isn't available"),
-            );
-
-            assert.deepEqual(
-              await first.piExtensions(),
-              [{ path: formerKey, enabled: true }],
-              "a failed install isn't tried again on the next start",
-            );
-
             process.env.PATH = [fakeBin, originalPath].join(path.delimiter);
-            assert.equal(await extensions.adoptFormerBuiltins(), true);
-            assert.deepEqual(await first.piExtensions(), []);
+            await extensions.install(bridgeSource);
             assert.deepEqual(await first.piPackages(), [bridgeSource]);
-            assert.equal(await extensions.adoptFormerBuiltins(), false);
 
             const installs = (await readFile(npmLog, "utf8"))
               .split("\n")
@@ -543,7 +521,7 @@ await runPromise(
         );
 
         process.stdout.write(
-          "Claude bridge: installed from npm once for people who had the built-in one on, toggled across a restart, skipped in restricted runs; it reported a missing claude and streamed a bridged tool turn.\n",
+          "Claude bridge: installed from npm, toggled across a restart, skipped in restricted runs; it reported a missing claude and streamed a bridged tool turn.\n",
         );
       }),
     (directory) =>

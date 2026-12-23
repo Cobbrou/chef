@@ -126,13 +126,6 @@ export const serve = (
         .refresh()
         .catch((cause: unknown) => reportError("thread_sessions_refresh_failed", cause));
 
-    void piExtensions
-      .adoptFormerBuiltins()
-      .then((installed) => {
-        if (installed) refreshSessions();
-      })
-      .catch((cause: unknown) => reportError("former_builtin_install_failed", cause));
-
     const bots = new Bots(store);
     const catalogDirectory = marketplaceDirectory(dirname(fileURLToPath(import.meta.url)));
 

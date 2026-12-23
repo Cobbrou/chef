@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("the Claude bridge installs from npm for people who had the built-in one on, toggles across restarts, skips restricted runs and streams a turn through a scripted claude", async () => {
+test("the Claude bridge installs from npm, toggles across restarts, skips restricted runs and streams a turn through a scripted claude", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

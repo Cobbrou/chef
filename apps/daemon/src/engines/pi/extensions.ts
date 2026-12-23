@@ -23,12 +23,7 @@ export interface PiExtensionsOptions {
   readonly dataDirectory: string;
   readonly database: Pick<
     Database,
-    | "piExtensions"
-    | "setPiExtensionEnabled"
-    | "forgetPiExtension"
-    | "piPackages"
-    | "addPiPackage"
-    | "removePiPackage"
+    "piExtensions" | "setPiExtensionEnabled" | "piPackages" | "addPiPackage" | "removePiPackage"
   >;
 }
 
@@ -104,15 +99,6 @@ const explain = (cause: unknown): string => {
   return missingTool(message) ?? message;
 };
 
-const builtinKey = "chef-builtin:";
-
-const formerBuiltins = [
-  {
-    path: `${builtinKey}claude-bridge/src/index.ts`,
-    source: "npm:@suiramdev/claude-bridge",
-  },
-] as const;
-
 export class PiExtensions {
   readonly directory: string;
 
@@ -179,30 +165,6 @@ export class PiExtensions {
     log.info({ action: "pi_extension_toggled", name: found.name, enabled });
 
     return this.catalog();
-  }
-
-  async adoptFormerBuiltins(): Promise<boolean> {
-    const stored = await this.options.database.piExtensions();
-    let installed = false;
-
-    for (const { path, source } of formerBuiltins) {
-      const state = stored.find((entry) => entry.path === path);
-
-      if (!state) continue;
-
-      if (state.enabled) {
-        const { packages } = await this.catalog();
-
-        if (!packages.some((entry) => entry.source === source && entry.version !== null)) {
-          await this.install(source);
-          installed = true;
-        }
-      }
-
-      await this.options.database.forgetPiExtension(path);
-    }
-
-    return installed;
   }
 
   install(input: string): Promise<PiExtensionCatalog> {
@@ -322,9 +284,10 @@ export class PiExtensions {
 
   private async extensionState(): Promise<ReadonlyMap<string, boolean>> {
     return new Map(
-      (await this.options.database.piExtensions())
-        .filter((entry) => !entry.path.startsWith(builtinKey))
-        .map((entry) => [resolve(entry.path), entry.enabled]),
+      (await this.options.database.piExtensions()).map((entry) => [
+        resolve(entry.path),
+        entry.enabled,
+      ]),
     );
   }
 

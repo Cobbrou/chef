@@ -521,7 +521,6 @@ export interface Database {
   deleteMcpOAuthCredential(serverName: string): Promise<void>;
   piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
   setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
-  forgetPiExtension(path: string): Promise<void>;
   skillStates(): Promise<ReadonlyMap<string, boolean>>;
   setSkillEnabled(directory: string, enabled: boolean): Promise<void>;
   piPackages(): Promise<ReadonlyArray<string>>;
@@ -3824,13 +3823,6 @@ export async function openDatabase(filename: string): Promise<Database> {
             VALUES (${path}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
             ON CONFLICT(path) DO UPDATE SET enabled = excluded.enabled,
               updated_at = excluded.updated_at`;
-        }),
-      ),
-    forgetPiExtension: (path) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`DELETE FROM pi_extensions WHERE path = ${path}`;
         }),
       ),
     skillStates: () =>

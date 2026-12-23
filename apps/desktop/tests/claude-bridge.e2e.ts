@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
@@ -31,7 +31,7 @@ test("A conversation on the Claude bridge answers through the user's claude", as
 
     await dialog
       .getByLabel("Source", { exact: true })
-      .fill(fileURLToPath(new URL("../../../extensions/claude-bridge", import.meta.url)));
+      .fill(path.resolve(__dirname, "../../../extensions/claude-bridge"));
 
     await dialog.getByRole("button", { name: "Install", exact: true }).click();
 
