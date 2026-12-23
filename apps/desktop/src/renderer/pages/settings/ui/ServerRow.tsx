@@ -1,8 +1,3 @@
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconImac } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImac";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -24,6 +19,11 @@ import {
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconMonitor } from "@pixilui/icons/react/monitor";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconServer } from "@pixilui/icons/react/server";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -107,7 +107,7 @@ export function ServerRow({ server }: { server: ServerInfo }) {
       data-testid="server-row"
     >
       <span aria-hidden="true" className={iconTile}>
-        {local ? <IconImac /> : <IconServer />}
+        {local ? <IconMonitor /> : <IconServer />}
       </span>
       {editing ? (
         <form
@@ -225,7 +225,7 @@ export function ServerRow({ server }: { server: ServerInfo }) {
                 />
               }
             >
-              <IconDotGrid1x3Horizontal aria-hidden="true" />
+              <IconMore aria-hidden="true" />
             </DropdownMenuTrigger>
           </span>
           <DropdownMenuContent
@@ -243,7 +243,7 @@ export function ServerRow({ server }: { server: ServerInfo }) {
                 setEditing(true);
               }}
             >
-              <IconPencil aria-hidden="true" />
+              <IconEdit aria-hidden="true" />
               Rename
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -253,7 +253,7 @@ export function ServerRow({ server }: { server: ServerInfo }) {
                 afterMenu.current = "remove";
               }}
             >
-              <IconTrashCan aria-hidden="true" />
+              <IconDelete aria-hidden="true" />
               Remove…
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -301,7 +301,7 @@ function RemoveServerDialog({
       <AlertDialogContent className="data-[size=default]:sm:max-w-125">
         <AlertDialogHeader>
           <AlertDialogMedia>
-            <IconTrashCan className="text-destructive" />
+            <IconDelete className="text-destructive" />
           </AlertDialogMedia>
           <AlertDialogTitle>Remove {server.name}?</AlertDialogTitle>
           <AlertDialogDescription>

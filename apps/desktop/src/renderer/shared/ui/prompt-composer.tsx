@@ -1,15 +1,3 @@
-import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop";
-import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
-import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
-import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
-import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import {
   attachmentByteLimit,
   attachmentCountLimit,
@@ -57,6 +45,18 @@ import {
   type ComposerTrigger,
 } from "@chef/ui/components/composer-editor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconAttach } from "@pixilui/icons/react/attach";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconEnhance } from "@pixilui/icons/react/enhance";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconGitMerge } from "@pixilui/icons/react/git-merge";
+import { IconIssue } from "@pixilui/icons/react/issue";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed";
+import { IconStop } from "@pixilui/icons/react/stop";
 import {
   useCallback,
   useEffect,
@@ -232,16 +232,16 @@ export function ForgeItemIcon({
 }) {
   if (kind === "issue")
     return (
-      <IconRecord
+      <IconIssue
         aria-hidden="true"
         className={state === "open" ? "text-diff-added-foreground" : "text-muted-foreground"}
       />
     );
 
-  if (state === "merged") return <IconMerged aria-hidden="true" className="text-chart-2" />;
+  if (state === "merged") return <IconGitMerge aria-hidden="true" className="text-chart-2" />;
 
   if (state === "closed")
-    return <IconPullRequestClosedSimple aria-hidden="true" className="text-destructive" />;
+    return <IconPullRequestClosed aria-hidden="true" className="text-destructive" />;
 
   return (
     <IconPullRequest
@@ -910,7 +910,7 @@ export function PromptComposer({
           items.push(
             mentionItem(
               "Repositories",
-              <IconFolder1 />,
+              <IconKnowledge />,
               repository.repositoryPath,
               "start",
               mention,
@@ -936,7 +936,7 @@ export function PromptComposer({
             items.push(
               mentionItem(
                 kind === "folder" ? "Folders" : "Files",
-                kind === "folder" ? <IconFolderOpen /> : <IconFileText />,
+                kind === "folder" ? <IconFolderOpen /> : <IconFile />,
                 `${repository.name}/${entry.path}`,
                 "start",
                 mention,
@@ -955,7 +955,7 @@ export function PromptComposer({
           items.push(
             mentionItem(
               "Missions",
-              <IconBubbleText />,
+              <IconChat />,
               mission.workspaces.flatMap((workspace) => workspace.branch ?? []).join(", "),
               "end",
               mention,
@@ -1005,7 +1005,7 @@ export function PromptComposer({
       items.push({
         key: "action:rephrase",
         group: "Actions",
-        icon: <IconMagicWand />,
+        icon: <IconEnhance />,
         label: "rephrase",
         description: "Rewrite this prompt with AI",
         truncate: "end",
@@ -1017,7 +1017,7 @@ export function PromptComposer({
         const mention = skillMention(skill);
 
         if (!mentioned.has(mention.key) && skill.name.toLocaleLowerCase().includes(query))
-          items.push(mentionItem("Skills", <IconSparklesTwo />, skill.description, "end", mention));
+          items.push(mentionItem("Skills", <IconAi />, skill.description, "end", mention));
       }
 
     return items;
@@ -1369,7 +1369,7 @@ export function PromptComposer({
               <TooltipTrigger
                 render={
                   <ComposerControl
-                    icon={<IconPaperclip2 />}
+                    icon={<IconAttach />}
                     aria-label="Attach files"
                     disabled={disabled}
                     onClick={() => picker.current?.click()}
@@ -1384,7 +1384,7 @@ export function PromptComposer({
                   render={
                     <ComposerControl
                       id={`${id}-rephrase`}
-                      icon={rephrasing ? <IconStop /> : <IconMagicWand />}
+                      icon={rephrasing ? <IconStop fill="currentColor" /> : <IconEnhance />}
                       aria-label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
                       disabled={!rephrasing && rephraseBlocked}
                       onClick={() => (rephrasing ? stopRephrasing() : void rephrase())}
@@ -1407,7 +1407,7 @@ export function PromptComposer({
           <ComposerFooterEnd>
             {rephrased && !issue && (
               <span className="flex items-center gap-1 ps-1.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
-                <IconSparklesTwo aria-hidden="true" className="size-4 text-chart-2" />
+                <IconAi aria-hidden="true" className="size-4 text-chart-2" />
                 Rephrased
                 <Button type="button" variant="ghost" size="sm" onClick={undoRephrase}>
                   Undo

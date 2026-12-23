@@ -1,5 +1,3 @@
-import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import { cloneFolderName, remoteKey, type ForgeHost, type ForgeProvider } from "@chef/domain";
 import type { ForgePage } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
@@ -7,6 +5,8 @@ import { Input } from "@chef/ui/components/input";
 import { Item, ItemGroup } from "@chef/ui/components/item";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@chef/ui/components/toggle-group";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { RepositoryIcon } from "../../../entities/repository";
@@ -584,7 +584,7 @@ function HostRepositories({
                       {inProject ? (
                         <span className="text-xs text-muted-foreground">In project</span>
                       ) : (
-                        picked && <IconCheckmark1Small aria-hidden="true" className="size-4" />
+                        picked && <IconCheck aria-hidden="true" className="size-4" />
                       )}
                     </Item>
                   </div>
