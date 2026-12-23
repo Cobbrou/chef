@@ -13,18 +13,18 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("built-in Pi extensions load from the workspace, toggle across restarts, can't be removed, skip restricted runs, and the Claude bridge streams a turn through a scripted claude", async () => {
+test("the Claude bridge installs from npm for people who had the built-in one on, toggles across restarts, skips restricted runs and streams a turn through a scripted claude", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
     Effect.acquireUseRelease(
-      attempt(() => mkdtemp(path.join(tmpdir(), "chef-pi-builtins-node-"))),
+      attempt(() => mkdtemp(path.join(tmpdir(), "chef-pi-bridge-node-"))),
       (directory) =>
         attempt(async () => {
-          const outfile = path.join(directory, "pi-builtin-extensions.mjs");
+          const outfile = path.join(directory, "pi-claude-bridge.mjs");
           await execute(process.execPath, [
             "build",
-            fileURLToPath(new URL("./fixtures/pi-builtin-extensions.ts", import.meta.url)),
+            fileURLToPath(new URL("./fixtures/pi-claude-bridge.ts", import.meta.url)),
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
@@ -42,8 +42,9 @@ test("built-in Pi extensions load from the workspace, toggle across restarts, ca
             maxBuffer: 1024 * 1024,
             env: {
               ...process.env,
-              CHEF_TEST_DAEMON_SOURCE: fileURLToPath(new URL("../src/server", import.meta.url)),
-              CHEF_TEST_BUILTINS: fileURLToPath(new URL("../../../extensions", import.meta.url)),
+              CHEF_TEST_BRIDGE: fileURLToPath(
+                new URL("../../../extensions/claude-bridge", import.meta.url),
+              ),
             },
           });
 

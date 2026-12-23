@@ -1548,7 +1548,6 @@ export const PiExtensionEntry = Schema.Struct({
   path: Schema.String,
   enabled: Schema.Boolean,
   source: Schema.NullOr(Schema.String),
-  builtin: Schema.Boolean,
 });
 
 export type PiExtensionEntry = typeof PiExtensionEntry.Type;
@@ -2408,10 +2407,7 @@ export const MarketplacePlugin = Schema.Struct({
   description: Schema.String,
   license: Schema.NonEmptyString,
   author: Schema.NonEmptyString,
-  origin: Schema.Union([
-    Schema.Struct({ type: Schema.Literal("builtin"), extension: Schema.NonEmptyString }),
-    Schema.Struct({ type: Schema.Literal("package"), source: PiPackageSource }),
-  ]),
+  source: PiPackageSource,
 });
 
 export type MarketplacePlugin = typeof MarketplacePlugin.Type;

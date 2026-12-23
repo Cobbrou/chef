@@ -175,11 +175,11 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
   const groups = [
     {
       title: "From the Marketplace",
-      rows: rows.filter((row) => row.entry || row.extension?.builtin),
+      rows: rows.filter((row) => row.entry),
     },
     {
       title: "Added by you",
-      rows: rows.filter((row) => !row.entry && !row.extension?.builtin),
+      rows: rows.filter((row) => !row.entry),
     },
   ].filter((group) => group.rows.length > 0);
 
@@ -210,9 +210,14 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
         </UpdateNotice>
       )}
       {groups.length === 0 && (
-        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No plug-ins yet. Install one from Browse, or add your own.
-        </p>
+        <div>
+          <div className="mb-2 flex justify-end gap-1">
+            <ListActions catalog={catalog} />
+          </div>
+          <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+            No plug-ins yet. Install one from Browse, or add your own.
+          </p>
+        </div>
       )}
       {groups.map((group, index) => (
         <EntrySection
@@ -277,7 +282,6 @@ function InstalledPlugin({
       name={name}
       badges={
         <>
-          {extension?.builtin && <Badge variant="secondary">Built-in</Badge>}
           {pkg?.local && <Badge variant="outline">Local</Badge>}
           {pkg?.updateAvailable && <Badge variant="secondary">Update available</Badge>}
           {pkg?.pinned && <PinnedBadge pkg={pkg} />}
@@ -288,9 +292,7 @@ function InstalledPlugin({
           ? [origin(pkg), !pkg.pinned && pkg.version, !extension && "No extensions"]
               .filter(Boolean)
               .join(" · ")
-          : extension?.builtin
-            ? "Updates with Chef"
-            : "Extensions folder"
+          : "Extensions folder"
       }
       link={
         entry &&

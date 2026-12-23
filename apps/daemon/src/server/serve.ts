@@ -13,7 +13,7 @@ import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/a
 import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
-import { builtinExtensionsDirectory, PiExtensions } from "../engines/pi/extensions";
+import { PiExtensions } from "../engines/pi/extensions";
 import { PiRuntime } from "../engines/pi/runtime";
 import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
@@ -111,7 +111,6 @@ export const serve = (
 
     const piExtensions = new PiExtensions({
       dataDirectory: dataDir,
-      builtinDirectory: builtinExtensionsDirectory(dirname(fileURLToPath(import.meta.url))),
       database: store,
     });
 
@@ -126,6 +125,13 @@ export const serve = (
       void sessions
         .refresh()
         .catch((cause: unknown) => reportError("thread_sessions_refresh_failed", cause));
+
+    void piExtensions
+      .adoptFormerBuiltins()
+      .then((installed) => {
+        if (installed) refreshSessions();
+      })
+      .catch((cause: unknown) => reportError("former_builtin_install_failed", cause));
 
     const bots = new Bots(store);
     const catalogDirectory = marketplaceDirectory(dirname(fileURLToPath(import.meta.url)));

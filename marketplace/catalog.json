@@ -246,13 +246,10 @@
     {
       "slug": "claude-bridge",
       "summary": "Use Claude Code as a model provider",
-      "description": "Runs Claude models through the Claude Code installed on this computer, with the account it is signed in to.",
+      "description": "Runs Claude models through the Claude Code installed on this computer, with the account it is signed in to. Installs Anthropic's Claude Agent SDK, which has its own terms.",
       "author": "Chef",
       "license": "MIT",
-      "origin": {
-        "type": "builtin",
-        "extension": "claude-bridge"
-      }
+      "source": "npm:@suiramdev/claude-bridge"
     },
     {
       "slug": "pi-web-access",
@@ -260,10 +257,7 @@
       "description": "Gives agents web search, page and PDF reading, GitHub repository cloning and video understanding. Some search providers need an API key.",
       "author": "nicobailon",
       "license": "MIT",
-      "origin": {
-        "type": "package",
-        "source": "npm:pi-web-access"
-      }
+      "source": "npm:pi-web-access"
     }
   ],
   "connectorsUpdatedAt": "2026-12-22T15:34:42.000Z",

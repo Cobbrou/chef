@@ -9,7 +9,7 @@ import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import { AgentAccountManager } from "../../src/agents/accounts";
 import { LiveSessions } from "../../src/agents/live-sessions";
-import { builtinExtensionsDirectory, PiExtensions } from "../../src/engines/pi/extensions";
+import { PiExtensions } from "../../src/engines/pi/extensions";
 import { PiRuntime } from "../../src/engines/pi/runtime";
 import { openPiSession } from "../../src/engines/pi/session";
 import { attempt, runPromise } from "../../src/shared/errors";
@@ -25,6 +25,8 @@ import {
 } from "../controlled-pi";
 
 const bridgeModel = "claude-bridge/claude-haiku-4-5";
+const bridgeSource = "npm:@suiramdev/claude-bridge";
+const formerKey = "chef-builtin:claude-bridge/src/index.ts";
 
 type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
@@ -149,6 +151,18 @@ process.stdin.on("data", (chunk) => {
 process.stdin.on("end", () => process.exit(0));
 `;
 
+const fakeNpm = (node: string, bridge: string, log: string) => `#!${node}
+const { appendFileSync, mkdirSync, symlinkSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
+if (args[0] === "install") {
+  const target = join(args[args.indexOf("--prefix") + 1], "node_modules", args[1]);
+  mkdirSync(dirname(target), { recursive: true });
+  symlinkSync(${JSON.stringify(bridge)}, target, "dir");
+}
+`;
+
 async function exists(file: string): Promise<boolean> {
   return access(file).then(
     () => true,
@@ -236,32 +250,29 @@ const threadErrors = (threads: Threads, missionId: string, status: RunStatus) =>
 
 await runPromise(
   Effect.acquireUseRelease(
-    attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-pi-builtins-")))),
+    attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-pi-bridge-")))),
     (directory) =>
       attempt(async () => {
-        const daemonSource = process.env.CHEF_TEST_DAEMON_SOURCE;
-        const workspaceBuiltins = process.env.CHEF_TEST_BUILTINS;
+        const bridge = process.env.CHEF_TEST_BRIDGE;
 
-        assert.ok(daemonSource && workspaceBuiltins, "the test runner names the checkout.");
+        assert.ok(bridge, "the test runner names the checkout.");
 
         await isolate(directory);
 
-        const builtinDirectory = builtinExtensionsDirectory(daemonSource);
-
-        assert.equal(builtinDirectory, workspaceBuiltins);
-        assert.equal(builtinExtensionsDirectory(directory), undefined);
-
-        const bridgeRoot = path.join(builtinDirectory, "claude-bridge");
-        const bridgeEntry = path.join(bridgeRoot, "src", "index.ts");
         const repository = await createPantry(directory);
         const dataDirectory = path.join(directory, "data");
         const databasePath = path.join(directory, "chef.sqlite");
         const fakeBin = path.join(directory, "fake-bin");
         const claudeLog = path.join(directory, "claude.log");
+        const npmLog = path.join(directory, "npm.log");
 
         await mkdir(dataDirectory, { mode: 0o700 });
         await mkdir(fakeBin);
         await writeFile(path.join(fakeBin, "claude"), fakeClaude(process.execPath, claudeLog), {
+          mode: 0o755,
+        });
+
+        await writeFile(path.join(fakeBin, "npm"), fakeNpm(process.execPath, bridge, npmLog), {
           mode: 0o755,
         });
 
@@ -271,53 +282,54 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            const extensions = new PiExtensions({
-              dataDirectory,
-              builtinDirectory,
-              database: first,
-            });
+            const extensions = new PiExtensions({ dataDirectory, database: first });
+            const originalPath = process.env.PATH;
 
-            const catalog = await extensions.catalog();
+            assert.equal(await extensions.adoptFormerBuiltins(), false);
 
-            assert.deepEqual(catalog.packages, []);
-            assert.deepEqual(catalog.extensions, [
-              {
-                name: "claude-bridge",
-                path: bridgeEntry,
-                enabled: false,
-                source: bridgeRoot,
-                builtin: true,
-              },
-            ]);
+            await first.setPiExtensionEnabled(formerKey, false);
+            assert.equal(await extensions.adoptFormerBuiltins(), false);
+            assert.deepEqual(await first.piPackages(), [], "a bridge that was off got installed");
+            assert.deepEqual(await first.piExtensions(), []);
 
-            await assert.rejects(extensions.remove(bridgeRoot), (cause: Error) =>
-              cause.message.includes("can't be removed"),
+            await first.setPiExtensionEnabled(formerKey, true);
+            process.env.PATH = path.join(directory, "empty-bin");
+            await assert.rejects(extensions.adoptFormerBuiltins(), (cause: Error) =>
+              cause.message.includes("npm isn't available"),
             );
 
-            await assert.rejects(extensions.install(bridgeRoot), (cause: Error) =>
-              cause.message.includes("ships with Chef"),
+            assert.deepEqual(
+              await first.piExtensions(),
+              [{ path: formerKey, enabled: true }],
+              "a failed install isn't tried again on the next start",
             );
 
-            const fresh = await piAccounts(first, dataDirectory, scriptedPi(), extensions);
+            process.env.PATH = [fakeBin, originalPath].join(path.delimiter);
+            assert.equal(await extensions.adoptFormerBuiltins(), true);
+            assert.deepEqual(await first.piExtensions(), []);
+            assert.deepEqual(await first.piPackages(), [bridgeSource]);
+            assert.equal(await extensions.adoptFormerBuiltins(), false);
+
+            const installs = (await readFile(npmLog, "utf8"))
+              .split("\n")
+              .filter((line) => line.startsWith("install "));
+
+            assert.equal(installs.length, 1, installs.join("\n"));
+            assert.ok(installs[0]?.includes("@suiramdev/claude-bridge"), installs[0]);
+            process.env.PATH = originalPath;
+
+            const [installed] = (await extensions.catalog()).extensions;
+
+            assert.ok(installed);
+            assert.deepEqual(
+              [installed.name, installed.enabled, installed.source],
+              ["claude-bridge", true, bridgeSource],
+            );
 
             assert.equal(
-              await fresh.account.availableModel("claude-bridge", "claude-haiku-4-5"),
-              undefined,
-              "a built-in loaded before the user turned it on",
+              (await extensions.setEnabled(installed.path, false)).extensions[0]?.enabled,
+              false,
             );
-
-            assert.equal(
-              (await extensions.setEnabled(bridgeEntry, true)).extensions[0]?.enabled,
-              true,
-            );
-
-            const off = await extensions.setEnabled(bridgeEntry, false);
-
-            assert.equal(off.extensions[0]?.enabled, false);
-            assert.deepEqual(await first.piPackages(), []);
-            assert.deepEqual(await first.piExtensions(), [
-              { path: "chef-builtin:claude-bridge/src/index.ts", enabled: false },
-            ]);
           }).pipe(Effect.ensuring(attempt(() => first.close()).pipe(Effect.orDie))),
         );
 
@@ -325,9 +337,12 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            const extensions = new PiExtensions({ dataDirectory, builtinDirectory, database });
+            const extensions = new PiExtensions({ dataDirectory, database });
 
-            assert.equal((await extensions.catalog()).extensions[0]?.enabled, false);
+            const [installed] = (await extensions.catalog()).extensions;
+
+            assert.ok(installed);
+            assert.equal(installed.enabled, false);
 
             const projectId = await database.createProject("Pantry", [repository]);
             const offPi = scriptedPi();
@@ -342,11 +357,11 @@ await runPromise(
             assert.equal(
               await offAccounts.account.availableModel("claude-bridge", "claude-haiku-4-5"),
               undefined,
-              "a turned-off built-in loaded",
+              "a turned-off bridge loaded",
             );
 
             assert.equal(
-              (await extensions.setEnabled(bridgeEntry, true)).extensions[0]?.enabled,
+              (await extensions.setEnabled(installed.path, true)).extensions[0]?.enabled,
               true,
             );
 
@@ -528,7 +543,7 @@ await runPromise(
         );
 
         process.stdout.write(
-          "Built-in extensions: found in the workspace, toggled across a restart, kept from removal, skipped in restricted runs; the Claude bridge reported a missing claude and streamed a bridged tool turn.\n",
+          "Claude bridge: installed from npm once for people who had the built-in one on, toggled across a restart, skipped in restricted runs; it reported a missing claude and streamed a bridged tool turn.\n",
         );
       }),
     (directory) =>
