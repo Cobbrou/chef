@@ -100,11 +100,11 @@
       "name": "Recruiter",
       "title": "Agent designer",
       "summary": "Designs an agent for a job you describe",
-      "description": "Designs an agent for one job. Bring work you want off your plate: it asks what you want and how you do it today, then builds an agent that runs it alone.",
+      "description": "Designs high-quality agents. Asks a few preference questions, then creates them, each with one job, one voice and explicit anti-jobs.",
       "category": "agent-design",
       "version": "2.1.0",
-      "author": "Chef",
-      "license": "MIT",
+      "author": "Lauren Tan (poteto), adapted by Chef",
+      "license": "Not stated",
       "default": true,
       "avatar": "chick",
       "focused": true,
@@ -128,9 +128,9 @@
       "summary": "The checklist for a good agent",
       "description": "Takes an agent from a rough idea to a checked profile: one job, what it must not do, its voice, and only the skills it needs.",
       "category": "agent-design",
-      "version": "1.0.0",
-      "author": "Chef",
-      "license": "MIT"
+      "version": "1.1.0",
+      "author": "Lauren Tan (poteto), adapted by Chef",
+      "license": "Not stated"
     },
     {
       "slug": "recruiter-getting-started",
