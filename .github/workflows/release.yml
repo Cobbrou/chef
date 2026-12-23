@@ -84,7 +84,15 @@ jobs:
     name: Desktop ${{ matrix.target }}
     needs: prepare
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # Apple can take most of an hour to notarize an app.
+    timeout-minutes: 90
+    # The Apple secrets live in this environment, which only main can use. A pull
+    # request names no environment, so it can't read them.
+    environment:
+      name: ${{ github.event_name == 'workflow_dispatch' && matrix.target == 'darwin-arm64' && 'macos-signing' || '' }}
+      deployment: false
+    outputs:
+      notarized: ${{ steps.notarize.outputs.notarized }}
     strategy:
       fail-fast: false
       matrix:
@@ -122,11 +130,64 @@ jobs:
       - name: Package the desktop app
         run: bun run package:desktop
 
+      - name: Look for the Apple secrets
+        id: apple
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY != '' }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID != '' }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID != '' }}
+        run: |
+          names=(MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER_ID)
+          missing=()
+          for name in "${names[@]}"; do [[ "${!name}" == true ]] || missing+=("$name"); done
+          if [[ ${#missing[@]} == 0 ]]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif [[ ${#missing[@]} != "${#names[@]}" ]]; then
+            echo "::error::Some Apple secrets are set, but not ${missing[*]}. docs/releasing.md says how to create them."
+            exit 1
+          fi
+
+      - name: Sign the app with the Developer ID and notarize it
+        id: notarize
+        if: steps.apple.outputs.found == 'true'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          app=apps/desktop/out/Chef-darwin-arm64/Chef.app
+          secrets="$(mktemp -d)"
+          keychain="$secrets/signing.keychain-db"
+          trap 'security delete-keychain "$keychain" || true; rm -rf "$secrets"' EXIT
+          export APPLE_API_KEY_PATH="$secrets/key.p8"
+          printf '%s\n' "$APPLE_API_KEY" > "$APPLE_API_KEY_PATH"
+          base64 --decode <<< "$MACOS_CERTIFICATE" > "$secrets/certificate.p12"
+          password="$(openssl rand -hex 32)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$secrets/certificate.p12" -k "$keychain" -f pkcs12 -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          node apps/desktop/tooling/sign-macos.mjs --keychain "$keychain" "$app"
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          # Without the source, an accepted app may only mean Gatekeeper is off.
+          spctl --assess --type execute -vv "$app" 2>&1 | tee "$RUNNER_TEMP/gatekeeper"
+          grep -qx 'source=Notarized Developer ID' "$RUNNER_TEMP/gatekeeper"
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
+
       # Without an Apple Developer ID, an ad-hoc signature still seals the bundle:
       # macOS reports an unsealed download as damaged.
       - name: Sign the app ad hoc
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && steps.apple.outputs.found != 'true'
         run: |
+          echo "::notice title=The macOS app is not notarized::It has an ad-hoc signature, so macOS blocks its first launch. docs/releasing.md lists the Apple secrets that notarize a release."
           app=apps/desktop/out/Chef-darwin-arm64/Chef.app
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
@@ -151,6 +212,15 @@ jobs:
           else
             tar -czf "$RUNNER_TEMP/assets/Chef-$TARGET.tar.gz" -C .. "Chef-$TARGET"
           fi
+
+      # Stands in for the Developer ID signature, which pull requests can't make:
+      # the same hardened runtime and entitlements, without a team or a ticket.
+      - name: Start the app with the hardened runtime
+        if: runner.os == 'macOS' && github.event_name == 'pull_request'
+        working-directory: apps/desktop
+        run: |
+          node tooling/sign-macos.mjs --ad-hoc out/Chef-darwin-arm64/Chef.app
+          bunx playwright test --config playwright.config.ts bootstrap.e2e.ts
 
       - name: Package the macOS daemon
         if: runner.os == 'macOS'
@@ -279,6 +349,7 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       PREVIOUS: ${{ needs.prepare.outputs.previous }}
       NEWEST: ${{ needs.prepare.outputs.newest }}
+      NOTARIZED: ${{ needs.desktop.outputs.notarized }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -347,8 +418,10 @@ jobs:
             echo "| Chef daemon | \`install.sh\` and \`chef-daemon-*.tar.gz\` |"
             echo "| Chef daemon image | \`$IMAGE:$VERSION\` |"
             echo
-            echo "The macOS app is not notarized: open it once, then allow it in System Settings > Privacy & Security. [Install Chef](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/README.md#install) has the steps."
-            echo
+            if [[ "$NOTARIZED" != true ]]; then
+              echo "The macOS app is not notarized: open it once, then allow it in System Settings > Privacy & Security. [Install Chef](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/README.md#install) has the steps."
+              echo
+            fi
           } > "$RUNNER_TEMP/notes.md"
           if [[ -z "$PREVIOUS" ]]; then
             {
