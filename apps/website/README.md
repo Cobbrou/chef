@@ -29,7 +29,7 @@ It needs two settings, once: in Settings > Pages, set the source to **GitHub Act
 ## Update for a release
 
 - The download links always point to the latest release, so they need no change.
-- Change the version in `src/components/Footer.tsx`, in `vite.config.ts`, and `public/og.png`, which shows it too.
+- Change the version in `vite.config.ts` and `public/og.png`, which shows it too.
 
 ## Pictures
 
