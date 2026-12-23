@@ -6,9 +6,10 @@ import { fileURLToPath } from "node:url";
 import { copyPackageClosure } from "./package-closure.mjs";
 
 const daemonDir = fileURLToPath(new URL("../", import.meta.url));
+const repositoryDir = path.resolve(daemonDir, "../..");
 const daemonRequire = createRequire(path.join(daemonDir, "package.json"));
 
-export const runtimeEntries = ["dist", "package.json", "node_modules", "marketplace"];
+export const runtimeEntries = ["dist", "package.json", "node_modules", "marketplace", "LICENSE"];
 
 export async function stageDaemonRuntime(resourcesDir, manifest = { type: "module" }) {
   const modulesDir = path.join(resourcesDir, "node_modules");
@@ -20,6 +21,8 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
   });
 
   await writeFile(path.join(resourcesDir, "package.json"), JSON.stringify(manifest));
+
+  await cp(path.join(repositoryDir, "LICENSE"), path.join(resourcesDir, "LICENSE"));
 
   async function copyRuntimePackage(
     requireFrom,
