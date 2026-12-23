@@ -144,9 +144,24 @@ export async function piAccount(
 }
 
 const team = [
-  { name: "Lead", title: "Team lead", avatar: "fox" },
-  { name: "Dev", title: "Software developer", avatar: "pup" },
-  { name: "Reviewer", title: "Code reviewer", avatar: "alien" },
+  {
+    name: "Lead",
+    title: "Team lead",
+    avatar: "fox",
+    description: "Plans the work and hands it to the other agents.",
+  },
+  {
+    name: "Dev",
+    title: "Software developer",
+    avatar: "pup",
+    description: "Implements features and fixes bugs across the codebase.",
+  },
+  {
+    name: "Reviewer",
+    title: "Code reviewer",
+    avatar: "alien",
+    description: "Reviews changes for bugs without editing them.",
+  },
 ] as const;
 
 export async function createTeam(window: Page): Promise<void> {
@@ -154,7 +169,6 @@ export async function createTeam(window: Page): Promise<void> {
     const reply = await request(window, {
       type: "create-bot",
       ...agent,
-      description: "",
       instructions: "",
       harnessId: "pi",
       approvalMode: "auto",
