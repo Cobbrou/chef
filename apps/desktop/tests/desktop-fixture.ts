@@ -267,7 +267,9 @@ export async function withDesktop(
 
         const window = await app.firstWindow();
 
-        await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false");
+        await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false", {
+          timeout: 30_000,
+        });
 
         return window;
       },

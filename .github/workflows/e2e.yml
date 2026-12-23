@@ -92,10 +92,29 @@ jobs:
           bunx playwright install-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      # Source Control runs the real glab against a server on the runner, and a paired
+      # server's token is only stored when the desktop has a system keychain.
+      - name: Install glab and a keychain
+        env:
+          GLAB_VERSION: 1.116.0
+          GLAB_SHA256: c04a2413b12b9ff17047f430d2ef0e93ef9713f5650e06a61ae7092fdfdd284d
+        run: |
+          deb="$RUNNER_TEMP/glab.deb"
+          curl --fail --silent --show-error --location --retry 3 --output "$deb" \
+            "https://gitlab.com/gitlab-org/cli/-/releases/v$GLAB_VERSION/downloads/glab_${GLAB_VERSION}_linux_amd64.deb"
+          echo "$GLAB_SHA256  $deb" | sha256sum --check
+          sudo apt-get install --yes --no-install-recommends "$deb" dbus gnome-keyring libsecret-1-0
+
       - name: Run the desktop suite
         env:
           SHARD: ${{ matrix.shard }}/4
-        run: xvfb-run --auto-servernum bun run --cwd apps/desktop test:e2e --retries 1 --shard "$SHARD" --test-list-invert tests/known-failures.txt
+          # Electron picks its keychain from the desktop's name.
+          XDG_CURRENT_DESKTOP: GNOME
+        run: |
+          dbus-run-session -- bash -c '
+            printf ci | gnome-keyring-daemon --unlock --components=secrets
+            xvfb-run --auto-servernum bun run --cwd apps/desktop test:e2e --retries 1 --shard "$SHARD" --test-list-invert tests/known-failures.txt
+          '
 
       - name: Upload results
         if: ${{ failure() }}

@@ -49,15 +49,12 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     await expect(side.navigation.getByText("Missions", { exact: true })).toBeVisible();
     await expect(side.navigation.getByText("No missions yet", { exact: true })).toBeVisible();
     await expect(side.navigation.getByText(/chat/i)).toHaveCount(0);
-    await expect(projectChoice).toHaveText("outside a Project");
+    await expect(projectChoice).toHaveText("No project");
 
     const dinner = await startMission(window, "Plan a dinner menu.");
 
     expect(dinner.projectId).toBeNull();
     expect(dinner.workspaces).toEqual([]);
-    await expect(
-      window.locator("#main-content header").getByText("No project", { exact: true }),
-    ).toBeVisible();
 
     const prompt = pi.server.requests.findLast((request) => request.kind === "conversation");
 
@@ -66,6 +63,13 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     const noProject = side.byProject.getByRole("button", { name: "No project", exact: true });
 
     await expect(noProject).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      side.byProject
+        .getByRole("listitem")
+        .filter({ has: window.getByRole("button", { name: "No project", exact: true }) })
+        .locator(`a[href="/missions/${dinner.id}"]`),
+    ).toBeVisible();
+
     await expect(side.mission(dinner.id)).toHaveAttribute("aria-current", "page");
 
     await side.navigation.getByRole("button", { name: "Add project", exact: true }).click();

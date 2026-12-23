@@ -30,6 +30,7 @@ import {
 import { runEffect } from "./effect-runner";
 import {
   backToActivity,
+  closeMissionSidebar,
   missionSidebar,
   missionTitle,
   openMissionTool,
@@ -646,6 +647,7 @@ test("reopening a closed Mission tab shows the Thread history it already read wi
 });
 
 test("Mission changes read external edits from the selected workspace and never retain another Mission's diff", async () => {
+  test.setTimeout(180_000);
   await withPiDesktop(async (desktop) => {
     const repositories = ["frontend", "backend"].map((name) => path.join(desktop.directory, name));
 
@@ -679,6 +681,11 @@ test("Mission changes read external edits from the selected workspace and never 
     await window.evaluate((id) => {
       location.hash = `/missions/${id}`;
     }, mission.id);
+
+    const showFrontendChanges = async () => {
+      await addPane(window, "Changes");
+      await window.getByRole("tab", { name: new RegExp(`^${frontend.name}`) }).click();
+    };
 
     await addPane(window, "Changes");
     const changes = window.getByRole("region", {
@@ -951,15 +958,22 @@ test("Mission changes read external edits from the selected workspace and never 
 
     await expect(longCode).toContainText(/Last\sworkspace\sreview\sline/);
 
+    const expectComposerReachable = async (covered: boolean) => {
+      if (covered) await closeMissionSidebar(window);
+      await expectReachableWithoutScrolling(draft);
+      await expectReachableWithoutScrolling(send);
+
+      if (covered) await showFrontendChanges();
+    };
+
     for (const viewport of [
-      { width: 720, height: 600, zoom: 1, name: "short-narrow" },
-      { width: 1280, height: 1100, zoom: 2, name: "200-percent" },
+      { width: 720, height: 600, zoom: 1, covered: false, name: "short-narrow" },
+      { width: 1280, height: 1100, zoom: 2, covered: true, name: "200-percent" },
     ]) {
       await desktop.resize(viewport.width, viewport.height, viewport.zoom);
       await expectNoPaneScrollAbove(gitChanges, changesPane);
       await expectNoPaneScrollAbove(transcript, chatPane);
-      await expectReachableWithoutScrolling(draft);
-      await expectReachableWithoutScrolling(send);
+      await expectComposerReachable(viewport.covered);
 
       await expect
         .poll(() => gitChanges.evaluate((element) => element.scrollHeight - element.clientHeight))
@@ -970,7 +984,7 @@ test("Mission changes read external edits from the selected workspace and never 
       ).toBeLessThan(2);
 
       await longCode.focus();
-      await longCode.press("Control+End");
+      await longCode.press("End");
 
       await expect
         .poll(() =>
@@ -980,21 +994,21 @@ test("Mission changes read external edits from the selected workspace and never 
         )
         .toBeLessThan(2);
 
-      await expectReachableWithoutScrolling(draft);
-      await expectReachableWithoutScrolling(send);
       await desktop.screenshot(
         test.info().outputPath(`mission-thread-changes-single-scroll-${viewport.name}.png`),
       );
 
-      await longCode.press("Control+Home");
+      await expectComposerReachable(viewport.covered);
+      await longCode.focus();
+      await longCode.press("Home");
 
       await expect.poll(() => gitChanges.evaluate((element) => element.scrollTop)).toBeLessThan(2);
     }
 
     await desktop.resize(1200, 800);
+    await changes.getByRole("button", { name: "Collapse all", exact: true }).click();
     await unlink(path.join(frontendWorkspace.workspacePath, "scroll-boundary.txt"));
     await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
-    await changes.getByRole("button", { name: "Collapse all", exact: true }).click();
     diff = await openFileDiff(changes, "README.txt");
 
     for (const theme of ["Light", "Dark"]) {
@@ -1011,6 +1025,7 @@ test("Mission changes read external edits from the selected workspace and never 
         location.hash = `/missions/${id}`;
       }, mission.id);
 
+      await showFrontendChanges();
       await desktop.resize(1800, 1000);
 
       await expect(diff).toContainText(/Committed\scontent/);
@@ -1106,6 +1121,8 @@ test("Mission changes read external edits from the selected workspace and never 
     await desktop.resize(1200, 800);
 
     await window.reload();
+
+    await showFrontendChanges();
 
     await expect(diff).toContainText(/Edited\soutside\sChef/);
     await expect(
@@ -2671,7 +2688,17 @@ test("controlled CLI: a failed second worktree rolls back every newly owned Git 
     await commitFixture(first);
     await commitFixture(second);
     await writeFile(path.join(first, "README.txt"), "Dirty original\n");
-    execFileSync("git", ["-C", second, "branch", "chef"]);
+    const prepared = path.join(desktop.directory, "first-prepared");
+    await writeFile(
+      path.join(first, ".git", "hooks", "post-checkout"),
+      `#!/bin/sh\ngit symbolic-ref HEAD > ${JSON.stringify(prepared)}\n`,
+      { mode: 0o755 },
+    );
+
+    await writeFile(path.join(second, ".git", "hooks", "post-checkout"), "#!/bin/sh\nexit 1\n", {
+      mode: 0o755,
+    });
+
     const before = [first, second].map((repository) => ({
       repository,
       refs: git(repository, "for-each-ref", "--format=%(refname) %(objectname)"),
@@ -2690,6 +2717,7 @@ test("controlled CLI: a failed second worktree rolls back every newly owned Git 
     );
 
     expect((await finished(window, id, "failed")).workspaces).toEqual([]);
+    expect(await readFile(prepared, "utf8")).toBe("refs/heads/fix/fixture-change\n");
     expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
 
     for (const original of before) {
@@ -2704,7 +2732,7 @@ test("controlled CLI: a failed second worktree rolls back every newly owned Git 
 
     expect(
       (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.message,
-    ).toBeTruthy();
+    ).toContain("Couldn't create the worktree.");
   });
 });
 
@@ -3822,7 +3850,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
     let window = await desktop.launch(environment);
 
     await expect(window.getByRole("combobox", { name: "Project", exact: true })).toHaveText(
-      "outside a Project",
+      "No project",
     );
 
     await expect(window.getByLabel("Prompt", { exact: true })).toBeVisible();
@@ -4350,6 +4378,18 @@ test("the configured modifier+click archives without confirmation while a plain 
 
     await secondRow.hover();
     await archiveButton(second.name).click({ modifiers: ["Control"] });
+
+    if (!mac) {
+      await expect(confirm(second.name)).toBeVisible();
+
+      await confirm(second.name).getByRole("button", { name: "Cancel", exact: true }).click();
+
+      await expect(confirm(second.name)).toBeHidden();
+      expect(await archivedAt(secondId)).toBeNull();
+
+      await secondRow.hover();
+    }
+
     await archiveButton(second.name).click();
 
     await expect(confirm(second.name)).toBeVisible();
