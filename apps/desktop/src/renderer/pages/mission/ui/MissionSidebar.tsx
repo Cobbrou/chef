@@ -38,15 +38,19 @@ import {
   type ThreadProjection,
   WorkStatus,
 } from "../../../widgets/chat-transcript";
+import type { FileExplorer } from "../model/file-explorer";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";
 import { MissionChanges } from "./MissionChanges";
+import { MissionFiles } from "./MissionFiles";
 import { MissionPullRequestPage } from "./MissionPullRequestPage";
 import { MissionPullRequests } from "./MissionPullRequests";
 import { MissionPullRequestWatch } from "./MissionPullRequestWatch";
 import { MissionTerminal } from "./MissionTerminal";
 
-export type MissionSidebarTab = "activity" | "changes";
+const sidebarTabs = ["activity", "changes", "files"] as const;
+
+export type MissionSidebarTab = (typeof sidebarTabs)[number];
 
 export function MissionSidebar({
   id,
@@ -61,6 +65,7 @@ export function MissionSidebar({
   selected,
   onSelect,
   changed,
+  explorer,
   revision,
   threadId,
   onPromptSent,
@@ -77,6 +82,7 @@ export function MissionSidebar({
   selected: string | null;
   onSelect(id: string | null): void;
   changed: number | undefined;
+  explorer: FileExplorer;
   revision: string;
   threadId: string | undefined;
   onPromptSent(): void;
@@ -101,13 +107,16 @@ export function MissionSidebar({
         <ResizablePanel id="views" minSize="20%" className="flex min-h-0 flex-col">
           <Tabs
             value={tab}
-            onValueChange={(value) => onTabChange(value === "changes" ? "changes" : "activity")}
+            onValueChange={(value) =>
+              onTabChange(sidebarTabs.find((item) => item === value) ?? "activity")
+            }
             className="min-h-0 min-w-0 flex-1"
           >
             <div className="-mb-2 flex min-h-11 shrink-0 items-center border-b px-2">
               <TabsList size="compact" aria-label="Mission views">
                 <CountedTab value="activity" title="Activity" count={handedOff} />
                 <CountedTab value="changes" title="Changes" count={changed} />
+                <TabsTrigger value="files">Files</TabsTrigger>
               </TabsList>
             </div>
             <TabsContent value="activity" className="flex min-h-0 flex-col">
@@ -127,6 +136,9 @@ export function MissionSidebar({
                 threadId={threadId}
                 onPromptSent={onPromptSent}
               />
+            </TabsContent>
+            <TabsContent value="files" className="flex min-h-0 min-w-0 flex-col">
+              <MissionFiles mission={mission} project={project} explorer={explorer} />
             </TabsContent>
           </Tabs>
         </ResizablePanel>

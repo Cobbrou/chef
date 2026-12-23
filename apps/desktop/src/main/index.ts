@@ -568,6 +568,19 @@ function createWindow(): void {
     return { action: "deny" };
   });
 
+  window.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: "warning",
+      message: "Some files have unsaved changes",
+      detail: "They are lost if you leave now. Save them from the Files tab of their mission.",
+      buttons: ["Keep editing", "Discard changes"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+
+    if (choice === 1) event.preventDefault();
+  });
+
   window.webContents.on("will-navigate", (event) => event.preventDefault());
 
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {

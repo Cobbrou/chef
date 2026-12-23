@@ -129,7 +129,8 @@ export function scopeOptions(machineName: string): ReadonlyArray<ScopeOption> {
     {
       scope: "operate",
       label: "Operate",
-      description: "Prompts, approvals, starting and stopping runs, drafts.",
+      description:
+        "Prompts, approvals, starting and stopping runs, drafts, opening and editing files.",
       sensitive: false,
       locked: false,
     },

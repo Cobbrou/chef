@@ -21,8 +21,10 @@ import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ActivityLinkContext, useThread, type ThreadState } from "../../../widgets/chat-transcript";
+import { useFileExplorer } from "../model/file-explorer";
 import { useMissionThreadUsage, type MissionThreadUsage } from "../model/mission-thread-usage";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";
+import { FileViewer } from "./FileViewer";
 import { MissionHeader } from "./MissionHeader";
 import { missionActivity, MissionSidebar, type MissionSidebarTab } from "./MissionSidebar";
 import { MissionThread } from "./MissionThread";
@@ -143,7 +145,8 @@ function MissionScreen({
   const [handOff, setHandOff] = useState<string | null>(null);
   const usage = useMissionThreadUsage();
   const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
-  const changed = useChangedFileCount(mission, revision);
+  const explorer = useFileExplorer(mission, revision);
+  const changed = useChangedFileCount(mission, `${revision}#${explorer.saves}`);
   const [entries, setEntries] = useState<ThreadState["entries"]>(noEntries);
   const handOffs = missionActivity(entries, mission, snapshot?.missions ?? []);
 
@@ -160,6 +163,14 @@ function MissionScreen({
     [],
   );
 
+  function closeFile() {
+    explorer.close();
+    document
+      .getElementById(sidebarId)
+      ?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]')
+      ?.focus();
+  }
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <MissionHeader
@@ -172,27 +183,41 @@ function MissionScreen({
       />
       <div className="@container relative flex min-h-0 min-w-0 flex-1">
         <ActivityLinkContext value={openActivity}>
-          {threadId ? (
-            <ConversationPane
-              key={threadId}
-              mission={mission}
-              project={project}
-              threadId={threadId}
-              usage={usage}
-              onEntries={setEntries}
-            />
-          ) : (
-            <Empty className="min-w-0 flex-1">
-              <EmptyHeader>
-                <EmptyTitle>No conversation</EmptyTitle>
-                <EmptyDescription>
-                  {archived
-                    ? "This mission only holds terminal Sessions. Unarchive it from the sidebar to open its Terminal."
-                    : "This mission only holds terminal Sessions. Open its Terminal or Changes in the sidebar on the right."}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
+          <div className="relative flex min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1" inert={explorer.opened !== null}>
+              {threadId ? (
+                <ConversationPane
+                  key={threadId}
+                  mission={mission}
+                  project={project}
+                  threadId={threadId}
+                  usage={usage}
+                  onEntries={setEntries}
+                />
+              ) : (
+                <Empty className="min-w-0 flex-1">
+                  <EmptyHeader>
+                    <EmptyTitle>No conversation</EmptyTitle>
+                    <EmptyDescription>
+                      {archived
+                        ? "This mission only holds terminal Sessions. Unarchive it from the sidebar to open its Terminal."
+                        : "This mission only holds terminal Sessions. Open its Terminal or Changes in the sidebar on the right."}
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              )}
+            </div>
+            {explorer.opened && (
+              <FileViewer
+                key={`${explorer.opened.repositoryId}:${explorer.opened.path}`}
+                mission={mission}
+                opened={explorer.opened}
+                version={explorer.version}
+                onSaved={explorer.saved}
+                onClose={closeFile}
+              />
+            )}
+          </div>
         </ActivityLinkContext>
         {sidebar && (
           <MissionSidebar
@@ -208,6 +233,7 @@ function MissionScreen({
             selected={handOff}
             onSelect={setHandOff}
             changed={changed}
+            explorer={explorer}
             revision={revision}
             threadId={threadId}
             onPromptSent={() => setSidebar(false)}
