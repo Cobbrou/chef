@@ -696,6 +696,11 @@ test("Mission changes read external edits from the selected workspace and never 
       location.hash = `/missions/${id}`;
     }, mission.id);
 
+    const showFrontendChanges = async () => {
+      await addPane(window, "Changes");
+      await window.getByRole("tab", { name: new RegExp(`^${frontend.name}`) }).click();
+    };
+
     await addPane(window, "Changes");
     const changes = window.getByRole("region", {
       name: `${frontend.name} changes`,
@@ -972,7 +977,7 @@ test("Mission changes read external edits from the selected workspace and never 
       await expectReachableWithoutScrolling(draft);
       await expectReachableWithoutScrolling(send);
 
-      if (covered) await openMissionTool(window, "Changes");
+      if (covered) await showFrontendChanges();
     };
 
     for (const viewport of [
@@ -993,7 +998,7 @@ test("Mission changes read external edits from the selected workspace and never 
       ).toBeLessThan(2);
 
       await longCode.focus();
-      await longCode.press("Control+End");
+      await longCode.press("End");
 
       await expect
         .poll(() =>
@@ -1009,15 +1014,15 @@ test("Mission changes read external edits from the selected workspace and never 
 
       await expectComposerReachable(viewport.covered);
       await longCode.focus();
-      await longCode.press("Control+Home");
+      await longCode.press("Home");
 
       await expect.poll(() => gitChanges.evaluate((element) => element.scrollTop)).toBeLessThan(2);
     }
 
     await desktop.resize(1200, 800);
+    await changes.getByRole("button", { name: "Collapse all", exact: true }).click();
     await unlink(path.join(frontendWorkspace.workspacePath, "scroll-boundary.txt"));
     await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
-    await changes.getByRole("button", { name: "Collapse all", exact: true }).click();
     diff = await openFileDiff(changes, "README.txt");
 
     for (const theme of ["Light", "Dark"]) {
@@ -1034,7 +1039,7 @@ test("Mission changes read external edits from the selected workspace and never 
         location.hash = `/missions/${id}`;
       }, mission.id);
 
-      await openMissionTool(window, "Changes");
+      await showFrontendChanges();
       await desktop.resize(1800, 1000);
 
       await expect(diff).toContainText(/Committed\scontent/);
@@ -1131,7 +1136,7 @@ test("Mission changes read external edits from the selected workspace and never 
 
     await window.reload();
 
-    await openMissionTool(window, "Changes");
+    await showFrontendChanges();
 
     await expect(diff).toContainText(/Edited\soutside\sChef/);
     await expect(
