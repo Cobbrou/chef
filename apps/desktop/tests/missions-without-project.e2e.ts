@@ -167,8 +167,12 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 
     await side.more.click();
     await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
-    await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
-    const byStatus = side.navigation.getByRole("list", { name: "Missions by status", exact: true });
+    await window.getByRole("menuitemradio", { name: "Pull request status", exact: true }).click();
+    const byStatus = side.navigation.getByRole("list", {
+      name: "Missions by pull request status",
+      exact: true,
+    });
+
     const withoutRequest = byStatus.getByRole("button", { name: /^No pull request/ });
 
     await expect(side.byActivity).toHaveCount(0);
@@ -247,7 +251,9 @@ test("The Missions More menu starts a mission, adds a project and sorts the miss
 
     await side.more.press("Enter");
     await window.getByRole("menuitem", { name: "Sort by", exact: true }).press("ArrowRight");
-    await window.getByRole("menuitemradio", { name: "Status", exact: true }).press("Enter");
+    await window
+      .getByRole("menuitemradio", { name: "Pull request status", exact: true })
+      .press("Enter");
 
     await expect(window.getByRole("menu")).toHaveCount(0);
 
@@ -255,7 +261,9 @@ test("The Missions More menu starts a mission, adds a project and sorts the miss
     await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
 
     await expect(
-      window.getByRole("menuitemradio", { name: "Status", exact: true }),
+      window.getByRole("menuitemradio", { name: "Pull request status", exact: true }),
     ).toHaveAttribute("aria-checked", "true");
+
+    await desktop.screenshot(test.info().outputPath("missions-sort-options.png"));
   });
 });
