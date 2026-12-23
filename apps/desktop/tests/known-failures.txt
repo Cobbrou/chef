@@ -1,7 +1,5 @@
 # Tests of `bun run test` that fail on dev today. The playwright job in .github/workflows/e2e.yml skips them.
 # Fix a test, then delete its line. Never add a line to get a pull request through.
-agents-collapse.e2e.ts › the Agents section of the sidebar collapses and expands from its heading, by mouse or keyboard
-agents.e2e.ts › agents are listed, added, edited and deleted in the sidebar; mentioning one in a mission with no agent keeps the mention, plain Pi answers, and the agent answers read-only as a collaborator whose message Pi then receives
 gitlab-merge-requests.e2e.ts › GitLab merge requests show beside GitHub pull requests with their own badge, number and wording, a Mission creates, edits and merges its merge request through glab, and Settings switches only govern the repository picker
 missions-without-project.e2e.ts › Missions with and without a Project share one sidebar section sorted by project or activity
 missions.e2e.ts › controlled CLI: a child crashing while its tree stops never keeps its siblings, their processes or any Run alive
