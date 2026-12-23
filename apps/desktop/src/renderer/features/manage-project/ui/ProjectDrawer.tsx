@@ -30,10 +30,12 @@ export function ProjectDrawer({
   project,
   trigger,
   handle,
+  onCreated,
 }: {
   project?: Project;
-  trigger: ReactElement;
+  trigger?: ReactElement;
   handle?: ReturnType<typeof createSheetHandle>;
+  onCreated?(projectId: string): void;
 }) {
   const [open, setOpen] = useState(false);
   const [instant, setInstant] = useState(false);
@@ -55,11 +57,13 @@ export function ProjectDrawer({
         setOpen(next);
       }}
     >
-      <SheetTrigger
-        render={trigger}
-        onPointerDown={() => setInstant(false)}
-        onKeyDown={() => setInstant(true)}
-      />
+      {trigger && (
+        <SheetTrigger
+          render={trigger}
+          onPointerDown={() => setInstant(false)}
+          onKeyDown={() => setInstant(true)}
+        />
+      )}
       <SheetContent
         side="right"
         instant={instant}
@@ -76,6 +80,7 @@ export function ProjectDrawer({
             current.current.open = false;
             setOpen(false);
           }}
+          onCreated={onCreated}
         />
       </SheetContent>
     </Sheet>
@@ -86,13 +91,15 @@ function ProjectForm({
   project,
   isCurrent,
   onDone,
+  onCreated,
 }: {
   project?: Project;
   isCurrent(): boolean;
   onDone(): void;
+  onCreated?(projectId: string): void;
 }) {
   const navigate = useNavigate();
-  const { view } = useDesktopState();
+  const { view, server } = useDesktopState();
   const [name, setName] = useState(project?.name ?? "");
   const [image, setImage] = useState(project?.image ?? null);
   const [drafts, setDrafts] = useState<ReadonlyArray<RepositoryDraft>>([]);
@@ -164,8 +171,12 @@ function ProjectForm({
       let createdProjectId: string | undefined;
 
       if (!project) {
-        createdProjectId = (await desktop.createProject({ type: "create-project", name, sources }))
-          .projectId;
+        const created = await desktop.createProject(
+          { type: "create-project", name, sources },
+          server?.id,
+        );
+
+        createdProjectId = created.projectId;
 
         if (image)
           await desktop
@@ -198,7 +209,8 @@ function ProjectForm({
       if (!isCurrent()) return;
       onDone();
 
-      if (createdProjectId)
+      if (createdProjectId && onCreated) onCreated(createdProjectId);
+      else if (createdProjectId)
         await navigate({
           to: "/settings/projects/$projectId",
           params: { projectId: createdProjectId },
@@ -233,7 +245,9 @@ function ProjectForm({
   return (
     <form onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-1 flex-col">
       <SheetHeader>
-        <SheetTitle>{project ? "Edit project" : "Add project"}</SheetTitle>
+        <SheetTitle>
+          {project ? "Edit project" : server ? `Add project on ${server.name}` : "Add project"}
+        </SheetTitle>
         <SheetDescription>
           {project
             ? "Rename it, change its image or add repositories."

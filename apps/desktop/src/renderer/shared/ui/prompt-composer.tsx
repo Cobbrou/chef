@@ -481,7 +481,18 @@ export function promptContext(
 }
 
 export function projectIndependentValue(value: ComposerEditorValue): ComposerEditorValue {
-  if (!value.mentions.some(({ mention }) => payloadOf(mention).projectScoped)) return value;
+  return withoutMentions(value, (mention) => payloadOf(mention).projectScoped);
+}
+
+export function serverIndependentValue(value: ComposerEditorValue): ComposerEditorValue {
+  return withoutMentions(value, (mention) => payloadOf(mention).target.type !== "pi");
+}
+
+function withoutMentions(
+  value: ComposerEditorValue,
+  dropped: (mention: ComposerMentionData) => boolean,
+): ComposerEditorValue {
+  if (!value.mentions.some(({ mention }) => dropped(mention))) return value;
 
   const mentions: Array<ComposerEditorValue["mentions"][number]> = [];
   let text = "";
@@ -490,7 +501,7 @@ export function projectIndependentValue(value: ComposerEditorValue): ComposerEdi
   for (const item of value.mentions.toSorted((a, b) => a.start - b.start)) {
     text += value.text.slice(cursor, item.start);
 
-    if (payloadOf(item.mention).projectScoped) {
+    if (dropped(item.mention)) {
       const detached = item.start === 0 || /\s/.test(value.text[item.start - 1]!);
       cursor = detached && value.text[item.end] === " " ? item.end + 1 : item.end;
     } else {
@@ -681,7 +692,8 @@ export function PromptComposer({
   submit: ReactNode;
 }) {
   const id = useId();
-  const { view } = useDesktopState();
+  const { view, server } = useDesktopState();
+  const serverId = server?.id;
   const form = useRef<HTMLFormElement>(null);
   const editor = useRef<ComposerEditorHandle>(null);
   const activeRephrase = useRef<string | null>(null);
@@ -707,7 +719,7 @@ export function PromptComposer({
 
   const fileQuery = trigger?.character === "@" ? trigger.query : "";
   const fileScope = `${projectId}:${missionId}`;
-  const forgeScope = String(projectId);
+  const forgeScope = `${serverId}:${projectId}`;
   const forgeQuery = forgeQueryOf(trigger);
 
   useImperativeHandle(
@@ -795,7 +807,7 @@ export function PromptComposer({
     };
 
     const timer = setTimeout(() => {
-      desktop.searchForgeItems(projectId, forgeQuery).then(
+      desktop.searchForgeItems(projectId, forgeQuery, serverId).then(
         ({ items, problems }) =>
           settle({
             items,
@@ -810,7 +822,7 @@ export function PromptComposer({
       current = false;
       clearTimeout(timer);
     };
-  }, [projectId, forgeQuery, forgeScope]);
+  }, [projectId, serverId, forgeQuery, forgeScope]);
 
   useEffect(() => {
     let current = true;
@@ -819,7 +831,7 @@ export function PromptComposer({
       .listSkills(
         30_000,
         projectId === null ? undefined : { type: "project", projectId, missionId },
-        missionId ?? undefined,
+        serverId,
       )
       .then(
         (listed) => {
@@ -833,17 +845,18 @@ export function PromptComposer({
     return () => {
       current = false;
     };
-  }, [projectId, missionId]);
+  }, [projectId, missionId, serverId]);
 
   useEffect(
     () => () => {
       const rephraseId = activeRephrase.current;
       activeRephrase.current = null;
       setRephrasing(false);
+      setRephrased(null);
 
-      if (rephraseId) void desktop.cancelRephrase(rephraseId).catch(() => undefined);
+      if (rephraseId) void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
     },
-    [],
+    [serverId],
   );
 
   useEffect(() => {
@@ -1203,9 +1216,7 @@ export function PromptComposer({
     if (!rephraseId) return;
     activeRephrase.current = null;
     setRephrasing(false);
-    void desktop
-      .cancelRephrase(rephraseId, missionId ?? projectId ?? undefined)
-      .catch(() => undefined);
+    void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
 
     requestAnimationFrame(() => editor.current?.focus());
   }
@@ -1251,7 +1262,7 @@ export function PromptComposer({
 
     readBase64(file)
       .then((data) =>
-        desktop.stageAttachment({ name: entry.name, mediaType: entry.mediaType, data }),
+        desktop.stageAttachment({ name: entry.name, mediaType: entry.mediaType, data }, serverId),
       )
       .then(
         (attachment) => settle({ status: "ready", attachment }),
