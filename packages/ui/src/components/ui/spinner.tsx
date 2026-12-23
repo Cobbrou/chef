@@ -1,34 +1,39 @@
 import type { ComponentProps } from "react"
 import { cn } from "cn"
 
-import { Dotm3x3_1 } from "./dotm-3x3-1"
+import { SpeckGlyph } from "./speck"
 
-const onDocumentTimeline = (element: Element | null) => {
-  for (const animation of element?.getAnimations({ subtree: true }) ?? []) animation.startTime = 0
-}
-
-// Chef's loading indicator: the Dot Matrix "Square Spiral" loader; a still gradient grid under reduced motion.
-function Spinner({
-  className,
-  style,
-  ...props
-}: Omit<ComponentProps<"span">, "children" | "color" | "onMouseEnter" | "onMouseLeave">) {
+function Spinner({ className, ...props }: Omit<ComponentProps<"span">, "children">) {
   return (
-    <Dotm3x3_1
-      fit
-      dotSize={3}
-      cellPadding={2}
-      ariaLabel="Loading"
+    <span
+      role="status"
+      aria-label="Loading"
       data-slot="spinner"
       className={cn(
-        "size-4 shrink-0 text-muted-foreground in-[button]:text-current",
+        "inline-flex size-4 shrink-0 items-center justify-center text-foreground in-[button]:text-current",
         className
       )}
       {...props}
-      style={{ color: undefined, ...style }}
-      ref={onDocumentTimeline}
-    />
+    >
+      <SpeckGlyph state="busy" />
+    </span>
   )
 }
 
-export { Spinner }
+function LoadingText({ className, children, ...props }: ComponentProps<"span">) {
+  return (
+    <span
+      data-slot="loading-text"
+      className={cn(
+        "inline-flex max-w-full min-w-0 items-center gap-1.5 text-muted-foreground",
+        className
+      )}
+      {...props}
+    >
+      <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+      <span className="min-w-0">{children}</span>
+    </span>
+  )
+}
+
+export { LoadingText, Spinner }

@@ -5,7 +5,6 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
-import { DotMatrixStatus, type DotMatrixStatusState } from "@chef/ui/components/dot-matrix-status";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +13,7 @@ import {
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@chef/ui/components/hover-card";
 import { Kbd } from "@chef/ui/components/kbd";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@chef/ui/components/sidebar";
+import { Speck, type SpeckState } from "@chef/ui/components/speck";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconArchive } from "@pixilui/icons/react/archive";
 import { IconMore } from "@pixilui/icons/react/more";
@@ -101,7 +101,7 @@ export function MissionNavigationItem({
         ? "Finished since you last looked"
         : undefined;
 
-  const glyph: DotMatrixStatusState =
+  const glyph: SpeckState =
     activity === "awaiting-approval"
       ? "attention"
       : activity
@@ -162,10 +162,10 @@ export function MissionNavigationItem({
           >
             {offline ? (
               <span className="flex shrink-0 opacity-50">
-                <DotMatrixStatus state={glyph} />
+                <Speck state={glyph} />
               </span>
             ) : (
-              <DotMatrixStatus state={glyph} />
+              <Speck state={glyph} />
             )}
             <span
               className={

@@ -5,7 +5,6 @@ import {
   type ThreadStatus,
   piAvatar,
 } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AgentTrace,
   AgentTraceContent,
@@ -585,9 +584,9 @@ function LiveStatus({ view, agent }: { view: AgentTraceView; agent: AgentIdentit
             <span
               key={view.steps.length}
               aria-hidden="true"
-              className="inline-flex transition duration-200 ease-out-strong starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
+              className="inline-flex text-foreground transition duration-200 ease-out-strong starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
             >
-              <ThinkingShimmer>{cookingPhrase(view.steps.length)}</ThinkingShimmer>
+              {cookingPhrase(view.steps.length)}
             </span>
             <span className="sr-only">
               {`${agent.name} working${view.current ? `: ${view.current.title}` : ""}`}

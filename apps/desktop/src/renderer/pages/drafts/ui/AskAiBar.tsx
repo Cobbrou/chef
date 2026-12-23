@@ -1,9 +1,9 @@
 import type { Project } from "@chef/domain";
 import type { ImproveDraftCommand } from "@chef/protocol";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import { Composer, ComposerControl } from "@chef/ui/components/composer";
 import { Kbd } from "@chef/ui/components/kbd";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconCheck } from "@pixilui/icons/react/check";
 import { IconClose } from "@pixilui/icons/react/close";
@@ -156,11 +156,13 @@ export function AskAiBar({
           autoFocus
           header={
             <p className="flex items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground">
-              <IconAi aria-hidden="true" className="size-3.5 text-chart-2" />
               {working ? (
-                <ThinkingShimmer>{`Working on ${target}…`}</ThinkingShimmer>
+                <LoadingText>{`Working on ${target}…`}</LoadingText>
               ) : (
-                `Ask AI about ${target}. It can read this project’s code.`
+                <>
+                  <IconAi aria-hidden="true" className="size-3.5 text-chart-2" />
+                  {`Ask AI about ${target}. It can read this project’s code.`}
+                </>
               )}
             </p>
           }

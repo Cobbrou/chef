@@ -1,5 +1,5 @@
 import type { TerminalSession } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { TerminalConnection } from "../model/terminal-stream";
@@ -174,7 +174,7 @@ function TerminalView({
           aria-hidden="true"
           className="pointer-events-none absolute top-1 left-2 font-mono text-sm transition-opacity delay-300 duration-150 starting:opacity-0 motion-reduce:transition-none"
         >
-          <ThinkingShimmer>Restoring terminal…</ThinkingShimmer>
+          <LoadingText>Restoring terminal…</LoadingText>
         </p>
       )}
       <p id={keyboardHintId} className="sr-only">

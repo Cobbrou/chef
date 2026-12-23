@@ -50,6 +50,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@chef/ui/components/sidebar";
+import { Speck } from "@chef/ui/components/speck";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconDelete } from "@pixilui/icons/react/delete";
@@ -489,7 +490,7 @@ function AgentEntry({
                 {shown === "working" ? (
                   <MissionStatusIcon status="In progress" />
                 ) : (
-                  <span className="size-1.5 rounded-full bg-sidebar-primary" />
+                  <Speck state={shown === "waiting" ? "attention" : "unread"} />
                 )}
               </span>
             )}

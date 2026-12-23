@@ -1,4 +1,3 @@
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -7,6 +6,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
@@ -93,7 +93,7 @@ export function RemoteMissionPage({
   if (server.snapshot === null)
     return info.status === "connecting" ? (
       <div role="status" className="flex items-center justify-center p-6">
-        <ThinkingShimmer>Connecting to {info.name}…</ThinkingShimmer>
+        <LoadingText>Connecting to {info.name}…</LoadingText>
       </div>
     ) : (
       <Unavailable

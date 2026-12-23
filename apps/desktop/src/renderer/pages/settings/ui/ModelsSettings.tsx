@@ -1,4 +1,3 @@
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -8,6 +7,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
 import { IconKey } from "@pixilui/icons/react/key";
@@ -132,7 +132,7 @@ export function ModelsSettings() {
           </div>
         ) : (
           <p role="status" className="text-sm">
-            <ThinkingShimmer>Loading your accounts…</ThinkingShimmer>
+            <LoadingText>Loading your accounts…</LoadingText>
           </p>
         )
       ) : connected.length === 0 ? (

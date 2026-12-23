@@ -5,7 +5,6 @@ import {
   type Project,
   type Session,
 } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -14,6 +13,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -78,7 +78,7 @@ export function MissionPage({ missionId }: { missionId: string }) {
   if (view.status !== "ready")
     return (
       <div role="status" className="flex items-center justify-center p-6">
-        <ThinkingShimmer>Loading mission…</ThinkingShimmer>
+        <LoadingText>Loading mission…</LoadingText>
       </div>
     );
 

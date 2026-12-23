@@ -1,4 +1,3 @@
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AgentTrace,
   AgentTraceAgent,
@@ -73,9 +72,9 @@ function CookingStatus({ phrase, agent }: { phrase: string; agent: string }) {
       <span
         key={phrase}
         aria-hidden="true"
-        className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
+        className="inline-flex text-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
       >
-        <ThinkingShimmer>{phrase}</ThinkingShimmer>
+        {phrase}
       </span>
       <span className="sr-only">{agent} working</span>
     </span>

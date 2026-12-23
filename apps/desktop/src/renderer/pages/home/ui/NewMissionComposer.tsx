@@ -1,5 +1,4 @@
 import { mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
@@ -12,6 +11,7 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { createSheetHandle } from "@chef/ui/components/sheet";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { IconFolderAdd } from "@pixilui/icons/react/folder-add";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -501,7 +501,7 @@ export function NewMissionComposer({
           <>
             {busy && (
               <span role="status" className="text-xs">
-                <ThinkingShimmer>Starting mission…</ThinkingShimmer>
+                <LoadingText>Starting mission…</LoadingText>
               </span>
             )}
             <PromptSubmit
