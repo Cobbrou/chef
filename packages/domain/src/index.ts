@@ -394,6 +394,10 @@ export function threadApprovalMode(settings: ThreadSettings): ApprovalMode {
   return settings.approvalMode ?? "auto";
 }
 
+export function strictestApprovalMode(left: ApprovalMode, right: ApprovalMode): ApprovalMode {
+  return ApprovalMode.literals.find((mode) => mode === left || mode === right) ?? "ask";
+}
+
 export function threadGenerativeUi(settings: ThreadSettings): GenerativeUiMode {
   return settings.generativeUi ?? "when-asked";
 }
