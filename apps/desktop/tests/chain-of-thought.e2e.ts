@@ -250,7 +250,23 @@ test("the chain of thought shows only the action in progress while the agent wor
 
       await expect(read.locator('[data-slot="agent-trace-step-summary"]')).toHaveText(shelf);
 
-      for (const opened of [effort, thought, read, command, tool, message]) await opened.click();
+      const transcript = window.getByRole("region", {
+        name: "Conversation transcript",
+        exact: true,
+      });
+
+      for (const opened of [effort, thought, read, command, tool, message]) {
+        await opened.click();
+
+        await expect(opened).toHaveAttribute("aria-expanded", "true");
+        await expect
+          .poll(() =>
+            transcript.evaluate(
+              (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
+            ),
+          )
+          .toBeLessThan(2);
+      }
 
       for (const opened of [effort, thought, read, command, tool, message]) {
         await expect(opened).toHaveAttribute("aria-expanded", "true");
