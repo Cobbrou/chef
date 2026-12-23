@@ -7,7 +7,7 @@
 
 Chef is a desktop app for working with coding agents on your own projects. Describe what you want, let your agents work on it, then review the result without leaving the app.
 
-[Download Chef](https://github.com/suiramdev/chef/releases/latest) for macOS on Apple silicon or Linux · [Contribute](#contributing)
+[Download Chef](https://github.com/suiramdev/chef/releases/latest) for macOS on Apple silicon, Windows or Linux · [Contribute](#contributing)
 
 ## What you can do
 
@@ -23,11 +23,14 @@ Chef is a desktop app for working with coding agents on your own projects. Descr
 | Your computer              | Download                                                                                                    |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | **macOS on Apple silicon** | [`Chef-darwin-arm64.zip`](https://github.com/suiramdev/chef/releases/latest/download/Chef-darwin-arm64.zip) |
+| **Windows on x86-64**      | [`Chef-win32-x64.zip`](https://github.com/suiramdev/chef/releases/latest/download/Chef-win32-x64.zip)       |
 | **Linux on x86-64**        | [`Chef-linux-x64.tar.gz`](https://github.com/suiramdev/chef/releases/latest/download/Chef-linux-x64.tar.gz) |
 
 You also need `git`. To work with pull requests, install and sign in to the CLI for your forge: `gh`, `glab`, `tea` or `fj`.
 
 **On macOS**, unzip the file and move Chef to Applications. If the [release notes](https://github.com/suiramdev/chef/releases/latest) say the app is not notarized, macOS blocks it the first time you open it: go to System Settings > Privacy & Security and click **Open Anyway**.
+
+**On Windows**, you need Windows 10 or later and [Git for Windows](https://git-scm.com/downloads/win), whose Bash runs the agents' commands. Extract the whole archive to a folder you can write to, then open `Chef.exe`. The app is not signed: if SmartScreen stops it, click **More info**, then **Run anyway**.
 
 **On Linux**, you need glibc 2.35 or later, such as Ubuntu 22.04. Extract the archive and start Chef:
 

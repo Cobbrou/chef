@@ -104,12 +104,21 @@ jobs:
           # The oldest hosted Ubuntu, so the native modules need only its glibc.
           - target: linux-x64
             runner: ubuntu-22.04
+          - target: win32-x64
+            runner: windows-2025
+    defaults:
+      run:
+        shell: bash
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       TARGET: ${{ matrix.target }}
       CHEF_BUNDLE_NODE: "1"
       CHEF_DAEMON_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      # Git for Windows would check out the files Chef ships with CRLF.
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -202,7 +211,11 @@ jobs:
         run: |
           run=()
           [[ "$RUNNER_OS" == Linux ]] && run=(xvfb-run --auto-servernum)
-          ${run[@]+"${run[@]}"} bunx playwright test --config playwright.config.ts bootstrap.e2e.ts
+          tests=(bootstrap.e2e.ts)
+          # No other workflow runs Chef on Windows. The changelog test needs an
+          # app without a stamped version, and runs on Linux in e2e.
+          [[ "$RUNNER_OS" == Windows ]] && tests+=(app-update.e2e.ts windows.e2e.ts --grep-invert "until the user reads the changelog")
+          ${run[@]+"${run[@]}"} bunx playwright test --config playwright.config.ts --reporter=list "${tests[@]}"
 
       - name: Archive the app
         run: |
@@ -210,6 +223,8 @@ jobs:
           cd "apps/desktop/out/Chef-$TARGET"
           if [[ "$RUNNER_OS" == macOS ]]; then
             ditto -c -k --keepParent Chef.app "$RUNNER_TEMP/assets/Chef-$TARGET.zip"
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            (cd .. && 7z a -tzip -bso0 "$RUNNER_TEMP/assets/Chef-$TARGET.zip" "Chef-$TARGET")
           else
             tar -czf "$RUNNER_TEMP/assets/Chef-$TARGET.tar.gz" -C .. "Chef-$TARGET"
           fi
@@ -424,6 +439,7 @@ jobs:
             echo "| | File |"
             echo "| --- | --- |"
             echo "| Chef for macOS (Apple silicon) | \`Chef-darwin-arm64.zip\` |"
+            echo "| Chef for Windows (x86-64) | \`Chef-win32-x64.zip\` |"
             echo "| Chef for Linux (x86-64) | \`Chef-linux-x64.tar.gz\` |"
             echo "| Chef daemon | \`install.sh\` and \`chef-daemon-*.tar.gz\` |"
             echo "| Chef daemon image | \`$IMAGE:$VERSION\` |"
@@ -432,6 +448,8 @@ jobs:
               echo "The macOS app is not notarized: open it once, then allow it in System Settings > Privacy & Security. [Install Chef](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/README.md#install) has the steps."
               echo
             fi
+            echo "The Windows app is not signed: if SmartScreen stops it, click More info, then Run anyway."
+            echo
           } > "$RUNNER_TEMP/notes.md"
           if [[ -z "$PREVIOUS" ]]; then
             {

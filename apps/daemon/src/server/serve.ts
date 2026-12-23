@@ -44,7 +44,7 @@ import { serveConnection } from "./request";
 import type { Services } from "./services";
 import { displayedProjectsDirectory, snapshotReader } from "./snapshot";
 import { SnapshotFeed } from "./snapshot-feed";
-import { recoverSocket, closeServer, listen } from "./unix-socket";
+import { recoverSocket, closeServer, isNamedPipe, listen } from "./unix-socket";
 
 function watchInterval(value: string | undefined): number | undefined {
   const parsed = Number(value);
@@ -333,7 +333,8 @@ export const serve = (
     sockets.on("connection", (socket) => serveConnection(services, connections, requests, socket));
 
     yield* attempt(() => listen(server, socketPath));
-    yield* attempt(() => chmod(socketPath, 0o600));
+
+    if (!isNamedPipe(socketPath)) yield* attempt(() => chmod(socketPath, 0o600));
 
     yield* attempt(() => listener.boot(listenAddress));
     const tcp = listener.status();
