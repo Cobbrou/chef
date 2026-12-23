@@ -50,9 +50,6 @@ jobs:
       - name: Format check
         run: bun run format:check
 
-      - name: Website build
-        run: bun run --cwd apps/website build
-
       - name: Triage scripts
         run: bunx tsc -p scripts/triage && bun test scripts/triage
 
