@@ -15,6 +15,7 @@ import { IconDollar } from "@pixilui/icons/react/dollar";
 import { IconElapsed } from "@pixilui/icons/react/elapsed";
 import { IconGitFork } from "@pixilui/icons/react/git-fork";
 import { IconMore } from "@pixilui/icons/react/more";
+import { IconServer } from "@pixilui/icons/react/server";
 import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
 import { IconTokens } from "@pixilui/icons/react/tokens";
 import { Link } from "@tanstack/react-router";
@@ -52,6 +53,7 @@ export function MissionHeader({
   sidebarOpen: boolean;
   onSidebarOpenChange(open: boolean): void;
 }) {
+  const { server } = useDesktopState();
   const [open, setOpen] = useState(false);
   const menu = useMissionMenu(mission, () => setOpen(false));
 
@@ -82,6 +84,15 @@ export function MissionHeader({
       </Popover>
       {mission.number !== undefined && (
         <span className="shrink-0 font-mono text-xs text-muted-foreground">M-{mission.number}</span>
+      )}
+      {server && (
+        <span
+          title={`This mission runs on ${server.name}`}
+          className="flex min-w-0 items-center gap-1 px-1 text-xs text-muted-foreground"
+        >
+          <IconServer aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="truncate">{server.name}</span>
+        </span>
       )}
       <Tooltip>
         <TooltipTrigger
