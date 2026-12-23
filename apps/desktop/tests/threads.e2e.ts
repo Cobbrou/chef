@@ -2461,9 +2461,9 @@ for (const scenario of [
         "The final received sentence must remain readable.",
       );
 
-      expect(await reply.locator("pre code").innerText()).toBe(
-        'const answer = "ready";\nreturn answer;',
-      );
+      await expect
+        .poll(() => reply.locator("pre code").innerText())
+        .toBe('const answer = "ready";\nreturn answer;');
 
       await expect(stop).toHaveCount(0);
 
@@ -2479,9 +2479,9 @@ for (const scenario of [
         "The final received sentence must remain readable.",
       );
 
-      expect(await reply.locator("pre code").innerText()).toBe(
-        'const answer = "ready";\nreturn answer;',
-      );
+      await expect
+        .poll(() => reply.locator("pre code").innerText())
+        .toBe('const answer = "ready";\nreturn answer;');
     });
   });
 }
