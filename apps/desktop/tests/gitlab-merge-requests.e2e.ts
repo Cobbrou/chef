@@ -415,6 +415,12 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           await expect(article.getByText("−7", { exact: true })).toBeVisible();
           await expect(article.getByText("3 files changed", { exact: true })).toBeVisible();
           await expect(
+            pane.getByText("Checks load when you refresh the merge request.", { exact: true }),
+          ).toBeVisible();
+
+          await pane.getByRole("button", { name: "Refresh merge request", exact: true }).click();
+
+          await expect(
             pane.getByRole("list", { name: "Checks for !87", exact: true }).getByRole("listitem"),
           ).toHaveText([/^lint\s*Passed$/, /^test\s*Passed$/]);
 
