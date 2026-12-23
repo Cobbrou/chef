@@ -2,6 +2,7 @@
   "name": "@chef/desktop",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "main": "dist/main/index.js",
   "scripts": {
     "start": "install-electron && electron-vite dev --watch",
