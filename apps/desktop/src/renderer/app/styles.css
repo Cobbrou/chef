@@ -37,6 +37,12 @@
 
 @custom-variant mac (&:where([data-platform="darwin"] *));
 
+@custom-variant tall-pane {
+  @container (height >= 28rem) {
+    @slot;
+  }
+}
+
 @theme inline {
   --color-favorite: var(--color-amber-500);
 }
