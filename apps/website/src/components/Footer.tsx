@@ -30,7 +30,7 @@ export function Footer() {
             get it
           </h2>
           <p className={`${shared.lead} ${styles.lead}`}>
-            Chef 0.1 is ready for macOS on Apple silicon, and for Linux on x86-64.
+            Chef is ready for macOS on Apple silicon, and for Linux on x86-64.
           </p>
           <div className={`${shared.actions} ${styles.actions}`}>
             <ButtonLink href={macDownload} tone="cotton">
