@@ -1,5 +1,4 @@
 import type { Snapshot } from "@chef/protocol";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -10,6 +9,7 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { forgetWorkspaceRefreshes } from "../pages/mission";
@@ -229,7 +229,7 @@ export function Layout() {
             )}
             {view.status === "loading" ? (
               <div role="status" className="flex flex-1 items-center justify-center p-8">
-                <ThinkingShimmer>Connecting to your local workspace…</ThinkingShimmer>
+                <LoadingText>Connecting to your local workspace…</LoadingText>
               </div>
             ) : view.status === "error" ? (
               <Empty>

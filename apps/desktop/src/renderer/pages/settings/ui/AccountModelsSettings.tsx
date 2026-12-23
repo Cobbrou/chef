@@ -1,8 +1,7 @@
 import type { AgentAccountSettings } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArrowDown } from "@pixilui/icons/react/arrow-down";
@@ -315,7 +314,7 @@ export function AccountModelsSettings({
         <SettingsCard className="pb-1">
           {!catalog && (!load || load.loading) ? (
             <div role="status" className="flex items-center px-3 py-2.5 text-sm">
-              <ThinkingShimmer>Loading models…</ThinkingShimmer>
+              <LoadingText>Loading models…</LoadingText>
             </div>
           ) : (
             (load?.error || catalog?.status === "unavailable") && (

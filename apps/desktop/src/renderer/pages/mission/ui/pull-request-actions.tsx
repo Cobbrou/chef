@@ -1,5 +1,4 @@
 import type { PullRequest, PullRequestMergeMethod, WorkspacePullRequest } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -29,7 +28,7 @@ import {
 } from "@chef/ui/components/dialog";
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { useEffect, useId, useRef, useState } from "react";
@@ -134,7 +133,7 @@ function EditPullRequestForm({
             className={`text-xs ${branches.status === "error" ? "text-destructive" : "text-muted-foreground"}`}
           >
             {branches.status === "loading" ? (
-              <ThinkingShimmer>{`Loading branches from ${copy.theName}…`}</ThinkingShimmer>
+              <LoadingText>{`Loading branches from ${copy.theName}…`}</LoadingText>
             ) : branches.status === "error" ? (
               `${branches.message} You can still save the title and description.`
             ) : (

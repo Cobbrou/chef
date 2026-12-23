@@ -1,9 +1,8 @@
 import type { ForgeHost, ForgeProvider, LocalTool } from "@chef/domain";
 import type { SnapshotCommand } from "@chef/protocol";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
 import { IconBack } from "@pixilui/icons/react/back";
 import { IconProgress } from "@pixilui/icons/react/progress";
@@ -67,7 +66,7 @@ function useSourceControl() {
     <>
       {tools === undefined && toolsError === undefined && (
         <p role="status" className="text-sm">
-          <ThinkingShimmer>Looking for installed tools…</ThinkingShimmer>
+          <LoadingText>Looking for installed tools…</LoadingText>
         </p>
       )}
       {toolsError && (

@@ -1,5 +1,4 @@
 import type { Project, PullRequest, Repository, Mission, WorkspacePullRequest } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -11,6 +10,7 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconDone } from "@pixilui/icons/react/done";
 import { IconGitBranch } from "@pixilui/icons/react/git-branch";
@@ -342,7 +342,7 @@ export function MissionPullRequestPage({
           </Empty>
         ) : !state.pullRequests ? (
           <div className="flex items-center justify-center py-16 text-sm">
-            <ThinkingShimmer>{`Checking ${copy.name}…`}</ThinkingShimmer>
+            <LoadingText>{`Checking ${copy.name}…`}</LoadingText>
           </div>
         ) : (
           state.pullRequests

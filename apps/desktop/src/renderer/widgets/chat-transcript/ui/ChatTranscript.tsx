@@ -10,7 +10,6 @@ import {
 } from "@chef/domain";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -22,7 +21,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/compo
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { IconInfo } from "@pixilui/icons/react/info";
@@ -334,7 +333,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           {!message.text && (
             <p className="text-muted-foreground">
               {live ? (
-                <ThinkingShimmer>Waiting for the agent…</ThinkingShimmer>
+                <LoadingText>Waiting for the agent…</LoadingText>
               ) : (
                 "No response text was returned."
               )}
@@ -592,7 +591,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         })}
         {thread.loading && (
           <div className="flex items-center justify-center">
-            <ThinkingShimmer>Restoring conversation…</ThinkingShimmer>
+            <LoadingText>Restoring conversation…</LoadingText>
           </div>
         )}
         {!thread.loading &&
@@ -617,7 +616,7 @@ export const ChatTranscript = memo(function ChatTranscript({
               {thread.status === "preparing" ? (
                 <p className="flex min-h-7 items-center gap-1.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
                   <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
-                  <ThinkingShimmer>{thread.statusMessage}</ThinkingShimmer>
+                  <span className="min-w-0">{thread.statusMessage}</span>
                 </p>
               ) : (
                 <p className="text-sm break-words">{thread.statusMessage}</p>

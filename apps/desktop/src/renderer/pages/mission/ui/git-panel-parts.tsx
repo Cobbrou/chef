@@ -1,5 +1,4 @@
 import type { WorkspaceBranch, WorkspaceGitAction, WorkspacePullRequest } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -25,7 +24,7 @@ import {
   InputGroupTextarea,
 } from "@chef/ui/components/input-group";
 import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconArrowDown } from "@pixilui/icons/react/arrow-down";
 import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
@@ -398,8 +397,7 @@ export function CommitBox({
                 role="status"
                 className="flex min-w-0 items-center gap-1.5 text-xs"
               >
-                <IconAi aria-hidden="true" className="size-3.5 shrink-0" />
-                <ThinkingShimmer className="truncate">Writing a commit message…</ThinkingShimmer>
+                <LoadingText>Writing a commit message…</LoadingText>
               </span>
               <InputGroupButton size="xs" onClick={stop}>
                 Stop

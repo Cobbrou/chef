@@ -1,5 +1,4 @@
 import { pullRequestDescriptionLimit } from "@chef/protocol";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -12,7 +11,7 @@ import {
 import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
 import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
@@ -99,7 +98,7 @@ function Comparison({
   if (load.status === "loading")
     return (
       <p role="status" className="text-sm">
-        <ThinkingShimmer>Comparing the branches…</ThinkingShimmer>
+        <LoadingText>Comparing the branches…</LoadingText>
       </p>
     );
 
@@ -441,7 +440,7 @@ function NewPullRequestForm({
             {written.writing ? (
               <>
                 <span role="status" className="text-sm">
-                  <ThinkingShimmer>Reading the changes…</ThinkingShimmer>
+                  <LoadingText>Reading the changes…</LoadingText>
                 </span>
                 <Button type="button" variant="ghost" size="sm" onClick={written.cancel}>
                   Cancel
