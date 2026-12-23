@@ -13,7 +13,7 @@ import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/a
 import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
-import { builtinExtensionsDirectory, PiExtensions } from "../engines/pi/extensions";
+import { PiExtensions } from "../engines/pi/extensions";
 import { PiRuntime } from "../engines/pi/runtime";
 import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
@@ -111,7 +111,6 @@ export const serve = (
 
     const piExtensions = new PiExtensions({
       dataDirectory: dataDir,
-      builtinDirectory: builtinExtensionsDirectory(dirname(fileURLToPath(import.meta.url))),
       database: store,
     });
 

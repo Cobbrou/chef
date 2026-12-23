@@ -1,5 +1,4 @@
 import type { MarketplacePlugin, PiExtensionCatalog } from "@chef/domain";
-import { Badge } from "@chef/ui/components/badge";
 import { Link } from "@tanstack/react-router";
 
 import { pluginIcon } from "../config/icons";
@@ -27,7 +26,6 @@ export function PluginEntry({
     <EntryRow
       media={<EntryIcon icon={pluginIcon(plugin.slug)} />}
       name={plugin.slug}
-      badges={plugin.origin.type === "builtin" && <Badge variant="secondary">Built-in</Badge>}
       description={plugin.summary}
       link={(children, className) => (
         <Link to="/marketplace/plugins/$slug" params={{ slug: plugin.slug }} className={className}>
@@ -35,7 +33,7 @@ export function PluginEntry({
         </Link>
       )}
     >
-      {(plugins || plugin.origin.type === "builtin") && (
+      {plugins && (
         <EntryAction
           name={plugin.slug}
           installed={installed}

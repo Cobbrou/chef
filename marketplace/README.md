@@ -9,7 +9,7 @@ Connectors also change without a Chef release: the daemon follows the hosted lis
 | Agent     | Its instructions, in `agents/<slug>.md`                                 |
 | Skill     | Its folder, in `skills/<slug>/`, with a `SKILL.md` named after the slug |
 | Pack      | `packs/<slug>/skills/<name>/`, with a `LICENSE` and a `NOTICE.md`       |
-| Plug-in   | None: it ships with Chef, or installs from a Pi package source          |
+| Plug-in   | None: it installs from a Pi package source                              |
 | Connector | None: it is the address of an MCP server                                |
 
 - Raise `version` whenever an entry or its files change. Installed copies offer the update when their version differs.

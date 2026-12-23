@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -21,7 +21,6 @@ export class PiExtensionError extends Error {
 
 export interface PiExtensionsOptions {
   readonly dataDirectory: string;
-  readonly builtinDirectory?: string;
   readonly database: Pick<
     Database,
     "piExtensions" | "setPiExtensionEnabled" | "piPackages" | "addPiPackage" | "removePiPackage"
@@ -100,27 +99,6 @@ const explain = (cause: unknown): string => {
   return missingTool(message) ?? message;
 };
 
-const builtinKey = "chef-builtin:";
-
-const builtinRoots = (directory: string): ReadonlyArray<string> =>
-  existsSync(directory)
-    ? readdirSync(directory, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => resolve(directory, entry.name))
-        .filter((root) => readManifest(root).pi !== undefined)
-        .sort()
-    : [];
-
-export function builtinExtensionsDirectory(from: string): string | undefined {
-  for (let directory = from; ; directory = dirname(directory)) {
-    const candidate = join(directory, "extensions");
-
-    if (builtinRoots(candidate).length > 0) return candidate;
-
-    if (dirname(directory) === directory) return undefined;
-  }
-}
-
 export class PiExtensions {
   readonly directory: string;
 
@@ -144,7 +122,7 @@ export class PiExtensions {
   async catalog(): Promise<PiExtensionCatalog> {
     const sdk = await this.sdk();
     const sources = await this.options.database.piPackages();
-    const { manager } = this.packages(sdk, [...this.builtins(), ...sources]);
+    const { manager } = this.packages(sdk, sources);
     const resolved = await manager.resolve(async () => "skip");
     const extensions = await this.entries(resolved);
 
@@ -181,7 +159,7 @@ export class PiExtensions {
         "path",
       );
 
-    await this.options.database.setPiExtensionEnabled(this.stateKey(target), enabled);
+    await this.options.database.setPiExtensionEnabled(target, enabled);
     this.changes += 1;
 
     log.info({ action: "pi_extension_toggled", name: found.name, enabled });
@@ -195,9 +173,6 @@ export class PiExtensions {
 
       if (!remote.test(source) && !existsSync(source))
         throw new PiExtensionError(`Nothing exists at ${source}.`, "source");
-
-      if (this.builtins().includes(source))
-        throw new PiExtensionError("This extension already ships with Chef.", "source");
 
       const sdk = await this.sdk();
       const sources = await this.options.database.piPackages();
@@ -227,12 +202,6 @@ export class PiExtensions {
   remove(source: string): Promise<PiExtensionCatalog> {
     return this.serial(async () => {
       const sources = await this.options.database.piPackages();
-
-      if (this.builtins().includes(source))
-        throw new PiExtensionError(
-          "Built-in extensions ship with Chef and can't be removed. Turn it off instead.",
-          "source",
-        );
 
       if (!sources.includes(source))
         throw new PiExtensionError("This package isn't installed anymore.", "source");
@@ -295,23 +264,17 @@ export class PiExtensions {
   }
 
   async sessionSettings(): Promise<PiExtensionSettings> {
-    const state = await this.extensionState();
-    const disabled = new Set([...state].flatMap(([path, enabled]) => (enabled ? [] : [path])));
-    const builtins = this.builtins();
-    const sources = [...builtins, ...(await this.options.database.piPackages())];
+    const disabled = new Set(
+      [...(await this.extensionState())].flatMap(([path, enabled]) => (enabled ? [] : [path])),
+    );
+
+    const sources = await this.options.database.piPackages();
     const extensions = [...disabled].map((path) => `-${posix(relative(this.agentDir, path))}`);
 
-    if ((disabled.size === 0 && builtins.length === 0) || sources.length === 0)
-      return { extensions, packages: sources };
+    if (disabled.size === 0 || sources.length === 0) return { extensions, packages: sources };
 
     const { manager } = this.packages(await this.sdk(), sources);
     const resolved = await manager.resolve(async () => "skip");
-
-    for (const entry of resolved.extensions) {
-      const path = resolve(entry.path);
-
-      if (this.isBuiltin(entry.metadata, builtins) && !state.has(path)) disabled.add(path);
-    }
 
     return {
       extensions,
@@ -319,14 +282,10 @@ export class PiExtensions {
     };
   }
 
-  private isBuiltin(metadata: PiSdk.PathMetadata, builtins: ReadonlyArray<string>): boolean {
-    return metadata.origin === "package" && builtins.includes(metadata.source);
-  }
-
   private async extensionState(): Promise<ReadonlyMap<string, boolean>> {
     return new Map(
       (await this.options.database.piExtensions()).map((entry) => [
-        this.statePath(entry.path),
+        resolve(entry.path),
         entry.enabled,
       ]),
     );
@@ -361,27 +320,6 @@ export class PiExtensions {
     const kept = new Set(settings.getGlobalSettings().packages ?? []);
 
     return sources.filter((entry) => entry !== source && !kept.has(entry));
-  }
-
-  private builtins(): ReadonlyArray<string> {
-    const directory = this.options.builtinDirectory;
-
-    return directory === undefined ? [] : builtinRoots(directory);
-  }
-
-  private stateKey(path: string): string {
-    const directory = this.options.builtinDirectory;
-    const inside = directory === undefined ? ".." : relative(resolve(directory), path);
-
-    return inside.startsWith("..") || isAbsolute(inside) ? path : `${builtinKey}${posix(inside)}`;
-  }
-
-  private statePath(key: string): string {
-    const directory = this.options.builtinDirectory;
-
-    return key.startsWith(builtinKey) && directory !== undefined
-      ? resolve(directory, key.slice(builtinKey.length))
-      : resolve(key);
   }
 
   private serial<T>(run: () => Promise<T>): Promise<T> {
@@ -429,23 +367,20 @@ export class PiExtensions {
 
   private async entries(resolved: PiSdk.ResolvedPaths): Promise<ReadonlyArray<PiExtensionEntry>> {
     const stored = await this.extensionState();
-    const builtins = this.builtins();
 
     return resolved.extensions
       .filter((entry) => entry.metadata.scope === "user" && !entry.path.startsWith("builtin:"))
       .map((entry): PiExtensionEntry => {
         const path = resolve(entry.path);
         const fromPackage = entry.metadata.origin === "package";
-        const builtin = this.isBuiltin(entry.metadata, builtins);
 
         return {
           name: fromPackage
             ? this.packageEntryName(path, entry.metadata)
             : this.folderEntryName(path),
           path,
-          enabled: stored.get(path) ?? !builtin,
+          enabled: stored.get(path) ?? true,
           source: fromPackage ? entry.metadata.source : null,
-          builtin,
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));

@@ -52,21 +52,9 @@ export function pluginState(
   plugin: MarketplacePlugin,
   plugins: PiExtensionCatalog | undefined,
 ): PluginState {
-  const { origin } = plugin;
-
-  if (origin.type === "builtin")
-    return {
-      extensions:
-        plugins?.extensions.filter(
-          (extension) => extension.builtin && extension.name === origin.extension,
-        ) ?? [],
-      pkg: null,
-      installed: true,
-    };
-
   const pkg =
     plugins?.packages.find(
-      (item) => !item.local && packageName(item.source) === packageName(origin.source),
+      (item) => !item.local && packageName(item.source) === packageName(plugin.source),
     ) ?? null;
 
   return {
