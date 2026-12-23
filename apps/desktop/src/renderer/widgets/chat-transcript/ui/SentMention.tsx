@@ -7,6 +7,7 @@ import { IconAi } from "@pixilui/icons/react/ai";
 import { IconChat } from "@pixilui/icons/react/chat";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconFolders } from "@pixilui/icons/react/folders";
 import { IconIssue } from "@pixilui/icons/react/issue";
 import { IconKnowledge } from "@pixilui/icons/react/knowledge";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
@@ -18,6 +19,7 @@ import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { mentionIcon, withoutAtSign } from "../../../shared/ui/prompt-composer";
 
 const kindIcons: Record<ComposerMentionData["kind"], ReactNode> = {
+  project: <IconFolders />,
   repository: <IconKnowledge />,
   folder: <IconFolderOpen />,
   file: <IconFile />,

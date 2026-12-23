@@ -16,6 +16,7 @@ import { IconClose } from "@pixilui/icons/react/close"
 import { IconDisclosure } from "@pixilui/icons/react/disclosure"
 import { IconFile } from "@pixilui/icons/react/file"
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open"
+import { IconFolders } from "@pixilui/icons/react/folders"
 import { IconIssue } from "@pixilui/icons/react/issue"
 import { IconKnowledge } from "@pixilui/icons/react/knowledge"
 import { IconPullRequest } from "@pixilui/icons/react/pull-request"
@@ -417,6 +418,7 @@ function ComposerChip({
 }
 
 type ComposerMentionKind =
+  | "project"
   | "repository"
   | "folder"
   | "file"
@@ -439,6 +441,7 @@ type ComposerMentionData = {
 }
 
 const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
+  project: <IconFolders aria-hidden="true" />,
   repository: <IconKnowledge aria-hidden="true" />,
   folder: <IconFolderOpen aria-hidden="true" />,
   file: <IconFile aria-hidden="true" />,
