@@ -15,7 +15,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     pi.server.script(
       (request) =>
         request.kind === "conversation" &&
-        !/You are (Lead|Dev|Reviewer|Dr\. Eggbot), /.test(systemOf(request)) &&
+        !/You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)) &&
         lastUserText(request).includes("fixture:agents"),
       () => ({ text: "The pantry is tidy." }),
     );
@@ -31,7 +31,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     pi.server.script(
       (request) =>
         request.kind === "conversation" &&
-        !/You are (Lead|Dev|Reviewer|Dr\. Eggbot), /.test(systemOf(request)) &&
+        !/You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)) &&
         lastUserText(request).includes("Message from Dev:"),
       () => ({ text: "Thanks, Dev." }),
     );
@@ -45,7 +45,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     const avatarOf = (row: ReturnType<typeof agentRow>) =>
       row.locator('[data-slot="agent-avatar"]');
 
-    const starters = ["Lead", "Dev", "Reviewer", "Dr. Eggbot"];
+    const starters = ["Lead", "Dev", "Reviewer", "Recruiter"];
 
     await expect(agentRow("Lead")).toHaveCount(0);
 
@@ -285,7 +285,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     const agentRequests = pi.server
       .conversationRequests()
-      .filter((request) => /You are (Lead|Dev|Reviewer|Dr\. Eggbot), /.test(systemOf(request)));
+      .filter((request) => /You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)));
 
     expect(agentRequests.length, "the mentioned agent gets a turn").toBeGreaterThan(0);
     expect(

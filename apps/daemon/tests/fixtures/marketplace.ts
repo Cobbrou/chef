@@ -86,10 +86,10 @@ const freshInstall = (dataDir: string) =>
         assert.deepEqual(agentInstall(first, "dr-eggbot")?.edited, []);
         assert.equal(skillsInstall(first, "frontend-design"), undefined);
 
-        const eggbot = named(yield* bots(client), "Dr. Eggbot");
+        const recruiter = named(yield* bots(client), "Recruiter");
 
-        assert.ok(selected(eggbot).includes("agent-designer"));
-        assert.ok(selected(eggbot).includes("pstack-how"));
+        assert.ok(selected(recruiter).includes("agent-designer"));
+        assert.ok(selected(recruiter).includes("pstack-how"));
 
         const listed = yield* client.request({ type: "list-skills" });
 
@@ -135,7 +135,8 @@ const freshInstall = (dataDir: string) =>
 
         yield* client.request({
           type: "update-bot",
-          botId: eggbot.id,
+          botId: recruiter.id,
+          name: "Dr. Eggbot",
           instructions: "only build agents that cook.",
         });
       }),
@@ -167,11 +168,11 @@ const freshInstall = (dataDir: string) =>
           edits: "keep",
         });
 
-        assert.equal(agentInstall(kept, "dr-eggbot")?.version, "2.0.0");
+        assert.equal(agentInstall(kept, "dr-eggbot")?.version, "2.1.0");
         assert.equal(
-          named(yield* bots(client), "Dr. Eggbot").instructions,
+          named(yield* bots(client), "Recruiter").instructions,
           "only build agents that cook.",
-          "keeping my changes keeps the instructions",
+          "an update renames the agent and keeps my instructions",
         );
 
         const replaced = yield* marketplace(client, {
@@ -228,10 +229,10 @@ const freshInstall = (dataDir: string) =>
 
         assert.equal(skillsInstall(withoutPack, "pstack"), undefined);
 
-        const eggbot = named(yield* bots(client), "Dr. Eggbot");
+        const recruiter = named(yield* bots(client), "Recruiter");
 
-        assert.ok(!selected(eggbot).some((name) => name.startsWith("pstack-")));
-        assert.ok(selected(eggbot).includes("agent-designer"), "it keeps its other skills");
+        assert.ok(!selected(recruiter).some((name) => name.startsWith("pstack-")));
+        assert.ok(selected(recruiter).includes("agent-designer"), "it keeps its other skills");
 
         const gone = yield* marketplace(client, {
           type: "remove-marketplace-entry",

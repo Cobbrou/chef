@@ -31,7 +31,7 @@
       "summary": "Plans the work and hands it to other agents",
       "description": "The main agent you talk to: it plans the work and dispatches it to the other agents.",
       "category": "planning",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": "Chef",
       "license": "MIT",
       "default": true,
@@ -97,19 +97,25 @@
     },
     {
       "slug": "dr-eggbot",
-      "name": "Dr. Eggbot",
+      "name": "Recruiter",
       "title": "Agent designer",
       "summary": "Designs an agent for a job you describe",
       "description": "Designs agents with one job, one voice and a clear list of what they must not do. Call on it to create, tighten or fix an agent.",
       "category": "agent-design",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "author": "Chef",
       "license": "MIT",
       "default": true,
       "avatar": "chick",
       "focused": true,
-      "requires": ["agent-designer", "eggbot-getting-started", "working-with-teammates", "pstack"],
+      "requires": [
+        "agent-designer",
+        "recruiter-getting-started",
+        "working-with-teammates",
+        "pstack"
+      ],
       "builtinSkills": ["manage-agents"],
+      "previousNames": ["Dr. Eggbot"],
       "succeeds": {
         "name": "Eggbot",
         "digests": ["464b9d4af5a932b44e4bc6d33dbd3e0244382a42ce5a0ab1e3858dde3e963a6e"]
@@ -127,9 +133,9 @@
       "license": "MIT"
     },
     {
-      "slug": "eggbot-getting-started",
+      "slug": "recruiter-getting-started",
       "summary": "A short tour of designing agents",
-      "description": "How Dr. Eggbot opens its first conversation with you: what it asks, what it offers and when it stops asking.",
+      "description": "How Recruiter opens its first conversation with you: what it asks, what it offers and when it stops asking.",
       "category": "agent-design",
       "version": "1.0.0",
       "author": "Chef",

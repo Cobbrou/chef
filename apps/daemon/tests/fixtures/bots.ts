@@ -83,7 +83,7 @@ await Effect.runPromise(
             const seeded = snapshotOf(yield* client.request({ type: "snapshot" }));
             assert.deepEqual(
               names(seeded.bots),
-              ["Lead", "Dev", "Reviewer", "Dr. Eggbot"],
+              ["Lead", "Dev", "Reviewer", "Recruiter"],
               "a new database starts with the starter agents",
             );
 
@@ -109,7 +109,7 @@ await Effect.runPromise(
             assert.deepEqual(
               seeded.bots.map((bot) => bot.skills.type),
               ["all", "all", "all", "selected"],
-              "Lead is the default, and Dr. Eggbot loads only the skills its job needs",
+              "Lead is the default, and Recruiter loads only the skills its job needs",
             );
 
             for (const starter of seeded.bots)
