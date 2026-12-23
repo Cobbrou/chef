@@ -47,8 +47,6 @@ import {
   lastToolResult,
   messageText,
   stepOf,
-  steps,
-  toolResults,
   type PiMatch,
   type PiModelRequest,
   type PiModelServer,

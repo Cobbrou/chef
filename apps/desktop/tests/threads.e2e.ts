@@ -33,7 +33,6 @@ import {
   lastToolResult,
   lastUserText,
   steps,
-  type PiModelRequest,
 } from "./pi-model-server";
 
 const textOutsideMentions = (locator: Locator) =>
