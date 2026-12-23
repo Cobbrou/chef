@@ -251,6 +251,8 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     await expect(technical).toBeVisible();
     expect(await technical.textContent()).toBe(failure.shown);
 
+    await expect(technical).toHaveAttribute("tabindex", "0");
+
     await disclosure.press("Tab");
 
     await expect(technical).toBeFocused();
@@ -2461,9 +2463,9 @@ for (const scenario of [
         "The final received sentence must remain readable.",
       );
 
-      expect(await reply.locator("pre code").innerText()).toBe(
-        'const answer = "ready";\nreturn answer;',
-      );
+      await expect
+        .poll(() => reply.locator("pre code").innerText())
+        .toBe('const answer = "ready";\nreturn answer;');
 
       await expect(stop).toHaveCount(0);
 
@@ -2479,9 +2481,9 @@ for (const scenario of [
         "The final received sentence must remain readable.",
       );
 
-      expect(await reply.locator("pre code").innerText()).toBe(
-        'const answer = "ready";\nreturn answer;',
-      );
+      await expect
+        .poll(() => reply.locator("pre code").innerText())
+        .toBe('const answer = "ready";\nreturn answer;');
     });
   });
 }

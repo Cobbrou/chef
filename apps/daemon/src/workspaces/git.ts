@@ -23,7 +23,16 @@ export async function git(
     () =>
       execute(
         "git",
-        ["--literal-pathspecs", "-C", workspacePath, "-c", "core.fsmonitor=false", ...args],
+        [
+          "--literal-pathspecs",
+          "-C",
+          workspacePath,
+          "-c",
+          "core.fsmonitor=false",
+          "-c",
+          "diff.autoRefreshIndex=false",
+          ...args,
+        ],
         {
           encoding: "buffer",
           timeout,

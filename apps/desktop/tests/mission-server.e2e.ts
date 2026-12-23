@@ -53,8 +53,11 @@ function composer(window: Page) {
     region.getByRole("combobox", { name, exact: true });
 
   const options = async (name: "Server" | "Project") => {
-    await picker(name).click();
     const listbox = window.getByRole("listbox");
+
+    await expect(listbox).toHaveCount(0);
+
+    await picker(name).click();
 
     await expect(listbox).toBeVisible();
 

@@ -5019,6 +5019,7 @@ test("Git panel stages, discards, commits, publishes and pulls a Mission workspa
     await generate.click();
 
     await expect(message).toHaveValue("docs: Add notes.txt\n\nFollows Update readme");
+    await expect(message).toBeFocused();
     expect(commitPrompts().at(-1)).toContain("--- new file notes.txt\nNotes");
 
     await message.fill("Add notes");

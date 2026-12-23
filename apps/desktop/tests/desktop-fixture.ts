@@ -67,6 +67,8 @@ function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
 
 const coldStartTimeout = 30_000;
 
+const softwareRendering = process.platform === "linux" ? ["--disable-gpu"] : [];
+
 function runningFrom(packageDirectory: string): string[] {
   if (process.platform === "win32") return [];
 
@@ -262,6 +264,7 @@ export async function withDesktop(
             `--user-data-dir=${path.join(dataDirectory, "profile")}`,
             "--mute-audio",
             "--use-mock-keychain",
+            ...softwareRendering,
           ],
           cwd: packageDirectory,
           env,
