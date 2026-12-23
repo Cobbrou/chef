@@ -490,7 +490,19 @@ test("an issue starts a mission with the issue tagged, shows it, hands off to an
     await expect(composer).toContainText("then open a pull request that closes it.");
     await expect(composer).toBeFocused();
 
-    await window.keyboard.type(" See !cache");
+    await window.keyboard.type(" See @cache");
+
+    await expect(
+      window
+        .getByRole("listbox", { name: "Context suggestions", exact: true })
+        .getByRole("group", { name: "Pull requests", exact: true })
+        .getByRole("option", { name: /Fix cache invalidation/ }),
+    ).toBeVisible();
+
+    for (let index = 0; index < "@cache".length; index += 1)
+      await window.keyboard.press("Backspace");
+
+    await window.keyboard.type("!cache");
 
     await window.getByRole("option", { name: /Fix cache invalidation/ }).click();
 

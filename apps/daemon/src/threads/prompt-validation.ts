@@ -19,15 +19,9 @@ export async function validatePrompt(
 
   const { mentions, attachmentIds } = requested;
 
-  if (
-    mission === null &&
-    mentions.some(
-      ({ target }) =>
-        mentionedRepositoryId(target) !== null || target.type === "bot" || target.type === "pi",
-    )
-  )
+  if (mission === null && mentions.some(({ target }) => mentionedRepositoryId(target) !== null))
     throw new ThreadError(
-      "An agent chat talks to its own agent: mention skills, Missions, issues, pull requests and attached files only.",
+      "An agent chat has no Repositories: mention Projects, Missions, agents, skills, issues, pull requests and attached files only.",
       "context",
     );
 
@@ -63,6 +57,18 @@ export async function validatePrompt(
         "Mention folders and files by their path inside a Repository.",
         "context",
       );
+  }
+
+  const projectIds = new Set(
+    mentions.flatMap(({ target }) => (target.type === "project" ? [target.projectId] : [])),
+  );
+
+  if (projectIds.size > 0) {
+    const { projects } = await database.snapshot();
+
+    for (const projectId of projectIds)
+      if (!projects.some((item) => item.id === projectId))
+        throw new ThreadError("A mentioned Project no longer exists.", "context");
   }
 
   const missionIds = new Set(

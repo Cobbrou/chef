@@ -1581,6 +1581,7 @@ export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
   Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
+  Schema.Struct({ type: Schema.Literal("project"), projectId: ProjectId }),
   Schema.Struct({
     type: Schema.Literal("forge-item"),
     ...ForgeItemTarget.fields,

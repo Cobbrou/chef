@@ -44,6 +44,7 @@ export function describe(target: MentionTarget): string {
     return `the ${target.type} ${target.path}`;
 
   if (target.type === "mission") return "another thread mission";
+  if (target.type === "project") return "a Chef project";
   if (target.type === "forge-item")
     return `the ${forgeItemName(target)} ${JSON.stringify(target.title)}`;
 

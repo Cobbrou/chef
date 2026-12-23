@@ -485,6 +485,7 @@ export function AgentChat({
             onAttachmentsChange={setAttachments}
             projectId={null}
             missionId={null}
+            chatBotId={agent.id}
             agentAccountId={agent.agentAccountId ?? account?.id ?? null}
             repositories={noRepositories}
             onSubmit={() => void send()}

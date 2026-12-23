@@ -36,6 +36,7 @@ import { IconBrandClaude } from "@pixilui/icons/react/brand-claude";
 import { IconChat } from "@pixilui/icons/react/chat";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconFolders } from "@pixilui/icons/react/folders";
 import { IconIssue } from "@pixilui/icons/react/issue";
 import { IconKnowledge } from "@pixilui/icons/react/knowledge";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
@@ -168,6 +169,19 @@ const folders: ComposerMentionData[] = [
   payload: { type: "folder", repositoryId: folder.repository, path: folder.path },
 }));
 
+const projects: ComposerMentionData[] = [
+  { id: "p1", name: "Pantry" },
+  { id: "p2", name: "Wine cellar" },
+].map((project) => ({
+  key: `project:${project.id}`,
+  kind: "project",
+  text: `@${project.name}`,
+  label: project.name,
+  title: project.name,
+  description: "Project",
+  payload: { type: "project", projectId: project.id },
+}));
+
 const missions: ComposerMentionData[] = [
   { id: "t1", name: "Fix the login redirect" },
   { id: "t2", name: "Polish the settings page" },
@@ -237,6 +251,7 @@ const reply: ComposerMentionData = {
 };
 
 const mentionIcons = {
+  project: <IconFolders />,
   repository: <IconKnowledge />,
   folder: <IconFolderOpen />,
   file: <IconFile />,
@@ -270,6 +285,7 @@ function sentence(
 type MenuGroup = {
   label:
     | "Agents"
+    | "Projects"
     | "Repositories"
     | "Folders"
     | "Files"
@@ -333,6 +349,10 @@ function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
                 needle.length === 0
                   ? []
                   : files.filter((file) => file.description!.toLowerCase().includes(needle)),
+            },
+            {
+              label: "Projects",
+              options: projects.filter((project) => project.label.toLowerCase().includes(needle)),
             },
           ];
 
@@ -896,6 +916,27 @@ export const PickFolder: Story = {
     await expectSerialized(canvas, {
       text: "Restyle @ui ",
       mentions: [{ start: 8, end: 11, key: folders[0]!.key }],
+    });
+  },
+};
+
+export const PickProject: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Compare with `} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.keyboard("@cellar");
+    const menu = await body.findByRole("listbox", { name: "Mentions" });
+    const group = within(menu).getByRole("group", { name: "Projects" });
+    await expect(within(group).getAllByRole("option")).toHaveLength(1);
+    await userEvent.keyboard("{Enter}");
+
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expect(input.querySelector('[data-kind="project"]')).toHaveTextContent("Wine cellar");
+    await expectSerialized(canvas, {
+      text: "Compare with @Wine cellar ",
+      mentions: [{ start: 13, end: 25, key: projects[1]!.key }],
     });
   },
 };
