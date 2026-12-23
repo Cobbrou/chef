@@ -72,11 +72,14 @@ export class TerminalInstance {
   private ready = false;
   private replaying = true;
   private stale = false;
+  private fresh = false;
+  private held: string | undefined;
   private focusOnReady = false;
   private lastSize = "";
   private shownError: string | undefined;
   private reconnectStream: (() => void) | undefined;
   private reveal: (() => void) | undefined;
+  private inputQueue = Promise.resolve();
 
   constructor(
     session: TerminalSession,
@@ -153,8 +156,32 @@ export class TerminalInstance {
     this.update(sessionState(session));
   }
 
+  holdInput() {
+    this.held ??= "";
+    this.updateInputAvailability();
+  }
+
+  dropHeldInput() {
+    if (this.held === undefined) return;
+    this.held = undefined;
+    this.updateInputAvailability();
+  }
+
+  takeHeldInput(): string {
+    const held = this.held ?? "";
+    this.dropHeldInput();
+
+    return held;
+  }
+
+  startFresh(input: string) {
+    if (this.terminal || this.session.status !== "running") return;
+    this.fresh = true;
+    this.sendInput(input);
+  }
+
   focusWhenReady() {
-    if (this.ready && this.session.status === "running") this.terminal?.focus();
+    if (this.acceptsInput()) this.terminal?.focus();
     else this.focusOnReady = true;
   }
 
@@ -196,13 +223,40 @@ export class TerminalInstance {
     for (const listener of this.listeners) listener();
   }
 
+  private acceptsInput(): boolean {
+    return !this.disposed && (this.ready || this.fresh) && this.session.status === "running";
+  }
+
   private updateInputAvailability() {
     const terminal = this.terminal;
 
     if (!terminal) return;
-    terminal.options.disableStdin = !this.ready || this.session.status !== "running";
+    terminal.options.disableStdin = !this.acceptsInput() && this.held === undefined;
 
-    if (terminal.textarea) terminal.textarea.disabled = this.replaying;
+    if (terminal.textarea) terminal.textarea.disabled = this.replaying && !this.fresh;
+  }
+
+  private sendInput(data: string) {
+    this.inputQueue = this.inputQueue
+      .then(async () => {
+        for (let offset = 0; offset < data.length;) {
+          if (!this.acceptsInput()) return;
+          let end = Math.min(offset + terminalInputLimit, data.length);
+          const last = data.charCodeAt(end - 1);
+
+          if (end < data.length && last >= 0xd800 && last <= 0xdbff) end--;
+          await desktop.terminalCommand({
+            type: "terminal-input",
+            sessionId: this.sessionId,
+            data: data.slice(offset, end),
+          });
+
+          offset = end;
+        }
+      })
+      .catch((cause) => {
+        if (!this.disposed) this.update({ error: userMessage(cause) });
+      });
   }
 
   private hideUntilDrawn() {
@@ -382,6 +436,8 @@ export class TerminalInstance {
         const becameReady = !this.ready && next === "connected";
         this.ready = next === "connected";
         this.replaying = next === "replaying";
+
+        if (!this.replaying) this.fresh = false;
         streamConnection = next;
 
         if (this.replaying) notice = "";
@@ -421,29 +477,9 @@ export class TerminalInstance {
       writes.clear();
     });
 
-    let inputQueue = Promise.resolve();
     const input = terminal.onData((data) => {
-      if (!this.ready || this.session.status !== "running") return;
-      inputQueue = inputQueue
-        .then(async () => {
-          for (let offset = 0; offset < data.length;) {
-            if (this.disposed || !this.ready || this.session.status !== "running") return;
-            let end = Math.min(offset + terminalInputLimit, data.length);
-            const last = data.charCodeAt(end - 1);
-
-            if (end < data.length && last >= 0xd800 && last <= 0xdbff) end--;
-            await desktop.terminalCommand({
-              type: "terminal-input",
-              sessionId: this.sessionId,
-              data: data.slice(offset, end),
-            });
-
-            offset = end;
-          }
-        })
-        .catch((cause) => {
-          if (!this.disposed) this.update({ error: userMessage(cause) });
-        });
+      if (this.held !== undefined) this.held += data;
+      else if (this.acceptsInput()) this.sendInput(data);
     });
 
     this.cleanup.push(() => input.dispose());

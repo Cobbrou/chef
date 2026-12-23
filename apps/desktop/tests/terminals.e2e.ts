@@ -854,6 +854,33 @@ test("a clean shell exit keeps the Terminal panel and its saved Session", async 
   });
 });
 
+test("a command typed while a new shell starts reaches that shell whole", async () => {
+  await withTerminal(async (fixture) => {
+    await openTerminal(fixture);
+    await input(fixture.window, "exit");
+    await visibleOutput(fixture.window, "Press Enter to start a new shell.");
+
+    const typed = path.join(fixture.workspacePath, "typed.txt");
+    await fixture.window
+      .getByRole("textbox", { name: "Terminal input", exact: true })
+      .press("Enter");
+
+    await fixture.window.keyboard.type(
+      `printf '%s\\n' "$$" > ${quote(path.join(fixture.workspacePath, ".chef-shell.pid"))}; printf 'Typed AHEAD' > ${quote(typed)}`,
+    );
+
+    await fixture.window.keyboard.press("Enter");
+
+    await expect.poll(() => readFile(typed, "utf8").catch(() => "")).toBe("Typed AHEAD");
+
+    const sessions = (await snapshot(fixture.window)).sessions.filter(
+      (item) => item.kind === "terminal",
+    );
+
+    expect(sessions.map((item) => item.status).toSorted()).toEqual(["exited", "running"]);
+  });
+});
+
 test("resize changes the real PTY dimensions and a natural shell exit preserves its exit code and final output", async () => {
   await withTerminal(async (fixture) => {
     const session = await openTerminal(fixture);
