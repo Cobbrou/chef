@@ -26,7 +26,7 @@ export function Message({
   const bubble = (
     <div
       data-slot="message-content"
-      className={`min-w-0 rounded-2xl px-3.5 py-2 ${from === "user" ? "max-w-11/12 bg-primary-tint text-primary-tint-foreground" : "max-w-full space-y-2 bg-muted"}`}
+      className={`min-w-0 rounded-2xl px-3.5 py-2 ${from === "user" ? "max-w-11/12 bg-primary-tint text-primary-tint-foreground" : "max-w-full space-y-2 bg-card shadow-surface-1"}`}
     >
       {children}
     </div>
