@@ -1,40 +1,49 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import type { Api, JsonValue, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { z } from "zod";
+import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { Option, Schema } from "effect";
 
 import { readRequestKey } from "./auth";
 import { callAntigravity, signInAgain } from "./client";
 import { isClaude, thinkingConfig, thinkingLevel } from "./models";
 import { googleSchema } from "./schema";
 
-const Part = z.record(z.string(), z.json());
+const Rest = Schema.Record(Schema.String, Schema.Json);
 
-const GoogleRequest = z.looseObject({
-  contents: z.array(z.looseObject({ parts: z.array(Part).default([]) })),
-  tools: z
-    .array(
-      z.object({
-        functionDeclarations: z.array(
-          z.object({
-            name: z.string(),
-            description: z.string().default(""),
-            parametersJsonSchema: z.json().optional(),
-          }),
-        ),
-      }),
-    )
-    .optional(),
-  toolConfig: z.unknown(),
-  generationConfig: z.looseObject({ maxOutputTokens: z.number().optional() }).default({}),
+const Part = Rest;
+
+type Part = typeof Part.Type;
+
+const Content = Schema.StructWithRest(
+  Schema.Struct({ parts: Schema.optional(Schema.Array(Part)) }),
+  [Rest],
+);
+
+const Declaration = Schema.Struct({
+  name: Schema.String,
+  description: Schema.optional(Schema.String),
+  parametersJsonSchema: Schema.optional(Schema.Json),
 });
 
-const Chunk = z.object({ response: z.json() });
+const GoogleRequest = Schema.Struct({
+  contents: Schema.Array(Content),
+  systemInstruction: Schema.optional(Schema.Json),
+  tools: Schema.optional(
+    Schema.Array(Schema.Struct({ functionDeclarations: Schema.Array(Declaration) })),
+  ),
+  generationConfig: Schema.optional(Rest),
+});
+
+const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(GoogleRequest));
+
+const decodeChunk = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ response: Schema.Json })),
+);
 
 const sessionNumber = (id: string): string =>
   createHash("sha256").update(id).digest().readBigInt64BE().toString();
 
-function claudePart(part: Record<string, JsonValue>): Record<string, JsonValue> {
+function claudePart(part: Part): Part {
   if (part.functionCall === undefined) return part;
 
   const { thoughtSignature: _, ...rest } = part;
@@ -48,29 +57,29 @@ function envelope(
   project: string,
   body: string,
 ): string {
-  const { toolConfig: _, tools, contents, ...rest } = GoogleRequest.parse(JSON.parse(body));
+  const { contents, systemInstruction, tools, generationConfig } = decodeRequest(body);
   const level = thinkingLevel(model, options?.reasoning);
 
   return JSON.stringify({
     project,
     requestId: `agent-${randomUUID()}`,
     request: {
-      ...rest,
+      systemInstruction,
       contents: isClaude(model.id)
-        ? contents.map((content) => ({ ...content, parts: content.parts.map(claudePart) }))
+        ? contents.map((content) => ({ ...content, parts: content.parts?.map(claudePart) }))
         : contents,
       tools: tools?.map(({ functionDeclarations }) => ({
         functionDeclarations: functionDeclarations.map(
           ({ name, description, parametersJsonSchema }) => ({
             name,
-            description,
+            description: description ?? "",
             parameters: { type: "OBJECT", ...googleSchema(parametersJsonSchema) },
           }),
         ),
       })),
       generationConfig: {
-        ...rest.generationConfig,
-        maxOutputTokens: rest.generationConfig.maxOutputTokens ?? model.maxTokens,
+        maxOutputTokens: model.maxTokens,
+        ...generationConfig,
         thinkingConfig: thinkingConfig(model.id, level),
       },
       sessionId: sessionNumber(options?.sessionId ?? randomUUID()),
@@ -84,9 +93,10 @@ function envelope(
 function unwrapped(line: string): string {
   if (!line.startsWith("data:")) return line;
 
-  const chunk = Chunk.safeParse(JSON.parse(line.slice("data:".length)));
-
-  return chunk.success ? `data: ${JSON.stringify(chunk.data.response)}` : line;
+  return Option.match(decodeChunk(line.slice("data:".length)), {
+    onNone: () => line,
+    onSome: ({ response }) => `data: ${JSON.stringify(response)}`,
+  });
 }
 
 function unwrapLines(): TransformStream<string, string> {

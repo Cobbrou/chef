@@ -38,6 +38,9 @@ tar -xzf Chef-linux-x64.tar.gz
 
 Then sign in to a model provider in **Settings > Models**, add a project and start your first mission.
 
+> [!WARNING]
+> **Antigravity and Anthropic plans are supported, but we don't recommend them.** Signing in to either from Chef breaks the provider's terms of service: [Google](https://antigravity.google/docs/faq) and [Anthropic](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) don't allow their plans in other apps. They may suspend your access. For Claude or Gemini models, use an API key instead.
+
 Chef tells you when a new version is out, and updates itself from the notification or from **Settings > General**. To run only the daemon on a server, see the [daemon guide](apps/daemon/README.md#install).
 
 ## Contributing

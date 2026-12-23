@@ -15,6 +15,7 @@ import { Result, Schema } from "effect";
 import { log } from "evlog";
 
 import { activeSkills, discoverSkills } from "../../skills/discovery";
+import { antigravityProvider, antigravityProviderId } from "./antigravity/provider";
 import { modelsWithAssumedWindow } from "./context-windows";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefIdentity, googlePlanProvider, googlePlanProviderId } from "./google-client";
@@ -446,6 +447,8 @@ export class PiAccountRuntime {
       this.runtime.stallWatch,
       this.runtime.googleClient !== undefined,
     );
+
+    modelRuntime.registerProvider(antigravityProviderId, await antigravityProvider());
 
     if (this.runtime.googleClient)
       modelRuntime.registerNativeProvider(await googlePlanProvider(this.runtime.googleClient));

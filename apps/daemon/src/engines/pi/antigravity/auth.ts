@@ -3,8 +3,9 @@ import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
-import { z } from "zod";
+import { Effect, Result, Schema } from "effect";
 
+import { attempt, runPromise } from "../../../shared/errors";
 import {
   AntigravityError,
   callAntigravity,
@@ -35,37 +36,61 @@ const scopes = [
   "https://www.googleapis.com/auth/experimentsandconfigs",
 ];
 
-const Tokens = z.object({
-  access_token: z.string().min(1),
-  refresh_token: z.string().min(1).optional(),
-  expires_in: z.number().positive(),
+const Tokens = Schema.Struct({
+  access_token: Schema.NonEmptyString,
+  refresh_token: Schema.optional(Schema.NonEmptyString),
+  expires_in: Schema.Finite,
 });
 
-const Project = z
-  .union([z.string(), z.object({ id: z.string() }).transform(({ id }) => id)])
-  .optional()
-  .transform((id) => id || undefined);
+const Project = Schema.optional(
+  Schema.Union([Schema.String, Schema.Struct({ id: Schema.optional(Schema.String) })]),
+);
 
-const Account = z.object({
+const Account = Schema.Struct({
   cloudaicompanionProject: Project,
-  allowedTiers: z
-    .array(z.object({ id: z.string().optional(), isDefault: z.boolean().optional() }))
-    .default([]),
+  allowedTiers: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.optional(Schema.String),
+        isDefault: Schema.optional(Schema.Boolean),
+      }),
+    ),
+  ),
 });
 
-const Setup = z.object({
-  done: z.boolean().default(false),
-  response: z.object({ cloudaicompanionProject: Project }).optional(),
+const Setup = Schema.Struct({
+  done: Schema.optional(Schema.Boolean),
+  response: Schema.optional(Schema.Struct({ cloudaicompanionProject: Project })),
 });
 
-const RequestKey = z.object({ token: z.string().min(1), project: z.string().min(1) });
+const RequestKey = Schema.fromJsonString(
+  Schema.Struct({ token: Schema.NonEmptyString, project: Schema.NonEmptyString }),
+);
+
+const decodeJson = Schema.decodeUnknownSync(Schema.Json);
+
+const decodeTokens = Schema.decodeUnknownSync(Tokens);
+
+const decodeAccount = Schema.decodeUnknownSync(Account);
+
+const decodeSetup = Schema.decodeUnknownSync(Setup);
+
+const decodeRequestKey = Schema.decodeUnknownResult(RequestKey);
+
+const isNamed = Schema.is(Schema.NonEmptyString);
+
+function projectId(project: (typeof Account.Type)["cloudaicompanionProject"]): string | undefined {
+  const id = Schema.is(Schema.String)(project) ? project : project?.id;
+
+  return isNamed(id) ? id : undefined;
+}
 
 const metadata = JSON.stringify({ metadata: { ideType: "ANTIGRAVITY" } });
 
 async function exchange(
   grant: Record<string, string>,
   signal: AbortSignal,
-): Promise<z.infer<typeof Tokens>> {
+): Promise<typeof Tokens.Type> {
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": userAgent },
@@ -73,7 +98,7 @@ async function exchange(
     signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]),
   });
 
-  if (response.ok) return Tokens.parse(await response.json());
+  if (response.ok) return decodeTokens(await response.json());
 
   const refused = (await response.text()).includes("invalid_grant");
 
@@ -82,13 +107,12 @@ async function exchange(
   );
 }
 
-async function ask<T>(
+async function ask(
   method: string,
   token: string,
   body: string,
-  answer: z.ZodType<T>,
   signal: AbortSignal,
-): Promise<T> {
+): Promise<Schema.Json> {
   const response = await callAntigravity(
     method,
     token,
@@ -101,29 +125,30 @@ async function ask<T>(
       `Antigravity refused this account (${response.status}). Open Antigravity with it once, then try again.`,
     );
 
-  return answer.parse(await response.json());
+  return decodeJson(await response.json());
 }
 
 async function accountProject(token: string, signal: AbortSignal): Promise<string> {
-  const account = await ask("loadCodeAssist", token, metadata, Account, signal);
+  const account = decodeAccount(await ask("loadCodeAssist", token, metadata, signal));
 
-  if (account.cloudaicompanionProject) return account.cloudaicompanionProject;
+  const existing = projectId(account.cloudaicompanionProject);
 
-  const tier = account.allowedTiers.find(({ isDefault }) => isDefault) ?? account.allowedTiers[0];
+  if (existing) return existing;
+
+  const tiers = account.allowedTiers ?? [];
+  const tier = tiers.find(({ isDefault }) => isDefault) ?? tiers[0];
   const tierId = tier?.id ?? "free-tier";
 
   for (let attempt = 0; attempt < setupAttempts; attempt += 1) {
     if (attempt > 0) await sleep(setupDelayMs, undefined, { signal });
 
-    const { done, response } = await ask(
-      "onboardUser",
-      token,
-      JSON.stringify({ tierId }),
-      Setup,
-      signal,
+    const { done, response } = decodeSetup(
+      await ask("onboardUser", token, JSON.stringify({ tierId }), signal),
     );
 
-    if (done && response?.cloudaicompanionProject) return response.cloudaicompanionProject;
+    const created = projectId(response?.cloudaicompanionProject);
+
+    if (done && created) return created;
     if (done) break;
   }
 
@@ -203,43 +228,46 @@ export async function login(callbacks: Callbacks): Promise<Credentials> {
     prompt: "consent",
   }).toString();
 
-  const callback = listenForCallback();
+  const tokens = await runPromise(
+    Effect.acquireUseRelease(
+      Effect.sync(listenForCallback),
+      (callback) =>
+        attempt(async () => {
+          callbacks.onAuth({
+            url: url.href,
+            instructions:
+              "Google doesn't allow this sign-in outside its own apps and may suspend your Antigravity access. If the last page doesn't load, copy its full address and paste it here.",
+          });
 
-  try {
-    callbacks.onAuth({
-      url: url.href,
-      instructions:
-        "Google doesn't allow this sign-in outside its own apps and may suspend your Antigravity access. If the last page doesn't load, copy its full address and paste it here.",
-    });
+          const address = await Promise.race([
+            callback.address,
+            callbacks.onPrompt({ message: "Paste the address of the last page" }),
+            abandoned(signal),
+          ]);
 
-    const address = await Promise.race([
-      callback.address,
-      callbacks.onPrompt({ message: "Paste the address of the last page" }),
-      abandoned(signal),
-    ]);
+          return exchange(
+            {
+              grant_type: "authorization_code",
+              code: codeFrom(address, state),
+              redirect_uri: redirectUri,
+              code_verifier: verifier,
+            },
+            signal,
+          );
+        }),
+      (callback) => Effect.sync(callback.close),
+    ),
+  );
 
-    const tokens = await exchange(
-      {
-        grant_type: "authorization_code",
-        code: codeFrom(address, state),
-        redirect_uri: redirectUri,
-        code_verifier: verifier,
-      },
-      signal,
-    );
+  if (!tokens.refresh_token)
+    throw new AntigravityError("Google didn't return a lasting sign-in. Try again.");
 
-    if (!tokens.refresh_token)
-      throw new AntigravityError("Google didn't return a lasting sign-in. Try again.");
-
-    return {
-      access: tokens.access_token,
-      refresh: tokens.refresh_token,
-      expires: Date.now() + tokens.expires_in * 1000,
-      project: await accountProject(tokens.access_token, signal),
-    };
-  } finally {
-    callback.close();
-  }
+  return {
+    access: tokens.access_token,
+    refresh: tokens.refresh_token,
+    expires: Date.now() + tokens.expires_in * 1000,
+    project: await accountProject(tokens.access_token, signal),
+  };
 }
 
 export async function refresh(credentials: Credentials, signal: AbortSignal): Promise<Credentials> {
@@ -259,10 +287,10 @@ export async function refresh(credentials: Credentials, signal: AbortSignal): Pr
 export const requestKey = ({ access, project }: Credentials): string =>
   JSON.stringify({ token: access, project });
 
-export function readRequestKey(key: string | undefined): z.infer<typeof RequestKey> {
-  try {
-    return RequestKey.parse(JSON.parse(key ?? ""));
-  } catch {
-    throw new AntigravityError(signInAgain);
-  }
+export function readRequestKey(key: string | undefined) {
+  const decoded = decodeRequestKey(key);
+
+  if (Result.isFailure(decoded)) throw new AntigravityError(signInAgain);
+
+  return decoded.success;
 }

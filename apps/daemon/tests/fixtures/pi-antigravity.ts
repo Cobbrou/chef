@@ -9,7 +9,6 @@ import { Effect, Schema } from "effect";
 
 import { AgentAccountLogins } from "../../src/agents/account-logins";
 import { LiveSessions } from "../../src/agents/live-sessions";
-import { PiExtensions } from "../../src/engines/pi/extensions";
 import { attempt, runPromise } from "../../src/shared/errors";
 import { Threads, createPantry, isolate, piAccounts, scriptedPi } from "../controlled-pi";
 
@@ -111,9 +110,6 @@ await runPromise(
     attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-pi-agy-")))),
     (directory) =>
       attempt(async () => {
-        const plugin = process.env.CHEF_TEST_PLUGIN;
-
-        assert.ok(plugin, "the test runner names the plug-in.");
         await isolate(directory);
 
         const repository = await createPantry(directory);
@@ -130,22 +126,17 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            const extensions = new PiExtensions({ dataDirectory, database });
-
-            await extensions.install(plugin);
-
             const { accounts, agentAccountId } = await piAccounts(
               database,
               dataDirectory,
               scriptedPi(),
-              extensions,
             );
 
             const { providers } = await accounts.providers(agentAccountId);
 
             assert.ok(
               providers.some(({ id, apiKey }) => id === "google" && apiKey),
-              "the plug-in replaced Pi's own Google provider",
+              "Antigravity replaced Pi's own Google provider",
             );
 
             assert.equal(providers.find(({ id }) => id === "antigravity")?.configured, false);
@@ -247,7 +238,7 @@ await runPromise(
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
-        process.stdout.write("Antigravity plug-in: signed in, ran Chef's tools, reported 401.\n");
+        process.stdout.write("Antigravity: signed in, ran Chef's tools, reported 401.\n");
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

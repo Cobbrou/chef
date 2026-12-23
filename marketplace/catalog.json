@@ -252,14 +252,6 @@
       "source": "npm:chef-claude-bridge"
     },
     {
-      "slug": "chef-antigravity",
-      "summary": "Use your Google AI plan",
-      "description": "Signs in to Google Antigravity to use the Gemini and Claude models of your Google AI plan. Google doesn’t allow this sign-in in other apps and may suspend your Antigravity access.",
-      "author": "Chef",
-      "license": "MIT",
-      "source": "npm:chef-antigravity"
-    },
-    {
       "slug": "pi-web-access",
       "summary": "Search the web and read pages and PDFs",
       "description": "Gives agents web search, page and PDF reading, GitHub repository cloning and video understanding. Some search providers need an API key.",

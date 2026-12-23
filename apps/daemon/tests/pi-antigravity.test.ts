@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("the Antigravity plug-in signs in with Google and runs a mission with Chef's tools and approvals", async () => {
+test("Antigravity is built in, signs in with Google and runs a mission with Chef's tools and approvals", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
@@ -40,12 +40,6 @@ test("the Antigravity plug-in signs in with Google and runs a mission with Chef'
           const { stdout } = await execute("node", [outfile], {
             timeout: 90_000,
             maxBuffer: 1024 * 1024,
-            env: {
-              ...process.env,
-              CHEF_TEST_PLUGIN: fileURLToPath(
-                new URL("../../../extensions/chef-antigravity", import.meta.url),
-              ),
-            },
           });
 
           process.stdout.write(stdout);

@@ -29,7 +29,6 @@ const categoryIcons: ReadonlyMap<string, Icon> = new Map([
 
 const pluginIcons: ReadonlyMap<string, Icon> = new Map([
   ["chef-claude-bridge", IconAiBrain],
-  ["chef-antigravity", IconAiBrain],
   ["pi-web-access", IconBrowse],
 ]);
 
