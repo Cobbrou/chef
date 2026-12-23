@@ -67,3 +67,7 @@ export {
   type WallpaperKind,
 } from "./wallpaper";
 export { useTabReorder } from "./use-tab-reorder";
+export {
+  usePendingMissionDeletionsStore,
+  withoutPendingDeletions,
+} from "./pending-mission-deletions";
