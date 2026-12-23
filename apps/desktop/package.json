@@ -5,7 +5,7 @@
   "main": "dist/main/index.js",
   "scripts": {
     "start": "install-electron && electron-vite dev --watch",
-    "build": "electron-vite build",
+    "build": "NODE_OPTIONS=--max-old-space-size=4096 electron-vite build",
     "package": "bun run --cwd ../daemon build && bun run build && node tooling/package.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:e2e": "bun run package && playwright test --config playwright.config.ts",
