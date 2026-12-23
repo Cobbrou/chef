@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 import { withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
@@ -7,7 +7,7 @@ const speaksAsDev = (request: PiModelRequest) =>
   request.kind === "conversation" &&
   request.messages.some((message) => messageText(message).includes("You are Dev, "));
 
-test("an agent's beast comes alive in the sidebar and on its page, follows what the agent is doing, and holds still under reduced motion", async () => {
+test("an agent's beast comes alive in the sidebar and on its page, follows what the agent is doing, and holds still under reduced motion or without WebGL", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -18,6 +18,15 @@ test("an agent's beast comes alive in the sidebar and on its page, follows what 
     const { window } = await pi.launch();
 
     await window.emulateMedia({ reducedMotion: "no-preference" });
+    const drawsLive = await window.evaluate(
+      () => document.createElement("canvas").getContext("webgl2") !== null,
+    );
+
+    const comesAlive = async (badge: Locator) => {
+      await expect(badge.locator("canvas[data-live]")).toHaveCount(drawsLive ? 1 : 0);
+      await expect(badge.locator("svg[data-avatar]")).toHaveCSS("opacity", drawsLive ? "0" : "1");
+    };
+
     const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
 
     await sidebar.getByRole("button", { name: "Agents", exact: true }).click();
@@ -25,7 +34,8 @@ test("an agent's beast comes alive in the sidebar and on its page, follows what 
 
     await expect(devRow.locator("[data-avatar]")).toHaveAttribute("data-avatar", "pup");
     await expect(devRow.locator("[data-mood]")).toHaveAttribute("data-mood", "idle");
-    await expect(devRow.locator("canvas[data-live]")).toBeVisible();
+
+    await comesAlive(devRow);
 
     await devRow.click();
     const title = window.getByRole("heading", { level: 1, name: "Dev", exact: true });
@@ -36,7 +46,8 @@ test("an agent's beast comes alive in the sidebar and on its page, follows what 
       .locator("[data-mood]");
 
     await expect(portrait).toHaveAttribute("data-mood", "idle");
-    await expect(portrait.locator("canvas[data-live]")).toBeVisible();
+
+    await comesAlive(portrait);
 
     await window
       .getByRole("form", { name: "Message Dev", exact: true })
@@ -65,6 +76,6 @@ test("an agent's beast comes alive in the sidebar and on its page, follows what 
 
     await window.emulateMedia({ reducedMotion: "no-preference" });
 
-    await expect(portrait.locator("canvas[data-live]")).toBeVisible();
+    await comesAlive(portrait);
   });
 });
