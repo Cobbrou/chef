@@ -69,7 +69,8 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await expect(chips).toHaveCount(1);
     await expect(chips.first()).toContainText("Fixture streamed reply.");
 
-    await composer.fill("");
+    await composer.press("ControlOrMeta+a");
+    await composer.press("Backspace");
 
     await expect(chips).toHaveCount(0);
 

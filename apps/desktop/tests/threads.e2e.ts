@@ -251,6 +251,8 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     await expect(technical).toBeVisible();
     expect(await technical.textContent()).toBe(failure.shown);
 
+    await expect(technical).toHaveAttribute("tabindex", "0");
+
     await disclosure.press("Tab");
 
     await expect(technical).toBeFocused();
