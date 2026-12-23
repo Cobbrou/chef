@@ -7,7 +7,17 @@ bun run --cwd apps/website start
 bun run --cwd apps/website build
 ```
 
-The build goes to `apps/website/dist`, which any static host can serve. The page is rendered to HTML at build time, so it reads without JavaScript. Set `SITE_URL` to the public address when you build, for example `SITE_URL=https://example.com`. Without it, the page has no canonical link and no preview image when it is shared.
+The build goes to `apps/website/dist`. The page is rendered to HTML at build time, so it reads without JavaScript. Set `SITE_URL` to the public address when you build, for example `SITE_URL=https://suiramdev.github.io/chef/`: a path in it becomes the base of every link. Without it, the page has no canonical link and no preview image when it is shared.
+
+## Publish
+
+`.github/workflows/website.yml` publishes the site to GitHub Pages when a change to it reaches `main`, or when you run it from `main`:
+
+```bash
+gh workflow run website.yml --ref main
+```
+
+It needs two settings, once: in Settings > Pages, set the source to **GitHub Actions**. In Settings > Environments > `github-pages`, allow the `main` branch to deploy.
 
 ## Update for a release
 

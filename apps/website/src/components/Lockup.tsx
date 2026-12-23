@@ -5,7 +5,7 @@ export function Lockup({ light = false }: { light?: boolean }) {
     <span className={styles.lockup}>
       <img
         className={light ? styles.light : undefined}
-        src="/favicon.svg"
+        src={`${import.meta.env.BASE_URL}favicon.svg`}
         width="43"
         height="43"
         alt=""

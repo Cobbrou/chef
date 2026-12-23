@@ -1,7 +1,9 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 
-const siteUrl = process.env.SITE_URL;
+const siteUrl = process.env.SITE_URL
+  ? new URL(`${process.env.SITE_URL.replace(/\/+$/, "")}/`)
+  : undefined;
 
 const property = (name: string, content: string): HtmlTagDescriptor => ({
   tag: "meta",
@@ -15,9 +17,9 @@ const linkPreview: Plugin = {
     if (!siteUrl) return [];
 
     return [
-      { tag: "link", attrs: { rel: "canonical", href: siteUrl }, injectTo: "head" },
-      property("og:url", siteUrl),
-      property("og:image", new URL("/og.png", siteUrl).href),
+      { tag: "link", attrs: { rel: "canonical", href: siteUrl.href }, injectTo: "head" },
+      property("og:url", siteUrl.href),
+      property("og:image", new URL("og.png", siteUrl).href),
       property("og:image:width", "1200"),
       property("og:image:height", "630"),
       property(
@@ -29,6 +31,7 @@ const linkPreview: Plugin = {
 };
 
 export default defineConfig(({ isSsrBuild }) => ({
+  base: siteUrl?.pathname ?? "/",
   plugins: [react(), linkPreview],
   build: { copyPublicDir: !isSsrBuild },
 }));

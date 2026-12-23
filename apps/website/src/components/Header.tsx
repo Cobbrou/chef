@@ -7,7 +7,7 @@ import styles from "./Header.module.css";
 export function Header() {
   return (
     <header className={`${shared.wrap} ${styles.header}`}>
-      <a className={styles.home} href="/" aria-label="Chef">
+      <a className={styles.home} href={import.meta.env.BASE_URL} aria-label="Chef">
         <Lockup />
       </a>
       <nav className={styles.links} aria-label="Main">
