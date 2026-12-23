@@ -207,6 +207,7 @@ export async function withDesktop(
         env.CHEF_SECRET_STORE = "file";
         env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";
         env.CHEF_HIDE_WINDOW = "1";
+        env.CHEF_TOOLS_PATH_ONLY = "1";
         env.CHEF_PROJECTS_DIR = projectsDirectory;
         env.GH_CONFIG_DIR = path.join(directory, "gh");
         env.GLAB_CONFIG_DIR = path.join(directory, "glab");
