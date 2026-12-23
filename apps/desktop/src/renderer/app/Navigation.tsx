@@ -1045,7 +1045,7 @@ function ChefHeader() {
         onClick={() => setOpenMobile(false)}
         className="flex h-6 items-center gap-2 rounded-md px-1 text-base font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <img src={chefLogo} alt="" className="size-6 shrink-0" />
+        <img src={chefLogo} alt="" className="size-6 shrink-0 dark:invert" />
         <span className="group-data-[collapsible=icon]:hidden">chef.</span>
       </Link>
     </SidebarHeader>
