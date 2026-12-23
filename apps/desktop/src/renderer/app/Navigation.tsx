@@ -102,6 +102,8 @@ import { addAgent } from "../widgets/agent-form";
 import { ArchivedMissions } from "./ArchivedMissions";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 import { InServer, listedServers } from "./ServerScope";
+import { useSidebarSelection } from "./sidebar-selection";
+import { SelectionMenuItems, SidebarSelection } from "./SidebarSelection";
 
 function MissionTree({
   missions,
@@ -192,6 +194,9 @@ function ProjectEntry({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const name = project?.name ?? noProjectLabel;
+  const selectionKey = project && !server ? (`project:${project.id}` as const) : undefined;
+
+  const { selected, bulk } = useSidebarSelection(selectionKey);
 
   const newMission: ProjectMenuAction = {
     label: project ? "New mission" : "New mission without a project",
@@ -243,6 +248,9 @@ function ProjectEntry({
             size="sm"
             tooltip={server ? `${name} on ${server.name}` : name}
             aria-label={server ? `${name} on ${server.name}` : undefined}
+            aria-description={selected ? "Selected" : undefined}
+            data-selection-key={selectionKey}
+            isSelected={selected}
             render={<ContextMenuTrigger render={<CollapsibleTrigger />} />}
           >
             {project ? (
@@ -281,7 +289,11 @@ function ProjectEntry({
           </SidebarMenuButton>
           {!server && (
             <ContextMenuContent>
-              <ProjectMenuItems actions={[newMission, ...moreActions]} Item={ContextMenuItem} />
+              {bulk ? (
+                <SelectionMenuItems />
+              ) : (
+                <ProjectMenuItems actions={[newMission, ...moreActions]} Item={ContextMenuItem} />
+              )}
             </ContextMenuContent>
           )}
         </ContextMenu>
@@ -395,6 +407,11 @@ function AgentEntry({
   const pathname = useLocation({ select: (location) => location.pathname });
   const current = pathname === `/agents/${agent.id}`;
   const shown = state === "unread" && current ? undefined : state;
+  const { selected, bulk } = useSidebarSelection(`agent:${agent.id}`);
+  const description = [shown && agentChatStateLabels[shown], selected && "Selected"]
+    .filter(Boolean)
+    .join(" · ");
+
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const edit = (
@@ -435,6 +452,7 @@ function AgentEntry({
               .filter(Boolean)
               .join(" · ")}
             isActive={current}
+            isSelected={selected}
             render={
               <ContextMenuTrigger
                 render={
@@ -442,7 +460,8 @@ function AgentEntry({
                     to="/agents/$agentId"
                     params={{ agentId: agent.id }}
                     aria-label={`${agent.name}, ${agent.title}`}
-                    aria-describedby={shown ? descriptionId : undefined}
+                    data-selection-key={`agent:${agent.id}`}
+                    aria-describedby={description ? descriptionId : undefined}
                     onClick={() => setOpenMobile(false)}
                   />
                 }
@@ -476,24 +495,28 @@ function AgentEntry({
             )}
           </SidebarMenuButton>
           <ContextMenuContent>
-            {actions.map(({ label, Icon, link, run, destructive }) => (
-              <Fragment key={label}>
-                {destructive && <ContextMenuSeparator />}
-                <ContextMenuItem
-                  variant={destructive ? "destructive" : "default"}
-                  render={link}
-                  onClick={run}
-                >
-                  <Icon aria-hidden="true" />
-                  {label}
-                </ContextMenuItem>
-              </Fragment>
-            ))}
+            {bulk ? (
+              <SelectionMenuItems />
+            ) : (
+              actions.map(({ label, Icon, link, run, destructive }) => (
+                <Fragment key={label}>
+                  {destructive && <ContextMenuSeparator />}
+                  <ContextMenuItem
+                    variant={destructive ? "destructive" : "default"}
+                    render={link}
+                    onClick={run}
+                  >
+                    <Icon aria-hidden="true" />
+                    {label}
+                  </ContextMenuItem>
+                </Fragment>
+              ))
+            )}
           </ContextMenuContent>
         </ContextMenu>
-        {shown && (
+        {description && (
           <span id={descriptionId} hidden>
-            {agentChatStateLabels[shown]}
+            {description}
           </span>
         )}
         <div className="absolute top-3 right-2 hidden items-center group-focus-within/agent-row:flex group-hover/agent-row:flex group-data-menu-open/agent-row:flex group-data-[collapsible=icon]:hidden!">
@@ -1223,14 +1246,14 @@ export function Navigation({ view }: { view: DesktopView }) {
       ) : inSettings ? (
         <SettingsNavigation pathname={pathname} />
       ) : (
-        <>
+        <SidebarSelection>
           <MainNavigation
             view={view}
             openProjects={openProjects}
             onProjectOpenChange={setProjectOpen}
           />
           <ArchivedMissions view={view} />
-        </>
+        </SidebarSelection>
       )}
     </Sidebar>
   );
