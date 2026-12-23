@@ -371,7 +371,11 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             exact: true,
           });
 
-          const byStatus = sidebar.getByRole("list", { name: "Missions by status", exact: true });
+          const byStatus = sidebar.getByRole("list", {
+            name: "Missions by pull request status",
+            exact: true,
+          });
+
           const statusSection = (label: RegExp) =>
             byStatus
               .getByRole("listitem")
@@ -379,7 +383,9 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await more.click();
           await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
-          await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
+          await window
+            .getByRole("menuitemradio", { name: "Pull request status", exact: true })
+            .click();
 
           await expect(byStatus.getByRole("button", { name: /^Open/ })).toHaveAttribute(
             "aria-expanded",
