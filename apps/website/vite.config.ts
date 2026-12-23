@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import react from "@vitejs/plugin-react";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 
@@ -29,6 +31,11 @@ const linkPreview: Plugin = {
     ];
   },
 };
+
+for (const name of ["desktop.webp", "desktop-small.webp", "phone.webp"]) {
+  if (!existsSync(new URL(`./src/assets/app/${name}`, import.meta.url)))
+    throw new Error("The pictures of the app are missing. Run `bun run showcase` first.");
+}
 
 export default defineConfig(({ isSsrBuild }) => ({
   base: siteUrl?.pathname ?? "/",

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:e2e": "bun run package && playwright test --config playwright.config.ts",
     "test:terminals": "bun run package && playwright test --config playwright.config.ts terminals.e2e.ts",
+    "showcase": "bun run package && playwright test --config playwright.showcase.config.ts",
     "bench:memory": "bun run package && playwright test --config playwright.bench.config.ts"
   },
   "dependencies": {

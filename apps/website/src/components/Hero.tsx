@@ -1,6 +1,6 @@
-import appDesktopSmall from "../assets/app-desktop-small.webp";
-import appDesktop from "../assets/app-desktop.webp";
-import appPhone from "../assets/app-phone.webp";
+import appDesktopSmall from "../assets/app/desktop-small.webp";
+import appDesktop from "../assets/app/desktop.webp";
+import appPhone from "../assets/app/phone.webp";
 import { linuxDownload, macDownload, repository } from "../lib/links";
 import { ButtonLink } from "./ButtonLink";
 import { GitHubIcon } from "./GitHubIcon";
@@ -44,7 +44,7 @@ export function Hero() {
             <i className={styles.light} />
           </span>
           <picture>
-            <source media="(max-width: 760px)" srcSet={appPhone} width="640" height="890" />
+            <source media="(max-width: 760px)" srcSet={appPhone} width="1040" height="1446" />
             <img
               className={styles.capture}
               src={appDesktop}
@@ -52,7 +52,7 @@ export function Hero() {
               sizes="(min-width: 1440px) 1264px, 90vw"
               width="2560"
               height="1720"
-              alt="Chef after building a feature, with the code that changed ready to review"
+              alt="Chef with a conversation where an agent built a feature, next to the list of agents and missions"
               fetchPriority="high"
             />
           </picture>
