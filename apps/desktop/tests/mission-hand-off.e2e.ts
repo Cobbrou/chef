@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { missionTitle } from "./mission-sidebar";
-import { choosePi, installTeam, withPiDesktop } from "./pi-fixture";
+import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
 
 const systemOf = (request: PiModelRequest) =>
@@ -41,7 +41,7 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     const { window } = await pi.launch();
 
-    await installTeam(window);
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 

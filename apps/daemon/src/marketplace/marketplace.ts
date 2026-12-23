@@ -103,11 +103,11 @@ export class Marketplace {
 
       for (const { slug } of [...source.skills, ...source.packs].filter((entry) => entry.default))
         await this.ensureSkills(slug);
-    } else for (const agent of source.agents) await this.adopt(agent);
+    } else for (const agent of defaults) await this.adopt(agent);
 
     const installed = await database.marketplaceInstalls();
 
-    for (const { slug, requires } of source.agents)
+    for (const { slug, requires } of defaults)
       if (installed.some((install) => install.kind === "agent" && install.slug === slug))
         for (const required of requires) await this.ensureSkills(required);
 

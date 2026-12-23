@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { missionTitle } from "./mission-sidebar";
-import { choosePi, installTeam, withPiDesktop } from "./pi-fixture";
+import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { firstUserText, submit } from "./pi-model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -45,7 +45,7 @@ test("a mission an agent starts with create_mission and hands to another agent n
 
     const { window } = await pi.launch();
 
-    await installTeam(window);
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const created = await request(window, {

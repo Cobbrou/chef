@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { choosePi, installTeam, withPiDesktop } from "./pi-fixture";
+import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
 
 const systemOf = (request: PiModelRequest) =>
@@ -55,7 +55,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     for (const name of team) await expect(agentRow(name)).toHaveCount(0);
 
-    await installTeam(window);
+    await createTeam(window);
 
     for (const name of [...team, "Recruiter"]) await expect(agentRow(name)).toBeVisible();
 
@@ -307,7 +307,7 @@ test("right-clicking an agent in the sidebar or Settings opens a menu that edits
   await withPiDesktop(async (desktop, pi) => {
     const { window } = await pi.launch();
 
-    await installTeam(window);
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const sidebar = window.getByRole("navigation", { name: "Main", exact: true });

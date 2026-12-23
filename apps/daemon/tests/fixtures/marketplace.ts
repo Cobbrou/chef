@@ -245,10 +245,15 @@ const freshInstall = (dataDir: string) =>
         assert.equal(skillsInstall(gone, "agent-designer"), undefined);
         assert.ok(skillsInstall(gone, "working-with-teammates"));
 
-        yield* marketplace(client, {
-          type: "install-marketplace-entry",
-          kind: "agent",
-          slug: "dev",
+        yield* client.request({
+          type: "create-bot",
+          name: "Dev",
+          title: "Software developer",
+          description: "",
+          instructions: "",
+          harnessId: "pi",
+          approvalMode: "auto",
+          availability: { type: "everywhere" },
         });
 
         refused(
@@ -345,13 +350,8 @@ const upgrade = (dataDir: string) =>
           "an upgrade adds no agent the user didn't have",
         );
 
-        assert.deepEqual(agentInstall(adopted, "dev"), {
-          kind: "agent",
-          slug: "dev",
-          version: "1.0.0",
-          botId: dev.id,
-          edited: [],
-        });
+        assert.equal(agentInstall(adopted, "dev"), undefined, "Dev is no longer listed");
+        assert.equal(named(agents, "Dev").instructions, dev.instructions, "and stays as it was");
 
         assert.equal(agentInstall(adopted, "dr-eggbot")?.version, "1.0.0");
         assert.ok(agentInstall(adopted, "dr-eggbot")?.edited.includes("instructions"));

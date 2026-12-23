@@ -5,7 +5,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
-import { installTeam, withPiDesktop } from "./pi-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText } from "./pi-model-server";
 
 test("the Marketplace browses, searches and installs entries, removes an agent with its skills, and brings them back", async () => {
@@ -13,7 +13,7 @@ test("the Marketplace browses, searches and installs entries, removes an agent w
   await withPiDesktop(async (desktop, pi) => {
     const { window } = await pi.launch();
 
-    await installTeam(window);
+    await createTeam(window);
     const shot = (name: string) => desktop.screenshot(test.info().outputPath(`${name}.png`));
 
     await window.emulateMedia({ reducedMotion: "reduce" });

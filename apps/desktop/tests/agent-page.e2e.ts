@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { installTeam, withPiDesktop } from "./pi-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
 
 const systemOf = (request: PiModelRequest) =>
@@ -92,7 +92,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
 
     let { window } = await pi.launch();
 
-    await installTeam(window);
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 
@@ -329,7 +329,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
 function devId(project: Extract<Reply, { type: "project-created" }>): string {
   const dev = project.snapshot.bots.find((bot) => bot.name === "Dev");
 
-  if (!dev) throw new Error("Expected the installed agent Dev");
+  if (!dev) throw new Error("Expected the created agent Dev");
 
   return dev.id;
 }

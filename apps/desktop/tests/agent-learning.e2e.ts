@@ -1,7 +1,7 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { installTeam, withPiDesktop } from "./pi-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
 
 const systemOf = (request: PiModelRequest) =>
@@ -50,7 +50,7 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
 
     const { window } = await pi.launch();
 
-    await installTeam(window);
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 
@@ -59,7 +59,7 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
     if (snapshot.type !== "snapshot") throw new Error("Expected a snapshot");
     const dev = snapshot.snapshot.bots.find((bot) => bot.name === "Dev");
 
-    if (!dev) throw new Error("Expected the installed agents");
+    if (!dev) throw new Error("Expected the created agents");
 
     await window.evaluate((id) => {
       location.hash = `/agents/${id}`;

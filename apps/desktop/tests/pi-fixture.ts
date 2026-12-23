@@ -143,16 +143,26 @@ export async function piAccount(
   return account;
 }
 
-export async function installTeam(window: Page): Promise<void> {
-  for (const slug of ["lead", "dev", "reviewer"]) {
+const team = [
+  { name: "Lead", title: "Team lead", avatar: "fox" },
+  { name: "Dev", title: "Software developer", avatar: "pup" },
+  { name: "Reviewer", title: "Code reviewer", avatar: "alien" },
+] as const;
+
+export async function createTeam(window: Page): Promise<void> {
+  for (const agent of team) {
     const reply = await request(window, {
-      type: "install-marketplace-entry",
-      kind: "agent",
-      slug,
+      type: "create-bot",
+      ...agent,
+      description: "",
+      instructions: "",
+      harnessId: "pi",
+      approvalMode: "auto",
+      availability: { type: "everywhere" },
     });
 
-    if (reply.type !== "marketplace")
-      throw new Error(`Expected ${slug} from the Marketplace: ${JSON.stringify(reply)}`);
+    if (reply.type !== "bot")
+      throw new Error(`Expected the agent ${agent.name}: ${JSON.stringify(reply)}`);
   }
 }
 

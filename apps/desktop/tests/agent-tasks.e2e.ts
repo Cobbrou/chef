@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 
-import { choosePi, installTeam, withPiDesktop } from "./pi-fixture";
+import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { submit } from "./pi-model-server";
 
 const working = [
@@ -103,7 +103,7 @@ test("the checklist lines up with the text of the bubbles, with and without an a
 
     const { window } = await pi.launch();
 
-    await installTeam(window);
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.getByRole("link", { name: "New mission", exact: true }).click();
