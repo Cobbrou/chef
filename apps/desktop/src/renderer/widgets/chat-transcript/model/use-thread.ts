@@ -1,3 +1,4 @@
+import { reuseEqual } from "@chef/client-runtime/reuse-equal";
 import {
   appendThreadEvent,
   projectThread,
@@ -7,7 +8,6 @@ import type { ThreadEvent } from "@chef/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { reuseEqual } from "../../../shared/lib/reuse-equal";
 
 const noEvents: ReadonlyArray<ThreadEvent> = [];
 const emptyProjection = projectThread(noEvents);

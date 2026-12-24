@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { reuseEqual } from "../src/renderer/shared/lib/reuse-equal";
+import { reuseEqual } from "../src/reuse-equal";
 
 test("an equal value keeps the previous identity at every depth", () => {
   const previous = {

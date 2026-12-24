@@ -11,8 +11,8 @@ import {
 } from "@chef/domain";
 import { Schema } from "effect";
 
-import { avatarOf, lookOf } from "../src/renderer/shared/lib/avatars/cast";
-import { inkOn } from "../src/renderer/shared/lib/avatars/face";
+import { avatarOf, lookOf } from "../src/cast";
+import { inkOn } from "../src/face";
 
 const isAvatar = Schema.is(AgentAvatarId);
 

@@ -2,8 +2,8 @@
 
 import { expect, test } from "bun:test";
 
-import { reaction } from "../src/renderer/shared/lib/avatars/moods";
-import { type MoveName, moves, type Pose, rest } from "../src/renderer/shared/lib/avatars/moves";
+import { reaction } from "../src/moods";
+import { type MoveName, moves, type Pose, rest } from "../src/moves";
 
 const names = Object.keys(moves).filter((name): name is MoveName => name in moves);
 const joints = Object.keys(rest).filter((name): name is keyof Pose => name in rest);

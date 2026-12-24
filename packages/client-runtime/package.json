@@ -39,6 +39,7 @@
     "./plural": "./src/plural.ts",
     "./relative-time": "./src/relative-time.ts",
     "./repository-web-url": "./src/repository-web-url.ts",
+    "./reuse-equal": "./src/reuse-equal.ts",
     "./rewind": "./src/rewind.ts",
     "./run-settings": "./src/run-settings.ts",
     "./spending-facts": "./src/spending-facts.ts",

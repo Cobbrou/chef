@@ -11,6 +11,7 @@ const workspaces = [
   "apps/e2e",
   "apps/mobile",
   "apps/website",
+  "packages/avatars",
   "packages/client-runtime",
   "packages/domain",
   "packages/protocol",
@@ -36,11 +37,18 @@ const runtimeExports = Object.keys(runtimeManifest.exports).map(
 );
 
 const allowed = {
-  "apps/desktop": ["@chef/domain", "@chef/protocol", ...runtimeExports, ...uiExports],
+  "apps/desktop": [
+    "@chef/avatars",
+    "@chef/domain",
+    "@chef/protocol",
+    ...runtimeExports,
+    ...uiExports,
+  ],
   "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database"],
   "apps/e2e": [],
-  "apps/mobile": ["@chef/domain", "@chef/protocol", ...runtimeExports],
+  "apps/mobile": ["@chef/avatars", "@chef/domain", "@chef/protocol", ...runtimeExports],
   "apps/website": [],
+  "packages/avatars": ["@chef/domain"],
   "packages/client-runtime": ["@chef/domain", "@chef/protocol"],
   "packages/domain": [],
   "packages/protocol": ["@chef/domain"],
