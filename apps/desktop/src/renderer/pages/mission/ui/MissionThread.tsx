@@ -38,6 +38,7 @@ import {
   type ThreadMessage,
   type ThreadState,
 } from "../../../widgets/chat-transcript";
+import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { ArchivedNotice } from "./ArchivedNotice";
 
 const isActive = (status: Delegation["status"] | "idle") =>
@@ -443,6 +444,7 @@ export function MissionThread({
               </AlertDescription>
             </Alert>
           )}
+          {!archived && <ConversationToasts threadId={threadId} />}
           <div className="relative">
             <HeldMessages
               threadId={threadId}

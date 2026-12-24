@@ -16,6 +16,7 @@ import { log } from "evlog";
 
 import { activeSkills, discoverSkills } from "../../skills/discovery";
 import { antigravityProvider, antigravityProviderId } from "./antigravity/provider";
+import type { PiCompaction } from "./compaction";
 import { modelsWithAssumedWindow } from "./context-windows";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefIdentity, googlePlanProvider, googlePlanProviderId } from "./google-client";
@@ -245,6 +246,10 @@ export class PiAccountRuntime {
 
   async availableModel(provider: string, id: string): Promise<PiModel | undefined> {
     return (await (await this.models()).getAvailable(provider)).find((model) => model.id === id);
+  }
+
+  compaction(): Promise<PiCompaction> {
+    return this.runtime.compaction();
   }
 
   async modelsWithAssumedWindow(): Promise<ReadonlySet<string>> {

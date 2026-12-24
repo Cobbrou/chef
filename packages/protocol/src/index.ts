@@ -125,6 +125,7 @@ export const Snapshot = Schema.Struct({
   activity: Schema.Array(MissionActivity),
   chatActivity: Schema.Array(AgentChatActivity),
   waitingApprovals: Schema.Array(WaitingApproval),
+  compactingThreadIds: Schema.optional(Schema.Array(ThreadId)),
   lastProjectId: Schema.NullOr(ProjectId),
   lastMissionId: Schema.NullOr(MissionId),
   projectsDirectory: Schema.String,

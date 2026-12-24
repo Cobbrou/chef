@@ -24,6 +24,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ChatTranscript, HeldMessages, type ThreadMessage } from "../../../widgets/chat-transcript";
+import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
 import { useAgentChat } from "../model/use-agent-chat";
 import { WaitingOnYou } from "./WaitingOnYou";
@@ -489,6 +490,7 @@ export function AgentChat({
             </Alert>
           )}
           <WaitingOnYou agent={agent} />
+          {threadId && !archived && <ConversationToasts threadId={threadId} />}
           {threadId && (
             <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />
           )}
