@@ -271,7 +271,18 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await expect(window.getByText("chef.")).toBeVisible();
     await expect(prompt).toBeFocused();
 
-    await prompt.blur();
+    await expect(async () => {
+      await prompt.blur();
+      await window.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+
+      expect(await prompt.evaluate((element) => element === document.activeElement)).toBe(false);
+    }, "The editor can take focus back while it settles its selection").toPass({ timeout: 10_000 });
+
     await window.keyboard.press("Meta+b");
 
     await expect(window.getByText("chef.")).toBeHidden();
