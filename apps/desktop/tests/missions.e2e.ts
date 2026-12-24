@@ -5299,6 +5299,10 @@ test("deleting three Missions in quick succession hides all three right away and
     await request(window, { type: "rename-mission", missionId: secondId, name: "Second" });
     await request(window, { type: "rename-mission", missionId: thirdId, name: "Third" });
 
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, keptId);
+
     const gate = await installDeleteMissionGate(desktop);
     await gate.hold(firstId);
     await gate.hold(secondId);
@@ -5368,6 +5372,10 @@ test("a failed deletion brings the Mission back and shows the error toast withou
     await request(window, { type: "rename-mission", missionId: keptId, name: "Kept" });
     await request(window, { type: "rename-mission", missionId: lockedId, name: "Locked" });
     await request(window, { type: "rename-mission", missionId: deletingId, name: "Deleting" });
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, keptId);
 
     const errorMessage =
       "Couldn't remove the worktrees. Close programs using them, then try again.";
