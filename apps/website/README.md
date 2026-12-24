@@ -26,6 +26,12 @@ gh workflow run website.yml --ref main
 
 It needs two settings, once: in Settings > Pages, set the source to **GitHub Actions**. In Settings > Environments > `github-pages`, allow the `main` branch to deploy.
 
+## Downloads
+
+A script in the head of `index.html` reads the visitor's system from the user agent and sets `data-platform` on the page before it paints. The main button and its notes follow it, and the other platforms are icons next to it. macOS is the default, on phones and without JavaScript too.
+
+The Apple and Linux logos come from [Simple Icons](https://simpleicons.org) (CC0).
+
 ## Update for a release
 
 Nothing to change: the download links always point to the latest release, and nothing on the page names a version.

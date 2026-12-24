@@ -1,8 +1,9 @@
 import appDesktopSmall from "../assets/app/desktop-small.webp";
 import appDesktop from "../assets/app/desktop.webp";
 import appPhone from "../assets/app/phone.webp";
-import { linuxDownload, macDownload, repository, windowsDownload } from "../lib/links";
+import { repository } from "../lib/links";
 import { ButtonLink } from "./ButtonLink";
+import { Downloads, PlatformNote } from "./Downloads";
 import { GitHubIcon } from "./GitHubIcon";
 
 import shared from "../styles/shared.module.css";
@@ -21,21 +22,19 @@ export function Hero() {
         </p>
         <div>
           <div className={shared.actions}>
-            <ButtonLink href={macDownload}>Download for macOS</ButtonLink>
+            <Downloads tone="ink" />
             <ButtonLink href={repository} tone="outline" icon={<GitHubIcon />}>
               View on GitHub
             </ButtonLink>
           </div>
           <p className={`${shared.note} ${styles.note}`}>
-            Needs Apple silicon. Also on{" "}
-            <a className={shared.link} href={windowsDownload}>
-              Windows
-            </a>{" "}
-            and{" "}
-            <a className={shared.link} href={linuxDownload}>
-              Linux
-            </a>
-            .
+            <PlatformNote
+              notes={{
+                macos: "Needs Apple silicon.",
+                windows: "Needs Windows 10 or later on x86-64.",
+                linux: "Needs x86-64.",
+              }}
+            />
           </p>
         </div>
       </div>
