@@ -93,27 +93,30 @@ export function MentionPicker({
       />
     ));
 
-  const found = (items.value?.forgeItems.items ?? []).slice(0, 30).map((item) => (
-    <Row
-      key={`${item.hostname}/${item.repository}/${item.kind}/${item.number}`}
-      icon={item.kind === "issue" ? "issue" : "pull-request"}
-      title={item.title}
-      detail={`${item.repository} ${forgeItemReference(item)}`}
-      detailLines={1}
-      onPress={() =>
-        onPick({
-          label: `${forgeItemReference(item)} ${item.title}`,
-          target: {
-            type: "forge-item",
-            ...forgeItemTarget(item),
-            title: item.title.slice(0, 1024),
-            state: item.state,
-            draft: item.draft,
-          },
-        })
-      }
-    />
-  ));
+  const found = (items.value?.forgeItems.items ?? [])
+    .filter((item) => trigger !== "#" || item.kind === "issue")
+    .slice(0, 30)
+    .map((item) => (
+      <Row
+        key={`${item.hostname}/${item.repository}/${item.kind}/${item.number}`}
+        icon={item.kind === "issue" ? "issue" : "pull-request"}
+        title={item.title}
+        detail={`${item.repository} ${forgeItemReference(item)}`}
+        detailLines={1}
+        onPress={() =>
+          onPick({
+            label: `${forgeItemReference(item)} ${item.title}`,
+            target: {
+              type: "forge-item",
+              ...forgeItemTarget(item),
+              title: item.title.slice(0, 1024),
+              state: item.state,
+              draft: item.draft,
+            },
+          })
+        }
+      />
+    ));
 
   const missions = (snapshot?.missions ?? [])
     .filter((other) => other.archivedAt === null && other.id !== mission?.id)
