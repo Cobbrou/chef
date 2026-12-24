@@ -14,6 +14,7 @@ import {
   type ForgeItemAction,
   type ForgeItemDetail,
   type ForgeItemFile,
+  type ForgeItemKind,
   type ForgeItems,
   type ForgeItemScope,
   type ForgeItemTarget,
@@ -501,9 +502,10 @@ export const desktop = {
   searchForgeItems: async (
     projectId: string | null,
     query: string,
+    kind?: ForgeItemKind,
     serverId?: string,
   ): Promise<ForgeItems> => {
-    const response = await send({ type: "search-forge-items", projectId, query }, serverId);
+    const response = await send({ type: "search-forge-items", projectId, query, kind }, serverId);
 
     if (response.type !== "forge-items")
       throw new Error("Unexpected response from the local service");
