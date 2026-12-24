@@ -1,6 +1,7 @@
 import {
   threadApprovalMode,
   threadGenerativeUi,
+  threadSuggestPrompts,
   threadWatchPullRequests,
   type ApprovalMode,
   type GenerativeUiMode,
@@ -11,6 +12,7 @@ import { IconAiVision } from "@pixilui/icons/react/ai-vision";
 import { IconBlocked } from "@pixilui/icons/react/blocked";
 import { IconBolt } from "@pixilui/icons/react/bolt";
 import { IconChart } from "@pixilui/icons/react/chart";
+import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { IconQuestion } from "@pixilui/icons/react/question";
@@ -172,6 +174,28 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
                   watch
                     ? "Chef now watches the pull requests of your missions."
                     : "Chef no longer watches pull requests, except in missions that override it.",
+                )
+              }
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Composer" description="How Chef helps you write your next message.">
+        <SettingsCard>
+          <SettingsRow
+            icon={<IconEnhance />}
+            title="Suggest next prompts"
+            description="After an agent replies, Chef suggests your next message in the empty composer. Press Tab to use it. Each suggestion is a short request to your title model."
+          >
+            <Switch
+              aria-label="Suggest next prompts"
+              checked={threadSuggestPrompts(settings)}
+              onCheckedChange={(suggestPrompts) =>
+                void save(
+                  { ...settings, suggestPrompts },
+                  suggestPrompts
+                    ? "Chef now suggests your next prompts."
+                    : "Chef no longer suggests your next prompts.",
                 )
               }
             />

@@ -199,7 +199,13 @@ export interface EngineSession {
   readonly contextCurrent: Effect.Effect<boolean>;
 }
 
-export type GenerateKind = "title" | "rephrase" | "draft" | "commit-message" | "cook-assistant";
+export type GenerateKind =
+  | "title"
+  | "rephrase"
+  | "draft"
+  | "commit-message"
+  | "cook-assistant"
+  | "prompt-suggestion";
 
 export type GenerationProgress = Extract<
   EngineEvent,

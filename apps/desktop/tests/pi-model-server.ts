@@ -73,11 +73,12 @@ export type PiRequestKind =
   | "title"
   | "commit-message"
   | "draft"
-  | "rephrase";
+  | "rephrase"
+  | "suggestion";
 
 export type PiGenerationKind = Extract<
   PiRequestKind,
-  "title" | "commit-message" | "draft" | "rephrase"
+  "title" | "commit-message" | "draft" | "rephrase" | "suggestion"
 >;
 
 const ContentPart = Schema.Struct({
@@ -327,6 +328,8 @@ function requestKind(messages: readonly PiChatMessage[]): PiRequestKind {
   )
     return "title";
 
+  if (first.includes("\n<conversation>\n")) return "suggestion";
+
   if (first.includes("\n<changes>\n")) return "commit-message";
 
   if (first.includes("\n<draft>\n")) return "draft";
@@ -343,6 +346,7 @@ const generationDefaults: Record<PiGenerationKind, (request: PiModelRequest) => 
   "commit-message": () => submit({ subject: "Pi commit", body: "" }),
   draft: (request) => submit({ markdown: tagged(request, "draft") || "Pi draft" }),
   rephrase: (request) => submit({ prompt: tagged(request, "prompt") || "Pi prompt" }),
+  suggestion: () => submit({ prompt: "" }, { usage: { input: 0, output: 0 } }),
 };
 
 function named(map: Map<string, PromiseWithResolvers<void>>, name: string) {
@@ -422,7 +426,7 @@ export async function startPiModelServer(
   const answer = (recorded: PiModelRequest): PiTurn => {
     const step = stepOf(recorded);
 
-    for (const entry of scripts) {
+    for (const entry of recorded.kind === "suggestion" ? [] : scripts) {
       if (!matches(entry.match, recorded)) continue;
 
       const turn = entry.script(recorded, step);

@@ -538,6 +538,13 @@ export const RephrasePromptCommand = Schema.Struct({
 
 export type RephrasePromptCommand = typeof RephrasePromptCommand.Type;
 
+export const SuggestPromptCommand = Schema.Struct({
+  type: Schema.Literal("suggest-prompt"),
+  threadId: ThreadId,
+});
+
+export type SuggestPromptCommand = typeof SuggestPromptCommand.Type;
+
 export const ImproveDraftCommand = Schema.Struct({
   type: Schema.Literal("improve-draft"),
   requestId: UUID,
@@ -1151,6 +1158,7 @@ export const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("list-skills"), scope: Schema.optional(SkillListScope) }),
   RephrasePromptCommand,
   Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: UUID }),
+  SuggestPromptCommand,
   ImproveDraftCommand,
   Schema.Struct({ type: Schema.Literal("cancel-draft-improvement"), requestId: UUID }),
   GenerateCommitMessageCommand,
@@ -1274,6 +1282,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "delete-draft": "operate",
   "rephrase-prompt": "operate",
   "cancel-rephrase": "operate",
+  "suggest-prompt": "operate",
   "improve-draft": "operate",
   "cancel-draft-improvement": "operate",
   "generate-commit-message": "operate",
@@ -1659,6 +1668,11 @@ export const Response = Schema.Union([
     mentions: Schema.Array(RephrasedMention),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("rephrase-cancelled") }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("prompt-suggested"),
+    prompt: Schema.NullOr(Schema.String),
+  }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("draft-improvement-cancelled") }),
   Schema.Struct({
     id: Schema.String,

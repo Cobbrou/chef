@@ -15,6 +15,7 @@ import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import { ModelSelector, useAccountModels, type ModelTraits } from "../../../features/select-model";
+import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import {
@@ -140,6 +141,20 @@ export function MissionThread({
         ? view.snapshot.heldMessages.filter((item) => item.threadId === threadId)
         : [],
     [view, threadId],
+  );
+
+  const lastEntry = thread.entries.findLast((entry) => entry.kind === "message");
+  const suggestion = usePromptSuggestion(
+    threadId,
+    thread.status === "completed" &&
+      !thread.loading &&
+      !thread.error &&
+      !archived &&
+      held.length === 0 &&
+      lastEntry?.role === "assistant"
+      ? lastEntry.messageId
+      : null,
+    !prompt.text,
   );
 
   useEffect(() => {
@@ -354,6 +369,7 @@ export function MissionThread({
       }).pipe(
         Effect.map(() => {
           if (mounted.current) {
+            suggestion.dismiss();
             setPrompt(emptyComposerValue);
             setAttachments([]);
           }
@@ -465,6 +481,7 @@ export function MissionThread({
                       ? `Message ${answerer.name}…`
                       : "Write a message…"
                 }
+                suggestion={suggestion.prompt}
                 disabled={sending || !!thread.error}
                 blocked={thread.loading}
                 error={error}
