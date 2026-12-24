@@ -468,7 +468,7 @@ export function NewMissionComposer({
         onSubmit={() => void submit()}
         formLabel="New mission"
         label="Prompt"
-        placeholder="What would you like to work on? @ for agents and files, ! for issues and pull requests, / for skills"
+        placeholder="What would you like to work on? @ for agents and files, # for issues, ! for pull requests, / for skills and connectors"
         disabled={busy || view.status !== "ready"}
         blocked={selectedLoading}
         error={error?.field === "prompt" ? error.message : undefined}

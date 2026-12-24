@@ -292,7 +292,7 @@ export default function NewMissionScreen() {
         attachments={attachments}
         tall
         autoFocus={!seed}
-        placeholder="What would you like to work on? @ for agents and files, ! for issues, / for skills"
+        placeholder="What would you like to work on? @ for agents and files, # for issues, / for skills"
         model={[modelLabel(catalog, model), traitsText(traits)].filter(Boolean).join(" · ")}
         onModel={() => setSheet("model")}
         sending={busy}

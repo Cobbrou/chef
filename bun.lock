@@ -8,7 +8,7 @@
         "@feature-sliced/steiger-plugin": "^0.7.0",
         "@shadcn/lint": "^0.2.0",
         "bun-types": "^1.4.4",
-        "chef-catalog": "github:suiramdev/chef-catalog#ffa853560d9ce71155927b0fade1d37b1f054ec6",
+        "chef-catalog": "github:suiramdev/chef-catalog#e3fd9dd4876095f8c660d46c21e848cf86819b84",
         "effect": "4.0.5",
         "lefthook": "2.1.10",
         "oxfmt": "^0.70.0",
@@ -1783,7 +1783,7 @@
 
     "check-error": ["check-error@2.1.3", "", {}, "sha512-PAJdDJusoxnwm1VwW07VWwUN1sl7smmC3OKggvndJFadxxDRyFJBX/ggnu/KE4kQAB7a3Dp8f/YXC1FlUprWmA=="],
 
-    "chef-catalog": ["chef-catalog@github:suiramdev/chef-catalog#ffa8535", {}, "suiramdev-chef-catalog-ffa8535", "sha512-ybqKh3SAJxvIh/v9hP/9ge94fCLsri0qfIwfkY3iED6+3MwoP+c1KLjzudG5ne//NSsIbUpKxkKl8CMagZThpQ=="],
+    "chef-catalog": ["chef-catalog@github:suiramdev/chef-catalog#e3fd9dd", {}, "suiramdev-chef-catalog-e3fd9dd", "sha512-H5rXgdOIKW3c2NMJC3AVIMBZ2CXsjBkpAzek4pt4p6j/Mww9FD7+ZKiOXFkYmsHcD8D11V/r3PKnM53XUCC3JQ=="],
 
     "chokidar": ["chokidar@4.0.3", "", { "dependencies": { "readdirp": "^4.0.1" } }, "sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA=="],
 

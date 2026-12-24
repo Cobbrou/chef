@@ -74,11 +74,12 @@ export type PiRequestKind =
   | "commit-message"
   | "draft"
   | "rephrase"
-  | "suggestion";
+  | "suggestion"
+  | "compaction";
 
 export type PiGenerationKind = Extract<
   PiRequestKind,
-  "title" | "commit-message" | "draft" | "rephrase" | "suggestion"
+  "title" | "commit-message" | "draft" | "rephrase" | "suggestion" | "compaction"
 >;
 
 const ContentPart = Schema.Struct({
@@ -222,6 +223,7 @@ interface Chunk {
 }
 
 const titleMarkers = ["CHEF_TITLE_REQUEST", "You name software conversations"];
+const compactionMarker = "You are a context summarization assistant";
 const resultTool = "submit_result";
 const defaultUsage: PiUsage = { input: 11, output: 7 };
 
@@ -323,6 +325,9 @@ export const echo = (request: PiModelRequest): PiTurn =>
 function requestKind(messages: readonly PiChatMessage[]): PiRequestKind {
   const first = messageText(messages.find((message) => message.role === "user"));
 
+  if (messages.some((message) => messageText(message).startsWith(compactionMarker)))
+    return "compaction";
+
   if (
     messages.some((message) => titleMarkers.some((marker) => messageText(message).includes(marker)))
   )
@@ -347,6 +352,7 @@ const generationDefaults: Record<PiGenerationKind, (request: PiModelRequest) => 
   draft: (request) => submit({ markdown: tagged(request, "draft") || "Pi draft" }),
   rephrase: (request) => submit({ prompt: tagged(request, "prompt") || "Pi prompt" }),
   suggestion: () => submit({ prompt: "" }, { usage: { input: 0, output: 0 } }),
+  compaction: () => ({ text: "Earlier messages, summarized." }),
 };
 
 function named(map: Map<string, PromiseWithResolvers<void>>, name: string) {

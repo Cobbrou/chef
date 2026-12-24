@@ -34,6 +34,7 @@ import {
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
 import { ChatTranscript, HeldMessages, type ThreadState } from "../../../widgets/chat-transcript";
+import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { ArchivedNotice } from "./ArchivedNotice";
 
 const isActive = (status: Delegation["status"] | "idle") =>
@@ -439,6 +440,7 @@ export function MissionThread({
               </AlertDescription>
             </Alert>
           )}
+          {!archived && <ConversationToasts threadId={threadId} />}
           <div className="relative">
             <HeldMessages
               threadId={threadId}

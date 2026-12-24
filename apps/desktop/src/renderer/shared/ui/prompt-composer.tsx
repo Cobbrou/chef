@@ -10,6 +10,7 @@ import {
   type ContextUsage,
   type FileReference,
   type ForgeItem,
+  type ForgeItemKind,
   type ForgeItems,
   type MentionTarget,
   type MessageAttachment,
@@ -579,31 +580,30 @@ function carriesFiles(transfer: DataTransfer) {
   return Array.from(transfer.types).includes("Files");
 }
 
-const menuGroups = [
-  "Actions",
-  "Agents",
-  "Repositories",
-  "Folders",
-  "Files",
-  "Projects",
-  "Missions",
-  "Skills",
-  "Connectors",
-  "Pull requests",
-  "Merge requests",
-  "Issues",
-] as const;
+type MenuGroup =
+  | "Actions"
+  | "Agents"
+  | "Repositories"
+  | "Folders"
+  | "Files"
+  | "Projects"
+  | "Missions"
+  | "Skills"
+  | "Connectors"
+  | "Pull requests"
+  | "Merge requests"
+  | "Issues";
 
 const menuLabels: Record<NonNullable<ComposerTrigger>["character"], string> = {
   "@": "Context suggestions",
-  "/": "Skills and actions",
-  "#": "Missions",
+  "/": "Skills, connectors and actions",
+  "#": "Issues and missions",
   "!": "Issues and pull requests",
 };
 
 type MenuItem = {
   key: string;
-  group: (typeof menuGroups)[number];
+  group: MenuGroup;
   icon: ReactNode;
   label: string;
   description: string;
@@ -626,7 +626,9 @@ const mixedResultLimit = 4;
 const forgeQueryLimit = 512;
 
 function forgeQueryOf(trigger: ComposerTrigger) {
-  if (trigger?.character === "!") return trigger.query.slice(0, forgeQueryLimit);
+  if (trigger?.character === "!" || trigger?.character === "#")
+    return trigger.query.slice(0, forgeQueryLimit);
+
   if (trigger?.character !== "@" || trigger.query.includes("/")) return null;
 
   return trigger.query.length > 1 || /^\d$/.test(trigger.query)
@@ -634,9 +636,14 @@ function forgeQueryOf(trigger: ComposerTrigger) {
     : null;
 }
 
+function forgeKindOfTrigger(trigger: ComposerTrigger): ForgeItemKind | undefined {
+  return trigger?.character === "#" ? "issue" : undefined;
+}
+
 type ForgeResults = {
   scope: string;
   query: string;
+  kind: ForgeItemKind | undefined;
   items: ForgeItems["items"];
   problems: ReadonlyArray<string>;
   failed: boolean;
@@ -746,6 +753,7 @@ export function PromptComposer({
   const fileScope = `${projectId}:${missionId}`;
   const forgeScope = `${serverId}:${projectId}`;
   const forgeQuery = forgeQueryOf(trigger);
+  const searchedKind = forgeKindOfTrigger(trigger);
 
   useImperativeHandle(
     ref,
@@ -835,11 +843,12 @@ export function PromptComposer({
     if (forgeQuery === null) return;
     let current = true;
     const settle = (results: Pick<ForgeResults, "items" | "problems" | "failed">) => {
-      if (current) setForgeResults({ scope: forgeScope, query: forgeQuery, ...results });
+      if (current)
+        setForgeResults({ scope: forgeScope, query: forgeQuery, kind: searchedKind, ...results });
     };
 
     const timer = setTimeout(() => {
-      desktop.searchForgeItems(projectId, forgeQuery, serverId).then(
+      desktop.searchForgeItems(projectId, forgeQuery, searchedKind, serverId).then(
         ({ items, problems }) =>
           settle({
             items,
@@ -854,7 +863,7 @@ export function PromptComposer({
       current = false;
       clearTimeout(timer);
     };
-  }, [projectId, serverId, forgeQuery, forgeScope]);
+  }, [projectId, serverId, forgeQuery, searchedKind, forgeScope]);
 
   useEffect(() => {
     let current = true;
@@ -978,9 +987,11 @@ export function PromptComposer({
     [bots, projects],
   );
 
-  function forgeSearch(query: string) {
+  function forgeSearch(current: NonNullable<ComposerTrigger>) {
     const results = forgeResults?.scope === forgeScope ? forgeResults : undefined;
-    const settled = results?.query === query.slice(0, forgeQueryLimit);
+    const settled =
+      results?.query === current.query.slice(0, forgeQueryLimit) &&
+      results.kind === forgeKindOfTrigger(current);
 
     return { results, settled };
   }
@@ -994,8 +1005,8 @@ export function PromptComposer({
           : "Keep typing to find issues and pull requests",
       ];
 
-    if (current.character !== "!") return [];
-    const { results, settled } = forgeSearch(current.query);
+    if (current.character !== "!" && current.character !== "#") return [];
+    const { results, settled } = forgeSearch(current);
 
     if (!results || !settled) return ["Searching…"];
     if (found > 0 || results.items.length > 0 || results.failed)
@@ -1009,12 +1020,33 @@ export function PromptComposer({
         : "github",
     );
 
+    const sought = current.character === "#" ? "issue or mission" : `issue or ${request}`;
+
     return [
       current.query
-        ? `No issue or ${request} matches “${ellipsize(current.query, 60)}”`
-        : `No issue or ${request} to show`,
+        ? `No ${sought} matches “${ellipsize(current.query, 60)}”`
+        : `No ${sought} to show`,
       ...results.problems,
     ];
+  }
+
+  function missionItems(query: string, mentioned: ReadonlySet<string>, limit: number) {
+    return mentionableMissions
+      .map((mission) => ({ mission, mention: missionMention(mission) }))
+      .filter(
+        ({ mission, mention }) =>
+          !mentioned.has(mention.key) && mission.name.toLocaleLowerCase().includes(query),
+      )
+      .slice(0, limit)
+      .map(({ mission, mention }) =>
+        mentionItem(
+          "Missions",
+          <IconChat />,
+          mission.workspaces.flatMap((workspace) => workspace.branch ?? []).join(", "),
+          "end",
+          mention,
+        ),
+      );
   }
 
   function menuItems(current: ComposerTrigger, draft: ComposerEditorValue) {
@@ -1104,25 +1136,7 @@ export function PromptComposer({
       }
     }
 
-    if (everything || current.character === "#") {
-      const first = items.length;
-
-      for (const mission of mentionableMissions) {
-        if (items.length - first === limit) break;
-        const mention = missionMention(mission);
-
-        if (!mentioned.has(mention.key) && mission.name.toLocaleLowerCase().includes(query))
-          items.push(
-            mentionItem(
-              "Missions",
-              <IconChat />,
-              mission.workspaces.flatMap((workspace) => workspace.branch ?? []).join(", "),
-              "end",
-              mention,
-            ),
-          );
-      }
-    }
+    if (everything) items.push(...missionItems(query, mentioned, limit));
 
     if (
       current.character === "/" &&
@@ -1152,11 +1166,11 @@ export function PromptComposer({
       }
     }
 
-    if (everything) {
+    if (everything || current.character === "/") {
       const first = items.length;
 
       for (const connector of mentionableConnectors(draft)) {
-        if (items.length - first === limit) break;
+        if (everything && items.length - first === limit) break;
         const mention = connectorMention(connector);
 
         if (!mentioned.has(mention.key) && connector.name.toLocaleLowerCase().includes(query))
@@ -1167,7 +1181,7 @@ export function PromptComposer({
     }
 
     if (forgeQueryOf(current) !== null) {
-      const { results, settled } = forgeSearch(current.query);
+      const { results, settled } = forgeSearch(current);
       const found = (results?.items ?? []).map((item) => ({ item, mention: foundForgeItem(item) }));
       const requests = found.filter(({ item }) => item.kind === "pull-request");
       const requestGroup =
@@ -1175,7 +1189,10 @@ export function PromptComposer({
           ? "Merge requests"
           : "Pull requests";
 
-      for (const kind of ["pull-request", "issue"] as const) {
+      const kinds =
+        current.character === "#" ? (["issue"] as const) : (["pull-request", "issue"] as const);
+
+      for (const kind of kinds) {
         const first = items.length;
 
         for (const { item, mention } of found) {
@@ -1199,6 +1216,8 @@ export function PromptComposer({
       }
     }
 
+    if (current.character === "#") items.push(...missionItems(query, mentioned, limit));
+
     return items;
   }
 
@@ -1211,11 +1230,10 @@ export function PromptComposer({
     items.findIndex((item) => item.key === cursor),
   );
 
-  const groups = menuGroups.flatMap((group) => {
-    const entries = items.flatMap((item, index) => (item.group === group ? [{ item, index }] : []));
-
-    return entries.length > 0 ? [{ group, entries }] : [];
-  });
+  const groups = [...new Set(items.map((item) => item.group))].map((group) => ({
+    group,
+    entries: items.flatMap((item, index) => (item.group === group ? [{ item, index }] : [])),
+  }));
 
   function choose(item: MenuItem) {
     setNotice(undefined);
@@ -1618,7 +1636,7 @@ export function PromptComposer({
         }}
       />
       <p id={`${id}-help`} className="sr-only">
-        {`Type @ to mention an agent, a project, a mission, a skill, a connector, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for missions, ! for issues and pull requests, or / for skills. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
+        {`Type @ to mention an agent, a project, a mission, a skill, a connector, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for issues and missions, ! for issues and pull requests, or / for skills and connectors. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
         {suggestion && !value.text && " Press Tab to use the suggested message."}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}

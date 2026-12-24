@@ -2890,8 +2890,11 @@ export async function openDatabase(filename: string): Promise<Database> {
       }>`SELECT status, parent_run_id AS parentRunId, thread_id AS threadId
       FROM thread_runs WHERE id = ${input.runId} AND mission_id IS ${input.missionId}`;
 
-      if (!run || !["preparing", "running", "awaiting-approval"].includes(run.status))
-        return yield* Effect.fail(new Error("Invalid thread event transition"));
+      const accepts =
+        input.type === "context-usage" ||
+        (run !== undefined && ["preparing", "running", "awaiting-approval"].includes(run.status));
+
+      if (!run || !accepts) return yield* Effect.fail(new Error("Invalid thread event transition"));
 
       const event = yield* writeThreadEvent(input, run.threadId);
 

@@ -48,7 +48,14 @@ export function MentionPicker({
 
   const items = useRemote(
     key,
-    trigger === "!" ? { type: "search-forge-items", projectId, query: text } : null,
+    trigger === "!" || trigger === "#"
+      ? {
+          type: "search-forge-items",
+          projectId,
+          query: text,
+          kind: trigger === "#" ? "issue" : undefined,
+        }
+      : null,
     "forge-items",
     { timeoutMs: 30_000 },
   );
@@ -68,96 +75,118 @@ export function MentionPicker({
 
   const loading = files.loading || items.loading || skills.loading;
 
-  const rows =
-    trigger === "@"
-      ? [
-          ...liveBots(snapshot)
-            .filter((bot) => botAvailableIn(bot, projectId) && has(bot.name))
-            .map((bot) => (
-              <Row
-                key={bot.id}
-                media={<BotAvatar bot={bot} size={26} />}
-                title={bot.name}
-                detail={bot.title}
-                onPress={() =>
-                  onPick({ label: `@${bot.name}`, target: { type: "bot", botId: bot.id } })
-                }
-              />
-            )),
-          ...(files.value?.files ?? []).map((file) => (
-            <Row
-              key={`${file.repositoryId}/${file.path}`}
-              icon={file.kind === "folder" ? "folder-open" : "file-code"}
-              title={nameOf(file.path)}
-              detail={folderOf(file.path) || null}
-              detailLines={1}
-              onPress={() =>
-                onPick({
-                  label: `@${file.path}`,
-                  target: { type: file.kind, repositoryId: file.repositoryId, path: file.path },
-                })
-              }
-            />
-          )),
-        ]
-      : trigger === "!"
-        ? (items.value?.forgeItems.items ?? []).slice(0, 30).map((item) => (
-            <Row
-              key={`${item.hostname}/${item.repository}/${item.kind}/${item.number}`}
-              icon={item.kind === "issue" ? "issue" : "pull-request"}
-              title={item.title}
-              detail={`${item.repository} ${forgeItemReference(item)}`}
-              detailLines={1}
-              onPress={() =>
-                onPick({
-                  label: `${forgeItemReference(item)} ${item.title}`,
-                  target: {
-                    type: "forge-item",
-                    ...forgeItemTarget(item),
-                    title: item.title.slice(0, 1024),
-                    state: item.state,
-                    draft: item.draft,
-                  },
-                })
-              }
-            />
-          ))
-        : trigger === "/"
-          ? (skills.value?.skills ?? [])
-              .filter((skill) => has(skill.name))
-              .slice(0, 40)
-              .map((skill) => (
-                <Row
-                  key={skill.name}
-                  icon="skill"
-                  title={skill.name}
-                  detail={skill.description}
-                  detailLines={1}
-                  onPress={() =>
-                    onPick({
-                      label: `/${skill.name}`,
-                      target: { type: "skill", name: skill.name },
-                    })
-                  }
-                />
-              ))
-          : (snapshot?.missions ?? [])
-              .filter((other) => other.archivedAt === null && other.id !== mission?.id)
-              .filter((other) => has(other.name))
-              .slice(0, 30)
-              .map((other) => (
-                <Row
-                  key={other.id}
-                  icon="chat"
-                  title={other.name}
-                  onPress={() =>
-                    onPick({
-                      label: `#${other.name}`,
-                      target: { type: "mission", missionId: other.id },
-                    })
-                  }
-                />
-              ));
+  const connectors = (snapshot?.mcpServers ?? [])
+    .filter((server) => server.enabled && server.exposure !== "hidden" && has(server.name))
+    .map((server) => (
+      <Row
+        key={server.name}
+        icon="tool"
+        title={server.name}
+        detail={server.description}
+        detailLines={1}
+        onPress={() =>
+          onPick({
+            label: `@${server.name}`,
+            target: { type: "connector", name: server.name },
+          })
+        }
+      />
+    ));
+
+  const found = (items.value?.forgeItems.items ?? []).slice(0, 30).map((item) => (
+    <Row
+      key={`${item.hostname}/${item.repository}/${item.kind}/${item.number}`}
+      icon={item.kind === "issue" ? "issue" : "pull-request"}
+      title={item.title}
+      detail={`${item.repository} ${forgeItemReference(item)}`}
+      detailLines={1}
+      onPress={() =>
+        onPick({
+          label: `${forgeItemReference(item)} ${item.title}`,
+          target: {
+            type: "forge-item",
+            ...forgeItemTarget(item),
+            title: item.title.slice(0, 1024),
+            state: item.state,
+            draft: item.draft,
+          },
+        })
+      }
+    />
+  ));
+
+  const missions = (snapshot?.missions ?? [])
+    .filter((other) => other.archivedAt === null && other.id !== mission?.id)
+    .filter((other) => has(other.name))
+    .slice(0, 30)
+    .map((other) => (
+      <Row
+        key={other.id}
+        icon="chat"
+        title={other.name}
+        onPress={() =>
+          onPick({
+            label: `#${other.name}`,
+            target: { type: "mission", missionId: other.id },
+          })
+        }
+      />
+    ));
+
+  const people = [
+    ...liveBots(snapshot)
+      .filter((bot) => botAvailableIn(bot, projectId) && has(bot.name))
+      .map((bot) => (
+        <Row
+          key={bot.id}
+          media={<BotAvatar bot={bot} size={26} />}
+          title={bot.name}
+          detail={bot.title}
+          onPress={() => onPick({ label: `@${bot.name}`, target: { type: "bot", botId: bot.id } })}
+        />
+      )),
+    ...(files.value?.files ?? []).map((file) => (
+      <Row
+        key={`${file.repositoryId}/${file.path}`}
+        icon={file.kind === "folder" ? "folder-open" : "file-code"}
+        title={nameOf(file.path)}
+        detail={folderOf(file.path) || null}
+        detailLines={1}
+        onPress={() =>
+          onPick({
+            label: `@${file.path}`,
+            target: { type: file.kind, repositoryId: file.repositoryId, path: file.path },
+          })
+        }
+      />
+    )),
+  ];
+
+  const known = (skills.value?.skills ?? [])
+    .filter((skill) => has(skill.name))
+    .slice(0, 40)
+    .map((skill) => (
+      <Row
+        key={skill.name}
+        icon="skill"
+        title={skill.name}
+        detail={skill.description}
+        detailLines={1}
+        onPress={() =>
+          onPick({
+            label: `/${skill.name}`,
+            target: { type: "skill", name: skill.name },
+          })
+        }
+      />
+    ));
+
+  const rows = {
+    "@": people,
+    "!": found,
+    "#": [...found, ...missions],
+    "/": [...known, ...connectors],
+  }[trigger];
 
   const problem = files.error ?? items.error ?? skills.error;
 

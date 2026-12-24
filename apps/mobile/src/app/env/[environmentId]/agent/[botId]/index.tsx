@@ -19,6 +19,7 @@ import { allows, useEnvironment } from "../../../../../model/use-environments";
 import { openMission } from "../../../../../model/use-mission-actions";
 import { ApprovalPanel } from "../../../../../ui/approval-panel";
 import { AvatarImage, BotAvatar } from "../../../../../ui/avatar";
+import { Compacting } from "../../../../../ui/compacting";
 import { Composer } from "../../../../../ui/composer";
 import { Button, IconButton } from "../../../../../ui/controls";
 import { Banner, Empty } from "../../../../../ui/feedback";
@@ -192,6 +193,7 @@ export default function AgentChatScreen() {
             />
           ) : operates ? (
             <>
+              <Compacting environment={environment} threadId={threadId} />
               <HeldMessages messages={queued} />
               <Composer
                 environment={environment}

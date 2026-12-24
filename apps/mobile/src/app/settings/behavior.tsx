@@ -1,7 +1,10 @@
 import {
   type ApprovalMode,
+  type CompactionWindow,
   type GenerativeUiMode,
   threadApprovalMode,
+  threadBackgroundCompaction,
+  threadCompactionWindow,
   threadGenerativeUi,
   type ThreadSettings,
   threadSuggestPrompts,
@@ -46,12 +49,20 @@ const interfaces: ReadonlyArray<PickOption<GenerativeUiMode>> = [
   },
 ];
 
+const windows: ReadonlyArray<PickOption<CompactionWindow>> = [
+  { value: "200k", label: "200k tokens" },
+  { value: "400k", label: "400k tokens" },
+  { value: "model-max", label: "Model maximum" },
+];
+
 function Behavior({ environment, snapshot, editable }: ServerPage) {
-  const [open, setOpen] = useState<"approvals" | "interfaces" | null>(null);
+  const [open, setOpen] = useState<"approvals" | "interfaces" | "window" | null>(null);
   const { save } = useSave(environment.key);
   const settings = snapshot.threadSettings;
   const approvalMode = threadApprovalMode(settings);
   const generativeUi = threadGenerativeUi(settings);
+  const compactionWindow = threadCompactionWindow(settings);
+
   const change = (patch: Partial<ThreadSettings>) =>
     save({ type: "set-thread-settings", settings: { ...settings, ...patch } });
 
@@ -75,6 +86,23 @@ function Behavior({ environment, snapshot, editable }: ServerPage) {
           value={interfaces.find((entry) => entry.value === generativeUi)?.label}
           trail={editable ? "choose" : undefined}
           onPress={editable ? () => setOpen("interfaces") : undefined}
+        />
+      </Group>
+      <SectionHeader title="Context" />
+      <Group>
+        <Row
+          title="Compaction window"
+          detail="How much a conversation holds before Chef summarizes its earlier messages"
+          value={windows.find((entry) => entry.value === compactionWindow)?.label}
+          trail={editable ? "choose" : undefined}
+          onPress={editable ? () => setOpen("window") : undefined}
+        />
+        <SwitchRow
+          title="Background compaction"
+          detail="Compacts right after a reply that used over 80% of the window, so your next message waits less."
+          value={threadBackgroundCompaction(settings)}
+          disabled={!editable}
+          onChange={(backgroundCompaction) => change({ backgroundCompaction })}
         />
       </Group>
       <SectionHeader title="Help" />
@@ -114,6 +142,18 @@ function Behavior({ environment, snapshot, editable }: ServerPage) {
         onPick={(next) => {
           setOpen(null);
           void change({ generativeUi: next });
+        }}
+      />
+      <PickSheet
+        open={open === "window"}
+        title="Compaction window"
+        note="Models with less context use their own limit."
+        value={compactionWindow}
+        options={windows}
+        onClose={() => setOpen(null)}
+        onPick={(next) => {
+          setOpen(null);
+          void change({ compactionWindow: next });
         }}
       />
     </>

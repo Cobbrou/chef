@@ -27,6 +27,7 @@ import { openMission, setArchived } from "../model/use-mission-actions";
 import type { ThreadState } from "../model/use-thread";
 import { ApprovalPanel } from "../ui/approval-panel";
 import { AvatarImage } from "../ui/avatar";
+import { Compacting } from "../ui/compacting";
 import { Composer } from "../ui/composer";
 import { Button, IconButton } from "../ui/controls";
 import { Banner, Empty } from "../ui/feedback";
@@ -263,6 +264,7 @@ export function MissionChat({
         </View>
       ) : operates ? (
         <View style={{ paddingBottom: insets.bottom }}>
+          <Compacting environment={environment} threadId={mission.id} />
           <HeldMessages messages={waiting} />
           <Composer
             environment={environment}
