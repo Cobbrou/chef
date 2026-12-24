@@ -802,8 +802,8 @@ export const desktop = {
 
     return response.catalog;
   },
-  marketplace: async (): Promise<MarketplaceCatalog> =>
-    marketplaceReply(await send({ type: "marketplace" })),
+  marketplace: async (retry = false): Promise<MarketplaceCatalog> =>
+    marketplaceReply(await send({ type: "marketplace", retry })),
   changeMarketplace: async (
     command: Exclude<MarketplaceCommand, { type: "marketplace" | "read-marketplace-file" }>,
   ): Promise<MarketplaceCatalog> =>

@@ -5,14 +5,14 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { openInstalled } from "./desktop-fixture";
+import { chefCatalog, openInstalled } from "./desktop-fixture";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-const plugin = path.resolve(__dirname, "../../../extensions/chef-antigravity-bridge");
+const plugin = path.join(chefCatalog, "extensions", "chef-antigravity-bridge");
 const scripted = path.resolve(__dirname, "../../daemon/tests/fixtures/scripted-agy.mjs");
 
 test("A Google plan signs in through the Antigravity CLI and runs a mission", async () => {

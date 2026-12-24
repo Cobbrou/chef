@@ -5,17 +5,7 @@ import ts from "typescript";
 
 const root = path.resolve(import.meta.dirname, "..");
 
-const extensions = await readdir(path.join(root, "extensions"), { withFileTypes: true })
-  .then((entries) =>
-    entries.filter((entry) => entry.isDirectory()).map((entry) => `extensions/${entry.name}`),
-  )
-  .catch((error) => {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  });
-
 const workspaces = [
-  ...extensions,
   "apps/desktop",
   "apps/daemon",
   "apps/e2e",
@@ -62,7 +52,6 @@ const allowed = {
   "packages/protocol": ["@chef/domain"],
   "packages/database": ["@chef/domain"],
   "packages/ui": uiExports,
-  ...Object.fromEntries(extensions.map((workspace) => [workspace, []])),
 };
 
 const errors = [];

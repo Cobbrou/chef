@@ -34,6 +34,7 @@ import { IconAttach } from "@pixilui/icons/react/attach";
 import { IconBolt } from "@pixilui/icons/react/bolt";
 import { IconBrandClaude } from "@pixilui/icons/react/brand-claude";
 import { IconChat } from "@pixilui/icons/react/chat";
+import { IconConnector } from "@pixilui/icons/react/connector";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { IconFolders } from "@pixilui/icons/react/folders";
@@ -226,6 +227,19 @@ const skills: ComposerMentionData[] = [
   payload: { type: "skill", name: skill.name },
 }));
 
+const connectors: ComposerMentionData[] = [
+  { name: "linear", description: "Issues, projects and cycles" },
+  { name: "notion", description: "Pages and databases" },
+].map((connector) => ({
+  key: `connector:${connector.name}`,
+  kind: "connector",
+  text: `@${connector.name}`,
+  label: connector.name,
+  title: connector.name,
+  description: connector.description,
+  payload: { type: "connector", name: connector.name },
+}));
+
 const agents: ComposerMentionData[] = [
   { id: "pi", name: "Pi", title: "Default agent" },
   { id: "dev", name: "Dev", title: "Software developer" },
@@ -256,6 +270,7 @@ const mentionIcons = {
   folder: <IconFolderOpen />,
   file: <IconFile />,
   skill: <IconAi />,
+  connector: <IconConnector />,
   mission: <IconChat />,
   message: <IconReply />,
   image: <IconAddImage />,
@@ -290,6 +305,7 @@ type MenuGroup = {
     | "Folders"
     | "Files"
     | "Skills"
+    | "Connectors"
     | "Missions"
     | "Pull requests"
     | "Issues";
@@ -353,6 +369,10 @@ function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
             {
               label: "Projects",
               options: projects.filter((project) => project.label.toLowerCase().includes(needle)),
+            },
+            {
+              label: "Connectors",
+              options: connectors.filter((connector) => connector.label.includes(needle)),
             },
           ];
 

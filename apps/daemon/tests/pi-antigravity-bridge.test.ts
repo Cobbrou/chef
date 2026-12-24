@@ -43,7 +43,10 @@ test("the Antigravity bridge signs in, asks Chef before each tool, resumes, bran
             env: {
               ...process.env,
               CHEF_TEST_PLUGIN: fileURLToPath(
-                new URL("../../../extensions/chef-antigravity-bridge", import.meta.url),
+                new URL(
+                  "../../../node_modules/chef-catalog/extensions/chef-antigravity-bridge",
+                  import.meta.url,
+                ),
               ),
               CHEF_TEST_AGY: fileURLToPath(new URL("./fixtures/scripted-agy.mjs", import.meta.url)),
             },

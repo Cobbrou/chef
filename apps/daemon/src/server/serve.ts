@@ -22,9 +22,9 @@ import { CookAssistant } from "../generation/cook-assistant";
 import { DraftAssistant } from "../generation/draft-assistant";
 import { PullRequestWriter } from "../generation/pull-request-text";
 import { PromptRephraser } from "../generation/rephrase";
-import { ConnectorCatalog } from "../marketplace/connectors";
+import { ConnectorCatalog, readBundledConnectors } from "../marketplace/connectors";
+import { HostedMarketplace } from "../marketplace/hosted";
 import { Marketplace } from "../marketplace/marketplace";
-import { marketplaceDirectory, readMarketplace } from "../marketplace/source";
 import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
@@ -128,23 +128,22 @@ export const serve = (
         .catch((cause: unknown) => reportError("thread_sessions_refresh_failed", cause));
 
     const bots = new Bots(store);
-    const catalogDirectory = marketplaceDirectory(dirname(fileURLToPath(import.meta.url)));
 
-    const source = catalogDirectory
-      ? yield* attempt(() => readMarketplace(catalogDirectory)).pipe(
-          Effect.catch((cause) =>
-            Effect.sync(() => {
-              reportError("marketplace_catalog_failed", cause);
+    const bundled = yield* attempt(() =>
+      readBundledConnectors(dirname(fileURLToPath(import.meta.url))),
+    ).pipe(
+      Effect.catch((cause) =>
+        Effect.sync(() => {
+          reportError("connector_copy_failed", cause);
 
-              return null;
-            }),
-          ),
-        )
-      : null;
+          return null;
+        }),
+      ),
+    );
 
     const connectors: ConnectorCatalog = new ConnectorCatalog({
       database: store,
-      bundled: source?.manifest ?? null,
+      bundled,
       follow: () => mcpServers.followCatalog(),
       changed: () =>
         void snapshots.changed().catch((cause: unknown) => reportError("connectors_failed", cause)),
@@ -154,11 +153,24 @@ export const serve = (
 
     yield* attempt(() => connectors.open());
 
-    const marketplace = new Marketplace({
+    const hosted: HostedMarketplace = new HostedMarketplace({
+      directory: join(dataDir, "marketplace-catalog"),
+      replace: (work) => marketplace.replaceSource(work),
+      changed: () =>
+        void snapshots
+          .changed()
+          .catch((cause: unknown) => reportError("marketplace_failed", cause)),
+      url: process.env.CHEF_MARKETPLACE_URL || undefined,
+      intervalMs: watchInterval(process.env.CHEF_MARKETPLACE_INTERVAL_MS),
+    });
+
+    yield* attempt(() => hosted.open());
+
+    const marketplace: Marketplace = new Marketplace({
       database: store,
       bots,
       location: skillLocation(dataDir),
-      source,
+      hosted,
       connectors,
     });
 
@@ -237,6 +249,7 @@ export const serve = (
       draftAssistant,
       mcpServers,
       connectors,
+      hosted,
       projectsDirectory: displayedProjectsDirectory(projectsDir),
     });
 
@@ -304,6 +317,7 @@ export const serve = (
       scope,
       Effect.sync(() => {
         connectors.close();
+        hosted.close();
         mcpServers.close();
       }),
     );
@@ -355,6 +369,7 @@ export const serve = (
       });
 
     connectors.start();
+    hosted.start();
     log.info({ action: "Chef daemon ready" });
 
     // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.

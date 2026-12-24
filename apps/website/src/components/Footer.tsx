@@ -26,9 +26,11 @@ export function Footer() {
         </picture>
         <div className={`${shared.wrap} ${styles.pitch}`}>
           <h2 className={styles.title}>
-            Come and
+            Let your
             <br />
-            get it
+            coding agents
+            <br />
+            cook
           </h2>
           <p className={`${shared.lead} ${styles.lead}`}>
             Chef is ready for macOS on Apple silicon, and for Windows and Linux on x86-64.
