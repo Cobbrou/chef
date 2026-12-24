@@ -138,6 +138,7 @@ export const Snapshot = Schema.Struct({
   defaultBotId: Schema.NullOr(BotId),
   mcpServers: Schema.Array(McpServer),
   connectorUpdates: Schema.optional(ConnectorUpdates),
+  marketplaceRevision: Schema.optional(Schema.String),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -777,7 +778,10 @@ export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 const MarketplaceTarget = { kind: MarketplaceKind, slug: MarketplaceSlug };
 
 export const MarketplaceCommand = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("marketplace") }),
+  Schema.Struct({
+    type: Schema.Literal("marketplace"),
+    retry: Schema.optional(Schema.Boolean),
+  }),
   Schema.Struct({
     type: Schema.Literal("read-marketplace-file"),
     slug: MarketplaceSlug,

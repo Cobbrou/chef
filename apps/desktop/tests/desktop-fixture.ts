@@ -25,6 +25,11 @@ export interface DesktopFixture {
   stopDaemon(): Promise<void>;
 }
 
+export const chefCatalog = path.resolve(__dirname, "../../../node_modules/chef-catalog");
+
+export const downloadedMarketplace = (dataDirectory: string) =>
+  path.join(dataDirectory, "marketplace-catalog");
+
 export async function setApprovalMode(window: Page, approvalMode: "ask" | "auto") {
   await window.evaluate(async (mode) => {
     const reply = await globalThis.window.chef.request({ type: "snapshot" });
@@ -207,6 +212,9 @@ export async function withDesktop(
 
   try {
     await mkdir(physicalDataDirectory);
+    await cp(path.join(chefCatalog, "marketplace"), downloadedMarketplace(physicalDataDirectory), {
+      recursive: true,
+    });
 
     if (options.symlinkDataDirectory) await symlink(physicalDataDirectory, dataDirectory, "dir");
     await cp(path.join(process.cwd(), "out", packageName), packageDirectory, {
@@ -235,6 +243,7 @@ export async function withDesktop(
         env.CHEF_DATA_DIR = dataDirectory;
         env.CHEF_SECRET_STORE = "file";
         env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";
+        env.CHEF_MARKETPLACE_URL = "http://127.0.0.1:9/marketplace.json";
         env.CHEF_HIDE_WINDOW = "1";
         env.CHEF_TOOLS_PATH_ONLY = "1";
         env.CHEF_PROJECTS_DIR = projectsDirectory;
