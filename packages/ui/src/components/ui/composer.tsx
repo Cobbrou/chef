@@ -12,6 +12,7 @@ import { IconAi } from "@pixilui/icons/react/ai"
 import { IconArrowUp } from "@pixilui/icons/react/arrow-up"
 import { IconAttach } from "@pixilui/icons/react/attach"
 import { IconChat } from "@pixilui/icons/react/chat"
+import { IconConnector } from "@pixilui/icons/react/connector"
 import { IconClose } from "@pixilui/icons/react/close"
 import { IconDisclosure } from "@pixilui/icons/react/disclosure"
 import { IconFile } from "@pixilui/icons/react/file"
@@ -423,6 +424,7 @@ type ComposerMentionKind =
   | "folder"
   | "file"
   | "skill"
+  | "connector"
   | "mission"
   | "message"
   | "image"
@@ -446,6 +448,7 @@ const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
   folder: <IconFolderOpen aria-hidden="true" />,
   file: <IconFile aria-hidden="true" />,
   skill: <IconAi aria-hidden="true" />,
+  connector: <IconConnector aria-hidden="true" />,
   mission: <IconChat aria-hidden="true" />,
   message: <IconReply aria-hidden="true" />,
   image: <IconAddImage aria-hidden="true" />,
