@@ -13,7 +13,7 @@ Releases are done by maintainers, as [Releasing](../docs/releasing.md) describes
 
 Chef is licensed under the [AGPL-3.0-only](../LICENSE). By opening a pull request, you agree to license your contribution under the same license, and you confirm that you have the right to do so. If an employer or a client may own your work, get their agreement first. You keep your copyright.
 
-A change to a part that has its own license, such as `extensions/chef-claude-bridge`, is under that part's license.
+A change to a part that has its own license, such as `extensions/chef-claude-bridge` or `extensions/chef-antigravity-bridge`, is under that part's license.
 
 ## Working on an Issue
 
