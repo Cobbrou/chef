@@ -1,17 +1,22 @@
 import {
   threadApprovalMode,
+  threadBackgroundCompaction,
+  threadCompactionWindow,
   threadGenerativeUi,
   threadSuggestPrompts,
   threadWatchPullRequests,
   type ApprovalMode,
+  type CompactionWindow,
   type GenerativeUiMode,
   type ThreadSettings as Settings,
 } from "@chef/domain";
 import { Switch } from "@chef/ui/components/switch";
 import { IconAiVision } from "@pixilui/icons/react/ai-vision";
+import { IconBackgroundRun } from "@pixilui/icons/react/background-run";
 import { IconBlocked } from "@pixilui/icons/react/blocked";
 import { IconBolt } from "@pixilui/icons/react/bolt";
 import { IconChart } from "@pixilui/icons/react/chart";
+import { IconCompactContext } from "@pixilui/icons/react/compact-context";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
@@ -72,6 +77,24 @@ const interfaces = [
   },
 ] as const;
 
+const compactionWindows = [
+  {
+    value: "200k",
+    label: "200k",
+    announcement: "Conversations now compact within 200k tokens.",
+  },
+  {
+    value: "400k",
+    label: "400k",
+    announcement: "Conversations now compact within 400k tokens.",
+  },
+  {
+    value: "model-max",
+    label: "Model maximum",
+    announcement: "Conversations now use each model's whole context.",
+  },
+] as const;
+
 export function ThreadSettings({ settings }: { settings: Settings }) {
   const [error, setError] = useState<string>();
   const [announcement, setAnnouncement] = useState("");
@@ -80,6 +103,7 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
   const approval = approvals.find((item) => item.value === approvalMode)!;
   const interfaceMode = threadGenerativeUi(settings);
   const generativeUi = interfaces.find((item) => item.value === interfaceMode)!;
+  const compactionWindow = threadCompactionWindow(settings);
   const watchPullRequests = threadWatchPullRequests(settings);
 
   async function save(next: Settings, message: string) {
@@ -112,6 +136,15 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
     void save(
       { ...settings, generativeUi: next },
       interfaces.find((item) => item.value === next)!.announcement,
+    );
+  }
+
+  function chooseCompactionWindow(next: CompactionWindow) {
+    if (next === compactionWindow) return;
+
+    void save(
+      { ...settings, compactionWindow: next },
+      compactionWindows.find((item) => item.value === next)!.announcement,
     );
   }
 
@@ -151,6 +184,43 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
               value={interfaceMode}
               options={interfaces}
               onChoose={chooseInterfaces}
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection
+        title="Context"
+        description="When Chef summarizes earlier messages to free up an agent's context."
+      >
+        <SettingsCard>
+          <SettingsRow
+            icon={<IconCompactContext />}
+            title="Compaction window"
+            description="How many tokens a conversation can hold before Chef compacts it. A smaller window keeps long conversations faster and cheaper. Models with less context use their own limit."
+          >
+            <SettingsChoice
+              label="Compaction window"
+              value={compactionWindow}
+              options={compactionWindows}
+              onChoose={chooseCompactionWindow}
+            />
+          </SettingsRow>
+          <SettingsRow
+            icon={<IconBackgroundRun />}
+            title="Background compaction"
+            description="When an agent finishes with over 80% of the window used, Chef compacts right away, so your next message is less likely to wait for it."
+          >
+            <Switch
+              aria-label="Background compaction"
+              checked={threadBackgroundCompaction(settings)}
+              onCheckedChange={(backgroundCompaction) =>
+                void save(
+                  { ...settings, backgroundCompaction },
+                  backgroundCompaction
+                    ? "Chef now compacts conversations in the background."
+                    : "Chef no longer compacts conversations in the background.",
+                )
+              }
             />
           </SettingsRow>
         </SettingsCard>

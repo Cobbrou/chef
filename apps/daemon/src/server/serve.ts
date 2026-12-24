@@ -122,7 +122,13 @@ export const serve = (
         log.warn({ action: "pi_package_update_check_failed", error: String(cause) }),
       );
 
-    const sessions = new LiveSessions();
+    const sessions = new LiveSessions({
+      compactionChanged: () =>
+        void snapshots
+          .changed()
+          .catch((cause: unknown) => reportError("compaction_state_failed", cause)),
+    });
+
     const refreshSessions = () =>
       void sessions
         .refresh()
@@ -200,6 +206,7 @@ export const serve = (
         mcp: mcpServers,
         extensions: piExtensions,
         skills: { home: daemonHome(), states: () => store.skillStates() },
+        threadSettings: () => store.threadSettings(),
       }),
     );
 
