@@ -19,7 +19,7 @@ export interface DesktopFixture {
   launch(environment?: Record<string, string | undefined>): Promise<Page>;
   application(): ElectronApplication;
   resize(width: number, height: number, zoomFactor?: number): Promise<void>;
-  screenshot(destination: string, clip?: Locator): Promise<void>;
+  screenshot(destination: string, clip?: Pick<Locator, "boundingBox">): Promise<void>;
   captureExternalLinks(run: (opened: () => Promise<string[]>) => Promise<void>): Promise<string[]>;
   close(): Promise<void>;
   stopDaemon(): Promise<void>;
