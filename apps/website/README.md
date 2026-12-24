@@ -12,7 +12,7 @@ The build goes to `apps/website/dist`. The page is rendered to HTML at build tim
 
 ## Pictures of the app
 
-The pictures of the app are never committed, so they can't fall behind it. `bun run showcase` packages the desktop app from this checkout, plays a short mission in it with scripted replies and captures the real window into `src/assets/app`. Run it before the first `start` or `build`, and again when you want to see the app's latest changes on the page.
+The pictures of the app are never committed, so they can't fall behind it. `bun run showcase` packages the desktop app from this checkout, plays a short mission in it with scripted replies, records Rephrase in the composer as a GIF, and saves the pictures of the real window to `src/assets/app`. Run it before the first `start` or `build`, and again when you want to see the app's latest changes on the page.
 
 `.github/workflows/website.yml` takes new captures for every build. A pull request that breaks the mission fails there, and the `website` artifact of the run holds the page to look at. To change what the pictures show, edit `apps/desktop/tests/website.showcase.ts`.
 
@@ -41,3 +41,4 @@ Nothing to change: the download links always point to the latest release, and no
 - `wok.gif` is a video found [on Pinterest](https://i.pinimg.com/originals/39/f8/94/39f8940735cf7857b77a686e7710512c.gif), cropped and dithered like the New mission wallpaper. Its author is unknown. `wok-still.png` is one of its frames, for people who turn on reduced motion.
 - `dusk.png` is the default New mission wallpaper.
 - `agents/` holds the app's own avatars.
+- `logos/` comes from [SVG Logos](https://github.com/gilbarbara/logos) and [Simple Icons](https://simpleicons.org) (both CC0).
