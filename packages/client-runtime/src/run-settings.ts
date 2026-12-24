@@ -1,6 +1,6 @@
 import type { Bot, EffortLevel, Mission } from "@chef/domain";
 
-import type { ProviderDefault } from "../../../entities/agent-model";
+import type { ProviderDefault } from "./agent-models";
 
 export interface MissionRunSettings {
   model: string | null;

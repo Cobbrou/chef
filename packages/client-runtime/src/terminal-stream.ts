@@ -1,6 +1,16 @@
 import type { TerminalEvent, TerminalSession } from "@chef/domain";
+import type { TerminalCommand, TerminalReplay } from "@chef/protocol";
 
-import { desktop } from "../../../shared/api";
+export type TerminalSource = {
+  attachTerminal(
+    command: Extract<TerminalCommand, { type: "attach-terminal" }>,
+  ): Promise<TerminalReplay>;
+  onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
+  onConnectionChange(
+    listener: (change: { connected: boolean }) => void,
+    sessionId: string,
+  ): () => void;
+};
 
 export type TerminalConnection = "replaying" | "connected" | "disconnected" | "error";
 
@@ -9,6 +19,7 @@ const livePageSize = 256;
 const writeLimit = 65_536;
 
 export function connectTerminal(
+  source: TerminalSource,
   initialSession: TerminalSession,
   consumer: {
     write(data: string): Promise<void>;
@@ -97,7 +108,7 @@ export function connectTerminal(
           let through: number | undefined;
 
           do {
-            const replay = await desktop.attachTerminal({
+            const replay = await source.attachTerminal({
               type: "attach-terminal",
               sessionId: session.id,
               after: cursor,
@@ -153,7 +164,7 @@ export function connectTerminal(
     }
   }
 
-  const unsubscribeEvents = desktop.onTerminalEvent((event) => {
+  const unsubscribeEvents = source.onTerminalEvent((event) => {
     if (
       disposed ||
       event.sessionId !== session.id ||
@@ -168,7 +179,7 @@ export function connectTerminal(
     void pump();
   });
 
-  const unsubscribeConnection = desktop.onConnectionChange(({ connected }) => {
+  const unsubscribeConnection = source.onConnectionChange(({ connected }) => {
     online = connected;
     connectionVersion++;
 

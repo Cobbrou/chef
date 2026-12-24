@@ -1,6 +1,6 @@
 import type { ForgeItem, ForgeItemKind, ForgeItemRelation } from "@chef/domain";
 
-import { forgeRepositoryKey } from "../../../shared/lib/forge";
+import { forgeRepositoryKey } from "./forge-repository";
 
 export type ItemGroup = {
   relation: ForgeItemRelation;

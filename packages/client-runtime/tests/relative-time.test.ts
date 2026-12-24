@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { activityPeriod } from "../src/renderer/shared/lib/relative-time";
+import { activityPeriod } from "../src/relative-time";
 
 test("activity periods follow local calendar days, not elapsed hours", () => {
   const now = new Date(2026, 10, 16, 0, 30).getTime();

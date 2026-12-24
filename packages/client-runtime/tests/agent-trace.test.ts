@@ -4,15 +4,8 @@ import { describe, expect, test } from "bun:test";
 
 import type { ThreadEvent } from "@chef/domain";
 
-import {
-  agentTrace,
-  formatClock,
-  formatDuration,
-} from "../src/renderer/widgets/chat-transcript/model/agent-trace";
-import {
-  projectThread,
-  type PrimaryActivity,
-} from "../src/renderer/widgets/chat-transcript/model/thread-projection";
+import { agentTrace, formatClock, formatDuration } from "../src/agent-trace";
+import { projectThread, type PrimaryActivity } from "../src/thread-projection";
 
 type EventBody<Event = ThreadEvent> = Event extends ThreadEvent
   ? Omit<Event, "missionId" | "runId" | "sequence" | "createdAt">

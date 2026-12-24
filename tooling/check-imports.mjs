@@ -27,25 +27,19 @@ const uiManifest = await readFile(path.join(root, "packages/ui/package.json"), "
 
 const uiExports = Object.keys(uiManifest.exports).map((entry) => `@chef/ui${entry.slice(1)}`);
 
+const runtimeManifest = JSON.parse(
+  await readFile(path.join(root, "packages/client-runtime/package.json"), "utf8"),
+);
+
+const runtimeExports = Object.keys(runtimeManifest.exports).map(
+  (entry) => `@chef/client-runtime${entry.slice(1)}`,
+);
+
 const allowed = {
-  "apps/desktop": [
-    "@chef/domain",
-    "@chef/protocol",
-    "@chef/client-runtime/connection",
-    "@chef/client-runtime/links",
-    "@chef/client-runtime/pairing",
-    ...uiExports,
-  ],
+  "apps/desktop": ["@chef/domain", "@chef/protocol", ...runtimeExports, ...uiExports],
   "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database"],
   "apps/e2e": [],
-  "apps/mobile": [
-    "@chef/domain",
-    "@chef/protocol",
-    "@chef/client-runtime/connection",
-    "@chef/client-runtime/links",
-    "@chef/client-runtime/pairing",
-    "@chef/client-runtime/transcript",
-  ],
+  "apps/mobile": ["@chef/domain", "@chef/protocol", ...runtimeExports],
   "apps/website": [],
   "packages/client-runtime": ["@chef/domain", "@chef/protocol"],
   "packages/domain": [],
@@ -95,7 +89,9 @@ async function check(file) {
       if (
         !rel.startsWith("apps/desktop/src/main/") &&
         rel.startsWith("apps/desktop/src/") &&
-        target.startsWith("@chef/client-runtime/")
+        ["connection", "links", "pairing"].some(
+          (module) => target === `@chef/client-runtime/${module}`,
+        )
       )
         errors.push(`${rel}: only Electron main holds server connections and tokens (${target})`);
 

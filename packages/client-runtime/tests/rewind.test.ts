@@ -4,8 +4,8 @@ import { describe, expect, test } from "bun:test";
 
 import type { ThreadEvent, EngineCapabilities } from "@chef/domain";
 
-import { rewindBlocker } from "../src/renderer/widgets/chat-transcript/model/rewind";
-import { projectThread } from "../src/renderer/widgets/chat-transcript/model/thread-projection";
+import { rewindBlocker } from "../src/rewind";
+import { projectThread } from "../src/thread-projection";
 
 const capabilities = (rewind: boolean): EngineCapabilities => ({
   session: { resume: true, rewind },

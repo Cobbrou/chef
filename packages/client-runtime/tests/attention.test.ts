@@ -10,7 +10,7 @@ import {
   latestWakeUps,
   type AttentionMission,
   type ThreadReadState,
-} from "../src/renderer/shared/lib/notifications";
+} from "../src/attention";
 
 const mission = (id: string, at: string, readAt: string | null = at): AttentionMission => ({
   id,

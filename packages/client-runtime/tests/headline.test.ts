@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { pickHeadline } from "../src/renderer/pages/home/lib/headline";
+import { pickHeadline } from "../src/headline";
 
 const morning = [
   "What's for breakfast",

@@ -1,6 +1,6 @@
 import type { Draft, EffortLevel, Project } from "@chef/domain";
 
-import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
+import { engineSupports, type EngineAccount } from "./engine-capabilities";
 
 export type DraftGroup = {
   project: Project;

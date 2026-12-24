@@ -5,6 +5,8 @@ import type {
   ModelPreference,
 } from "@chef/domain";
 
+import { engineSupports, type EngineAccount } from "./engine-capabilities";
+
 export interface VisibleModel {
   id: string;
   name: string;
@@ -60,6 +62,39 @@ export function visibleModels(
   }
 
   return entries;
+}
+
+export interface ModelTraits {
+  effort: EffortLevel | null;
+  auto: boolean;
+}
+
+export const defaultTraits: ModelTraits = { effort: null, auto: false };
+
+export function supportedTraits(
+  model: VisibleModel | undefined,
+  traits: ModelTraits,
+  autoAvailable = false,
+): ModelTraits {
+  const auto = traits.auto && autoAvailable && (model?.effortLevels.length ?? 0) > 0;
+
+  return {
+    auto,
+    effort:
+      !auto && traits.effort !== null && model?.effortLevels.includes(traits.effort)
+        ? traits.effort
+        : null,
+  };
+}
+
+export function withEngineOptions(
+  account: EngineAccount | undefined,
+  model: VisibleModel,
+): VisibleModel {
+  return {
+    ...model,
+    effortLevels: engineSupports(account, "options.effort") ? model.effortLevels : [],
+  };
 }
 
 export interface ProviderDefault {

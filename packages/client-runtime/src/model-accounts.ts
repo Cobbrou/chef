@@ -7,7 +7,7 @@ import type {
 } from "@chef/domain";
 import { defaultModelFallbacks } from "@chef/domain";
 
-import { plural } from "../../../shared/lib/plural";
+import { plural } from "./plural";
 
 export interface OrderedModel {
   id: string;

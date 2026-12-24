@@ -1,3 +1,9 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { forgeItemReference } from "@chef/client-runtime/forge-item-id";
+import { resolveConflictsPrompt } from "@chef/client-runtime/forge-item-prompts";
+import { mergeBlocker, mergeMethods, mergeWarnings } from "@chef/client-runtime/merge-copy";
+import { listNames } from "@chef/client-runtime/names";
+import { plural } from "@chef/client-runtime/plural";
 import type { PullRequestCheck, PullRequestMergeMethod } from "@chef/domain";
 import {
   AlertDialog,
@@ -23,17 +29,7 @@ import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { useId, useState, type ReactNode } from "react";
 
 import { userMessage } from "../../../shared/api";
-import {
-  forgeItemReference,
-  mergeBlocker,
-  mergeMethods,
-  mergeWarnings,
-} from "../../../shared/lib/forge";
-import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { plural } from "../../../shared/lib/plural";
 import { CheckStateIcon, overallCheck } from "../../../shared/ui/check-state";
-import { listNames } from "../lib/names";
-import { resolveConflictsPrompt } from "../lib/prompts";
 import { useStartMission } from "../model/use-start-mission";
 import { useItem, type PullRequestDetail } from "./item-context";
 import { ago, ItemStateIcon } from "./item-parts";

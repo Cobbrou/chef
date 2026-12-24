@@ -1,7 +1,7 @@
 import type { ForgeItem, ForgeItemTarget } from "@chef/domain";
 import { Option } from "effect";
 
-import { forgeItemId, forgeItemReference, parseForgeItemId } from "./item-id";
+import { forgeItemId, forgeItemReference, parseForgeItemId } from "./forge-item-id";
 
 export type ForgeItemSummary = Pick<ForgeItem, "title" | "state" | "draft" | "url">;
 

@@ -4,11 +4,8 @@ import { describe, expect, test } from "bun:test";
 
 import type { ThreadEvent, ThreadStatus } from "@chef/domain";
 
-import { effortStepText } from "../src/renderer/widgets/chat-transcript/model/effort-step";
-import {
-  appendThreadEvent,
-  projectThread,
-} from "../src/renderer/widgets/chat-transcript/model/thread-projection";
+import { effortStepText } from "../src/effort-step";
+import { appendThreadEvent, projectThread } from "../src/thread-projection";
 
 type EventBody<Event = ThreadEvent> = Event extends ThreadEvent
   ? Omit<Event, "missionId" | "runId" | "sequence" | "createdAt">

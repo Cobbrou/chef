@@ -1,4 +1,4 @@
-import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
+import { engineSupports, type EngineAccount } from "./engine-capabilities";
 import type { ThreadMessage, ThreadProjection } from "./thread-projection";
 
 export function rewindBlocker(

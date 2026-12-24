@@ -1,7 +1,7 @@
 import { agentMessageStopReason, subagentToolName, type ThreadStatus } from "@chef/domain";
 import { Match, Option, Schema } from "effect";
 
-import { effortLabels } from "../../../entities/agent-model";
+import { effortLabels } from "./agent-models";
 import type { ActivityStep, EffortChange, FoldedEntry, PrimaryActivity } from "./thread-projection";
 
 export type TraceStatus = "complete" | "active" | "pending" | "waiting" | "failed";

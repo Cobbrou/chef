@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 
 import type { ContextUsage, ThreadEvent } from "@chef/domain";
 
-import { projectContextUsage } from "../src/renderer/widgets/chat-transcript/model/context-usage";
+import { projectContextUsage } from "../src/context-usage";
 
 const at = { missionId: "mission", createdAt: "2026-12-21" };
 

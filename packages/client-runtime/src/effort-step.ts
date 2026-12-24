@@ -1,6 +1,6 @@
 import { effortRank } from "@chef/domain";
 
-import { effortLabels } from "../../../entities/agent-model";
+import { effortLabels } from "./agent-models";
 import type { EffortChange } from "./thread-projection";
 
 const causes: Record<Exclude<EffortChange["reason"], "initial">, string> = {

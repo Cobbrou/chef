@@ -1,6 +1,6 @@
 import type { MarketplaceCatalog, MarketplaceConnector, McpServer } from "@chef/domain";
 
-import { matches } from "./entries";
+import { matches } from "./marketplace-entries";
 
 const sameAddress = (left: string, right: string) =>
   left.replace(/\/$/, "") === right.replace(/\/$/, "");
