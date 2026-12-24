@@ -11,6 +11,7 @@ import { AgentAccountLogins } from "../../src/agents/account-logins";
 import { LiveSessions } from "../../src/agents/live-sessions";
 import { PiExtensions } from "../../src/engines/pi/extensions";
 import { attempt, runPromise } from "../../src/shared/errors";
+import { ThreadError } from "../../src/threads/errors";
 import { Threads, createPantry, isolate, piAccounts, scriptedPi } from "../controlled-pi";
 
 const hydrogen = "antigravity-bridge/gemini-4-hydrogen";
@@ -22,6 +23,11 @@ const LogEntry = Schema.fromJsonString(
     cwd: Schema.optional(Schema.String),
     pid: Schema.optional(Schema.Number),
     prompt: Schema.optional(Schema.String),
+    images: Schema.optional(Schema.Array(Schema.String)),
+    model: Schema.optional(Schema.String),
+    mode: Schema.optional(Schema.String),
+    resumed: Schema.optional(Schema.String),
+    forked: Schema.optional(Schema.String),
     steered: Schema.optional(Schema.String),
     tool: Schema.optional(Schema.String),
     decision: Schema.optional(Schema.String),
@@ -192,7 +198,7 @@ await runPromise(
                 context: { mentions: [], attachmentIds: [] },
               });
 
-            const send = (missionId: string, prompt: string) =>
+            const send = (missionId: string, prompt: string, attachmentIds: string[] = []) =>
               threads.manager.send({
                 type: "send-message",
                 missionId,
@@ -200,7 +206,7 @@ await runPromise(
                 model: hydrogen,
                 effort: "high",
                 approvalMode: "ask",
-                context: { mentions: [], attachmentIds: [] },
+                context: { mentions: [], attachmentIds },
               });
 
             const mission = await start("Use the shelf");
@@ -245,8 +251,14 @@ await runPromise(
             const spawned = first.find(({ args }) => args !== undefined);
 
             assert.equal(spawned?.cwd, repository.repositoryPath);
-            assert.ok(spawned.args?.join(" ").includes("--model gemini-4-hydrogen-high"));
-            assert.ok(!spawned.args.includes("--conversation"));
+            assert.equal(spawned.args?.[0], "acp");
+            assert.ok(first.some(({ model }) => model === "gemini-4-hydrogen-high"));
+            assert.ok(
+              first.some(({ mode }) => mode === "default"),
+              "a mode saved in agy could approve tools by itself",
+            );
+
+            assert.ok(!first.some(({ resumed, forked }) => resumed ?? forked));
             assert.ok(!first.some(({ prompt }) => prompt?.includes("## Talking to the user")));
             assert.ok(first.some(({ steered }) => steered?.includes("Keep the lid on")));
             assert.deepEqual(
@@ -264,17 +276,105 @@ await runPromise(
             await send(mission.id, "And the jars?");
             assert.equal((await threads.ended(mission.id, before)).status, "completed");
 
-            const second = (await agyLog()).slice(first.length);
+            const since = async (count: number) => (await agyLog()).slice(count);
+            const second = await since(first.length);
 
             assert.ok(
-              second[0]?.args
-                ?.join(" ")
-                .includes("--conversation 0b8c3e1a-2d4f-4a6b-8c9d-1e2f3a4b5c6d"),
-              JSON.stringify(second[0]),
+              second.some(({ resumed }) => resumed),
+              "the follow-up started another conversation",
             );
 
-            assert.ok(second[1]?.prompt?.includes("And the jars?"));
-            assert.ok(!second[1].prompt.includes("Use the shelf"), "the follow-up resent history");
+            const followUp = second.find(({ prompt }) => prompt !== undefined)?.prompt;
+
+            assert.ok(followUp?.includes("And the jars?"));
+            assert.ok(!followUp.includes("Use the shelf"), "the follow-up resent history");
+
+            const picture = await threads.manager.stageAttachment({
+              name: "jar.png",
+              mediaType: "image/png",
+              data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            });
+
+            const pictured = (await agyLog()).length;
+            const beforePicture = threads.events.length;
+
+            await send(mission.id, "Look at this jar", [picture.id]);
+            await threads.ended(mission.id, beforePicture);
+            assert.deepEqual(
+              (await since(pictured)).find(({ prompt }) => prompt !== undefined)?.images,
+              ["image/png"],
+            );
+
+            const beforeQuestion = threads.events.length;
+
+            await send(mission.id, "Ask me");
+
+            const asked = await threads.next(
+              (event): event is Approval =>
+                event.type === "approval-requested" && event.questions !== undefined,
+            );
+
+            assert.deepEqual(
+              asked.questions?.map(({ question, options }) => [
+                question,
+                options.map(({ label }) => label),
+              ]),
+              [["Which jar?", ["Plum", "Fig"]]],
+            );
+
+            await threads.manager.respond(mission.id, asked.approvalId, "allow", {
+              "Which jar?": "Fig",
+            });
+
+            await threads.ended(mission.id, beforeQuestion);
+            assert.match(said(threads, mission.id), /Noted: .*"Which jar\?"="Fig"/);
+
+            const jars = threads.events
+              .slice(before)
+              .find((event) => event.type === "message-start" && event.role === "assistant");
+
+            assert.ok(jars?.type === "message-start");
+
+            const rewind = (): Promise<void> =>
+              threads.manager.rewind(mission.id, mission.id, jars.messageId).then(
+                () => undefined,
+                async (cause: unknown) => {
+                  if (!(cause instanceof ThreadError && cause.message.includes("active run")))
+                    throw cause;
+
+                  await new Promise((resolve) => setImmediate(resolve));
+                  await rewind();
+                },
+              );
+
+            await rewind();
+
+            const rewound = (await agyLog()).length;
+            const beforeReturn = threads.events.length;
+
+            await send(mission.id, "Back to the jars");
+            assert.equal((await threads.ended(mission.id, beforeReturn)).status, "completed");
+
+            const returned = await since(rewound);
+            const backPrompt = returned.find(({ prompt }) => prompt !== undefined)?.prompt;
+
+            assert.ok(
+              returned.some(({ forked }) => forked),
+              "the rewound mission didn't branch its conversation",
+            );
+
+            assert.ok(backPrompt?.includes("Back to the jars"));
+            assert.ok(!backPrompt.includes("And the jars?"), "the branch resent its history");
+
+            for (const [prompt, message] of [
+              ["Break now", /the model is overloaded/],
+              ["Skip the gate", /without asking Chef/],
+            ] as const) {
+              const failed = await threads.ended((await start(prompt)).id);
+
+              assert.equal(failed.status, "failed", prompt);
+              assert.match(failed.message ?? "", message);
+            }
 
             const hanging = await start("Hang now");
 
@@ -301,7 +401,9 @@ await runPromise(
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
-        process.stdout.write("Antigravity bridge: signed in, gated, resumed, steered, stopped.\n");
+        process.stdout.write(
+          "Antigravity bridge: signed in, gated, resumed, branched, steered, asked, stopped.\n",
+        );
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

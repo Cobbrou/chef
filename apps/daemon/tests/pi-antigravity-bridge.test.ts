@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("the Antigravity bridge signs in, asks Chef before each tool, resumes, steers and stops through a scripted agy", async () => {
+test("the Antigravity bridge signs in, asks Chef before each tool, resumes, branches, sends images, shows questions, steers and stops through a scripted agy", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

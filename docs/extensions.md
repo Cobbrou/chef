@@ -57,5 +57,5 @@ A provider that needs no key, such as one that drives a locally signed-in CLI, w
 ## Example: the Antigravity bridge
 
 1. Install `chef-antigravity-bridge` in Marketplace › Plug-ins, then sign in to **Antigravity CLI** in Settings › Models. Its source and limits are in [`chef-catalog`](https://github.com/suiramdev/chef-catalog/tree/main/extensions/chef-antigravity-bridge).
-2. The bridge runs the unmodified `agy` command in headless mode. Antigravity's own agent does the work, and each of its tools goes through Chef's approvals.
+2. The bridge runs the unmodified `agy` command over the Agent Client Protocol (ACP). Antigravity's own agent does the work, and each of its tools goes through Chef's approvals.
 3. It is separate from Chef's built-in **Antigravity** provider, which signs in to Google directly.

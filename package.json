@@ -33,7 +33,7 @@
     "@feature-sliced/steiger-plugin": "^0.7.0",
     "@shadcn/lint": "^0.2.0",
     "bun-types": "^1.4.4",
-    "chef-catalog": "github:suiramdev/chef-catalog#ad919fe9d8455e6a5aa25bf95c28e9d3e3e7dc9a",
+    "chef-catalog": "github:suiramdev/chef-catalog#ffa853560d9ce71155927b0fade1d37b1f054ec6",
     "effect": "4.0.5",
     "lefthook": "2.1.10",
     "oxfmt": "^0.70.0",
