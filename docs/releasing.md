@@ -61,7 +61,7 @@ node tooling/release/check.mjs 0.3.0
 `.github/workflows/release.yml`:
 
 1. `prepare` refuses any branch but `main`, a version that is not `X.Y.Z` or `X.Y.Z-pre`, a tag that already exists, and a version without a [valid thumbnail and notes](#thumbnail-and-release-notes).
-2. `desktop` packages the desktop app with its own Node.js, [signs the macOS app](#sign-and-notarize-the-macos-app), starts it with `bootstrap.e2e.ts`, and packages the macOS daemon.
+2. `desktop` packages the desktop app with its own Node.js, [signs the macOS app](#sign-and-notarize-the-macos-app), starts it with `bootstrap.e2e.ts`, runs the update and Windows tests on Windows, and packages the macOS daemon.
 3. `daemon` builds the Linux tarballs, installs one on each architecture and checks that it answers, then pushes the image by digest.
 4. `publish` tags the image and the commit, then creates the GitHub release.
 
@@ -74,6 +74,7 @@ A pull request that changes the packaging runs the same builds and publishes not
 | Artifact                                                  | For                                           |
 | --------------------------------------------------------- | --------------------------------------------- |
 | `Chef-darwin-arm64.zip`                                   | Desktop app, macOS on Apple silicon           |
+| `Chef-win32-x64.zip`                                      | Desktop app, Windows on x86-64                |
 | `Chef-linux-x64.tar.gz`                                   | Desktop app, Linux on x86-64                  |
 | `chef-daemon-{linux-x64,linux-arm64,darwin-arm64}.tar.gz` | [Daemon](../apps/daemon/README.md)            |
 | `install.sh`                                              | Installs or updates the daemon                |
@@ -86,9 +87,13 @@ The newest stable release gets the image tags `X.Y.Z`, `X.Y`, `X` and `latest`. 
 
 ## How installed apps update
 
-Every four hours, the desktop app reads `release.json` from the newest stable release. Pre-releases and patches to older versions are not offered. When the user accepts, it downloads the archive, checks it against `release.json`, replaces itself and restarts. An app signed with a Developer ID only accepts an update signed by the same team.
+Every four hours, the desktop app reads `release.json` from the newest stable release. Pre-releases and patches to older versions are not offered. When the user accepts, it downloads the archive, checks it against `release.json`, replaces itself and restarts. On Windows, a script replaces the files once Chef has exited, and puts them back if it fails. An app signed with a Developer ID only accepts an update signed by the same team.
 
 An app that can't replace itself, for example because its folder is read-only, links to the GitHub release instead.
+
+## The Windows app
+
+The Windows app is not signed, so SmartScreen can stop its first launch; the release notes say how to open it. It is a portable folder, not an installer: Chef adds its own Start menu shortcut when it starts.
 
 ## Sign and notarize the macOS app
 

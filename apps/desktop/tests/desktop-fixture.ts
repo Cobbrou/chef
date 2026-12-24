@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -63,6 +63,25 @@ export async function openInstalled(window: Page, section: "Agents" | "Skills" |
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error && Object.hasOwn(cause, "code");
+}
+
+const endWindowsTree = (pid: number) =>
+  spawnSync("taskkill.exe", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+
+export function killTree(child: ChildProcess): void {
+  if (process.platform === "win32" && child.pid !== undefined) endWindowsTree(child.pid);
+  else child.kill("SIGKILL");
+}
+
+export function endDaemon(pid: number): void {
+  try {
+    process.kill(pid, 0);
+
+    if (process.platform === "win32") endWindowsTree(pid);
+    else process.kill(pid, "SIGTERM");
+  } catch (error) {
+    if (!(isErrno(error) && error.code === "ESRCH")) throw error;
+  }
 }
 
 const coldStartTimeout = 30_000;
@@ -164,11 +183,7 @@ export async function withDesktop(
     if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid)
       throw new Error("Invalid fixture daemon PID");
 
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch (error) {
-      if (!(isErrno(error) && error.code === "ESRCH")) throw error;
-    }
+    endDaemon(pid);
 
     await expect
       .poll(
@@ -227,6 +242,8 @@ export async function withDesktop(
         env.GLAB_CONFIG_DIR = path.join(directory, "glab");
         env.HOME = path.join(directory, "home");
         env.USERPROFILE = env.HOME;
+
+        if (process.platform === "win32") delete env.HOME;
         env.XDG_CONFIG_HOME = path.join(directory, "config");
         env.APPDATA = env.XDG_CONFIG_HOME;
         env.XDG_DATA_HOME = path.join(directory, "share");
@@ -433,7 +450,7 @@ export async function withDesktop(
     try {
       if (child && child.exitCode === null && child.signalCode === null) {
         const exited = once(child, "exit");
-        child.kill("SIGKILL");
+        killTree(child);
         await exited;
       }
     } finally {
@@ -446,7 +463,7 @@ export async function withDesktop(
         })
         .toEqual([]);
 
-      await rm(directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
   }
 }

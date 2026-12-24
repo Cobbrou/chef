@@ -1,8 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-platform="macos">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      if (/Windows NT/.test(navigator.userAgent))
+        document.documentElement.dataset.platform = "windows";
+      else if (/Linux|X11/.test(navigator.userAgent) && !/Android|CrOS/.test(navigator.userAgent))
+        document.documentElement.dataset.platform = "linux";
+    </script>
     <title>Chef · Cook up your next feature</title>
     <meta
       name="description"
