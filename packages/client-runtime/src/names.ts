@@ -1,3 +1,5 @@
-const conjunction = new Intl.ListFormat("en", { type: "conjunction" });
+export function listNames(names: ReadonlyArray<string>): string {
+  if (names.length <= 2) return names.join(" and ");
 
-export const listNames = (names: ReadonlyArray<string>): string => conjunction.format(names);
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+}

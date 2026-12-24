@@ -166,7 +166,6 @@
   "apps/desktop/tests/tab-switch.e2e.ts": 1,
   "apps/desktop/tooling/openui-devtools-offline.mjs": 1,
   "apps/desktop/vite.renderer.config.ts": 1,
-  "apps/mobile/src/model/environments.ts": 1,
   "apps/mobile/src/model/pairing-session.ts": 2,
   "packages/client-runtime/src/agent-models.ts": 2,
   "packages/client-runtime/src/agent-trace.ts": 2,

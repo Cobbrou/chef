@@ -29,6 +29,7 @@
     "./marketplace-connectors": "./src/marketplace-connectors.ts",
     "./marketplace-entries": "./src/marketplace-entries.ts",
     "./merge-copy": "./src/merge-copy.ts",
+    "./merge-lines": "./src/merge-lines.ts",
     "./mission-owner": "./src/mission-owner.ts",
     "./mission-usage": "./src/mission-usage.ts",
     "./model-accounts": "./src/model-accounts.ts",
