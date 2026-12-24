@@ -1,3 +1,4 @@
+import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import type {
   Api,
   AssistantMessage,
@@ -8,14 +9,8 @@ import type {
   ToolCall,
 } from "@earendil-works/pi-ai";
 
-import type { StreamLine } from "./run";
+import type { Usage } from "./acp";
 import type { PiCall } from "./tools";
-
-export interface StepUsage {
-  readonly input_tokens: number;
-  readonly output_tokens: number;
-  readonly cache_read_tokens: number;
-}
 
 export class Turn {
   readonly output: AssistantMessage;
@@ -46,7 +41,7 @@ export class Turn {
     };
   }
 
-  async respond(event: StreamLine): Promise<void> {
+  async respond(event: SessionUpdate): Promise<void> {
     if (!this.started) await this.options?.onResponse?.({ status: 200, headers: {} }, this.model);
 
     await this.options?.onProviderStreamEvent?.(event, this.model);
@@ -58,12 +53,12 @@ export class Turn {
     this.stream.push({ type: "start", partial: this.output });
   }
 
-  usage(step: StepUsage): void {
+  usage(step: Usage): void {
     const { usage } = this.output;
 
-    usage.input = step.input_tokens;
-    usage.cacheRead = step.cache_read_tokens;
-    usage.output += step.output_tokens;
+    usage.input = step.input;
+    usage.cacheRead = step.cacheRead;
+    usage.output += step.output;
     usage.totalTokens = usage.input + usage.cacheRead + usage.output;
   }
 

@@ -56,3 +56,35 @@ export function piCall(tool: string, args: JsonObject): PiCall {
     ? { name: genericTool, arguments: { ...args, tool } }
     : { name, arguments: { ...args, tool, ...named(args, "pattern", patterns), ...target } };
 }
+
+export const questionTool = "ask_user_question";
+
+const Questions = z.object({
+  questions: z
+    .array(
+      z.object({
+        question: z.string().min(1),
+        options: z.array(z.string().min(1)).min(2).max(4),
+        is_multi_select: z.boolean().default(false),
+      }),
+    )
+    .min(1)
+    .max(4),
+});
+
+export function questionCall(args: JsonObject): PiCall | undefined {
+  const asked = Questions.safeParse(args).data;
+
+  return (
+    asked && {
+      name: questionTool,
+      arguments: {
+        questions: asked.questions.map(({ question, options, is_multi_select }) => ({
+          question,
+          options: options.map((label) => ({ label, description: "" })),
+          multiSelect: is_multi_select,
+        })),
+      },
+    }
+  );
+}

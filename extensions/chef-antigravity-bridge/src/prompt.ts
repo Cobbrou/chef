@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { ContentBlock } from "@agentclientprotocol/sdk";
 import {
   getCurrentSystemPrompt,
   type AssistantMessage,
@@ -18,13 +19,47 @@ function contentText(content: Extract<Message, { role: "user" }>["content"]): st
   const text = Array.isArray(content)
     ? content
         .map((part) =>
-          part.type === "text" ? part.text : "[An image Antigravity can't receive from Chef]",
+          part.type === "text" ? part.text : "[An image from earlier in the conversation]",
         )
         .join("\n")
     : content;
 
   return text.replace(replyGuidance, "").trim();
 }
+
+function contentBlocks(text: string, messages: ReadonlyArray<Message>): readonly ContentBlock[] {
+  const images = messages.flatMap((message) =>
+    message.role === "user" && Array.isArray(message.content)
+      ? message.content.flatMap((part): ContentBlock[] =>
+          part.type === "image"
+            ? [{ type: "image", data: part.data, mimeType: part.mimeType }]
+            : [],
+        )
+      : [],
+  );
+
+  const said = text.startsWith("/") ? `<user_message>\n${text}\n</user_message>` : text;
+
+  return said || images.length === 0
+    ? [{ type: "text", text: said || "Continue." }, ...images]
+    : images;
+}
+
+const writtenText = (messages: ReadonlyArray<Message>): string =>
+  messages
+    .flatMap((message) => {
+      if (message.role !== "user") return [];
+
+      const { content } = message;
+
+      return [
+        contentText(
+          Array.isArray(content) ? content.filter((part) => part.type === "text") : content,
+        ),
+      ];
+    })
+    .filter(Boolean)
+    .join("\n\n");
 
 const assistantText = (message: AssistantMessage): string =>
   message.content
@@ -64,30 +99,46 @@ export interface Conversation {
   readonly id: string;
   readonly sessionId: string;
   readonly instructions: string;
+  readonly messageId: string | undefined;
 }
 
-export const conversationToken = ({ id, sessionId, instructions }: Conversation): string =>
-  [id, sessionId, instructions].join("|");
+export const conversationToken = ({
+  id,
+  sessionId,
+  instructions,
+  messageId,
+}: Conversation): string => [id, sessionId, instructions, messageId ?? ""].join("|");
 
 function readToken(token: string | undefined): Conversation | undefined {
-  const [id, sessionId, instructions] = token?.split("|") ?? [];
+  const [id, sessionId, instructions, messageId] = token?.split("|") ?? [];
 
   return id && sessionId && instructions !== undefined
-    ? { id, sessionId, instructions }
+    ? { id, sessionId, instructions, messageId: messageId || undefined }
     : undefined;
 }
 
+export interface Continuation {
+  readonly id: string;
+  readonly forkAt: string | undefined;
+}
+
 export interface Prompt {
-  readonly text: string;
-  readonly resume: string | undefined;
+  readonly content: readonly ContentBlock[];
+  readonly continues: Continuation | undefined;
   readonly instructions: string;
+}
+
+interface Previous {
+  readonly index: number;
+  readonly conversation: Conversation;
+  readonly continues: Continuation;
 }
 
 function own(
   context: TranscriptContext,
   provider: string,
   sessionId: string,
-): { readonly index: number; readonly conversation: Conversation } | undefined {
+): Previous | undefined {
   const index = context.messages.findLastIndex(
     (message) =>
       message.role === "assistant" &&
@@ -98,7 +149,16 @@ function own(
   const message = context.messages[index];
   const conversation = message?.role === "assistant" ? readToken(message.responseId) : undefined;
 
-  return conversation?.sessionId === sessionId ? { index, conversation } : undefined;
+  if (!conversation) return undefined;
+
+  const { id, messageId } = conversation;
+
+  if (conversation.sessionId === sessionId)
+    return { index, conversation, continues: { id, forkAt: undefined } };
+
+  return messageId === undefined
+    ? undefined
+    : { index, conversation, continues: { id, forkAt: messageId } };
 }
 
 export function promptFor(
@@ -111,11 +171,7 @@ export function promptFor(
   const unseen = context.messages.slice(previous ? previous.index + 1 : 0);
   const answered = unseen.findLastIndex((message) => message.role === "assistant");
   const earlier = answered < 0 ? [] : unseen.slice(0, answered + 1);
-  const latest = unseen
-    .slice(answered + 1)
-    .flatMap((message) => (message.role === "user" ? [contentText(message.content)] : []))
-    .join("\n\n");
-
+  const latest = unseen.slice(answered + 1);
   const guidance = instructions(context);
   const current = digest(guidance);
   const sections = [
@@ -125,15 +181,18 @@ export function promptFor(
     earlier.length > 0
       ? `<conversation_so_far>\n${earlier.flatMap(rendered).join("\n\n")}\n</conversation_so_far>`
       : "",
-    latest,
+    writtenText(latest),
   ];
 
   return {
-    text: sections.filter(Boolean).join("\n\n") || "Continue.",
-    resume: previous?.conversation.id,
+    content: contentBlocks(sections.filter(Boolean).join("\n\n"), latest),
+    continues: previous?.continues,
     instructions: current,
   };
 }
 
-export const newUserText = (messages: ReadonlyArray<Message>): string[] =>
-  messages.flatMap((message) => (message.role === "user" ? [contentText(message.content)] : []));
+export function newUserContent(messages: ReadonlyArray<Message>): readonly ContentBlock[] {
+  return messages.some(({ role }) => role === "user")
+    ? contentBlocks(writtenText(messages), messages)
+    : [];
+}

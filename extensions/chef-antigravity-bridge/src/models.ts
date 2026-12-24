@@ -91,7 +91,7 @@ const chatModel = (id: string, name: string, contextWindow: number): ProviderMod
   id,
   name,
   reasoning: false,
-  input: ["text"],
+  input: ["text", "image"],
   contextWindow,
   maxTokens: 65_536,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

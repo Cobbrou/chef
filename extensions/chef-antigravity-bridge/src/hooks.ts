@@ -38,7 +38,6 @@ export type HookEvent = z.infer<typeof HookEvent>;
 export interface HookAnswer {
   readonly decision?: "auto_approve" | "deny";
   readonly reason?: string;
-  readonly injectSteps?: ReadonlyArray<{ readonly userMessage: string }>;
 }
 
 export interface Hooks {

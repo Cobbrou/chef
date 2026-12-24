@@ -12,7 +12,7 @@ import { AntigravityError } from "./agy";
 import { modelSlug } from "./models";
 import { promptFor } from "./prompt";
 import { Run, type ToolOutcome } from "./run";
-import { genericTool } from "./tools";
+import { genericTool, questionTool } from "./tools";
 import { Turn } from "./turn";
 
 const conversationsOnly =
@@ -70,12 +70,14 @@ export function executeTool(id: string): Promise<ToolOutcome> {
   throw new AntigravityError("Only Antigravity can use this tool.");
 }
 
+const offers = (context: TranscriptContext, tool: string): boolean =>
+  getCurrentTools(context.messages).some(({ name }) => name === tool);
+
 async function serve(request: Request): Promise<void> {
   const { context, options, turn } = request;
   const session = sessionOf(options?.sessionId);
 
-  if (!session || !getCurrentTools(context.messages).some(({ name }) => name === genericTool))
-    throw new AntigravityError(conversationsOnly);
+  if (!session || !offers(context, genericTool)) throw new AntigravityError(conversationsOnly);
 
   const waiting = session.run;
   const answered = context.messages.findLastIndex((message) => message.role === "assistant");
@@ -101,7 +103,7 @@ async function begin(session: Session, request: Request, fresh: boolean): Promis
   const slug = modelSlug(model, options?.reasoning);
   const prompt = promptFor(context, model.provider, session.id, fresh);
 
-  await options?.onPayload?.({ model: slug ?? model.id, prompt: prompt.text }, model);
+  await options?.onPayload?.({ model: slug ?? model.id, prompt: prompt.content }, model);
   options?.signal?.throwIfAborted();
 
   const run = new Run({
@@ -109,6 +111,7 @@ async function begin(session: Session, request: Request, fresh: boolean): Promis
     sessionId: session.id,
     model: slug,
     prompt,
+    asks: offers(context, questionTool),
     env: options?.env,
     ended: () => {
       if (session.run === run) session.run = undefined;

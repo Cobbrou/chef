@@ -1,64 +1,40 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { createInterface } from "node:readline";
 
+import type {
+  ContentBlock,
+  PromptResponse,
+  RequestPermissionRequest,
+  SessionUpdate,
+} from "@agentclientprotocol/sdk";
 import type { Message } from "@earendil-works/pi-ai";
-import { z } from "zod";
 
+import { Agy, ConversationLost, finalUsage, needsSignIn, reportedUsage, type Usage } from "./acp";
 import { agyEnvironment, agyExecutable, lastLines } from "./agy";
 import { openHooks, type HookAnswer, type HookEvent, type Hooks } from "./hooks";
-import { conversationToken, newUserText, type Prompt } from "./prompt";
-import { piCall, type PiCall } from "./tools";
+import { conversationToken, newUserContent, type Prompt } from "./prompt";
+import { piCall, questionCall, type PiCall } from "./tools";
 import type { Turn } from "./turn";
 
 const exitGraceMs = 2000;
 
 const outdated =
-  "This version of the Antigravity CLI doesn't let Chef approve its tools. Run agy update in a terminal, then try again.";
+  "This version of the Antigravity CLI doesn't work with Chef. Run agy update in a terminal, then try again.";
+
+const ungated =
+  "The Antigravity CLI ran without asking Chef for approval, so Chef stopped it. Run agy update in a terminal, then try again.";
 
 const signedOut =
   "The Antigravity CLI isn't signed in. Sign in to Antigravity CLI again in Settings › Models, then try again.";
 
+const ended = "This turn has ended.";
+
 const unusableQuestion =
   "Chef can't show this question. Write it in your reply instead, then end your turn.";
 
-const settings = JSON.stringify({ agentMode: "", toolPermission: "request-review" });
+const executorError = /^\s*\u26a0 agent executor error:\s*([\s\S]*)$/;
 
-const StepUpdate = z.object({
-  conversation_id: z.string(),
-  step_index: z.number(),
-  state: z.string(),
-  step_type: z.string(),
-  text_delta: z.string().optional(),
-  usage: z
-    .object({
-      input_tokens: z.number().default(0),
-      output_tokens: z.number().default(0),
-      cache_read_tokens: z.number().default(0),
-    })
-    .optional(),
-  tool_info: z
-    .object({
-      output: z.string().optional(),
-      error: z.object({ message: z.string().default("The tool failed.") }).optional(),
-    })
-    .optional(),
-});
-
-const Result = z.object({
-  status: z.string(),
-  response: z.string().default(""),
-  error: z.union([z.string(), z.json().transform((error) => JSON.stringify(error))]).default(""),
-  denied_actions: z.array(z.object({ action: z.string() })).default([]),
-});
-
-export const StreamLine = z.discriminatedUnion("event", [
-  z.object({ event: z.literal("init"), conversation_id: z.string() }),
-  z.object({ event: z.literal("step_update"), step_update: StepUpdate }),
-  z.object({ event: z.literal("result"), result: Result }),
-]);
-
-export type StreamLine = z.infer<typeof StreamLine>;
+const noUsage: Usage = { input: 0, output: 0, cacheRead: 0 };
 
 export interface ToolOutcome {
   readonly text: string;
@@ -66,7 +42,6 @@ export interface ToolOutcome {
 }
 
 interface Call {
-  readonly step: string;
   readonly conversationId: string;
   readonly pi: PiCall;
   readonly decision: PromiseWithResolvers<HookAnswer>;
@@ -75,10 +50,13 @@ interface Call {
 }
 
 type Pending =
-  | { readonly type: "text"; readonly delta: string }
-  | { readonly type: "text-end" }
-  | { readonly type: "usage"; readonly usage: Parameters<Turn["usage"]>[0] }
-  | { readonly type: "call"; readonly id: string; readonly call: Call }
+  | {
+      readonly type: "text";
+      readonly delta: string;
+      readonly messageId: string | undefined;
+    }
+  | { readonly type: "usage"; readonly usage: Usage }
+  | { readonly type: "call"; readonly id: string; readonly call: PiCall }
   | { readonly type: "finish" }
   | { readonly type: "fail"; readonly message: string };
 
@@ -87,22 +65,41 @@ export interface RunRequest {
   readonly sessionId: string;
   readonly model: string | undefined;
   readonly prompt: Prompt;
+  readonly asks: boolean;
   readonly env: Readonly<Record<string, string>> | undefined;
   readonly ended: () => void;
   readonly lost: () => void;
 }
 
-const stepKey = (conversationId: string, step: number) => `${conversationId}:${step}`;
+const resultText = ({ content }: Extract<Message, { role: "toolResult" }>): string =>
+  content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+
+const settledText = (update: Extract<SessionUpdate, { sessionUpdate: "tool_call_update" }>) =>
+  (update.content ?? [])
+    .flatMap((part) =>
+      part.type === "content" && part.content.type === "text" ? [part.content.text] : [],
+    )
+    .join("\n");
 
 export class Run {
   private child: ChildProcessWithoutNullStreams | undefined;
+  private agy: Agy | undefined;
   private hooks: Hooks | undefined;
   private conversationId: string | undefined;
+  private messageId: string | undefined;
   private turn: Turn | undefined;
   private attached = Promise.withResolvers<void>();
   private readonly pending: Pending[] = [];
   private readonly calls = new Map<string, Call>();
-  private steering: string[] = [];
+  private readonly questions = new Map<string, PromiseWithResolvers<string | undefined>>();
+  private readonly answers = new Map<string, string>();
+  private readonly gated = new Set<string>();
+  private readonly approved = new Set<string>();
+  private prompting: Promise<void> = Promise.resolve();
+  private steered: Promise<void> = Promise.resolve();
+  private updates: Promise<void> = Promise.resolve();
+  private prompts = 0;
+  private used = noUsage;
   private stderr = "";
   private hooked = false;
   private answered = false;
@@ -126,29 +123,13 @@ export class Run {
       return;
     }
 
-    const { cwd, env, model, prompt } = this.request;
-    const child = spawn(
-      executable,
-      [
-        "--input-format",
-        "stream-json",
-        "--output-format",
-        "stream-json",
-        "--disable-slash-commands",
-        "--settings",
-        settings,
-        "--add-dir",
-        hooks.directory,
-        ...(model === undefined ? [] : ["--model", model]),
-        ...(prompt.resume === undefined ? [] : ["--conversation", prompt.resume]),
-      ],
-      {
-        cwd,
-        env: agyEnvironment({ ...env, CHEF_ANTIGRAVITY_HOOKS: hooks.url }),
-        detached: process.platform !== "win32",
-        windowsHide: true,
-      },
-    );
+    const { cwd, env } = this.request;
+    const child = spawn(executable, ["acp", "--add-dir", hooks.directory], {
+      cwd,
+      env: agyEnvironment({ ...env, CHEF_ANTIGRAVITY_HOOKS: hooks.url }),
+      detached: process.platform !== "win32",
+      windowsHide: true,
+    });
 
     this.child = child;
     process.once("exit", this.killNow);
@@ -165,8 +146,67 @@ export class Run {
       this.stderr = (this.stderr + chunk).slice(-4000);
     });
 
-    this.send(prompt.text);
-    void this.read(child);
+    const agy = new Agy(child, {
+      update: (sessionId, update) => {
+        if (sessionId === this.conversationId)
+          this.updates = this.updates.then(() => this.receive(update));
+      },
+      permitted: (request) => this.permitted(request),
+      answer: (toolCallId) => this.answers.get(toolCallId),
+    });
+
+    this.agy = agy;
+    void this.converse(agy);
+  }
+
+  private async converse(agy: Agy): Promise<void> {
+    const { cwd, model, prompt } = this.request;
+
+    try {
+      if (!(await agy.initialize())) {
+        this.fail(outdated);
+
+        return;
+      }
+
+      this.conversationId = await agy.open(cwd, prompt.continues, model);
+      this.identify();
+
+      if (!this.closed) this.prompting = this.prompt(agy, prompt.content);
+    } catch (cause) {
+      if (cause instanceof ConversationLost) this.lost();
+      else await this.failed(agy, cause);
+    }
+  }
+
+  private async prompt(agy: Agy, content: readonly ContentBlock[]): Promise<void> {
+    if (this.conversationId === undefined) return;
+
+    this.prompts += 1;
+
+    const prompt = this.prompts;
+
+    try {
+      const response = await agy.prompt(this.conversationId, content);
+
+      await this.updates;
+
+      if (prompt === this.prompts) this.finish(response);
+    } catch (cause) {
+      if (prompt === this.prompts) await this.failed(agy, cause);
+    }
+  }
+
+  private async failed(agy: Agy, cause: unknown): Promise<void> {
+    if (agy.closed) {
+      await this.stopped;
+
+      return;
+    }
+
+    this.fail(
+      needsSignIn(cause) ? signedOut : cause instanceof Error ? cause.message : String(cause),
+    );
   }
 
   attach(turn: Turn): void {
@@ -177,28 +217,35 @@ export class Run {
   }
 
   issued(id: string): boolean {
-    return this.calls.has(id);
+    return this.calls.has(id) || this.questions.has(id);
   }
 
   resume(turn: Turn, messages: ReadonlyArray<Message>): void {
     for (const message of messages) {
-      const call = message.role === "toolResult" ? this.calls.get(message.toolCallId) : undefined;
+      if (message.role !== "toolResult") continue;
 
-      if (message.role !== "toolResult" || !call) continue;
+      const { toolCallId } = message;
+      const call = this.calls.get(toolCallId);
 
-      if (!call.decided)
+      this.questions.get(toolCallId)?.resolve(message.isError ? undefined : resultText(message));
+      this.questions.delete(toolCallId);
+
+      if (call && !call.decided)
         this.decide(call, {
           decision: "deny",
-          reason:
-            message.content
-              .flatMap((part) => (part.type === "text" ? [part.text] : []))
-              .join("\n") || "Chef denied this tool.",
+          reason: resultText(message) || "Chef denied this tool.",
         });
 
-      this.calls.delete(message.toolCallId);
+      this.calls.delete(toolCallId);
     }
 
-    this.steering.push(...newUserText(messages));
+    const steering = newUserContent(messages);
+
+    if (this.agy && steering.length > 0) {
+      this.steered = this.prompting;
+      this.prompting = this.prompt(this.agy, steering);
+    }
+
     this.attach(turn);
   }
 
@@ -207,6 +254,7 @@ export class Run {
 
     if (!call) return undefined;
 
+    this.approved.add(id);
     this.decide(call, { decision: "auto_approve" });
 
     return call.outcome.promise;
@@ -227,11 +275,8 @@ export class Run {
         id: this.conversationId,
         sessionId: this.request.sessionId,
         instructions: this.request.prompt.instructions,
+        messageId: this.messageId,
       });
-  }
-
-  private send(content: string): void {
-    this.child?.stdin.write(`${JSON.stringify({ event: "user", message: { content } })}\n`);
   }
 
   private async handle(event: HookEvent): Promise<HookAnswer> {
@@ -248,17 +293,19 @@ export class Run {
 
         await this.attached.promise;
 
-        return { injectSteps: this.steering.splice(0).map((userMessage) => ({ userMessage })) };
+        await this.steered;
+
+        return {};
       }
       case "PreToolUse": {
-        if (event.toolCall.name === "ask_question")
-          return { decision: "deny", reason: unusableQuestion };
-
-        if (this.closed) return { decision: "deny", reason: "This turn has ended." };
-
         const { id, name, args } = event.toolCall;
+
+        this.gated.add(id);
+
+        if (this.closed) return { decision: "deny", reason: ended };
+        if (name === "ask_question") return this.ask(id, questionCall(args ?? {}));
+
         const call: Call = {
-          step: stepKey(event.conversationId, event.stepIdx),
           conversationId: event.conversationId,
           pi: piCall(name, args ?? {}),
           decision: Promise.withResolvers<HookAnswer>(),
@@ -267,7 +314,7 @@ export class Run {
         };
 
         this.calls.set(id, call);
-        this.push({ type: "call", id, call });
+        this.push({ type: "call", id, call: call.pi });
 
         return call.decision.promise;
       }
@@ -281,106 +328,111 @@ export class Run {
     }
   }
 
-  private async read(child: ChildProcessWithoutNullStreams): Promise<void> {
-    for await (const line of createInterface({ input: child.stdout })) {
-      const parsed = this.parse(line);
+  private async ask(id: string, question: PiCall | undefined): Promise<HookAnswer> {
+    if (!this.request.asks || !question) return { decision: "deny", reason: unusableQuestion };
 
-      if (!parsed || this.closed) continue;
+    const reply = Promise.withResolvers<string | undefined>();
 
-      await this.turn?.respond(parsed);
-      this.receive(parsed);
+    this.questions.set(id, reply);
+    this.push({ type: "call", id, call: question });
+
+    const answer = await reply.promise;
+
+    if (answer === undefined) return { decision: "deny", reason: unusableQuestion };
+
+    this.answers.set(id, answer);
+    this.approved.add(id);
+
+    return { decision: "auto_approve" };
+  }
+
+  private permitted({ toolCall }: RequestPermissionRequest): boolean {
+    if (this.approved.has(toolCall.toolCallId)) return true;
+
+    this.fail(
+      `Antigravity asked for a permission Chef can't show${toolCall.title ? `: ${toolCall.title}` : ""}. Allow it with /permissions in agy, then try again.`,
+    );
+
+    return false;
+  }
+
+  private async receive(update: SessionUpdate): Promise<void> {
+    if (this.closed) return;
+
+    await this.turn?.respond(update);
+
+    switch (update.sessionUpdate) {
+      case "agent_message_chunk":
+        if (update.content.type === "text") this.reply(update.content.text, update.messageId);
+
+        return;
+      case "usage_update":
+        this.spend(reportedUsage(update));
+
+        return;
+      case "tool_call_update":
+        if (update.status === "completed" || update.status === "failed") this.settled(update);
     }
   }
 
-  private parse(line: string): StreamLine | undefined {
-    try {
-      return StreamLine.safeParse(JSON.parse(line)).data;
-    } catch {
-      return undefined;
-    }
-  }
+  private reply(text: string, messageId: string | null | undefined): void {
+    const error = executorError.exec(text)?.[1]?.trim();
 
-  private receive(line: StreamLine): void {
-    switch (line.event) {
-      case "init":
-        this.conversationId = line.conversation_id;
-        this.identify();
-
-        return;
-      case "step_update":
-        this.step(line.step_update);
-
-        return;
-      case "result":
-        this.result(line.result);
-    }
-  }
-
-  private step(step: z.infer<typeof StepUpdate>): void {
-    const settled = step.state === "DONE" || step.state === "ERROR";
-
-    if (step.step_type === "agent_response") {
-      if (!this.hooked) {
-        this.fail(outdated);
-
-        return;
-      }
-
-      if (step.text_delta) this.push({ type: "text", delta: step.text_delta });
-      if (settled) this.push({ type: "text-end" });
-      if (step.usage) this.push({ type: "usage", usage: step.usage });
+    if (error !== undefined) {
+      this.fail(error || "Antigravity couldn't finish this turn.");
 
       return;
     }
 
-    if (!settled) return;
+    if (!this.hooked) {
+      this.fail(ungated);
 
-    const key = stepKey(step.conversation_id, step.step_index);
-    const error = step.tool_info?.error?.message;
+      return;
+    }
 
-    for (const call of this.calls.values())
-      if (call.decided && call.step === key)
-        call.outcome.resolve({
-          text: error ?? step.tool_info?.output ?? "Done.",
-          failed: error !== undefined,
-        });
+    this.push({ type: "text", delta: text, messageId: messageId ?? undefined });
   }
 
-  private result(result: z.infer<typeof Result>): void {
-    if (result.status !== "SUCCESS") {
-      const { error } = result;
+  private spend(total: Usage | undefined): void {
+    if (!total) return;
 
-      if (this.request.prompt.resume !== undefined && /conversation .* not found/i.test(error)) {
-        this.lost();
+    const before = total.output < this.used.output ? noUsage : this.used;
 
-        return;
-      }
+    this.used = total;
 
-      this.fail(
-        /authentication|sign in|signed in/i.test(error)
-          ? signedOut
-          : error || `Antigravity stopped: ${result.status}.`,
-      );
+    if (total.output > before.output)
+      this.push({
+        type: "usage",
+        usage: {
+          input: total.input - before.input,
+          output: total.output - before.output,
+          cacheRead: total.cacheRead - before.cacheRead,
+        },
+      });
+  }
 
-      return;
-    }
+  private settled(update: Extract<SessionUpdate, { sessionUpdate: "tool_call_update" }>): void {
+    const failed = update.status === "failed";
 
-    if (!result.response && result.denied_actions.length > 0) {
-      this.fail(
-        `Antigravity's own permission rules blocked ${result.denied_actions.map(({ action }) => action).join(", ")}. Change them with /permissions in agy, then try again.`,
-      );
-
-      return;
-    }
-
-    const steering = this.steering.splice(0);
-
-    if (steering.length > 0) {
-      this.send(steering.join("\n\n"));
+    if (!failed && !this.gated.has(update.toolCallId)) {
+      this.fail(ungated);
 
       return;
     }
 
+    const call = this.calls.get(update.toolCallId);
+
+    if (call?.decided) call.outcome.resolve({ text: settledText(update) || "Done.", failed });
+  }
+
+  private finish(response: PromptResponse): void {
+    if (response.stopReason !== "end_turn") {
+      this.fail(`Antigravity stopped before it finished: ${response.stopReason}.`);
+
+      return;
+    }
+
+    this.spend(finalUsage(response));
     this.answered = true;
     this.child?.stdin.end();
     this.killSoon();
@@ -411,21 +463,24 @@ export class Run {
 
       switch (item?.type) {
         case "text":
+          if (item.messageId !== this.messageId) {
+            turn.endText();
+            this.messageId = item.messageId;
+            this.identify();
+          }
+
           turn.text(item.delta);
-          break;
-        case "text-end":
-          turn.endText();
           break;
         case "usage":
           turn.usage(item.usage);
           break;
         case "call":
-          turn.call(item.id, item.call.pi);
+          turn.call(item.id, item.call);
 
           while (this.pending[0]?.type === "call") {
             const next = this.pending.shift();
 
-            if (next?.type === "call") turn.call(next.id, next.call.pi);
+            if (next?.type === "call") turn.call(next.id, next.call);
           }
 
           this.detach();
@@ -445,6 +500,7 @@ export class Run {
 
   private detach(): void {
     this.turn = undefined;
+    this.messageId = undefined;
     this.attached = Promise.withResolvers<void>();
   }
 
@@ -463,9 +519,13 @@ export class Run {
     this.attached.resolve();
 
     for (const call of this.calls.values()) {
-      this.decide(call, { decision: "deny", reason: "This turn has ended." });
+      this.decide(call, { decision: "deny", reason: ended });
       call.outcome.resolve({ text: "The turn ended before this tool finished.", failed: true });
     }
+
+    for (const question of this.questions.values()) question.resolve(undefined);
+
+    if (this.conversationId !== undefined) this.agy?.cancel(this.conversationId);
 
     this.request.ended();
     this.kill("SIGINT");

@@ -1,6 +1,6 @@
 {
   "name": "chef-antigravity-bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Use a Google AI plan in Chef, through the Antigravity CLI (agy) installed on your computer.",
   "keywords": [
     "antigravity",
@@ -25,6 +25,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.16.0",
     "zod": "4.6.1"
   },
   "devDependencies": {
