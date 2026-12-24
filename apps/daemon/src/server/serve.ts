@@ -14,6 +14,7 @@ import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
 import { PiExtensions } from "../engines/pi/extensions";
+import { googleClient } from "../engines/pi/google-client";
 import { PiRuntime } from "../engines/pi/runtime";
 import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
@@ -179,6 +180,10 @@ export const serve = (
         dataDirectory: dataDir,
         database: store,
         secrets,
+        googleClient: googleClient(
+          process.env.CHEF_GOOGLE_CLIENT_ID,
+          process.env.CHEF_GOOGLE_CLIENT_SECRET,
+        ),
         mcp: mcpServers,
         extensions: piExtensions,
         skills: { home: daemonHome(), states: () => store.skillStates() },

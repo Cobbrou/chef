@@ -39,9 +39,26 @@ tar -xzf Chef-linux-x64.tar.gz
 ./Chef-linux-x64/Chef
 ```
 
-Then sign in to a model provider in **Settings > Models**, add a project and start your first mission.
+Then sign in to a model provider in **Settings > Models**, add a project and start your first mission. To use a Claude or Google AI plan, read [the next section](#use-a-claude-or-google-ai-plan) first.
 
 Chef tells you when a new version is out, and updates itself from the notification or from **Settings > General**. To run only the daemon on a server, see the [daemon guide](apps/daemon/README.md#install).
+
+## Use a Claude or Google AI plan
+
+Chef can use these plans in two ways:
+
+|                                  | How it works                                                                              | Terms of service         |
+| -------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------ |
+| **Bridge plug-in** (recommended) | Runs the provider's own command on your computer, `claude` or `agy`, with its own sign-in | Made to stay within them |
+| **Direct sign-in** (discouraged) | Chef signs in to Anthropic or Antigravity and calls the service itself                    | Breaks them              |
+
+**We made the bridges to comply with the providers' terms of service.** The provider's unmodified program makes the requests, and Chef never handles its sign-in tokens. Install one from **Marketplace > Plug-ins**:
+
+- [`chef-antigravity-bridge`](extensions/chef-antigravity-bridge/README.md) for Google AI plans. Google [explicitly allows](https://antigravity.google/docs/faq) other apps to run its command this way.
+- [`chef-claude-bridge`](extensions/chef-claude-bridge/README.md) for Claude plans. Anthropic [sets conditions](https://code.claude.com/docs/en/legal-and-compliance) on using Claude Code in other products and hasn't approved this bridge, so check them first.
+
+> [!WARNING]
+> **Signing in to Antigravity or an Anthropic plan directly is supported but discouraged, because it breaks the provider's terms of service.** [Google](https://antigravity.google/docs/faq) and [Anthropic](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) don't allow it in other apps and may suspend your access. API keys aren't affected.
 
 ## Contributing
 
