@@ -22,6 +22,7 @@ import { CookAssistant } from "../generation/cook-assistant";
 import { DraftAssistant } from "../generation/draft-assistant";
 import { PullRequestWriter } from "../generation/pull-request-text";
 import { PromptRephraser } from "../generation/rephrase";
+import { PromptSuggester } from "../generation/suggest-prompt";
 import { ConnectorCatalog } from "../marketplace/connectors";
 import { Marketplace } from "../marketplace/marketplace";
 import { marketplaceDirectory, readMarketplace } from "../marketplace/source";
@@ -221,6 +222,7 @@ export const serve = (
     });
 
     const rephraser = new PromptRephraser(store, dataDir, accounts, threads);
+    const promptSuggester = new PromptSuggester(store, dataDir, accounts);
     const draftAssistant = new DraftAssistant(store, dataDir, accounts, threads, {
       changed: async () => broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
       reportError: (cause) => reportError("draft_assist_failed", cause),
@@ -256,6 +258,7 @@ export const serve = (
       connectors,
       refreshSessions,
       rephraser,
+      promptSuggester,
       draftAssistant,
       commitMessages,
       pullRequestTexts,
@@ -320,6 +323,7 @@ export const serve = (
       Effect.sync(() => {
         shutdownController.abort(new RepositoryError("The local service is shutting down."));
         rephraser.close();
+        promptSuggester.close();
         const draftJobs = draftAssistant.close();
         commitMessages.close();
         pullRequestTexts.close();

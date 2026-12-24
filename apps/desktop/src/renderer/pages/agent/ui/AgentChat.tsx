@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import type { AgentMood } from "../../../shared/ui/agent-avatar";
@@ -124,6 +125,7 @@ export function AgentChat({
   onMoodChange(mood: AgentMood | undefined): void;
 }) {
   const { view, connectionLost } = useDesktopState();
+  const archived = agent.archivedAt !== null;
   const visit = useLocation({ select: (location) => location.state.__TSR_key });
   const shown = useLocation({ select: (location) => location.pathname === `/agents/${agent.id}` });
   const seededPrompt = useLocation({ select: (location) => location.state.agentPrompt });
@@ -164,6 +166,20 @@ export function AgentChat({
 
   const rootAgent = useMemo(() => ({ botId: agent.id, name: agent.name }), [agent.id, agent.name]);
   const [prompt, setPrompt] = useState(emptyComposerValue);
+  const lastEntry = chat.entries.findLast((entry) => entry.kind === "message");
+  const suggestion = usePromptSuggestion(
+    threadId,
+    chat.status === "completed" &&
+      !chat.loading &&
+      !chat.error &&
+      !archived &&
+      held.length === 0 &&
+      lastEntry?.role === "assistant"
+      ? lastEntry.messageId
+      : null,
+    !prompt.text,
+  );
+
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
@@ -342,6 +358,7 @@ export function AgentChat({
       }).pipe(
         Effect.map(() => {
           if (!mounted.current) return;
+          suggestion.dismiss();
           setPrompt(emptyComposerValue);
           setAttachments([]);
           const node = viewport.current;
@@ -390,8 +407,6 @@ export function AgentChat({
       ),
     );
   }
-
-  const archived = agent.archivedAt !== null;
 
   return (
     <section
@@ -498,6 +513,7 @@ export function AgentChat({
                   ? `${agent.name} is working. Your messages reach it as it works.`
                   : `Message ${agent.name}…`
             }
+            suggestion={suggestion.prompt}
             autoFocus
             disabled={sending || archived}
             blocked={chat.loading}

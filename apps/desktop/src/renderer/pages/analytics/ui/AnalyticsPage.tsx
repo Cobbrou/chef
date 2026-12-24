@@ -97,6 +97,12 @@ const kinds: Record<
     swatch: "bg-chart-5",
     describe: (count) => `${plural(count, "answer")} toward a new cook`,
   },
+  "prompt-suggestion": {
+    label: "Prompt suggestions",
+    icon: IconEnhance,
+    swatch: "bg-chart-2",
+    describe: (count) => `${plural(count, "next prompt")} suggested`,
+  },
 };
 
 function plural(count: number, word: string, many = `${word}s`) {

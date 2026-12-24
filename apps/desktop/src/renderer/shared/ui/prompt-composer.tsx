@@ -659,6 +659,7 @@ export function PromptComposer({
   formLabel,
   label,
   placeholder,
+  suggestion = null,
   disabled = false,
   blocked = false,
   error,
@@ -682,6 +683,7 @@ export function PromptComposer({
   formLabel: string;
   label: string;
   placeholder: string;
+  suggestion?: string | null;
   disabled?: boolean;
   blocked?: boolean;
   error?: string;
@@ -1459,6 +1461,7 @@ export function PromptComposer({
           onSubmit={() => form.current?.requestSubmit()}
           onPasteFiles={attach}
           placeholder={placeholder}
+          suggestion={disabled || rephrasing ? undefined : (suggestion ?? undefined)}
           renderMentionIcon={renderMentionIcon}
           disabled={disabled}
           busy={rephrasing}
@@ -1548,6 +1551,7 @@ export function PromptComposer({
       />
       <p id={`${id}-help`} className="sr-only">
         {`Type @ to mention an agent, a project, a mission, a skill, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for missions, ! for issues and pull requests, or / for skills. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
+        {suggestion && !value.text && " Press Tab to use the suggested message."}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>

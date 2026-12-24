@@ -1369,3 +1369,62 @@ export const Rephrasing: Story = {
     await waitFor(() => expect(input).toHaveAttribute("contenteditable", "true"));
   },
 };
+
+function SuggestionDemo() {
+  const [value, setValue] = useState(emptyValue);
+
+  return (
+    <div className="w-full max-w-md">
+      <Composer>
+        <ComposerEditor
+          aria-label="Message"
+          value={value}
+          onChange={setValue}
+          placeholder="Write a message…"
+          suggestion="Run the full test suite, then open a pull request with a summary of the changes"
+        />
+        <ComposerFooter>
+          <ComposerFooterEnd>
+            <ComposerSubmit label="Send message" />
+          </ComposerFooterEnd>
+        </ComposerFooter>
+      </Composer>
+    </div>
+  );
+}
+
+export const Suggestion: Story = {
+  render: () => <SuggestionDemo />,
+  play: async ({ canvas }) => {
+    const suggestion =
+      "Run the full test suite, then open a pull request with a summary of the changes";
+
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const send = canvas.getByRole("button", { name: "Send message" });
+
+    await expect(input).toHaveAttribute("aria-placeholder", suggestion);
+    await expect(canvas.getByText("Tab")).toBeVisible();
+
+    await userEvent.click(input);
+    await userEvent.tab({ shift: true });
+    await expect(input).not.toHaveFocus();
+    await expect(input).toHaveTextContent("");
+
+    await userEvent.click(input);
+    await userEvent.keyboard("Hi");
+    await userEvent.tab();
+    await expect(input).toHaveTextContent(/^Hi$/);
+    await expect(send).toHaveFocus();
+
+    await userEvent.click(input);
+    await userEvent.keyboard("{Backspace}{Backspace}");
+    await waitFor(() => expect(canvas.getByText("Tab")).toBeVisible());
+    await userEvent.tab();
+    await waitFor(() => expect(input).toHaveTextContent(suggestion));
+    await expect(input).toHaveFocus();
+    await expect(canvas.queryByText("Tab")).toBeNull();
+
+    await userEvent.tab();
+    await expect(send).toHaveFocus();
+  },
+};

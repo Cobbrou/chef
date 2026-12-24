@@ -842,6 +842,14 @@ export const desktop = {
 
     return response;
   },
+  suggestPrompt: async (threadId: string): Promise<string | null> => {
+    const response = await send({ type: "suggest-prompt", threadId });
+
+    if (response.type !== "prompt-suggested")
+      throw new Error("Unexpected response from the local service");
+
+    return response.prompt;
+  },
   improveDraft: async (command: Omit<ImproveDraftCommand, "type">): Promise<Snapshot> => {
     const response = await send({ type: "improve-draft", ...command });
 
