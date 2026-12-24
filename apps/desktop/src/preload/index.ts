@@ -1,4 +1,4 @@
-import type { AgentAccountLogin, TerminalEvent } from "@chef/domain";
+import type { AgentAccountLogin, InstalledPlugin, TerminalEvent } from "@chef/domain";
 import type {
   Command,
   CommandScope,
@@ -50,6 +50,11 @@ type ServerPreview =
   | { readonly type: "refused"; readonly field: "code" | "address"; readonly message: string };
 
 type ServerPush = { readonly serverId: string; readonly push: Push };
+
+type InterfacePlugins = {
+  readonly safeMode: "requested" | "failed-start" | null;
+  readonly plugins: ReadonlyArray<InstalledPlugin>;
+};
 
 type AttentionNotification = {
   missionId: string;
@@ -107,6 +112,16 @@ contextBridge.exposeInMainWorld("chef", {
     ipcRenderer.on("chef:server-push", handler);
 
     return () => ipcRenderer.removeListener("chef:server-push", handler);
+  },
+  plugins: (): Promise<InterfacePlugins> => ipcRenderer.invoke("chef:plugins"),
+  pluginsReady: (): void => ipcRenderer.send("chef:plugins-ready"),
+  setSafeMode: (on: boolean): void => ipcRenderer.send("chef:set-safe-mode", on),
+  onInspect: (listener: () => void): (() => void) => {
+    const handler = () => listener();
+
+    ipcRenderer.on("chef:inspect", handler);
+
+    return () => ipcRenderer.removeListener("chef:inspect", handler);
   },
   chooseDirectory: (): Promise<string | null> => ipcRenderer.invoke("chef:choose-directory"),
   showInFolder: (target: string): Promise<boolean> =>

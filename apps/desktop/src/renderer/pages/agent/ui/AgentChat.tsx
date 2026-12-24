@@ -13,15 +13,16 @@ import { toast } from "sonner";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
+import { useUnsent } from "../../../shared/model";
 import type { AgentMood } from "../../../shared/ui/agent-avatar";
 import {
   emptyComposerValue,
+  noAttachments,
   messageMention,
   PromptComposer,
   promptContext,
   PromptSubmit,
   sentValue,
-  type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ChatTranscript, HeldMessages } from "../../../widgets/chat-transcript";
@@ -167,7 +168,7 @@ export function AgentChat({
       : undefined;
 
   const rootAgent = useMemo(() => ({ botId: agent.id, name: agent.name }), [agent.id, agent.name]);
-  const [prompt, setPrompt] = useState(emptyComposerValue);
+  const [prompt, setPrompt] = useUnsent(`agent:${agent.id}`, emptyComposerValue);
   const lastEntry = chat.entries.findLast((entry) => entry.kind === "message");
   const suggestion = usePromptSuggestion(
     threadId,
@@ -182,7 +183,7 @@ export function AgentChat({
     !prompt.text,
   );
 
-  const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
+  const [attachments, setAttachments] = useUnsent(`agent:${agent.id}:attachments`, noAttachments);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [stopping, setStopping] = useState(false);

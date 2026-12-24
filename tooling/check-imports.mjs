@@ -16,6 +16,7 @@ const workspaces = [
   "packages/domain",
   "packages/protocol",
   "packages/database",
+  "packages/plugin-sdk",
   "packages/ui",
 ];
 
@@ -41,10 +42,12 @@ const allowed = {
     "@chef/avatars",
     "@chef/domain",
     "@chef/protocol",
+    "@chef/plugin-sdk/app",
+    "@chef/plugin-sdk/seams",
     ...runtimeExports,
     ...uiExports,
   ],
-  "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database"],
+  "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database", "@chef/plugin-sdk/version"],
   "apps/e2e": [],
   "apps/mobile": ["@chef/avatars", "@chef/domain", "@chef/protocol", ...runtimeExports],
   "apps/website": [],
@@ -53,6 +56,7 @@ const allowed = {
   "packages/domain": [],
   "packages/protocol": ["@chef/domain"],
   "packages/database": ["@chef/domain"],
+  "packages/plugin-sdk": [],
   "packages/ui": uiExports,
 };
 
