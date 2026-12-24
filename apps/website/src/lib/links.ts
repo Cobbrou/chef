@@ -1,5 +1,9 @@
 export const repository = "https://github.com/suiramdev/chef";
 
+export const license = `${repository}/blob/main/LICENSE`;
+
+export const pi = "https://pi.dev";
+
 export const releases = `${repository}/releases`;
 
 export type Platform = "macos" | "windows" | "linux";

@@ -1,7 +1,7 @@
 import appDesktopSmall from "../assets/app/desktop-small.webp";
 import appDesktop from "../assets/app/desktop.webp";
 import appPhone from "../assets/app/phone.webp";
-import { repository } from "../lib/links";
+import { license, pi, repository } from "../lib/links";
 import { ButtonLink } from "./ButtonLink";
 import { Downloads, PlatformNote } from "./Downloads";
 import { GitHubIcon } from "./GitHubIcon";
@@ -14,11 +14,11 @@ export function Hero() {
     <section>
       <div className={`${shared.wrap} ${styles.intro}`}>
         <h1 className={styles.title}>
-          Cook up <span className={styles.secondLine}>your next feature</span>
+          The whole kitchen <span className={styles.secondLine}>in one app</span>
         </h1>
         <p className={`${shared.lead} ${styles.lead}`}>
-          Chef is a desktop app for building software with coding agents. Ask for a feature, follow
-          the work and review every change.
+          Chef is a desktop app that brings your agents, models, tools and projects together. Ask
+          for something, follow the work and check what comes back.
         </p>
         <div>
           <div className={shared.actions}>
@@ -35,6 +35,16 @@ export function Hero() {
                 linux: "Needs x86-64.",
               }}
             />
+            <br />
+            Runs{" "}
+            <a className={shared.link} href={pi}>
+              Pi
+            </a>
+            . Open source under{" "}
+            <a className={shared.link} href={license}>
+              AGPL-3.0
+            </a>
+            .
           </p>
         </div>
       </div>
