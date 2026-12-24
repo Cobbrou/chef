@@ -323,7 +323,7 @@ type ActiveTrigger = {
 
 const mentionTrigger = /(?:^|[\s\p{P}])@([^\s@]*)$/u
 const skillTrigger = /(?:^|\s)\/([^\s/]*)$/u
-const missionTrigger = /(?:^|\s)#([^\s#]*)$/u
+const issueTrigger = /(?:^|\s)#(?!#)(\S*)$/u
 const forgeItemTrigger = /(?:^|\s)!([^\s!]*)$/u
 
 function $readTrigger(): ActiveTrigger | null {
@@ -345,7 +345,7 @@ function $readTrigger(): ActiveTrigger | null {
   for (const [character, pattern] of [
     ["@", mentionTrigger],
     ["/", skillTrigger],
-    ["#", missionTrigger],
+    ["#", issueTrigger],
     ["!", forgeItemTrigger],
   ] as const) {
     const match = pattern.exec(before)
