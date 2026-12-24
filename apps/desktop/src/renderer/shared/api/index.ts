@@ -34,7 +34,10 @@ import {
   type WorkspacePullRequest,
   type WorkspaceChanges,
   type WorkspaceEntry,
+  type WorkspaceDirectoryEntry,
+  type WorkspaceFile,
   type WorkspaceFileDiff,
+  type WorkspaceFileSave,
   type WorkspaceGitAction,
 } from "@chef/domain";
 import {
@@ -82,12 +85,12 @@ import {
 import { Match, Schema } from "effect";
 
 import { requestCache } from "../lib/request-cache";
+import { AppUpdate, decodeAppUpdate, decodeUpdatedRelease, UpdatedRelease } from "./app-update";
 import {
   decodeServer,
   decodeServers,
   localServerId,
   qualify,
-  serverOf,
   ServerInfo,
   unqualify,
 } from "./servers";
@@ -101,7 +104,16 @@ export {
   type DesktopView,
   type ServerView,
 } from "./state";
-export { localServerId, ScopedId, serverOf, type ServerInfo, type ServerStatus } from "./servers";
+export {
+  localServerId,
+  ScopedId,
+  serverOf,
+  serverStatusLabels,
+  type ServerInfo,
+  type ServerStatus,
+} from "./servers";
+
+export type { AppUpdate, UpdatedRelease } from "./app-update";
 
 export type ConnectionState = {
   connected: boolean;
@@ -166,16 +178,19 @@ declare global {
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
+      appUpdate(): Promise<typeof AppUpdate.Encoded>;
+      onAppUpdateChange(listener: (update: typeof AppUpdate.Encoded) => void): () => void;
+      checkForAppUpdate(): void;
+      applyAppUpdate(): void;
+      updatedRelease(): Promise<typeof UpdatedRelease.Encoded | null>;
+      acknowledgeUpdatedRelease(): void;
     };
   }
 }
 
-async function send(command: Command, scopeId?: string): Promise<Reply> {
+async function send(command: Command, serverId: string = localServerId): Promise<Reply> {
   const unwrapped = unqualify(command);
-  const routed =
-    unwrapped.serverId === localServerId && scopeId !== undefined
-      ? { ...unwrapped, serverId: serverOf(scopeId) }
-      : unwrapped;
+  const routed = unwrapped.serverId === localServerId ? { ...unwrapped, serverId } : unwrapped;
 
   const local = routed.serverId === localServerId;
   const response = qualify(
@@ -309,8 +324,9 @@ export const desktop = {
   },
   createProject: async (
     command: CreateProjectCommand,
+    serverId?: string,
   ): Promise<{ projectId: string; snapshot: Snapshot }> => {
-    const response = await send(command);
+    const response = await send(command, serverId);
 
     if (response.type !== "project-created")
       throw new Error("Unexpected response from the local service");
@@ -482,8 +498,12 @@ export const desktop = {
 
     return response.forgeItems;
   },
-  searchForgeItems: async (projectId: string | null, query: string): Promise<ForgeItems> => {
-    const response = await send({ type: "search-forge-items", projectId, query });
+  searchForgeItems: async (
+    projectId: string | null,
+    query: string,
+    serverId?: string,
+  ): Promise<ForgeItems> => {
+    const response = await send({ type: "search-forge-items", projectId, query }, serverId);
 
     if (response.type !== "forge-items")
       throw new Error("Unexpected response from the local service");
@@ -629,6 +649,45 @@ export const desktop = {
 
     return response.diff;
   },
+  workspaceDirectory: async (
+    missionId: string,
+    repositoryId: string,
+    path: string,
+  ): Promise<ReadonlyArray<WorkspaceDirectoryEntry>> => {
+    const response = await send({
+      type: "list-workspace-directory",
+      missionId,
+      repositoryId,
+      path,
+    });
+
+    if (response.type !== "workspace-directory")
+      throw new Error("Unexpected response from the local service");
+
+    return response.entries;
+  },
+  workspaceFile: async (
+    missionId: string,
+    repositoryId: string,
+    path: string,
+  ): Promise<WorkspaceFile> => {
+    const response = await send({ type: "read-workspace-file", missionId, repositoryId, path });
+
+    if (response.type !== "workspace-file")
+      throw new Error("Unexpected response from the local service");
+
+    return response.file;
+  },
+  saveWorkspaceFile: async (
+    file: Omit<Extract<Command, { type: "write-workspace-file" }>, "type">,
+  ): Promise<WorkspaceFileSave> => {
+    const response = await send({ type: "write-workspace-file", ...file });
+
+    if (response.type !== "workspace-file-written")
+      throw new Error("Unexpected response from the local service");
+
+    return response.result;
+  },
   openTerminal: async (
     command: Extract<TerminalCommand, { type: "open-terminal" }>,
   ): Promise<TerminalSession> => {
@@ -659,8 +718,9 @@ export const desktop = {
   },
   stageAttachment: async (
     command: Omit<Extract<Command, { type: "stage-attachment" }>, "type">,
+    serverId?: string,
   ): Promise<MessageAttachment> => {
-    const response = await send({ type: "stage-attachment", ...command });
+    const response = await send({ type: "stage-attachment", ...command }, serverId);
 
     if (response.type !== "attachment-staged")
       throw new Error("Unexpected response from the local service");
@@ -691,20 +751,15 @@ export const desktop = {
   listSkills: (
     maxAge = 0,
     scope?: SkillListScope,
-    serverHint?: string,
+    serverId: string = localServerId,
   ): Promise<ReadonlyArray<Skill>> =>
-    skillListing.read(
-      `skills:${serverHint ? serverOf(serverHint) : localServerId}:${JSON.stringify(scope ?? null)}`,
-      maxAge,
-      async () => {
-        const response = await send({ type: "list-skills", scope }, serverHint);
+    skillListing.read(`skills:${serverId}:${JSON.stringify(scope ?? null)}`, maxAge, async () => {
+      const response = await send({ type: "list-skills", scope }, serverId);
 
-        if (response.type !== "skills")
-          throw new Error("Unexpected response from the local service");
+      if (response.type !== "skills") throw new Error("Unexpected response from the local service");
 
-        return response.skills;
-      },
-    ),
+      return response.skills;
+    }),
   agentMemory: async (botId: string): Promise<ReadonlyArray<AgentMemoryFile>> =>
     memoryReply(await send({ type: "agent-memory", botId })),
   saveAgentMemory: async (
@@ -816,8 +871,8 @@ export const desktop = {
     if (response.type !== "commit-message-cancelled")
       throw new Error("Unexpected response from the local service");
   },
-  cancelRephrase: async (rephraseId: string, scopeId?: string): Promise<void> => {
-    const response = await send({ type: "cancel-rephrase", rephraseId }, scopeId);
+  cancelRephrase: async (rephraseId: string, serverId?: string): Promise<void> => {
+    const response = await send({ type: "cancel-rephrase", rephraseId }, serverId);
 
     if (response.type !== "rephrase-cancelled")
       throw new Error("Unexpected response from the local service");
@@ -853,8 +908,8 @@ export const desktop = {
       remote();
     };
   },
-  tools: async (): Promise<ReadonlyArray<LocalTool>> => {
-    const response = await send({ type: "tools" });
+  tools: async (serverId?: string): Promise<ReadonlyArray<LocalTool>> => {
+    const response = await send({ type: "tools" }, serverId);
 
     if (response.type !== "tools") throw new Error("Unexpected response from the local service");
     return response.tools;
@@ -885,16 +940,16 @@ export const desktop = {
 
     return response.providers;
   },
-  forgeRepositories: async (query: ForgeQuery): Promise<ForgePage> => {
-    const response = await send({ type: "forge-repositories", query });
+  forgeRepositories: async (query: ForgeQuery, serverId?: string): Promise<ForgePage> => {
+    const response = await send({ type: "forge-repositories", query }, serverId);
 
     if (response.type !== "forge-repositories")
       throw new Error("Unexpected response from the local service");
 
     return response.page;
   },
-  forgeStatus: async (provider: ForgeProvider): Promise<ForgeStatus> => {
-    const response = await send({ type: "forge-status", provider });
+  forgeStatus: async (provider: ForgeProvider, serverId?: string): Promise<ForgeStatus> => {
+    const response = await send({ type: "forge-status", provider }, serverId);
 
     if (response.type !== "forge-status")
       throw new Error("Unexpected response from the local service");
@@ -1037,6 +1092,14 @@ export const desktop = {
     onServerPush(({ serverId, push }) => {
       if (push.type === "snapshot-changed") listener(serverId, push.snapshot);
     }),
+  appUpdate: async (): Promise<AppUpdate> => decodeAppUpdate(await window.chef.appUpdate()),
+  onAppUpdateChange: (listener: (update: AppUpdate) => void): (() => void) =>
+    window.chef.onAppUpdateChange((update) => listener(decodeAppUpdate(update))),
+  checkForAppUpdate: (): void => window.chef.checkForAppUpdate(),
+  applyAppUpdate: (): void => window.chef.applyAppUpdate(),
+  updatedRelease: async (): Promise<UpdatedRelease | null> =>
+    decodeUpdatedRelease(await window.chef.updatedRelease()),
+  acknowledgeUpdatedRelease: (): void => window.chef.acknowledgeUpdatedRelease(),
 };
 
 export function userMessage(cause: unknown): string {

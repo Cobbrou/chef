@@ -1,7 +1,6 @@
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
-import { loaders } from "@chef/ui/components/dot-matrix-loader";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent } from "storybook/test";
@@ -16,17 +15,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
-
-export const Sizes: Story = {
-  render: () => (
-    <div className="flex items-center gap-4">
-      <Spinner className="size-3" />
-      <Spinner />
-      <Spinner className="size-6" />
-      <Spinner className="size-8" />
-    </div>
-  ),
-};
 
 export const InButton: Story = {
   render: () => (
@@ -56,39 +44,16 @@ export const InButton: Story = {
   },
 };
 
-export const LoadingRow: Story = {
+export const WithText: Story = {
   render: () => (
-    <div className="flex w-80 items-center gap-3 rounded-lg border px-3 py-2.5 text-sm">
-      <Spinner aria-label="Loading messages" />
-      <span className="text-muted-foreground">Loading messages…</span>
+    <div role="status" className="text-sm">
+      <LoadingText>Loading messages…</LoadingText>
     </div>
   ),
   play: async ({ canvas }) => {
-    const label = canvas.getByText("Loading messages…");
-
-    await expect(getComputedStyle(canvas.getByLabelText("Loading messages")).color).toBe(
-      getComputedStyle(label).color,
-    );
-
-    await expect(getComputedStyle(label).color).not.toBe(getComputedStyle(document.body).color);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Loading messages…");
+    await expect(canvas.getAllByRole("status")).toHaveLength(1);
   },
-};
-
-export const AllLoaders: Story = {
-  render: () => (
-    <ul className="grid grid-cols-4 gap-3">
-      {loaders.map(({ name, title, Component }) => (
-        <li
-          key={name}
-          className="flex flex-col items-center gap-2 rounded-lg border px-3 py-4 text-center"
-        >
-          <Component fit dotSize={4} cellPadding={2} aria-label={title} className="size-8" />
-          <span className="text-sm">{title}</span>
-          <span className="font-mono text-xs text-muted-foreground">{name}</span>
-        </li>
-      ))}
-    </ul>
-  ),
 };
 
 function Rerendering() {

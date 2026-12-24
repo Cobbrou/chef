@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 
-import type { MissionWorkspace } from "@chef/domain";
+import { workspaceTextByteLimit, type MissionWorkspace } from "@chef/domain";
 import { Effect } from "effect";
 
 import { execute } from "../forge/cli-tools";
@@ -8,7 +8,7 @@ import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
 import { gitProcess, withoutGitEnvironment } from "../shared/processes";
 
-export const maxFileBytes = 2 * 1024 * 1024;
+export const maxFileBytes = workspaceTextByteLimit;
 export const maxStatusBytes = 16 * 1024 * 1024;
 
 export async function git(
@@ -23,7 +23,16 @@ export async function git(
     () =>
       execute(
         "git",
-        ["--literal-pathspecs", "-C", workspacePath, "-c", "core.fsmonitor=false", ...args],
+        [
+          "--literal-pathspecs",
+          "-C",
+          workspacePath,
+          "-c",
+          "core.fsmonitor=false",
+          "-c",
+          "diff.autoRefreshIndex=false",
+          ...args,
+        ],
         {
           encoding: "buffer",
           timeout,

@@ -1,11 +1,12 @@
-import { IconImac } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImac";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconMonitor } from "@pixilui/icons/react/monitor";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
+import { UpdateSettings } from "./UpdateSettings";
 
 export function GeneralSettings() {
   const { view } = useDesktopState();
@@ -114,7 +115,7 @@ export function GeneralSettings() {
             </form>
           ) : (
             <SettingsRow
-              icon={<IconImac />}
+              icon={<IconMonitor />}
               title={<span data-testid="machine-name">{machine.name}</span>}
               description="How this computer appears in Chef on your other devices."
             >
@@ -135,7 +136,7 @@ export function GeneralSettings() {
             </SettingsRow>
           )}
           <SettingsRow
-            icon={<IconImac />}
+            icon={<IconMonitor />}
             title="Machine ID"
             description="Identifies this installation. It stays the same across restarts."
           >
@@ -151,6 +152,7 @@ export function GeneralSettings() {
           {announcement}
         </p>
       </SettingsSection>
+      <UpdateSettings />
     </SettingsPage>
   );
 }

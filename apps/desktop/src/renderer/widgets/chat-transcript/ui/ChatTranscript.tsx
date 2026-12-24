@@ -1,7 +1,3 @@
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
-import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import {
   type AgentAvatarId,
   type AgentReference,
@@ -14,7 +10,6 @@ import {
 } from "@chef/domain";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -26,8 +21,11 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/compo
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconInfo } from "@pixilui/icons/react/info";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { Match } from "effect";
 import { Fragment, memo, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -166,7 +164,7 @@ const TranscriptNotice = memo(function TranscriptNotice({
     return (
       <TranscriptRow indent={indent} align="edge">
         <Alert variant="destructive">
-          <IconExclamationTriangle aria-hidden="true" />
+          <IconWarning aria-hidden="true" />
           <AlertDescription>
             <p className="whitespace-pre-wrap break-words">{notice.text}</p>
           </AlertDescription>
@@ -178,7 +176,7 @@ const TranscriptNotice = memo(function TranscriptNotice({
     return (
       <TranscriptRow indent={indent}>
         <p className="flex items-start gap-2 text-sm text-muted-foreground">
-          <IconCircleInfo aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <IconInfo aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 break-words">{notice.text}</span>
         </p>
       </TranscriptRow>
@@ -191,13 +189,13 @@ const TranscriptNotice = memo(function TranscriptNotice({
     <TranscriptRow indent={indent}>
       <Collapsible open={open} onOpenChange={setOpen} role="status">
         <Marker render={<CollapsibleTrigger />}>
-          <MarkerIcon>
-            {notice.level === "warning" ? <IconExclamationTriangle /> : <IconCircleInfo />}
-          </MarkerIcon>
+          <MarkerIcon>{notice.level === "warning" ? <IconWarning /> : <IconInfo />}</MarkerIcon>
           <MarkerContent>
             {source ?? "An extension"} reported {kind}
           </MarkerContent>
-          <MarkerIcon>{open ? <IconChevronDownSmall /> : <IconChevronRightSmall />}</MarkerIcon>
+          <MarkerIcon>
+            <IconForward />
+          </MarkerIcon>
         </Marker>
         <CollapsibleContent>
           <Marker>
@@ -335,7 +333,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           {!message.text && (
             <p className="text-muted-foreground">
               {live ? (
-                <ThinkingShimmer>Waiting for the agent…</ThinkingShimmer>
+                <LoadingText>Waiting for the agent…</LoadingText>
               ) : (
                 "No response text was returned."
               )}
@@ -593,7 +591,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         })}
         {thread.loading && (
           <div className="flex items-center justify-center">
-            <ThinkingShimmer>Restoring conversation…</ThinkingShimmer>
+            <LoadingText>Restoring conversation…</LoadingText>
           </div>
         )}
         {!thread.loading &&
@@ -618,7 +616,7 @@ export const ChatTranscript = memo(function ChatTranscript({
               {thread.status === "preparing" ? (
                 <p className="flex min-h-7 items-center gap-1.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
                   <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
-                  <ThinkingShimmer>{thread.statusMessage}</ThinkingShimmer>
+                  <span className="min-w-0">{thread.statusMessage}</span>
                 </p>
               ) : (
                 <p className="text-sm break-words">{thread.statusMessage}</p>
@@ -628,7 +626,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         {!connectionLost && !thread.loading && (responseIssue || thread.error) && (
           <TranscriptRow indent={latestIndent} align="edge">
             <Alert variant="destructive">
-              <IconExclamationTriangle aria-hidden="true" />
+              <IconWarning aria-hidden="true" />
               <AlertTitle>
                 <h2>{thread.error ? "Conversation history unavailable" : responseIssue}</h2>
               </AlertTitle>

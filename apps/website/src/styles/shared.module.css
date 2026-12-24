@@ -1,0 +1,50 @@
+.wrap {
+  width: 100%;
+  max-width: calc(1264px + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.section {
+  margin-top: var(--section);
+}
+
+.lead {
+  font-size: var(--text-lead);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.note {
+  font-size: 16px;
+}
+
+.link {
+  border-radius: 4px;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dots {
+  --dot: 4px;
+  image-rendering: pixelated;
+  mask: radial-gradient(
+      circle,
+      #000 calc(var(--dot) * 0.3625),
+      transparent calc(var(--dot) * 0.4875)
+    )
+    0 0 / var(--dot) var(--dot);
+}

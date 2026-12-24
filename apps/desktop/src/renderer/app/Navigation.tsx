@@ -1,17 +1,3 @@
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
-import { IconFolderAddLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderAddLeft";
-import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
-import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
-import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import { IconSortArrowUpDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSortArrowUpDown";
-import { IconStore1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStore1";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   isThreadUnread,
   missionActivityStatuses,
@@ -64,7 +50,22 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@chef/ui/components/sidebar";
+import { Speck } from "@chef/ui/components/speck";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconEqualizer } from "@pixilui/icons/react/equalizer";
+import { IconFolderAdd } from "@pixilui/icons/react/folder-add";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconNote } from "@pixilui/icons/react/note";
+import { IconPieChart } from "@pixilui/icons/react/pie-chart";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconSettings } from "@pixilui/icons/react/settings";
+import { IconSort } from "@pixilui/icons/react/sort";
+import { IconStore } from "@pixilui/icons/react/store";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
   type ComponentType,
@@ -154,7 +155,7 @@ function MissionTree({
 
 type ProjectMenuAction = {
   label: string;
-  Icon: typeof IconSettingsSliderHor;
+  Icon: typeof IconEqualizer;
   link: ReactElement;
 };
 
@@ -200,7 +201,7 @@ function ProjectEntry({
 
   const newMission: ProjectMenuAction = {
     label: project ? "New mission" : "New mission without a project",
-    Icon: IconPlusMedium,
+    Icon: IconAdd,
     link: (
       <Link
         to="/"
@@ -216,7 +217,7 @@ function ProjectEntry({
       ? [
           {
             label: "Project settings",
-            Icon: IconSettingsSliderHor,
+            Icon: IconEqualizer,
             link: (
               <Link
                 to="/settings/projects/$projectId"
@@ -262,7 +263,7 @@ function ProjectEntry({
                 />
               </ProjectIcon>
             ) : (
-              <IconCircleDashed aria-hidden="true" />
+              <IconProgress aria-hidden="true" />
             )}
             <span className="min-w-0 truncate">{name}</span>
             {server && (
@@ -282,9 +283,9 @@ function ProjectEntry({
                 className="hidden w-12 shrink-0 group-focus-within/project-row:block group-hover/project-row:block group-data-menu-open/project-row:block group-data-[collapsible=icon]:hidden!"
               />
             )}
-            <IconChevronRight
+            <IconForward
               aria-hidden="true"
-              className="ml-auto size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
+              className="ml-auto size-2! text-sidebar-foreground group-data-[collapsible=icon]:hidden"
             />
           </SidebarMenuButton>
           {!server && (
@@ -316,7 +317,7 @@ function ProjectEntry({
                       />
                     }
                   >
-                    <IconDotGrid1x3Horizontal aria-hidden="true" />
+                    <IconMore aria-hidden="true" />
                   </TooltipTrigger>
                   <TooltipContent>More actions</TooltipContent>
                 </Tooltip>
@@ -337,7 +338,7 @@ function ProjectEntry({
                   />
                 }
               >
-                <IconPlusMedium aria-hidden="true" />
+                <IconAdd aria-hidden="true" />
               </TooltipTrigger>
               <TooltipContent>{newMission.label}</TooltipContent>
             </Tooltip>
@@ -425,14 +426,14 @@ function AgentEntry({
   const actions = [
     {
       label: "Edit agent",
-      Icon: IconSettingsSliderHor,
+      Icon: IconEqualizer,
       link: edit,
       run: undefined,
       destructive: false,
     },
     {
       label: "Delete agent",
-      Icon: IconTrashCan,
+      Icon: IconDelete,
       link: undefined,
       run: onDelete,
       destructive: true,
@@ -489,7 +490,7 @@ function AgentEntry({
                 {shown === "working" ? (
                   <MissionStatusIcon status="In progress" />
                 ) : (
-                  <span className="size-1.5 rounded-full bg-sidebar-primary" />
+                  <Speck state={shown === "waiting" ? "attention" : "unread"} />
                 )}
               </span>
             )}
@@ -536,7 +537,7 @@ function AgentEntry({
                   />
                 }
               >
-                <IconDotGrid1x3Horizontal aria-hidden="true" />
+                <IconMore aria-hidden="true" />
               </TooltipTrigger>
               <TooltipContent>More actions</TooltipContent>
             </Tooltip>
@@ -578,10 +579,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
           render={<CollapsibleTrigger />}
         >
           Agents
-          <IconChevronRight
-            aria-hidden="true"
-            className="ml-auto size-1.5! text-sidebar-foreground transition-transform group-data-panel-open/agents-trigger:rotate-90 motion-reduce:transition-none"
-          />
+          <IconForward aria-hidden="true" className="ml-auto size-2! text-sidebar-foreground" />
         </SidebarGroupLabel>
         <Tooltip>
           <TooltipTrigger
@@ -600,7 +598,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
               />
             }
           >
-            <IconPlusMedium aria-hidden="true" />
+            <IconAdd aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent>Add agent</TooltipContent>
         </Tooltip>
@@ -656,7 +654,7 @@ function NewMission({ disabled }: { disabled: boolean }) {
         />
       }
     >
-      <IconEditSmall1 aria-hidden="true" />
+      <IconEdit aria-hidden="true" />
       <span>New mission</span>
     </SidebarMenuButton>
   );
@@ -739,10 +737,7 @@ function MissionSectionEntry({
         <span aria-hidden="true" className="text-sidebar-foreground/60 tabular-nums">
           {missions}
         </span>
-        <IconChevronRight
-          aria-hidden="true"
-          className="ml-auto size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90"
-        />
+        <IconForward aria-hidden="true" className="ml-auto size-2! text-sidebar-foreground" />
       </SidebarMenuButton>
       <CollapsibleContent>
         <SidebarMenu className="mt-1">{children}</SidebarMenu>
@@ -891,7 +886,7 @@ function MissionsSection({
                   />
                 }
               >
-                <IconDotGrid1x3Horizontal aria-hidden="true" />
+                <IconMore aria-hidden="true" />
               </TooltipTrigger>
               <TooltipContent>More actions</TooltipContent>
             </Tooltip>
@@ -907,20 +902,20 @@ function MissionsSection({
                   />
                 }
               >
-                <IconPlusMedium aria-hidden="true" />
+                <IconAdd aria-hidden="true" />
                 New mission
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={view.status !== "ready"}
                 onClick={() => addProject.open(null)}
               >
-                <IconFolderAddLeft aria-hidden="true" />
+                <IconFolderAdd aria-hidden="true" />
                 Add a project
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
-                  <IconSortArrowUpDown aria-hidden="true" />
+                  <IconSort aria-hidden="true" />
                   Sort by
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-48">
@@ -953,7 +948,7 @@ function MissionsSection({
                     />
                   }
                 >
-                  <IconFolderAddLeft aria-hidden="true" />
+                  <IconFolderAdd aria-hidden="true" />
                 </TooltipTrigger>
               }
             />
@@ -1070,11 +1065,11 @@ function MoreNavigation() {
       render={<SidebarMenuItem />}
     >
       <SidebarMenuButton size="sm" tooltip="More" render={<CollapsibleTrigger />}>
-        <IconDotGrid1x3Horizontal aria-hidden="true" />
+        <IconMore aria-hidden="true" />
         <span>More</span>
-        <IconChevronRight
+        <IconForward
           aria-hidden="true"
-          className="ml-auto size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
+          className="ml-auto size-2! text-sidebar-foreground group-data-[collapsible=icon]:hidden"
         />
       </SidebarMenuButton>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
@@ -1085,7 +1080,7 @@ function MoreNavigation() {
               isActive={pathname === "/analytics"}
               render={<Link to="/analytics" onClick={() => setOpenMobile(false)} />}
             >
-              <IconPieChart1 aria-hidden="true" />
+              <IconPieChart aria-hidden="true" />
               <span>Analytics</span>
             </SidebarMenuSubButton>
           </SidebarMenuSubItem>
@@ -1094,7 +1089,7 @@ function MoreNavigation() {
               size="sm"
               render={<Link to="/settings/general" onClick={() => setOpenMobile(false)} />}
             >
-              <IconSettingsGear2 aria-hidden="true" />
+              <IconSettings aria-hidden="true" />
               <span>Settings</span>
             </SidebarMenuSubButton>
           </SidebarMenuSubItem>
@@ -1148,7 +1143,7 @@ function MainNavigation({
                 isActive={pathname === "/drafts"}
                 render={<Link to="/drafts" onClick={() => setOpenMobile(false)} />}
               >
-                <IconNoteText aria-hidden="true" />
+                <IconNote aria-hidden="true" />
                 <span>Drafts</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -1158,7 +1153,7 @@ function MainNavigation({
                 tooltip="Marketplace"
                 render={<Link to="/marketplace/agents" onClick={() => setOpenMobile(false)} />}
               >
-                <IconStore1 aria-hidden="true" />
+                <IconStore aria-hidden="true" />
                 <span>Marketplace</span>
               </SidebarMenuButton>
               {updates > 0 && (

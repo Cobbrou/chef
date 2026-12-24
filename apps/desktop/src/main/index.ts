@@ -1,10 +1,11 @@
-import { spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import {
   Command,
@@ -31,6 +32,7 @@ import {
 import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
+import { spawnInBackground } from "./background-process";
 import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
 import { requestTimeout } from "./request-timeout";
 import {
@@ -42,6 +44,7 @@ import {
   type ServerInfo,
   Servers,
 } from "./servers";
+import { type AppUpdate, startUpdates, type Updates } from "./updates";
 
 const pending = new Map<
   string,
@@ -73,8 +76,12 @@ const unixSocketPathLimitBytes = 103;
 function daemonSocketPath(): string {
   const inside = path.join(dataDirectory(), "daemon.sock");
 
-  if (Buffer.byteLength(inside) <= unixSocketPathLimitBytes) return inside;
+  if (process.platform !== "win32" && Buffer.byteLength(inside) <= unixSocketPathLimitBytes)
+    return inside;
+
   const digest = createHash("sha256").update(path.resolve(dataDirectory())).digest("hex");
+
+  if (process.platform === "win32") return `\\\\.\\pipe\\chef-${digest.slice(0, 16)}`;
 
   return path.join("/tmp", `chef-${digest.slice(0, 16)}.sock`);
 }
@@ -98,7 +105,11 @@ function connectionState(): ConnectionState {
 
 function broadcast(
   channel: string,
-  payload: ConnectionState | ReadonlyArray<ServerInfo> | { serverId: string; push: Push },
+  payload:
+    | AppUpdate
+    | ConnectionState
+    | ReadonlyArray<ServerInfo>
+    | { serverId: string; push: Push },
 ): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.webContents.isDestroyed()) window.webContents.send(channel, payload);
@@ -141,6 +152,7 @@ const tokenVault = {
 };
 
 let servers: Servers | undefined;
+let updates: Updates | undefined;
 
 function serverList(): ReadonlyArray<ServerInfo> {
   return [localServer(), ...(servers?.list() ?? [])];
@@ -403,15 +415,19 @@ function daemonEntry(): string {
 
 function nodeExecutable(): string {
   if (process.env.CHEF_NODE_EXECUTABLE) return process.env.CHEF_NODE_EXECUTABLE;
-  const bundled = path.join(process.resourcesPath, "runtime", "bin", "node");
+
+  const bundled = path.join(
+    process.resourcesPath,
+    "runtime",
+    "bin",
+    process.platform === "win32" ? "node.exe" : "node",
+  );
 
   return app.isPackaged && existsSync(bundled) ? bundled : "node";
 }
 
 async function startDaemon(): Promise<void> {
-  const child = spawn(nodeExecutable(), [daemonEntry()], {
-    detached: true,
-    stdio: "ignore",
+  const child = spawnInBackground(nodeExecutable(), [daemonEntry()], {
     env: { ...process.env, CHEF_DATA_DIR: dataDirectory(), CHEF_DAEMON_SOCKET: daemonSocketPath() },
   });
 
@@ -434,18 +450,55 @@ function daemonListening(address: string): Promise<boolean> {
 
 async function stopStaleDaemon(): Promise<void> {
   if (app.isPackaged) return;
-  const lockPath = path.join(dataDirectory(), "daemon.lock");
   const [entry, lock] = await Promise.all([
     stat(daemonEntry()),
-    stat(lockPath).catch(() => undefined),
+    stat(path.join(dataDirectory(), "daemon.lock")).catch(() => undefined),
   ]);
 
-  if (!lock || lock.mtimeMs >= entry.mtimeMs) return;
+  if (lock && lock.mtimeMs < entry.mtimeMs) await stopDaemon();
+}
+
+async function endWindowsDaemon(pid: number): Promise<void> {
+  await promisify(execFile)("taskkill.exe", ["/pid", String(pid), "/T", "/F"], {
+    windowsHide: true,
+  }).catch((error: Error) =>
+    console.warn("Could not end all of the local service:", error.message),
+  );
+
+  const deadline = Date.now() + 15000;
+
+  while (processExists(pid)) {
+    if (Date.now() > deadline) throw new Error("The previous local service didn't stop");
+    await new Promise<void>((resolve) => setTimeout(resolve, 150));
+  }
+}
+
+function processExists(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
+async function stopDaemon(): Promise<void> {
+  const lockPath = path.join(dataDirectory(), "daemon.lock");
+  const lock = await stat(lockPath).catch(() => undefined);
+
+  if (!lock) return;
   // SAFETY: only a listening daemon proves the lock's PID is still a Chef daemon; never kill on a stale PID.
   if (!(await daemonListening(daemonSocketPath()))) return;
   const pid = Number(await readFile(lockPath, "utf8"));
 
   if (!Number.isSafeInteger(pid) || pid <= 0) return;
+
+  if (process.platform === "win32") {
+    await endWindowsDaemon(pid);
+    await rm(lockPath, { force: true });
+
+    return;
+  }
+
   process.kill(pid, "SIGTERM");
   const deadline = Date.now() + 15000;
 
@@ -566,6 +619,20 @@ function createWindow(): void {
       void shell.openExternal(url);
 
     return { action: "deny" };
+  });
+
+  window.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: "warning",
+      message: "Some files have unsaved changes",
+      detail: "They are lost if you leave now. Save them from the Files tab of their mission.",
+      buttons: ["Keep editing", "Discard changes"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+
+    if (choice === 1) event.preventDefault();
+    else updates?.cancelInstall();
   });
 
   window.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -725,12 +792,39 @@ async function installLinuxDesktopEntryForWaylandIcon(): Promise<void> {
   );
 }
 
+const windowsAppId = "Chef.Desktop";
+
+async function installWindowsShortcut(): Promise<void> {
+  const programs = path.join(
+    process.env.APPDATA ?? app.getPath("appData"),
+    "Microsoft/Windows/Start Menu/Programs",
+  );
+
+  await mkdir(programs, { recursive: true });
+
+  const shortcut = path.join(programs, "Chef.lnk");
+  const written = shell.writeShortcutLink(shortcut, existsSync(shortcut) ? "replace" : "create", {
+    target: process.execPath,
+    cwd: app.getPath("home"),
+    appUserModelId: windowsAppId,
+  });
+
+  if (!written) throw new Error("Windows refused the shortcut");
+}
+
 void app.whenReady().then(async () => {
   if (!app.isPackaged) app.dock?.setIcon(appIcon);
 
   if (process.platform === "linux") {
     await installLinuxDesktopEntryForWaylandIcon().catch((error: Error) =>
       console.warn("Could not install the Chef desktop entry:", error.message),
+    );
+  }
+
+  if (process.platform === "win32" && app.isPackaged) {
+    app.setAppUserModelId(windowsAppId);
+    await installWindowsShortcut().catch((error: Error) =>
+      console.warn("Could not add Chef to the Start menu:", error.message),
     );
   }
 
@@ -745,6 +839,15 @@ void app.whenReady().then(async () => {
   await servers
     .load()
     .catch((error: Error) => console.warn("Could not read the list of servers:", error.message));
+
+  updates = await startUpdates({
+    file: path.join(app.getPath("userData"), "updates.json"),
+    dataDirectory: dataDirectory(),
+    publish: (update) => broadcast("chef:app-update-changed", update),
+    stopDaemon: async () => {
+      if (environment && !environment.managed) await stopDaemon();
+    },
+  });
 
   createWindow();
   app.on("activate", () => {

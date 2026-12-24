@@ -49,17 +49,13 @@ export const updateEntry = (
       report(`Couldn’t update ${name}`),
     );
 
-export const installPlugin = ({ slug, origin }: MarketplacePlugin) => {
-  if (origin.type === "builtin") return Promise.resolve();
-
-  return useMarketplaceStore
+export const installPlugin = ({ slug, source }: MarketplacePlugin) =>
+  useMarketplaceStore
     .getState()
     .track(entryKey("plugin", slug), () =>
       useMarketplaceStore
         .getState()
-        .changePlugins(() =>
-          desktop.changePiPackages({ type: "install-pi-package", source: origin.source }),
-        ),
+        .changePlugins(() => desktop.changePiPackages({ type: "install-pi-package", source })),
     )
     .then(
       () => {
@@ -67,7 +63,6 @@ export const installPlugin = ({ slug, origin }: MarketplacePlugin) => {
       },
       report(`Couldn’t install ${slug}`),
     );
-};
 
 const signIn = (name: string) => desktop.mcpServer({ type: "sign-in-mcp-server", name });
 

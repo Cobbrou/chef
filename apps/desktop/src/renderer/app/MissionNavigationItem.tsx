@@ -1,5 +1,3 @@
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import type { Mission, MissionActivity, PullRequest, WorkspacePullRequest } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -7,7 +5,6 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
-import { DotMatrixStatus, type DotMatrixStatusState } from "@chef/ui/components/dot-matrix-status";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,7 +13,10 @@ import {
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@chef/ui/components/hover-card";
 import { Kbd } from "@chef/ui/components/kbd";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@chef/ui/components/sidebar";
+import { Speck, type SpeckState } from "@chef/ui/components/speck";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconMore } from "@pixilui/icons/react/more";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
@@ -101,7 +101,7 @@ export function MissionNavigationItem({
         ? "Finished since you last looked"
         : undefined;
 
-  const glyph: DotMatrixStatusState =
+  const glyph: SpeckState =
     activity === "awaiting-approval"
       ? "attention"
       : activity
@@ -162,10 +162,10 @@ export function MissionNavigationItem({
           >
             {offline ? (
               <span className="flex shrink-0 opacity-50">
-                <DotMatrixStatus state={glyph} />
+                <Speck state={glyph} />
               </span>
             ) : (
-              <DotMatrixStatus state={glyph} />
+              <Speck state={glyph} />
             )}
             <span
               className={
@@ -249,7 +249,7 @@ export function MissionNavigationItem({
               />
             }
           >
-            <IconDotGrid1x3Horizontal aria-hidden="true" />
+            <IconMore aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-44">
             <MissionDropdownMenuItems mission={mission} menu={menu} />

@@ -12,7 +12,7 @@ import type { TerminalManager } from "../terminals/terminal-manager";
 import type { ThreadManager } from "../threads/thread-manager";
 
 export function displayedProjectsDirectory(projectsDir: string): string {
-  const home = process.env.HOME;
+  const home = process.env.HOME ?? process.env.USERPROFILE;
 
   return home && (projectsDir === home || projectsDir.startsWith(home + sep))
     ? `~${projectsDir.slice(home.length)}`

@@ -96,7 +96,11 @@ import {
   HeldMessage,
   WorkspacePullRequest,
   WorkspaceChanges,
+  WorkspaceDirectoryEntry,
+  WorkspaceFile,
   WorkspaceFileDiff,
+  WorkspaceFileSave,
+  workspaceTextByteLimit,
   WorkspaceGitAction,
 } from "@chef/domain";
 import { Schema, Struct } from "effect";
@@ -819,7 +823,7 @@ export const WritePullRequestCommand = Schema.Struct({
 
 export type WritePullRequestCommand = typeof WritePullRequestCommand.Type;
 
-export const protocolVersion = 9;
+export const protocolVersion = 10;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -1102,6 +1106,26 @@ export const Command = Schema.Union([
     path: Schema.NonEmptyString,
     staged: Schema.Boolean,
   }),
+  Schema.Struct({
+    type: Schema.Literal("list-workspace-directory"),
+    missionId: UUID,
+    repositoryId: UUID,
+    path: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("read-workspace-file"),
+    missionId: UUID,
+    repositoryId: UUID,
+    path: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("write-workspace-file"),
+    missionId: UUID,
+    repositoryId: UUID,
+    path: Schema.NonEmptyString,
+    text: Schema.String.check(Schema.isMaxLength(workspaceTextByteLimit)),
+    version: Schema.NullOr(Schema.NonEmptyString),
+  }),
   TerminalCommand,
   Schema.Struct({
     type: Schema.Literal("stage-attachment"),
@@ -1217,6 +1241,9 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "agent-memory": "read",
   "agent-change": "read",
   "list-mcp-servers": "read",
+  "list-workspace-directory": "operate",
+  "read-workspace-file": "operate",
+  "write-workspace-file": "operate",
   "start-mission": "operate",
   "send-message": "operate",
   "cancel-run": "operate",
@@ -1547,6 +1574,21 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("workspace-file-diff"),
     diff: WorkspaceFileDiff,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("workspace-directory"),
+    entries: Schema.Array(WorkspaceDirectoryEntry),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("workspace-file"),
+    file: WorkspaceFile,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("workspace-file-written"),
+    result: WorkspaceFileSave,
   }),
   Schema.Struct({
     id: Schema.String,

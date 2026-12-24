@@ -59,12 +59,18 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await firstResponse.getByRole("button", { name: "Reply", exact: true }).click();
 
     const chips = composer.locator('[data-slot="composer-mention"]');
+    const caretPlacedAfterFocus = () =>
+      window.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 
     await expect(composer).toBeFocused();
+
+    await caretPlacedAfterFocus();
+
     await expect(chips).toHaveCount(1);
     await expect(chips.first()).toContainText("Fixture streamed reply.");
 
-    await composer.fill("");
+    await composer.press("ControlOrMeta+a");
+    await composer.press("Backspace");
 
     await expect(chips).toHaveCount(0);
 

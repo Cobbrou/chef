@@ -251,6 +251,8 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     await expect(technical).toBeVisible();
     expect(await technical.textContent()).toBe(failure.shown);
 
+    await expect(technical).toHaveAttribute("tabindex", "0");
+
     await disclosure.press("Tab");
 
     await expect(technical).toBeFocused();
@@ -2461,9 +2463,9 @@ for (const scenario of [
         "The final received sentence must remain readable.",
       );
 
-      expect(await reply.locator("pre code").innerText()).toBe(
-        'const answer = "ready";\nreturn answer;',
-      );
+      await expect
+        .poll(() => reply.locator("pre code").innerText())
+        .toBe('const answer = "ready";\nreturn answer;');
 
       await expect(stop).toHaveCount(0);
 
@@ -2479,9 +2481,9 @@ for (const scenario of [
         "The final received sentence must remain readable.",
       );
 
-      expect(await reply.locator("pre code").innerText()).toBe(
-        'const answer = "ready";\nreturn answer;',
-      );
+      await expect
+        .poll(() => reply.locator("pre code").innerText())
+        .toBe('const answer = "ready";\nreturn answer;');
     });
   });
 }
@@ -3474,6 +3476,118 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
 
     await expect(draft).toHaveText("");
     await expect(mention("plating.png")).toHaveCount(0);
+  });
+});
+
+test("@ also finds projects, missions and skills, and the agent receives each one", async () => {
+  test.setTimeout(90_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const { window } = await pi.launch();
+    const create = async (name: string) => {
+      const created = await window.evaluate(
+        (projectName) =>
+          globalThis.window.chef.request({
+            type: "create-project",
+            name: projectName,
+            sources: [],
+          }),
+        name,
+      );
+
+      if (created.type !== "project-created") throw new Error("Expected a Project");
+
+      return created;
+    };
+
+    await create("Wine cellar");
+    const kitchen = await create("Kitchen");
+    const account = kitchen.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+
+    if (!account) throw new Error("Expected an account");
+    const start = async (prompt: string) => {
+      const started = await window.evaluate((command) => globalThis.window.chef.request(command), {
+        type: "start-mission",
+        projectId: kitchen.projectId,
+        agentAccountId: account.id,
+        mode: "checkout",
+        prompt,
+        model: null,
+        effort: null,
+        approvalMode: "ask",
+        context: { mentions: [], attachmentIds: [] },
+      } as const);
+
+      if (started.type !== "mission-started") throw new Error("Expected a mission");
+
+      return started.missionId;
+    };
+
+    const earlier = await start("Taste the soup base");
+    const current = await start("Plan the menu");
+
+    await window.evaluate(
+      (missionId) =>
+        globalThis.window.chef.request({ type: "rename-mission", missionId, name: "Soup tasting" }),
+      earlier,
+    );
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, current);
+
+    await expect(
+      window.getByRole("article", { name: "Pi message", exact: true }).first(),
+    ).toContainText("Fixture streamed reply.");
+
+    const form = window.getByRole("form", { name: "Send message", exact: true });
+    const draft = form.getByLabel("Message", { exact: true });
+    const menu = window.getByRole("listbox", { name: "Context suggestions", exact: true });
+    const option = (group: string, name: RegExp) =>
+      menu.getByRole("group", { name: group, exact: true }).getByRole("option", { name });
+
+    await expect(form.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
+
+    await draft.click();
+    await draft.pressSequentially("Pair @");
+
+    await expect(option("Projects", /^Wine cellar/)).toBeVisible();
+    await expect(option("Projects", /^Kitchen/)).toHaveCount(0);
+    await expect(
+      window.getByText("Keep typing to find issues and pull requests").first(),
+    ).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("mention-everything.png"));
+    await draft.pressSequentially("cellar");
+    await option("Projects", /^Wine cellar/).click();
+    await draft.pressSequentially("with @soup");
+    await option("Missions", /^Soup tasting/).click();
+    await draft.pressSequentially("using @manage-ag");
+    await option("Skills", /^manage-agents/).click();
+
+    await desktop.screenshot(test.info().outputPath("mentioned-everything.png"));
+    await draft.press("Enter");
+
+    const sent = window
+      .getByRole("article", { name: "You message", exact: true })
+      .nth(1)
+      .locator('[data-slot="message-mention"]');
+
+    await expect(sent).toHaveCount(3);
+    await expect(sent.nth(0)).toHaveAttribute("data-kind", "project");
+    await expect(sent.nth(0)).toContainText("Wine cellar");
+    await expect(sent.nth(1)).toHaveAttribute("data-kind", "mission");
+    await expect(sent.nth(2)).toHaveAttribute("data-kind", "skill");
+
+    const received = () =>
+      pi.server
+        .conversationRequests()
+        .map(lastUserText)
+        .findLast((item) => item.includes("Pair @Wine cellar")) ?? "";
+
+    await expect.poll(received).toContain('means the Chef Project "Wine cellar"');
+
+    expect(received()).toContain('means the other Chef Mission "Soup tasting"');
+    expect(received()).toContain('means the skill "manage-agents"');
   });
 });
 

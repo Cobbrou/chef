@@ -1,0 +1,96 @@
+.footer {
+  margin-top: var(--section);
+  background: var(--ink);
+  color: var(--cotton);
+}
+
+.picture {
+  display: block;
+  height: 450px;
+  overflow: hidden;
+}
+
+.wok {
+  --dot: 2.5px;
+  width: 547.5px;
+  max-width: none;
+  height: 450px;
+  margin-left: -60px;
+}
+
+.title {
+  font-size: var(--text-title);
+  line-height: 1;
+}
+
+.pitch {
+  padding-block: 48px 40px;
+}
+
+.lead {
+  max-width: 480px;
+  margin-top: 24px;
+}
+
+.actions {
+  max-width: 500px;
+  margin-top: 28px;
+}
+
+.note {
+  max-width: 460px;
+  margin-top: 22px;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-block: 32px 40px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+
+@media (min-width: 488px) {
+  .wok {
+    --dot: 4px;
+    width: 876px;
+    height: 720px;
+    margin: -200px 0 0 max(-100px, calc(100% - 876px));
+  }
+}
+
+@media (min-width: 1101px) {
+  .kitchen {
+    position: relative;
+    display: grid;
+    align-items: center;
+    min-height: 720px;
+  }
+
+  .picture {
+    position: absolute;
+    inset: 0 0 0 auto;
+    display: flex;
+    justify-content: flex-end;
+    width: min(876px, 100% - 564px);
+    height: 720px;
+    mask: linear-gradient(90deg, transparent, #000 26%);
+  }
+
+  .wok {
+    flex: none;
+    margin: 0;
+  }
+
+  .pitch {
+    position: relative;
+    padding-block: 40px;
+  }
+}

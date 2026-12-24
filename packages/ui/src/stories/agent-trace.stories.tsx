@@ -1,24 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
-import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
-import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
-import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { IconFileEdit } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileEdit";
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { IconGauge } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGauge";
-import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
-import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
-import { IconPeople } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPeople";
-import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
-import { IconStopCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStopCircle";
-import { IconThinkingBubble } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconThinkingBubble";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AgentTrace,
   AgentTraceAgent,
@@ -51,6 +30,26 @@ import {
   MessageHeader,
 } from "@chef/ui/components/message";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconBrowse } from "@pixilui/icons/react/browse";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconChecklist } from "@pixilui/icons/react/checklist";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconFileEdit } from "@pixilui/icons/react/file-edit";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconGauge } from "@pixilui/icons/react/gauge";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconReasoning } from "@pixilui/icons/react/reasoning";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
+import { IconSearch } from "@pixilui/icons/react/search";
+import { IconStopCircle } from "@pixilui/icons/react/stop-circle";
+import { IconTerminal } from "@pixilui/icons/react/terminal";
+import { IconUsers } from "@pixilui/icons/react/users";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ReactNode, useEffect, useState } from "react";
 import { expect, userEvent, waitFor } from "storybook/test";
@@ -73,9 +72,9 @@ function CookingStatus({ phrase, agent }: { phrase: string; agent: string }) {
       <span
         key={phrase}
         aria-hidden="true"
-        className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
+        className="inline-flex text-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
       >
-        <ThinkingShimmer>{phrase}</ThinkingShimmer>
+        {phrase}
       </span>
       <span className="sr-only">{agent} working</span>
     </span>
@@ -116,9 +115,9 @@ const dev = { name: "Dev", avatar: <Bot color="#10b981" ink="#03291c" mouth /> }
 function Chips() {
   return (
     <AgentTraceChips>
-      <AgentTraceChip icon={<IconConsole />}>3 commands</AgentTraceChip>
-      <AgentTraceChip icon={<IconFileText />}>5 files read</AgentTraceChip>
-      <AgentTraceChip icon={<IconPencilLine />}>2 files edited</AgentTraceChip>
+      <AgentTraceChip icon={<IconTerminal />}>3 commands</AgentTraceChip>
+      <AgentTraceChip icon={<IconFile />}>5 files read</AgentTraceChip>
+      <AgentTraceChip icon={<IconEdit />}>2 files edited</AgentTraceChip>
       <AgentTraceChip
         icon={<span className="inline-flex size-3 *:size-full">{reviewer.avatar}</span>}
       >
@@ -167,7 +166,7 @@ function ReviewerConversation({ live = false }: { live?: boolean }) {
 function CompletedSteps() {
   return (
     <AgentTraceSteps>
-      <AgentTraceStep icon={<IconThinkingBubble />} title="Thought" meta="4s">
+      <AgentTraceStep icon={<IconReasoning />} title="Thought" meta="4s">
         <AgentTraceThought>
           The flaky test fails only when a delegated reply streams after the tool step settles. Find
           where the projection closes the turn, then ask Reviewer to confirm the ordering.
@@ -186,7 +185,7 @@ function CompletedSteps() {
             "Run the projection tests",
           ].map((task) => (
             <li key={task} className="flex items-center gap-1.5">
-              <IconCheckmark1Small
+              <IconCheck
                 aria-hidden="true"
                 className="size-4 shrink-0 text-diff-added-foreground"
               />
@@ -195,7 +194,7 @@ function CompletedSteps() {
           ))}
         </ul>
       </AgentTraceStep>
-      <AgentTraceStep icon={<IconMagnifyingGlass />} title="Searched the code" meta="3 matches">
+      <AgentTraceStep icon={<IconSearch />} title="Searched the code" meta="3 matches">
         <AgentTraceCodes>
           <AgentTraceCode>settled</AgentTraceCode>
           <AgentTraceCode>apps/desktop/src/renderer/pages/mission</AgentTraceCode>
@@ -210,7 +209,7 @@ function CompletedSteps() {
             "ui/RunningSubagents.tsx",
             "tests/thread-projection.test.ts",
           ].map((file) => (
-            <AgentTraceCode key={file} icon={<IconFileText />}>
+            <AgentTraceCode key={file} icon={<IconFile />}>
               {file}
             </AgentTraceCode>
           ))}
@@ -225,19 +224,15 @@ function CompletedSteps() {
       >
         <ReviewerConversation />
       </AgentTraceStep>
-      <AgentTraceStep icon={<IconPencilLine />} title="Edited thread-projection.ts" meta="0.3s" />
-      <AgentTraceStep
-        icon={<IconPencilLine />}
-        title="Edited thread-projection.test.ts"
-        meta="0.2s"
-      />
+      <AgentTraceStep icon={<IconEdit />} title="Edited thread-projection.ts" meta="0.3s" />
+      <AgentTraceStep icon={<IconEdit />} title="Edited thread-projection.test.ts" meta="0.2s" />
       <AgentTraceStep icon={<IconGauge />} title="Raised effort to high" meta="Auto">
         <AgentTraceThought>
           The failing case depends on event timing; a deeper pass is worth it.
         </AgentTraceThought>
       </AgentTraceStep>
       <AgentTraceStep
-        icon={<IconConsole />}
+        icon={<IconTerminal />}
         status="failed"
         title="Ran the projection tests"
         meta="exit 1 · 2.4s"
@@ -246,9 +241,9 @@ function CompletedSteps() {
           <AgentTraceCode>bun test thread-projection</AgentTraceCode>
         </AgentTraceCodes>
       </AgentTraceStep>
-      <AgentTraceStep icon={<IconPencilLine />} title="Edited thread-projection.ts" meta="0.1s" />
+      <AgentTraceStep icon={<IconEdit />} title="Edited thread-projection.ts" meta="0.1s" />
       <AgentTraceStep
-        icon={<IconConsole />}
+        icon={<IconTerminal />}
         title="Ran the projection tests again"
         meta="exit 0 · 2.1s"
       >
@@ -256,14 +251,14 @@ function CompletedSteps() {
           <AgentTraceCode>bun test thread-projection</AgentTraceCode>
         </AgentTraceCodes>
       </AgentTraceStep>
-      <AgentTraceStep icon={<IconShieldCheck />} title="You approved a command" meta="after 6s">
+      <AgentTraceStep icon={<IconGuardrail />} title="You approved a command" meta="after 6s">
         <AgentTraceCodes>
           <AgentTraceCode>
             git commit -m "fix(thread): keep late replies in the open turn"
           </AgentTraceCode>
         </AgentTraceCodes>
       </AgentTraceStep>
-      <AgentTraceStep icon={<IconCircleCheck />} title="Done" meta="1m 12s" />
+      <AgentTraceStep icon={<IconDone />} title="Done" meta="1m 12s" />
     </AgentTraceSteps>
   );
 }
@@ -331,15 +326,15 @@ export const Actions: Story = {
       <AgentTraceTrigger>
         <span>Worked for 12s</span>
         <AgentTraceKinds role="img" aria-label="Actions: thinking, commands, messages to agents">
-          <IconThinkingBubble />
-          <IconConsole />
-          <IconBubbleText />
+          <IconReasoning />
+          <IconTerminal />
+          <IconChat />
         </AgentTraceKinds>
       </AgentTraceTrigger>
       <AgentTraceContent>
         <AgentTraceSteps>
           <AgentTraceStep
-            icon={<IconThinkingBubble />}
+            icon={<IconReasoning />}
             title="Thought"
             summary="The matcher drops trailing slashes before comparing routes, so /a/ never matches /a."
             collapsible
@@ -349,7 +344,7 @@ export const Actions: Story = {
             </AgentTraceThought>
           </AgentTraceStep>
           <AgentTraceStep
-            icon={<IconConsole />}
+            icon={<IconTerminal />}
             title="Ran a command"
             summary="bun test thread-projection --filter matcher"
             collapsible
@@ -364,7 +359,7 @@ export const Actions: Story = {
             </AgentTraceDetails>
           </AgentTraceStep>
           <AgentTraceStep
-            icon={<IconBubbleText />}
+            icon={<IconChat />}
             title="Messaged Reviewer"
             summary="Can you review the matcher fix before I open the pull request?"
             collapsible
@@ -421,7 +416,7 @@ const liveSteps: LiveStep[] = [
   {
     title: "Thought",
     live: "Thinking",
-    icon: <IconThinkingBubble />,
+    icon: <IconReasoning />,
     meta: "4s",
     sends: "On it: I'll find where late replies split the turn, check with Reviewer, then fix it.",
     body: () => (
@@ -433,7 +428,7 @@ const liveSteps: LiveStep[] = [
   {
     title: "Searched the code",
     live: "Searching for settled",
-    icon: <IconMagnifyingGlass />,
+    icon: <IconSearch />,
     meta: "3 matches",
     body: () => (
       <AgentTraceCodes>
@@ -444,7 +439,7 @@ const liveSteps: LiveStep[] = [
   {
     title: "Read thread-projection.ts",
     live: "Reading thread-projection.ts",
-    icon: <IconFileText />,
+    icon: <IconFile />,
     meta: "0.2s",
   },
   {
@@ -459,13 +454,13 @@ const liveSteps: LiveStep[] = [
   {
     title: "Edited thread-projection.ts",
     live: "Editing thread-projection.ts",
-    icon: <IconPencilLine />,
+    icon: <IconEdit />,
     meta: "0.3s",
   },
   {
     title: "Ran the projection tests",
     live: "Running bun test",
-    icon: <IconConsole />,
+    icon: <IconTerminal />,
     meta: "exit 0 · 2.1s",
     body: () => (
       <AgentTraceCodes>
@@ -476,7 +471,7 @@ const liveSteps: LiveStep[] = [
   {
     title: "You approved a command",
     live: "Waiting for your approval",
-    icon: <IconShieldCheck />,
+    icon: <IconGuardrail />,
     meta: "after 6s",
     status: "waiting",
     sends: "Fixed: late replies now stay in the open turn, and the projection tests pass.",
@@ -564,8 +559,8 @@ function LiveTrace() {
                 <AgentTraceAgent avatar={lead.avatar}>Lead</AgentTraceAgent>
                 <span>worked for {clock(seconds)}</span>
                 <AgentTraceChips>
-                  <AgentTraceChip icon={<IconConsole />}>1 command</AgentTraceChip>
-                  <AgentTraceChip icon={<IconPencilLine />}>1 file edited</AgentTraceChip>
+                  <AgentTraceChip icon={<IconTerminal />}>1 command</AgentTraceChip>
+                  <AgentTraceChip icon={<IconEdit />}>1 file edited</AgentTraceChip>
                   <AgentTraceChip
                     icon={<span className="inline-flex size-3 *:size-full">{reviewer.avatar}</span>}
                   >
@@ -574,7 +569,7 @@ function LiveTrace() {
                 </AgentTraceChips>
               </>
             ) : waiting ? (
-              <AgentTraceOutcome tone="waiting" icon={<IconShieldCheck aria-hidden="true" />}>
+              <AgentTraceOutcome tone="waiting" icon={<IconGuardrail aria-hidden="true" />}>
                 Waiting for your approval
               </AgentTraceOutcome>
             ) : (
@@ -608,7 +603,7 @@ function LiveTrace() {
                   ? [
                       <AgentTraceStep
                         key={`${run}-${step.title}-sent`}
-                        icon={<IconBubbleText />}
+                        icon={<IconChat />}
                         title="Sent you a message"
                         meta={
                           position === liveSteps.length - 1 ? "final output, below" : "shown above"
@@ -621,7 +616,7 @@ function LiveTrace() {
             {done ? (
               <AgentTraceStep
                 key={`${run}-done`}
-                icon={<IconCircleCheck />}
+                icon={<IconDone />}
                 title="Done"
                 meta={clock(seconds)}
               />
@@ -640,7 +635,7 @@ function LiveTrace() {
           setIdle(0);
         }}
       >
-        <IconArrowRotateClockwise data-icon="inline-start" />
+        <IconRegenerate data-icon="inline-start" />
         Replay the Run
       </Button>
     </div>
@@ -690,7 +685,7 @@ export const StatusLines: Story = {
       <Line label="Waiting for approval">
         <AgentTrace>
           <AgentTraceTrigger>
-            <AgentTraceOutcome tone="waiting" icon={<IconShieldCheck aria-hidden="true" />}>
+            <AgentTraceOutcome tone="waiting" icon={<IconGuardrail aria-hidden="true" />}>
               Waiting for your approval
             </AgentTraceOutcome>
             <AgentTraceDetail>
@@ -720,11 +715,11 @@ export const StatusLines: Story = {
         <AgentTrace>
           <AgentTraceTrigger>
             <AgentTraceAgent avatar={lead.avatar}>Lead</AgentTraceAgent>
-            <AgentTraceOutcome tone="failed" icon={<IconExclamationTriangle aria-hidden="true" />}>
+            <AgentTraceOutcome tone="failed" icon={<IconWarning aria-hidden="true" />}>
               failed after 24s
             </AgentTraceOutcome>
             <AgentTraceChips>
-              <AgentTraceChip icon={<IconConsole />}>2 commands</AgentTraceChip>
+              <AgentTraceChip icon={<IconTerminal />}>2 commands</AgentTraceChip>
             </AgentTraceChips>
           </AgentTraceTrigger>
         </AgentTrace>
@@ -764,7 +759,7 @@ export const AgentConversation: Story = {
       </AgentTraceTrigger>
       <AgentTraceContent>
         <AgentTraceSteps>
-          <AgentTraceStep icon={<IconThinkingBubble />} title="Thought" meta="2s">
+          <AgentTraceStep icon={<IconReasoning />} title="Thought" meta="2s">
             <AgentTraceThought>
               Reviewer knows the projection best; ask before editing it.
             </AgentTraceThought>
@@ -779,7 +774,7 @@ export const AgentConversation: Story = {
             <ReviewerConversation />
           </AgentTraceStep>
           <AgentTraceStep
-            icon={<IconPeople />}
+            icon={<IconUsers />}
             title="Delegated a mission to Dev"
             meta="Running"
             status="active"
@@ -791,7 +786,7 @@ export const AgentConversation: Story = {
               <AgentTraceCode>Tools: Read, Edit, Bash</AgentTraceCode>
             </AgentTraceCodes>
           </AgentTraceStep>
-          <AgentTraceStep icon={<IconCircleDashed />} status="pending" title="Summarize for you" />
+          <AgentTraceStep icon={<IconProgress />} status="pending" title="Summarize for you" />
         </AgentTraceSteps>
       </AgentTraceContent>
     </AgentTrace>
@@ -804,29 +799,29 @@ const kinds: {
   meta?: ReactNode;
   status?: "complete" | "active" | "pending" | "waiting" | "failed";
 }[] = [
-  { icon: <IconThinkingBubble />, title: "Thought", meta: "reasoning · 4s" },
-  { icon: <IconBubbleText />, title: "Said", meta: "narration between tools" },
+  { icon: <IconReasoning />, title: "Thought", meta: "reasoning · 4s" },
+  { icon: <IconChat />, title: "Said", meta: "narration between tools" },
   { icon: <IconChecklist />, title: "Planned 3 tasks", meta: "1 of 3 done" },
-  { icon: <IconMagnifyingGlass />, title: "Searched the code", meta: "grep · glob" },
-  { icon: <IconGlobe />, title: "Searched the web", meta: "4 sources" },
-  { icon: <IconFileText />, title: "Read a file", meta: "0.2s" },
+  { icon: <IconSearch />, title: "Searched the code", meta: "grep · glob" },
+  { icon: <IconBrowse />, title: "Searched the web", meta: "4 sources" },
+  { icon: <IconFile />, title: "Read a file", meta: "0.2s" },
   { icon: <IconFolderOpen />, title: "Explored 6 files", meta: "grouped reads" },
-  { icon: <IconPencilLine />, title: "Edited a file", meta: "0.3s" },
+  { icon: <IconEdit />, title: "Edited a file", meta: "0.3s" },
   { icon: <IconFileEdit />, title: "Created a file", meta: "0.2s" },
-  { icon: <IconConsole />, title: "Ran a command", meta: "exit 0 · 2.1s" },
-  { icon: <IconSparklesTwo />, title: "Used a skill", meta: "ce-debug" },
+  { icon: <IconTerminal />, title: "Ran a command", meta: "exit 0 · 2.1s" },
+  { icon: <IconAi />, title: "Used a skill", meta: "ce-debug" },
   { icon: <IconGauge />, title: "Changed effort", meta: "medium → high" },
-  { icon: <IconPeople />, title: "Delegated a mission", meta: "subagent" },
-  { icon: <IconShieldCheck />, title: "Waiting for your approval", status: "waiting" },
-  { icon: <IconConsole />, title: "Running a command", status: "active" },
+  { icon: <IconUsers />, title: "Delegated a mission", meta: "subagent" },
+  { icon: <IconGuardrail />, title: "Waiting for your approval", status: "waiting" },
+  { icon: <IconTerminal />, title: "Running a command", status: "active" },
   {
-    icon: <IconExclamationTriangle />,
+    icon: <IconWarning />,
     title: "Failed to run a command",
     meta: "exit 1",
     status: "failed",
   },
-  { icon: <IconCircleDashed />, title: "Not started", status: "pending" },
-  { icon: <IconCircleCheck />, title: "Done", meta: "1m 12s" },
+  { icon: <IconProgress />, title: "Not started", status: "pending" },
+  { icon: <IconDone />, title: "Done", meta: "1m 12s" },
 ];
 
 export const StepKinds: Story = {

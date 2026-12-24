@@ -48,9 +48,14 @@ Chef keeps model-provider credentials sealed in its own database, never in `auth
 
 A provider that needs no key, such as one that drives a locally signed-in CLI, works without one.
 
-## Example: pi-claude-bridge
+## Example: the Claude bridge
 
-1. Install `npm:pi-claude-bridge` in Marketplace › Plug-ins. Its `claude-bridge/*` models appear in the model picker.
-2. The bridge drives Claude Code with its own sign-in. If Claude Code isn't signed in, the thread fails with Claude Code's message, such as "Not logged in · Please run /login".
+1. Install `chef-claude-bridge` in Marketplace › Plug-ins. It comes from npm (`npm:chef-claude-bridge`), and its `claude-bridge/*` models appear in the model picker under Claude Code. Its source is in [`extensions/chef-claude-bridge`](../extensions/chef-claude-bridge/README.md).
+2. The bridge drives the `claude` command with its own sign-in. If Claude Code isn't signed in, the thread fails with Claude Code's message, such as "Not logged in · Please run /login".
 3. Optional settings go in `<data>/pi/agent/claude-bridge.json`.
-4. Install `npm:pi-claude-bridge-askclaude` to give threads on other providers an `AskClaude` tool.
+
+## Example: the Antigravity bridge
+
+1. Install `chef-antigravity-bridge` in Marketplace › Plug-ins, then sign in to **Antigravity CLI** in Settings › Models. Its source and limits are in [`extensions/chef-antigravity-bridge`](../extensions/chef-antigravity-bridge/README.md).
+2. The bridge runs the unmodified `agy` command in headless mode. Antigravity's own agent does the work, and each of its tools goes through Chef's approvals.
+3. It is separate from Chef's built-in **Antigravity** provider, which signs in to Google directly.

@@ -1227,6 +1227,50 @@ export const WorkspaceFileDiff = Schema.Struct({
 
 export type WorkspaceFileDiff = typeof WorkspaceFileDiff.Type;
 
+export const WorkspaceDirectoryEntry = Schema.Struct({
+  name: Schema.NonEmptyString,
+  kind: Schema.Literals(["file", "folder"]),
+});
+
+export type WorkspaceDirectoryEntry = typeof WorkspaceDirectoryEntry.Type;
+
+export const WorkspaceFileContent = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("text"),
+    text: Schema.String,
+    version: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["image", "audio", "video"]),
+    mediaType: Schema.NonEmptyString,
+    data: Schema.String,
+  }),
+  Schema.Struct({ kind: Schema.Literal("binary") }),
+  Schema.Struct({ kind: Schema.Literal("too-large") }),
+]);
+
+export type WorkspaceFileContent = typeof WorkspaceFileContent.Type;
+
+export const WorkspaceFile = Schema.Struct({
+  path: Schema.NonEmptyString,
+  size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  content: WorkspaceFileContent,
+});
+
+export type WorkspaceFile = typeof WorkspaceFile.Type;
+
+export const workspaceTextByteLimit = 2 * 1024 * 1024;
+
+export const WorkspaceFileSave = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("saved"), version: Schema.NonEmptyString }),
+  Schema.Struct({
+    kind: Schema.Literal("conflict"),
+    reason: Schema.Literals(["changed", "deleted"]),
+  }),
+]);
+
+export type WorkspaceFileSave = typeof WorkspaceFileSave.Type;
+
 // SAFETY: who wrote or did something in a thread. A person without a personId is the person running this Chef instance; any other person carries their own id and name, so new kinds of people need no change to stored events. A bot author carries its name as it was when it wrote, so the message still reads right after the bot is renamed or deleted.
 export const Author = Schema.Union([
   Schema.Struct({
@@ -1548,7 +1592,6 @@ export const PiExtensionEntry = Schema.Struct({
   path: Schema.String,
   enabled: Schema.Boolean,
   source: Schema.NullOr(Schema.String),
-  builtin: Schema.Boolean,
 });
 
 export type PiExtensionEntry = typeof PiExtensionEntry.Type;
@@ -1581,6 +1624,7 @@ export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
   Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
+  Schema.Struct({ type: Schema.Literal("project"), projectId: ProjectId }),
   Schema.Struct({
     type: Schema.Literal("forge-item"),
     ...ForgeItemTarget.fields,
@@ -2407,10 +2451,7 @@ export const MarketplacePlugin = Schema.Struct({
   description: Schema.String,
   license: Schema.NonEmptyString,
   author: Schema.NonEmptyString,
-  origin: Schema.Union([
-    Schema.Struct({ type: Schema.Literal("builtin"), extension: Schema.NonEmptyString }),
-    Schema.Struct({ type: Schema.Literal("package"), source: PiPackageSource }),
-  ]),
+  source: PiPackageSource,
 });
 
 export type MarketplacePlugin = typeof MarketplacePlugin.Type;
@@ -2460,6 +2501,7 @@ export const MarketplaceManifest = Schema.Struct({
   agents: Schema.Array(
     Schema.Struct({
       ...MarketplaceAgentEntry.fields,
+      previousNames: Schema.optional(Schema.Array(BotName)),
       succeeds: Schema.optional(
         Schema.Struct({ name: BotName, digests: Schema.Array(Schema.String) }),
       ),

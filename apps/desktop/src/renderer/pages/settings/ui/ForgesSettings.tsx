@@ -1,14 +1,13 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
-import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import type { ForgeHost, ForgeProvider, LocalTool } from "@chef/domain";
 import type { SnapshotCommand } from "@chef/protocol";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
+import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
+import { IconBack } from "@pixilui/icons/react/back";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { Link } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -58,7 +57,7 @@ function useSourceControl() {
         refreshTools();
       }}
     >
-      <IconArrowRotateClockwise aria-hidden="true" />
+      <IconRegenerate aria-hidden="true" />
       Refresh source control
     </Button>
   );
@@ -67,7 +66,7 @@ function useSourceControl() {
     <>
       {tools === undefined && toolsError === undefined && (
         <p role="status" className="text-sm">
-          <ThinkingShimmer>Looking for installed tools…</ThinkingShimmer>
+          <LoadingText>Looking for installed tools…</LoadingText>
         </p>
       )}
       {toolsError && (
@@ -223,7 +222,7 @@ export function ForgeSettings({ forge }: { forge: ForgeProvider | undefined }) {
       render={<Link to="/settings/source-control" aria-label="Back to source control" />}
       className="text-muted-foreground"
     >
-      <IconChevronLeft aria-hidden="true" />
+      <IconBack aria-hidden="true" />
       Source control
     </Button>
   );
@@ -341,7 +340,7 @@ function ForgeHosts({
         {status?.cli === "missing" &&
           tool === undefined &&
           notice(
-            <IconCircleDotted />,
+            <IconProgress />,
             `${cli} isn’t installed`,
             <>
               Install the {title} CLI, sign in with {signIn}, then refresh.
@@ -350,7 +349,7 @@ function ForgeHosts({
 
         {(status?.cli === "unavailable" || status?.cli === "failed") &&
           notice(
-            <IconExclamationTriangle />,
+            <IconWarning />,
             `Couldn’t read your ${cli} sign-ins`,
             status.cli === "failed"
               ? status.message
@@ -360,7 +359,7 @@ function ForgeHosts({
         {status?.cli === "installed" &&
           status.signIns.length === 0 &&
           notice(
-            <IconCircleDotted />,
+            <IconProgress />,
             "Not signed in",
             <>Sign in with {signIn} in a terminal, then refresh.</>,
           )}

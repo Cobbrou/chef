@@ -34,7 +34,10 @@ const chatCharacterLimit = 40_000;
 export interface PromptDatabase {
   threadReplay: Database["threadReplay"];
   missionThreads: Database["missionThreads"];
-  snapshot(): Promise<{ missions: ReadonlyArray<Mission> }>;
+  snapshot(): Promise<{
+    missions: ReadonlyArray<Mission>;
+    projects: ReadonlyArray<Project>;
+  }>;
   bots(): Promise<ReadonlyArray<Bot>>;
 }
 
@@ -292,9 +295,11 @@ export class PromptAssembler {
     };
 
     const meanings = new Map<string, string>();
-    const missions = request.mentions.some(({ target }) => target.type === "mission")
-      ? (await this.database.snapshot()).missions
-      : [];
+    const { missions, projects } = request.mentions.some(
+      ({ target }) => target.type === "mission" || target.type === "project",
+    )
+      ? await this.database.snapshot()
+      : { missions: [], projects: [] };
 
     const bots = request.mentions.some(({ target }) => target.type === "bot")
       ? await this.database.bots()
@@ -364,6 +369,26 @@ export class PromptAssembler {
         meanings.set(
           key,
           `- ${text} means the other Chef Mission ${JSON.stringify(mentioned.name)}; its conversation so far is in ${path}${workspaces.length ? `, and its workspaces are ${workspaces.join("; ")}` : ""}`,
+        );
+      } else if (target.type === "project") {
+        const mentioned = projects.find((item) => item.id === target.projectId);
+
+        if (!mentioned) throw new ThreadError("A mentioned Project no longer exists.", "context");
+
+        const checkouts = mentioned.repositories.map(
+          (repository) => `${repository.name} at ${repository.repositoryPath}`,
+        );
+
+        const contents =
+          mentioned.id === project?.id
+            ? "the Project this Mission belongs to"
+            : checkouts.length
+              ? `another Project, whose Repositories are ${checkouts.join("; ")}: read them when relevant, but don't change them from here`
+              : "another Project, which has no Repositories";
+
+        meanings.set(
+          key,
+          `- ${text} means the Chef Project ${JSON.stringify(mentioned.name)} (id ${mentioned.id}), ${contents}`,
         );
       } else if (target.type === "forge-item") {
         meanings.set(

@@ -1,0 +1,73 @@
+@import "allo-font/friendly";
+
+:root {
+  --paper: #fafafa;
+  --ink: #181818;
+  --cotton: #f3f1ec;
+  --line: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --agent-violet: #8969fa;
+  --agent-yellow: #edbe32;
+  --agent-pink: #ee5da1;
+  --agent-green: #7dba36;
+  --agent-orange: #fb6939;
+  --font-sans: "Allo", sans-serif;
+  --text-title: clamp(56px, 7.8vw, 112px);
+  --text-heading: clamp(40px, 4.5vw, 64px);
+  --text-lead: clamp(20px, 1.7vw, 24px);
+  --gutter: clamp(24px, 6.1vw, 88px);
+  --section: clamp(96px, 10vw, 144px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 18px/1.5 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+h1,
+h2 {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--text-title);
+  line-height: 1;
+}
+
+h2 {
+  font-size: var(--text-heading);
+  line-height: 1.05;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

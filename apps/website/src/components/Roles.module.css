@@ -1,0 +1,165 @@
+.intro {
+  max-width: 700px;
+  margin-top: 20px;
+}
+
+.showcase {
+  display: block;
+  margin-top: clamp(36px, 4vw, 56px);
+}
+
+.stage {
+  position: relative;
+  height: 600px;
+  padding: 28px;
+  border-radius: 24px;
+  background: var(--stage);
+  overflow: hidden;
+  transition: background-color 0.35s;
+}
+
+.stage[data-color="violet"] {
+  --stage: var(--agent-violet);
+}
+
+.stage[data-color="yellow"] {
+  --stage: var(--agent-yellow);
+}
+
+.stage[data-color="pink"] {
+  --stage: var(--agent-pink);
+}
+
+.stage[data-color="green"] {
+  --stage: var(--agent-green);
+}
+
+.stage[data-color="orange"] {
+  --stage: var(--agent-orange);
+}
+
+.role {
+  min-height: 2em;
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+
+.brief {
+  margin-top: 20px;
+}
+
+.briefLabel {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+
+.cook {
+  position: absolute;
+  bottom: -20px;
+  left: calc(50% - 165px);
+  width: 330px;
+  max-width: none;
+  height: 330px;
+  transform-origin: 50% 100%;
+}
+
+.picks {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 16px;
+}
+
+.pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 64px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  font: 500 16px/1.2 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.pick:hover {
+  background: color-mix(in oklab, var(--ink) 5%, transparent);
+}
+
+.pick[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--ink) 9%, transparent);
+}
+
+.thumbnail {
+  flex: none;
+}
+
+.pickName {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.examples {
+  margin-top: 24px;
+}
+
+@media (min-width: 761px) {
+  .stage {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 560px;
+    padding: 40px 48px 44px;
+  }
+
+  .role {
+    max-width: 50%;
+  }
+
+  .brief {
+    max-width: min(520px, 44%);
+  }
+
+  .cook {
+    right: clamp(-40px, 3vw, 56px);
+    bottom: -34px;
+    left: auto;
+    width: clamp(400px, 38vw, 540px);
+    height: auto;
+  }
+}
+
+@media (min-width: 1101px) {
+  .picks {
+    gap: 12px;
+  }
+
+  .pick {
+    justify-content: flex-start;
+    height: 72px;
+    padding-inline: 10px 14px;
+  }
+
+  .pickName {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage,
+  .pick {
+    transition: none;
+  }
+}

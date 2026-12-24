@@ -13,7 +13,8 @@ import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/a
 import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
-import { builtinExtensionsDirectory, PiExtensions } from "../engines/pi/extensions";
+import { PiExtensions } from "../engines/pi/extensions";
+import { googleClient } from "../engines/pi/google-client";
 import { PiRuntime } from "../engines/pi/runtime";
 import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
@@ -28,6 +29,7 @@ import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
+import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
 import { attempt } from "../shared/errors";
@@ -43,7 +45,7 @@ import { serveConnection } from "./request";
 import type { Services } from "./services";
 import { displayedProjectsDirectory, snapshotReader } from "./snapshot";
 import { SnapshotFeed } from "./snapshot-feed";
-import { recoverSocket, closeServer, listen } from "./unix-socket";
+import { recoverSocket, closeServer, isNamedPipe, listen } from "./unix-socket";
 
 function watchInterval(value: string | undefined): number | undefined {
   const parsed = Number(value);
@@ -110,7 +112,6 @@ export const serve = (
 
     const piExtensions = new PiExtensions({
       dataDirectory: dataDir,
-      builtinDirectory: builtinExtensionsDirectory(dirname(fileURLToPath(import.meta.url))),
       database: store,
     });
 
@@ -179,6 +180,10 @@ export const serve = (
         dataDirectory: dataDir,
         database: store,
         secrets,
+        googleClient: googleClient(
+          process.env.CHEF_GOOGLE_CLIENT_ID,
+          process.env.CHEF_GOOGLE_CLIENT_SECRET,
+        ),
         mcp: mcpServers,
         extensions: piExtensions,
         skills: { home: daemonHome(), states: () => store.skillStates() },
@@ -333,7 +338,8 @@ export const serve = (
     sockets.on("connection", (socket) => serveConnection(services, connections, requests, socket));
 
     yield* attempt(() => listen(server, socketPath));
-    yield* attempt(() => chmod(socketPath, 0o600));
+
+    if (!isNamedPipe(socketPath)) yield* attempt(() => chmod(socketPath, 0o600));
 
     yield* attempt(() => listener.boot(listenAddress));
     const tcp = listener.status();
@@ -357,6 +363,13 @@ export const serve = (
     );
 
     pullRequestWatcher.start();
+
+    const remotesRefresh = refreshRepositoryRemotes(store, shutdownController.signal)
+      .then((updated) => (updated ? snapshots.changed() : undefined))
+      .catch((cause: unknown) => reportError("repository_remotes_refresh_failed", cause));
+
+    requests.add(remotesRefresh);
+    void remotesRefresh.finally(() => requests.delete(remotesRefresh));
 
     let stopping: Promise<void> | undefined;
     const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));

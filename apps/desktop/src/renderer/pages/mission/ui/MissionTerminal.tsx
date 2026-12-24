@@ -1,9 +1,9 @@
 import type { TerminalSession } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { TerminalConnection } from "../model/terminal-stream";
-import { terminalInstance } from "./terminal-instance";
+import { terminalInstance, type TerminalInstance } from "./terminal-instance";
 
 import "@xterm/xterm/css/xterm.css";
 
@@ -19,11 +19,18 @@ export function MissionTerminal({
   onOpen(): void;
 }) {
   const started = useRef(false);
+  const replaced = useRef<TerminalInstance | null>(null);
   const region = useRef<HTMLElement>(null);
   const retry = useRef<HTMLButtonElement>(null);
   const start = () => {
     started.current = true;
     onOpen();
+  };
+
+  const restart = (stopped: TerminalInstance) => {
+    replaced.current = stopped;
+    stopped.holdInput();
+    start();
   };
 
   useEffect(() => {
@@ -78,8 +85,9 @@ export function MissionTerminal({
           key={`${session.id}:${session.executionId}`}
           session={session}
           opening={opening}
-          focusWhenReady={started.current}
-          onOpen={start}
+          fresh={started.current}
+          takeHeldInput={() => replaced.current?.takeHeldInput() ?? ""}
+          onRestart={restart}
         />
       )}
     </section>
@@ -89,18 +97,20 @@ export function MissionTerminal({
 function TerminalView({
   session,
   opening,
-  focusWhenReady,
-  onOpen,
+  fresh,
+  takeHeldInput,
+  onRestart,
 }: {
   session: TerminalSession;
   opening: boolean;
-  focusWhenReady: boolean;
-  onOpen(): void;
+  fresh: boolean;
+  takeHeldInput(): string;
+  onRestart(stopped: TerminalInstance): void;
 }) {
   const keyboardHintId = useId();
   const host = useRef<HTMLDivElement>(null);
   const latestSession = useRef(session);
-  const focusOnReady = useRef(focusWhenReady);
+  const takeOver = useRef(fresh ? takeHeldInput : null);
   const [instance, setInstance] = useState(() => terminalInstance(session));
   const { connection, status, error, restored } = useSyncExternalStore(
     instance.subscribe,
@@ -121,10 +131,13 @@ function TerminalView({
     }
 
     if (!element) return;
+    const held = takeOver.current?.();
+
+    if (held !== undefined) instance.startFresh(held);
     const detach = instance.attach(element, keyboardHintId);
 
-    if (focusOnReady.current) {
-      focusOnReady.current = false;
+    if (held !== undefined) {
+      takeOver.current = null;
       instance.focusWhenReady();
     }
 
@@ -142,9 +155,13 @@ function TerminalView({
     instance.enterAction = broken
       ? () => instance.reconnect()
       : stopped && !opening
-        ? onOpen
+        ? () => onRestart(instance)
         : null;
   });
+
+  useEffect(() => {
+    if (!opening) instance.dropHeldInput();
+  }, [instance, opening]);
 
   return (
     <div
@@ -174,7 +191,7 @@ function TerminalView({
           aria-hidden="true"
           className="pointer-events-none absolute top-1 left-2 font-mono text-sm transition-opacity delay-300 duration-150 starting:opacity-0 motion-reduce:transition-none"
         >
-          <ThinkingShimmer>Restoring terminal…</ThinkingShimmer>
+          <LoadingText>Restoring terminal…</LoadingText>
         </p>
       )}
       <p id={keyboardHintId} className="sr-only">

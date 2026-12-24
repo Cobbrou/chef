@@ -98,6 +98,7 @@ function thread(missionId: string, runId: string) {
 function fakeDatabase(
   replays: ReadonlyMap<string, readonly ThreadEvent[]>,
   missions: readonly Mission[] = [],
+  projects: readonly Project[] = [],
 ): PromptDatabase {
   return {
     threadReplay: async (missionId, after) => {
@@ -107,7 +108,7 @@ function fakeDatabase(
       return { events: page, cursor: after + page.length, watermark: events.length };
     },
     missionThreads: async (missionId) => [missionId],
-    snapshot: async () => ({ missions }),
+    snapshot: async () => ({ missions, projects }),
     bots: async () => [],
   };
 }
@@ -340,9 +341,58 @@ test("attached context rejects mentions it cannot resolve", async () => {
     "A mentioned Mission no longer exists.",
   );
 
+  await expect(context({ type: "project", projectId: randomUUID() })).rejects.toThrow(
+    "A mentioned Project no longer exists.",
+  );
+
   await expect(context({ type: "skill", name: "gone" })).rejects.toThrow(
     'The skill "gone" is no longer available.',
   );
+});
+
+test("attached context tells the Mission's own Project from the others it can only read", async () => {
+  const project = (name: string, repositories: readonly string[] = []): Project => ({
+    id: randomUUID(),
+    name,
+    image: null,
+    archivedAt: null,
+    repositories: repositories.map((repository) => ({
+      id: randomUUID(),
+      name: repository,
+      repositoryPath: `/projects/${repository}`,
+      remoteUrl: null,
+      provider: null,
+      owner: null,
+      avatarUrl: null,
+      baseBranch: null,
+    })),
+  });
+
+  const bakery = project("Bakery", ["oven"]);
+  const cellar = project("Cellar", ["racks", "labels"]);
+  const attic = project("Attic");
+  const current = mission("Current");
+  const prompt = "@Bakery @Cellar @Attic";
+  const mentions = [bakery, cellar, attic].map(({ id, name }) => {
+    const start = prompt.indexOf(`@${name}`);
+
+    return {
+      start,
+      end: start + name.length + 1,
+      target: { type: "project" as const, projectId: id },
+    };
+  });
+
+  const { section } = await new PromptAssembler(
+    fakeDatabase(new Map(), [current], [bakery, cellar, attic]),
+    directory,
+  ).attachedContext(current, bakery, prompt, { mentions, attachments: [] }, []);
+
+  expect(section.split("\n").slice(-3)).toEqual([
+    `- "@Bakery" means the Chef Project "Bakery" (id ${bakery.id}), the Project this Mission belongs to`,
+    `- "@Cellar" means the Chef Project "Cellar" (id ${cellar.id}), another Project, whose Repositories are racks at /projects/racks; labels at /projects/labels: read them when relevant, but don't change them from here`,
+    `- "@Attic" means the Chef Project "Attic" (id ${attic.id}), another Project, which has no Repositories`,
+  ]);
 });
 
 test("attached context writes mentioned issues and pull requests to files, and explains the ones it can't read", async () => {

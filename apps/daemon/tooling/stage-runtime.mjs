@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import { chmod, cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import { copyPackageClosure } from "./package-closure.mjs";
 
 const daemonDir = fileURLToPath(new URL("../", import.meta.url));
-const extensionsDir = path.resolve(daemonDir, "../../extensions");
+const repositoryDir = path.resolve(daemonDir, "../..");
 const daemonRequire = createRequire(path.join(daemonDir, "package.json"));
 
-export const runtimeEntries = ["dist", "package.json", "node_modules", "extensions", "marketplace"];
+export const runtimeEntries = ["dist", "package.json", "node_modules", "marketplace", "LICENSE"];
 
 export async function stageDaemonRuntime(resourcesDir, manifest = { type: "module" }) {
   const modulesDir = path.join(resourcesDir, "node_modules");
@@ -22,6 +21,8 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
   });
 
   await writeFile(path.join(resourcesDir, "package.json"), JSON.stringify(manifest));
+
+  await cp(path.join(repositoryDir, "LICENSE"), path.join(resourcesDir, "LICENSE"));
 
   async function copyRuntimePackage(
     requireFrom,
@@ -97,44 +98,6 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
     recursive: true,
   });
 
-  const builtinsDir = path.join(resourcesDir, "extensions");
-  const bundledClaudeCode = /^@anthropic-ai\/claude-agent-sdk-/;
-  const unbundled = new Set(["@anthropic-ai/sdk", "@modelcontextprotocol/sdk"]);
-
-  for (const entry of await readdir(extensionsDir, { withFileTypes: true })) {
-    const sourceDir = path.join(extensionsDir, entry.name);
-    const manifestPath = path.join(sourceDir, "package.json");
-
-    if (!entry.isDirectory() || !existsSync(manifestPath)) continue;
-
-    const extension = JSON.parse(await readFile(manifestPath, "utf8"));
-
-    if (!extension.pi) continue;
-
-    const destinationDir = path.join(builtinsDir, entry.name);
-
-    await mkdir(destinationDir, { recursive: true });
-
-    for (const file of ["package.json", "LICENSE", ...(extension.files ?? ["src"])])
-      if (existsSync(path.join(sourceDir, file)))
-        await cp(path.join(sourceDir, file), path.join(destinationDir, file), {
-          recursive: true,
-          dereference: true,
-        });
-
-    let dependencies = 0;
-
-    for (const name of Object.keys(extension.dependencies ?? {}))
-      dependencies += await copyPackageClosure(
-        sourceDir,
-        name,
-        path.join(destinationDir, "node_modules"),
-        (dependency) => unbundled.has(dependency) || bundledClaudeCode.test(dependency),
-      );
-
-    console.log(`Bundled the ${entry.name} extension with ${dependencies} packages.`);
-  }
-
   const pty = await copyRuntimePackage(daemonRequire, "node-pty", ["lib", "LICENSE"]);
   const ptyLoader = pty.require("./lib/utils.js");
   const nativeNames =
@@ -152,7 +115,8 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
     await cp(directory, destination, {
       recursive: true,
       dereference: true,
-      filter: (source) => !["obj.target", ".deps"].includes(path.basename(source)),
+      filter: (source) =>
+        !["obj.target", ".deps"].includes(path.basename(source)) && !source.endsWith(".pdb"),
     });
 
     if (process.platform === "darwin") await chmod(path.join(destination, "spawn-helper"), 0o755);
