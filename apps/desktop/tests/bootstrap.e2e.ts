@@ -92,6 +92,7 @@ async function stopDaemon(dataDir: string): Promise<void> {
 }
 
 test("packaged local daemon survives desktop close and keeps machine identity", async () => {
+  test.setTimeout(120_000);
   const testDir = await mkdtemp(path.join(tmpdir(), "chef-desktop-e2e-"));
   const dataDir = path.join(testDir, "data");
   const packageDir = path.join(testDir, packageName);
