@@ -20,7 +20,7 @@ import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
 import { addAgent } from "../../../widgets/agent-form";
-import { type AgentInstall, editedText, matches, outdated } from "../lib/entries";
+import { type AgentInstall, editedText, isRetired, matches, outdated } from "../lib/entries";
 import type { SectionSearch } from "../lib/search";
 import { ready, useMarketplaceStore } from "../model/store";
 import { AgentEntry } from "./AgentEntry";
@@ -223,7 +223,7 @@ function InstalledAgent({
         <>
           {install && install.edited.length > 0 && <Badge variant="outline">Edited</Badge>}
           {outdated(entry, install) && <Badge variant="secondary">Update available</Badge>}
-          {install && !entry && <Badge variant="outline">Retired</Badge>}
+          {install && isRetired(catalog, entry) && <Badge variant="outline">Retired</Badge>}
         </>
       }
       description={install ? `${bot.title} · ${install.version}` : bot.title}
