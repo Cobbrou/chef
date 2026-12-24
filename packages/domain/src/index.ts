@@ -375,6 +375,10 @@ export const GenerativeUiMode = Schema.Literals(["off", "when-asked", "auto"]);
 
 export type GenerativeUiMode = typeof GenerativeUiMode.Type;
 
+export const CompactionWindow = Schema.Literals(["200k", "400k", "model-max"]);
+
+export type CompactionWindow = typeof CompactionWindow.Type;
+
 export const ThreadSettings = Schema.Struct({
   // SAFETY: settings saved before this field existed decode without it; absent means "auto", the mode every new thread already started in.
   approvalMode: Schema.optional(ApprovalMode),
@@ -382,6 +386,8 @@ export const ThreadSettings = Schema.Struct({
   generativeUi: Schema.optional(GenerativeUiMode),
   watchPullRequests: Schema.optional(Schema.Boolean),
   suggestPrompts: Schema.optional(Schema.Boolean),
+  compactionWindow: Schema.optional(CompactionWindow),
+  backgroundCompaction: Schema.optional(Schema.Boolean),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
@@ -409,6 +415,14 @@ export function threadWatchPullRequests(settings: ThreadSettings): boolean {
 
 export function threadSuggestPrompts(settings: ThreadSettings): boolean {
   return settings.suggestPrompts ?? true;
+}
+
+export function threadCompactionWindow(settings: ThreadSettings): CompactionWindow {
+  return settings.compactionWindow ?? "400k";
+}
+
+export function threadBackgroundCompaction(settings: ThreadSettings): boolean {
+  return settings.backgroundCompaction ?? false;
 }
 
 // SAFETY: an interface is an OpenUI Lang program the agent showed through Chef's show_ui tool; the daemon validates it and enforces these limits before it reaches a thread.

@@ -1,3 +1,4 @@
+import { Button } from "@chef/ui/components/button";
 import {
   Composer,
   ComposerChip,
@@ -17,6 +18,8 @@ import {
   ComposerMenuNote,
   ComposerMenuPopover,
   ComposerSubmit,
+  ComposerToast,
+  ComposerToasts,
   ComposerUsage,
 } from "@chef/ui/components/composer";
 import {
@@ -25,6 +28,7 @@ import {
   type ComposerEditorValue,
   type ComposerTrigger,
 } from "@chef/ui/components/composer-editor";
+import { Spinner } from "@chef/ui/components/spinner";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
 import { IconAddImage } from "@pixilui/icons/react/add-image";
 import { IconAgent } from "@pixilui/icons/react/agent";
@@ -1365,6 +1369,73 @@ export const ContextUsage: Story = {
 
     await expect(full).toHaveTextContent("104%");
     await expect(full).toHaveAttribute("aria-valuenow", "100");
+  },
+};
+
+function ToastsDemo() {
+  const [working, setWorking] = useState(false);
+  const [notice, setNotice] = useState(true);
+
+  return (
+    <div className="flex w-full max-w-2xl flex-col">
+      <ComposerToasts className="mx-6">
+        {working && (
+          <ComposerToast
+            key="working"
+            icon={<Spinner role={undefined} aria-label={undefined} />}
+            title="Working on it…"
+          />
+        )}
+        {notice && (
+          <ComposerToast
+            key="notice"
+            icon={<IconChat />}
+            title="Two things to know"
+            action={
+              <Button type="button" size="sm" variant="outline" onClick={() => setNotice(false)}>
+                Got it
+              </Button>
+            }
+          >
+            <ul className="list-disc pl-10">
+              <li>A toast can hold a list.</li>
+              <li>It can also hold an action.</li>
+            </ul>
+          </ComposerToast>
+        )}
+      </ComposerToasts>
+      <Composer>
+        <ComposerFooter>
+          <ComposerFooterStart>
+            <ComposerControl aria-pressed={working} onClick={() => setWorking(!working)}>
+              Work
+            </ComposerControl>
+          </ComposerFooterStart>
+          <ComposerFooterEnd>
+            <ComposerSubmit label="Send message" />
+          </ComposerFooterEnd>
+        </ComposerFooter>
+      </Composer>
+    </div>
+  );
+}
+
+export const Toasts: Story = {
+  render: () => <ToastsDemo />,
+  play: async ({ canvas }) => {
+    const work = canvas.getByRole("button", { name: "Work" });
+
+    await expect(canvas.getByText("A toast can hold a list.")).toBeVisible();
+
+    await userEvent.click(work);
+    await waitFor(() => expect(canvas.getByText("Working on it…")).toBeVisible());
+
+    await userEvent.click(canvas.getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(canvas.queryByText("Two things to know")).toBeNull());
+    await expect(canvas.getByText("Working on it…")).toBeVisible();
+
+    await userEvent.click(work);
+    await waitFor(() => expect(canvas.queryByText("Working on it…")).toBeNull());
   },
 };
 
