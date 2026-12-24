@@ -1618,11 +1618,19 @@ export type PiExtensionCatalog = typeof PiExtensionCatalog.Type;
 
 export const replyExcerptLimit = 600;
 
+export const McpServerName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_-]+$/),
+  Schema.isMaxLength(64),
+);
+
+export type McpServerName = typeof McpServerName.Type;
+
 export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("repository"), repositoryId: UUID }),
   Schema.Struct({ type: Schema.Literal("file"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
+  Schema.Struct({ type: Schema.Literal("connector"), name: McpServerName }),
   Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
   Schema.Struct({ type: Schema.Literal("project"), projectId: ProjectId }),
   Schema.Struct({
@@ -1813,13 +1821,6 @@ export function botUsesSkill(skills: BotSkills, name: string): boolean {
     }),
   );
 }
-
-export const McpServerName = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_-]+$/),
-  Schema.isMaxLength(64),
-);
-
-export type McpServerName = typeof McpServerName.Type;
 
 export const McpExposure = Schema.Literals(["codemode", "deferred", "direct", "hidden"]);
 

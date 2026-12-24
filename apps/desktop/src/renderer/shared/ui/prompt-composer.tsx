@@ -12,6 +12,7 @@ import {
   type MessageAttachment,
   type Project,
   type Repository,
+  type McpServer,
   type Skill,
   type Mission,
   type PromptMention,
@@ -49,6 +50,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/too
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconAttach } from "@pixilui/icons/react/attach";
 import { IconChat } from "@pixilui/icons/react/chat";
+import { IconConnector } from "@pixilui/icons/react/connector";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
@@ -202,6 +204,23 @@ export function skillMention(skill: Skill): ComposerMentionData {
     description: skill.description || undefined,
     payload: {
       target: { type: "skill", name: skill.name },
+      projectScoped: false,
+    } satisfies MentionPayload,
+  };
+}
+
+export function connectorMention(
+  connector: Pick<McpServer, "name" | "description">,
+): ComposerMentionData {
+  return {
+    key: `connector:${connector.name}`,
+    kind: "connector",
+    text: `@${connector.name}`,
+    label: connector.name,
+    title: connector.name,
+    description: connector.description || "Connector",
+    payload: {
+      target: { type: "connector", name: connector.name },
       projectScoped: false,
     } satisfies MentionPayload,
   };
@@ -388,6 +407,8 @@ export function sentMention(
       payload: { target, projectScoped: false } satisfies MentionPayload,
     };
 
+  if (target.type === "connector") return connectorMention({ name: target.name, description: "" });
+
   if (target.type === "mission")
     return missionMention({ id: target.missionId, name: text.replace(/^#/, "") || "Mission" });
 
@@ -567,6 +588,7 @@ const menuGroups = [
   "Projects",
   "Missions",
   "Skills",
+  "Connectors",
   "Pull requests",
   "Merge requests",
   "Issues",
@@ -906,6 +928,38 @@ export function PromptComposer({
   );
 
   const bots = view.status === "ready" ? view.snapshot.bots : noBots;
+
+  const answererId =
+    chatBotId ??
+    (view.status === "ready"
+      ? view.snapshot.missions.find((mission) => mission.id === missionId)?.ownerBotId
+      : null);
+
+  const answerer = bots.find((bot) => bot.id === answererId);
+
+  function mentionableConnectors(draft: ComposerEditorValue) {
+    if (view.status !== "ready") return [];
+
+    const usable = view.snapshot.mcpServers.filter(
+      (item) => item.enabled && item.exposure !== "hidden",
+    );
+
+    if (!answerer) return usable;
+
+    const reached = new Set(answerer.mcpServers);
+
+    for (const { mention } of draft.mentions) {
+      const { target } = payloadOf(mention);
+
+      if (chatBotId !== null || target.type !== "bot") continue;
+
+      for (const name of bots.find((bot) => bot.id === target.botId)?.mcpServers ?? [])
+        reached.add(name);
+    }
+
+    return usable.filter((item) => reached.has(item.name));
+  }
+
   const renderMentionIcon = useCallback(
     (mention: ComposerMentionData) => {
       const { target } = payloadOf(mention);
@@ -1093,6 +1147,20 @@ export function PromptComposer({
 
         if (!mentioned.has(mention.key) && skill.name.toLocaleLowerCase().includes(query))
           items.push(mentionItem("Skills", <IconAi />, skill.description, "end", mention));
+      }
+    }
+
+    if (everything) {
+      const first = items.length;
+
+      for (const connector of mentionableConnectors(draft)) {
+        if (items.length - first === limit) break;
+        const mention = connectorMention(connector);
+
+        if (!mentioned.has(mention.key) && connector.name.toLocaleLowerCase().includes(query))
+          items.push(
+            mentionItem("Connectors", <IconConnector />, connector.description, "end", mention),
+          );
       }
     }
 
@@ -1547,7 +1615,7 @@ export function PromptComposer({
         }}
       />
       <p id={`${id}-help`} className="sr-only">
-        {`Type @ to mention an agent, a project, a mission, a skill, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for missions, ! for issues and pull requests, or / for skills. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
+        {`Type @ to mention an agent, a project, a mission, a skill, a connector, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for missions, ! for issues and pull requests, or / for skills. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>
