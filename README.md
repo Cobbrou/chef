@@ -54,8 +54,8 @@ Chef can use these plans in two ways:
 
 **We made the bridges to comply with the providers' terms of service.** The provider's unmodified program makes the requests, and Chef never handles its sign-in tokens. Install one from **Marketplace > Plug-ins**:
 
-- [`chef-antigravity-bridge`](extensions/chef-antigravity-bridge/README.md) for Google AI plans. Google [explicitly allows](https://antigravity.google/docs/faq) other apps to run its command this way.
-- [`chef-claude-bridge`](extensions/chef-claude-bridge/README.md) for Claude plans. Anthropic [sets conditions](https://code.claude.com/docs/en/legal-and-compliance) on using Claude Code in other products and hasn't approved this bridge, so check them first.
+- [`chef-antigravity-bridge`](https://github.com/suiramdev/chef-catalog/tree/main/extensions/chef-antigravity-bridge) for Google AI plans. Google [explicitly allows](https://antigravity.google/docs/faq) other apps to run its command this way.
+- [`chef-claude-bridge`](https://github.com/suiramdev/chef-catalog/tree/main/extensions/chef-claude-bridge) for Claude plans. Anthropic [sets conditions](https://code.claude.com/docs/en/legal-and-compliance) on using Claude Code in other products and hasn't approved this bridge, so check them first.
 
 > [!WARNING]
 > **Signing in to Antigravity or an Anthropic plan directly is supported but discouraged, because it breaks the provider's terms of service.** [Google](https://antigravity.google/docs/faq) and [Anthropic](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) don't allow it in other apps and may suspend your access. API keys aren't affected.
@@ -89,6 +89,6 @@ To build a packaged desktop app, run `bun run package:desktop`.
 
 Chef is open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). You can use, change and share it. If you distribute a modified version, or let people use one over a network, you must offer them its source code under the same license.
 
-Some bundled parts, such as Marketplace skills, keep their own license.
+Some parts keep their own license, such as the skills and plug-ins Chef downloads from [chef-catalog](https://github.com/suiramdev/chef-catalog).
 
 Chef was originally created by Romariin ([@Romariin](https://github.com/Romariin)); this repository continues it.

@@ -28,6 +28,11 @@ export type PluginState = {
   readonly installed: boolean;
 };
 
+export const isRetired = (
+  catalog: MarketplaceCatalog | undefined,
+  entry: { readonly slug: string } | undefined,
+) => entry === undefined && catalog !== undefined && (catalog.hosted ?? "ready") === "ready";
+
 export const agentInstall = (catalog: MarketplaceCatalog, slug: string) =>
   catalog.installs.find(
     (install): install is AgentInstall => install.kind === "agent" && install.slug === slug,
