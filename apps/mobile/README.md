@@ -17,7 +17,10 @@ bun run --cwd apps/mobile android   # Android Studio and an emulator
 bun run --cwd apps/mobile start     # Metro, once a build is installed
 ```
 
-`ios/` and `android/` are generated from `app.json` and never committed.
+`ios/` and `android/` are generated from `app.json` and `app.config.js`, and never committed.
+
+Releases ship the Android app as `Chef-android.apk`. [Releasing](../../docs/releasing.md#sign-the-android-app)
+explains its signing key. Pull requests that change the native setup build it too.
 
 ## Pair a phone
 

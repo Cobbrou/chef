@@ -1,6 +1,7 @@
 import { View } from "react-native";
 
 import { keepStills, useWantedStills } from "../model/felt-stills";
+import { domEngine } from "./dom-engine";
 import FeltStudioDom from "./felt-studio.dom";
 
 const keep = (stills: Record<string, string>) => {
@@ -24,7 +25,7 @@ export function FeltStudio() {
       <FeltStudioDom
         avatars={avatars}
         onStills={keep}
-        dom={{ useExpoDOMWebView: false, scrollEnabled: false, style: { width: 1, height: 1 } }}
+        dom={{ ...domEngine, scrollEnabled: false, style: { width: 1, height: 1 } }}
       />
     </View>
   );

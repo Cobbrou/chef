@@ -3,7 +3,6 @@
     "name": "Chef",
     "slug": "chef-mobile",
     "scheme": "chef",
-    "version": "0.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#fafafa",
@@ -22,9 +21,11 @@
     "android": {
       "package": "dev.chef.mobile",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#171717"
-      }
+        "foregroundImage": "./assets/icon-android.png",
+        "monochromeImage": "./assets/icon-android.png",
+        "backgroundColor": "#181818"
+      },
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "web": {
       "bundler": "metro",
@@ -36,7 +37,14 @@
       "expo-web-browser",
       "expo-image",
       "expo-status-bar",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon-notification.png",
+          "color": "#181818",
+          "defaultChannel": "missions"
+        }
+      ],
       [
         "expo-font",
         {

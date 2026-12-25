@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native";
 
 import { themed, useTheme } from "../lib/theme";
 import { Button } from "./controls";
+import { domEngine } from "./dom-engine";
 import GenerativeUiDom from "./generative-ui.dom";
 import { Txt } from "./text";
 
@@ -57,7 +58,7 @@ export const GenerativeUi = memo(function GenerativeUi({
 
             return Promise.resolve();
           }}
-          dom={{ useExpoDOMWebView: false, scrollEnabled: tall && !expanded, style: styles.fill }}
+          dom={{ ...domEngine, scrollEnabled: tall && !expanded, style: styles.fill }}
         />
       </View>
       {tall ? (
