@@ -4,7 +4,6 @@ import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { themed } from "../../../../../lib/theme";
@@ -17,6 +16,7 @@ import { useSend } from "../../../../../model/remote";
 import { useAgentChat } from "../../../../../model/use-agent-chat";
 import { allows, useEnvironment } from "../../../../../model/use-environments";
 import { openMission } from "../../../../../model/use-mission-actions";
+import { AboveKeyboard } from "../../../../../ui/above-keyboard";
 import { ApprovalPanel } from "../../../../../ui/approval-panel";
 import { AvatarImage, BotAvatar } from "../../../../../ui/avatar";
 import { Compacting } from "../../../../../ui/compacting";
@@ -139,7 +139,7 @@ export default function AgentChatScreen() {
           />
         </View>
       ) : null}
-      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+      <AboveKeyboard style={styles.fill}>
         <View style={styles.fill}>
           <Transcript
             listRef={list}
@@ -233,7 +233,7 @@ export default function AgentChatScreen() {
             </View>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </AboveKeyboard>
       <Sheet open={held !== null} onClose={() => setHeld(null)}>
         <Group>
           <Row

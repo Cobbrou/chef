@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, {
   Easing,
   runOnJS,
@@ -12,6 +11,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { radius, themed } from "../lib/theme";
+import { AboveKeyboard } from "./above-keyboard";
 import { IconButton } from "./controls";
 import { Txt } from "./text";
 
@@ -83,7 +83,7 @@ export function Sheet({
             onPress={onClose}
           />
         </Animated.View>
-        <KeyboardAvoidingView behavior="padding" style={styles.dock} pointerEvents="box-none">
+        <AboveKeyboard style={styles.dock} pointerEvents="box-none">
           <Animated.View
             accessibilityViewIsModal
             style={[styles.sheet, { maxHeight: height - insets.top - 24 }, slide]}
@@ -117,7 +117,7 @@ export function Sheet({
               </View>
             ) : null}
           </Animated.View>
-        </KeyboardAvoidingView>
+        </AboveKeyboard>
       </GestureHandlerRootView>
     </Modal>
   );

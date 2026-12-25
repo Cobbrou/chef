@@ -1,10 +1,11 @@
 import { type Href, router } from "expo-router";
 import type { ReactNode } from "react";
 import { Platform, RefreshControl, StyleSheet, View } from "react-native";
-import { KeyboardAvoidingView, KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { themed, useColors } from "../lib/theme";
+import { AboveKeyboard } from "./above-keyboard";
 import { IconButton } from "./controls";
 import { Txt } from "./text";
 
@@ -133,11 +134,11 @@ export function Screen({
         <View style={styles.fill}>{children}</View>
       )}
       {footer ? (
-        <KeyboardAvoidingView behavior="padding">
+        <AboveKeyboard>
           <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
             {footer}
           </View>
-        </KeyboardAvoidingView>
+        </AboveKeyboard>
       ) : null}
     </View>
   );

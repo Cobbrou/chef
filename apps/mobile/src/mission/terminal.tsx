@@ -7,12 +7,12 @@ import type { Mission, Project, TerminalSession } from "@chef/domain";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { environments, type EnvironmentView } from "../model/environments";
 import { messageOf } from "../model/remote";
 import { allows } from "../model/use-environments";
+import { AboveKeyboard } from "../ui/above-keyboard";
 import { Button, Chip, ChipStrip } from "../ui/controls";
 import { Empty } from "../ui/feedback";
 import { Icon, type IconName } from "../ui/icon";
@@ -200,7 +200,7 @@ function Shell({
           : null;
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={styles.shell}>
+    <AboveKeyboard style={styles.shell}>
       <View style={styles.screen}>
         <TerminalDom
           ref={screen}
@@ -250,7 +250,7 @@ function Shell({
           </Pressable>
         ))}
       </View>
-    </KeyboardAvoidingView>
+    </AboveKeyboard>
   );
 }
 

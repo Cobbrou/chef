@@ -13,7 +13,6 @@ import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { themed } from "../lib/theme";
@@ -25,6 +24,7 @@ import { useSend } from "../model/remote";
 import { allows, environmentParam } from "../model/use-environments";
 import { openMission, setArchived } from "../model/use-mission-actions";
 import type { ThreadState } from "../model/use-thread";
+import { AboveKeyboard } from "../ui/above-keyboard";
 import { ApprovalPanel } from "../ui/approval-panel";
 import { AvatarImage } from "../ui/avatar";
 import { Compacting } from "../ui/compacting";
@@ -187,7 +187,7 @@ export function MissionChat({
   const waiting = (snapshot?.heldMessages ?? []).filter((entry) => entry.threadId === mission.id);
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+    <AboveKeyboard style={styles.fill}>
       <View style={styles.fill}>
         <Transcript
           listRef={list}
@@ -391,7 +391,7 @@ export function MissionChat({
         </Txt>
       </Sheet>
       <LearnedChange environment={environment} changeId={change} onClose={() => setChange(null)} />
-    </KeyboardAvoidingView>
+    </AboveKeyboard>
   );
 }
 
