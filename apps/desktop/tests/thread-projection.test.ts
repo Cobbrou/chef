@@ -241,6 +241,52 @@ describe("thread Run outcome projection", () => {
     ]);
   });
 
+  test("work counts as finished once the run whose agent said so completes, until the user writes again", () => {
+    const { events, append } = history();
+    const user = (runId: string) => {
+      append(runId, { type: "message-start", messageId: `${runId}-user`, role: "user" });
+      append(runId, { type: "run-status", status: "running", message: null });
+    };
+
+    const reply = (runId: string, workDone?: boolean) =>
+      append(runId, {
+        type: "message-start",
+        messageId: `${runId}-reply`,
+        role: "assistant",
+        sent: true,
+        workDone,
+      });
+
+    const end = (runId: string, status: "completed" | "failed") =>
+      append(runId, { type: "run-status", status, message: null });
+
+    const finished = () => projectThread(events).workDoneMessageId;
+
+    user("first");
+    reply("first");
+    end("first", "completed");
+
+    expect(finished()).toBeNull();
+
+    user("second");
+    reply("second", true);
+
+    expect(finished()).toBeNull();
+
+    end("second", "completed");
+
+    expect(finished()).toBe("second-reply");
+
+    user("third");
+
+    expect(finished()).toBeNull();
+
+    reply("third", true);
+    end("third", "failed");
+
+    expect(finished()).toBeNull();
+  });
+
   describe("messages an agent sends", () => {
     const sending = () => {
       const { events, append, message } = history();

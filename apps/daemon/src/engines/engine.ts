@@ -71,7 +71,7 @@ export type EngineEvent =
     }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
-  | { readonly type: "message.sent"; readonly text: string }
+  | { readonly type: "message.sent"; readonly text: string; readonly workDone?: boolean }
   | { readonly type: "reasoning.delta"; readonly text: string }
   | {
       readonly type: "interface.started";

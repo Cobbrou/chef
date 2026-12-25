@@ -2153,6 +2153,7 @@ export const ThreadEvent = Schema.Union([
     role: Schema.Literals(["user", "assistant"]),
     context: Schema.optional(MessageContext),
     sent: Schema.optional(Schema.Boolean),
+    workDone: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     ...ThreadIdentity,

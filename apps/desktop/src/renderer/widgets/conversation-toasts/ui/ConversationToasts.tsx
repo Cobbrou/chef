@@ -1,9 +1,16 @@
 import { ComposerToast, ComposerToasts } from "@chef/ui/components/composer";
 import { Spinner } from "@chef/ui/components/spinner";
+import type { ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
 
-export function ConversationToasts({ threadId }: { threadId: string }) {
+export function ConversationToasts({
+  threadId,
+  children,
+}: {
+  threadId: string;
+  children?: ReactNode;
+}) {
   const { view, connectionLost } = useDesktopState();
   const compacting =
     !connectionLost &&
@@ -19,6 +26,7 @@ export function ConversationToasts({ threadId }: { threadId: string }) {
           title="Compacting the conversation…"
         />
       )}
+      {children}
     </ComposerToasts>
   );
 }

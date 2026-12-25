@@ -216,14 +216,19 @@ export const openPiSession = (
       );
     };
 
-    const gateSentMessage = (text: string): string | undefined => {
+    const gateSentMessage = (text: string, workDone?: boolean): string | undefined => {
       if (closed || !turn || turn.finishing || turn.interrupted)
         return "This turn has ended, so the message was not delivered.";
 
       if (hasOpenQuestion())
         return "This turn is waiting on the user's answer to your question, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
-      Queue.offerUnsafe(queue, Envelope.Event({ event: { type: "message.sent", text } }));
+      Queue.offerUnsafe(
+        queue,
+        Envelope.Event({
+          event: { type: "message.sent", text, workDone },
+        }),
+      );
 
       return undefined;
     };
