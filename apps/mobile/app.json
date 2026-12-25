@@ -64,7 +64,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Chef attaches the photos you pick to your message.",
-          "cameraPermission": false,
+          "cameraPermission": "Chef uses the camera to read a pairing code.",
           "microphonePermission": false
         }
       ],
