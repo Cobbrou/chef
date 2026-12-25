@@ -296,7 +296,7 @@ function connectOnce(): Promise<WebSocket> {
         type: "hello",
         protocolVersion,
         client: { kind: "desktop", version: app.getVersion() },
-        accepts: ["plugin-event"],
+        accepts: ["plugin-event", "plugins-changed"],
       },
     };
 
@@ -375,6 +375,14 @@ function connectOnce(): Promise<WebSocket> {
         for (const window of BrowserWindow.getAllWindows()) {
           if (!window.webContents.isDestroyed())
             window.webContents.send("chef:plugin-event", { plugin, event, data });
+        }
+
+        return;
+      }
+
+      if (response.type === "plugins-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed()) window.webContents.send("chef:plugins-changed");
         }
 
         return;
