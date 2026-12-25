@@ -14,6 +14,7 @@ import { messageOf } from "../model/remote";
 import { allows } from "../model/use-environments";
 import { AboveKeyboard } from "../ui/above-keyboard";
 import { Button, Chip, ChipStrip } from "../ui/controls";
+import { domEngine } from "../ui/dom-engine";
 import { Empty } from "../ui/feedback";
 import { Icon, type IconName } from "../ui/icon";
 import TerminalDom, { type TerminalScreen } from "../ui/terminal.dom";
@@ -207,7 +208,7 @@ function Shell({
           onInput={type}
           onSize={resize}
           dom={{
-            useExpoDOMWebView: false,
+            ...domEngine,
             style: styles.dom,
             scrollEnabled: false,
             hideKeyboardAccessoryView: true,
