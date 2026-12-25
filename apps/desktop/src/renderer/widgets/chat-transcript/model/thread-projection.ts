@@ -192,6 +192,7 @@ export type ThreadProjection = {
   approvals: Approval[];
   status: ThreadStatus | "idle";
   statusMessage: string | null;
+  workDoneMessageId: string | null;
   usage: MissionUsageSummary;
   contextUsage: ContextUsage | null;
   agents: boolean;
@@ -515,6 +516,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
   let status: ThreadProjection["status"] = "idle";
   let statusMessage: string | null = null;
+  let workDoneMessageId: string | null = null;
 
   for (const event of withoutRewoundRuns(events)) {
     if (consults.has(event.runId)) continue;
@@ -662,6 +664,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       }
       case "message-start": {
         if (delegation) break;
+        if (event.role === "user") workDoneMessageId = null;
+        else if (event.workDone) workDoneMessageId = event.messageId;
+
         const steered = event.role === "user" && steers.has(event.runId);
 
         if (steered) {
@@ -966,6 +971,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     approvals: [...approvals.values()],
     status,
     statusMessage,
+    workDoneMessageId: status === "completed" ? workDoneMessageId : null,
     usage: projectMissionUsage(events),
     contextUsage: projectContextUsage(events),
     agents,

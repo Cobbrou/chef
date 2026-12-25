@@ -39,7 +39,10 @@ import {
   type ThreadState,
 } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
+import { useMissionPrompt } from "../model/use-mission-prompt";
+import { useWorkDonePullRequests } from "../model/use-work-done-pull-requests";
 import { ArchivedNotice } from "./ArchivedNotice";
+import { WorkDoneToast, workDoneSuggestion } from "./WorkDoneToast";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -145,6 +148,8 @@ export function MissionThread({
   );
 
   const lastEntry = thread.entries.findLast((entry) => entry.kind === "message");
+  const missionPrompt = useMissionPrompt(mission, threadId, thread);
+  const workDone = useWorkDonePullRequests(mission, thread.workDoneMessageId);
   const suggestion = usePromptSuggestion(
     threadId,
     thread.status === "completed" &&
@@ -444,7 +449,26 @@ export function MissionThread({
               </AlertDescription>
             </Alert>
           )}
-          {!archived && <ConversationToasts threadId={threadId} />}
+          {!archived && (
+            <ConversationToasts threadId={threadId}>
+              {workDone.flatMap((entry) => {
+                const suggestion = workDoneSuggestion(entry);
+
+                return suggestion
+                  ? [
+                      <WorkDoneToast
+                        key={entry.repositoryId}
+                        mission={mission}
+                        entry={entry}
+                        suggestion={suggestion}
+                        repository={repositories.find((item) => item.id === entry.repositoryId)}
+                        prompt={missionPrompt}
+                      />,
+                    ]
+                  : [];
+              })}
+            </ConversationToasts>
+          )}
           <div className="relative">
             <HeldMessages
               threadId={threadId}
