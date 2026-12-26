@@ -27,7 +27,7 @@ import { useRemoteAccess } from "../model/use-remote-access";
 import { DeviceRow } from "./DeviceRow";
 import { NetworkAccess } from "./NetworkAccess";
 import { PairDeviceDialog } from "./PairDeviceDialog";
-import { SettingsCard, SettingsPage, SettingsSection } from "./SettingsLayout";
+import { SettingsCard, SettingsSection } from "./SettingsLayout";
 
 function Unreachable({
   listener,
@@ -62,11 +62,12 @@ function Unreachable({
   );
 }
 
-export function DevicesSettings() {
+export function DevicesSection() {
   const { view } = useDesktopState();
   const { load, adapter, applyListener, applyDevices, trackPairing } = useRemoteAccess();
   const [pairing, setPairing] = useState(false);
   const [replacing, setReplacing] = useState<Device | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
   const now = useMinuteClock();
 
   if (view.status !== "ready") return null;
@@ -75,7 +76,7 @@ export function DevicesSettings() {
 
   if (load.status !== "ready")
     return (
-      <SettingsPage title="Devices" description={description}>
+      <SettingsSection title="Devices" description={description}>
         {load.status === "loading" ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <Spinner aria-hidden />
@@ -84,7 +85,7 @@ export function DevicesSettings() {
         ) : (
           <CommandError message={load.message} />
         )}
-      </SettingsPage>
+      </SettingsSection>
     );
 
   const { access } = load;
@@ -96,66 +97,64 @@ export function DevicesSettings() {
   };
 
   return (
-    <SettingsPage
+    <SettingsSection
       title="Devices"
       description={description}
-      actions={
-        <Button type="button" onClick={() => pair(null)}>
+      action={
+        <Button type="button" variant="outline" onClick={() => pair(null)}>
           <IconQrCode data-icon="inline-start" aria-hidden="true" />
           Pair a device
         </Button>
       }
     >
-      <SettingsSection title="Paired devices">
-        <div className="flex flex-col gap-3">
-          {listener.state === "unreachable" && (
-            <Unreachable
-              listener={listener}
-              here={here}
-              adapter={adapter}
-              applyListener={applyListener}
-            />
-          )}
-          {access.devices.length === 0 ? (
-            <div className="rounded-lg border border-dashed">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <IconSmartphone aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>No devices yet</EmptyTitle>
-                  <EmptyDescription>
-                    Pair your phone to follow and direct missions from it.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            </div>
-          ) : (
-            <SettingsCard render={<ul aria-label="Paired devices" />}>
-              {access.devices.map((device) => (
-                <DeviceRow
-                  key={device.id}
-                  device={device}
-                  now={now}
-                  here={here}
-                  rename={async (name) => applyDevices(await adapter.renameDevice(device.id, name))}
-                  remove={async () => applyDevices(await adapter.revokeDevice(device.id))}
-                  onChangeAccess={() => pair(device)}
-                />
-              ))}
-            </SettingsCard>
-          )}
-        </div>
-      </SettingsSection>
-      <SettingsSection title={`How devices reach ${here}`}>
+      <div className="flex flex-col gap-3">
+        {listener.state === "unreachable" && (
+          <Unreachable
+            listener={listener}
+            here={here}
+            adapter={adapter}
+            applyListener={applyListener}
+          />
+        )}
+        {access.devices.length === 0 ? (
+          <div className="rounded-lg border border-dashed">
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <IconSmartphone aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>No devices yet</EmptyTitle>
+                <EmptyDescription>
+                  Pair your phone to follow and direct missions from it.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          </div>
+        ) : (
+          <SettingsCard render={<ul aria-label="Paired devices" />}>
+            {access.devices.map((device) => (
+              <DeviceRow
+                key={device.id}
+                device={device}
+                now={now}
+                here={here}
+                rename={async (name) => applyDevices(await adapter.renameDevice(device.id, name))}
+                remove={async () => applyDevices(await adapter.revokeDevice(device.id))}
+                onChangeAccess={() => pair(device)}
+              />
+            ))}
+          </SettingsCard>
+        )}
         <NetworkAccess
           key={`${listener.state}:${listener.host}:${listener.port}:${listener.publicUrl}`}
           access={access}
           here={here}
           adapter={adapter}
           applyListener={applyListener}
+          settingsOpen={settingsOpen}
+          onSettingsOpenChange={setSettingsOpen}
         />
-      </SettingsSection>
+      </div>
       <PairDeviceDialog
         open={pairing}
         onOpenChange={setPairing}
@@ -167,6 +166,6 @@ export function DevicesSettings() {
         applyDevices={applyDevices}
         trackPairing={trackPairing}
       />
-    </SettingsPage>
+    </SettingsSection>
   );
 }

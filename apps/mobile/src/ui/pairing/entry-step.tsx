@@ -156,7 +156,7 @@ export function EntryStep({
         <Row
           icon="laptop"
           title="Where to find these"
-          detail="In Chef on the computer: Settings, Devices, Pair a device. On a server: chef-daemon pair."
+          detail="In Chef on the computer: Settings, Connections, Pair a device. On a server: chef-daemon pair."
         />
         <Row
           icon="paste"

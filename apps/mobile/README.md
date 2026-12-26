@@ -26,7 +26,7 @@ explains its signing key. Pull requests that change the native setup build it to
 
 1. Put the phone and the computer on the same Tailscale or NetBird network, or give the daemon an
    https address.
-2. In Chef on the computer, open Settings, Devices and choose "Pair a device". The first time, it asks how
+2. In Chef on the computer, open Settings, Connections and choose "Pair a device". The first time, it asks how
    devices reach the computer. On a server, run `chef-daemon pair`.
 3. Scan the code, open its `chef://` link, or type the address and the short code.
 

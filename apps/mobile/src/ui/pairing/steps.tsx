@@ -159,7 +159,7 @@ export function ConfirmStep({
             onChangeText={onDeviceName}
             maxLength={64}
             returnKeyType="done"
-            help={`How ${machine.name} lists it under Settings, Devices.`}
+            help={`How ${machine.name} lists it under Settings, Connections.`}
           />
         </View>
       ) : null}
@@ -292,7 +292,7 @@ export function FailureStep({
           <Row
             icon="laptop"
             title="Chef lets devices connect"
-            detail="On the computer: Settings, Devices, Let paired devices connect."
+            detail="On the computer: Settings, Connections, Let paired devices connect."
           />
         </Group>
       </StepScreen>
@@ -321,7 +321,7 @@ export function FailureStep({
           <Row
             icon="laptop"
             title="Make a new one"
-            detail="On the computer: Settings, Devices, Pair a device. On a server: chef-daemon pair."
+            detail="On the computer: Settings, Connections, Pair a device. On a server: chef-daemon pair."
           />
         </Group>
       </StepScreen>

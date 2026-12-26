@@ -11,8 +11,7 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useId, useState } from "react";
 
 import { userMessage } from "../../../shared/api";
-import { accessSummary, type Device, modelLabel } from "../model/devices";
-import { Summary } from "./device-parts";
+import { accessSummary, type Device } from "../model/devices";
 
 export function PairedDevice({
   device,
@@ -31,7 +30,6 @@ export function PairedDevice({
   const [name, setName] = useState(device.name);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const model = modelLabel(device.platform);
 
   const finish = async (next: () => void) => {
     const value = name.trim();
@@ -72,7 +70,7 @@ export function PairedDevice({
       <DialogHeader>
         <DialogTitle>{device.name} is paired</DialogTitle>
         <DialogDescription>
-          It's connected to {here}, and the code no longer works.
+          {accessSummary(device.scopes)} on {here}. The code no longer works.
         </DialogDescription>
       </DialogHeader>
       <Field data-invalid={error ? true : undefined}>
@@ -93,12 +91,6 @@ export function PairedDevice({
           <FieldDescription>Shown on {here} only.</FieldDescription>
         )}
       </Field>
-      <Summary
-        rows={[
-          ...(model ? [{ label: "Device", value: model }] : []),
-          { label: "Access", value: accessSummary(device.scopes) },
-        ]}
-      />
       <DialogFooter>
         <Button
           type="button"

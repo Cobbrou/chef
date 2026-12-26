@@ -118,9 +118,9 @@ function sidebar(window: Page) {
 
 async function openServers(window: Page) {
   await openMoreLink(window, "Settings");
-  await window.getByRole("link", { name: "Servers", exact: true }).click();
+  await window.getByRole("link", { name: "Connections", exact: true }).click();
 
-  await expect(window.getByRole("heading", { name: "Servers", level: 1 })).toBeVisible();
+  await expect(window.getByRole("heading", { name: "Connections", level: 1 })).toBeVisible();
 
   return window.getByRole("list", { name: "Servers", exact: true });
 }

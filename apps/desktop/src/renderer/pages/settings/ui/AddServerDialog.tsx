@@ -279,8 +279,8 @@ function AddServer({
         <span className="text-sm font-medium">Get a link from the server</span>
         <CommandLine label="command" command="chef-daemon pair" />
         <p className="text-xs text-muted-foreground">
-          Run this on the server. If it has the Chef app, open Devices in its settings and choose
-          Pair a device.
+          Run this on the server. If it has the Chef app, open Connections in its settings and
+          choose Pair a device.
         </p>
       </div>
       <FieldGroup>

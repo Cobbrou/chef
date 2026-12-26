@@ -22,6 +22,7 @@ import {
 } from "../model/devices";
 import { useListener } from "../model/use-listener";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { Disclosure } from "./Disclosure";
 import { SettingsCard } from "./SettingsLayout";
 
 function Problem({ id, children }: { id: string; children: string }) {
@@ -39,11 +40,15 @@ export function NetworkAccess({
   here,
   adapter,
   applyListener,
+  settingsOpen,
+  onSettingsOpenChange,
 }: {
   access: RemoteAccess;
   here: string;
   adapter: RemoteAccessAdapter;
   applyListener(listener: RemoteListener): void;
+  settingsOpen: boolean | null;
+  onSettingsOpenChange(open: boolean): void;
 }) {
   const { listener } = access;
   const controls = useListener({ listener, here, adapter, applyListener });
@@ -57,6 +62,43 @@ export function NetworkAccess({
   const options = networkOptions(listener, here);
   const selected = options.find((option) => option.key === choice.option);
   const warning = stopConnectionsWarning(access.devices);
+
+  const settingsShown =
+    problem?.field === "port" ||
+    problem?.field === "publicUrl" ||
+    (settingsOpen ?? (choice.option === "loopback" && !listener.publicUrl));
+
+  const portRow = (
+    <div className={row}>
+      <div className="min-w-0 flex-1">
+        <label htmlFor={`${id}-port`} className="text-sm font-medium">
+          Port
+        </label>
+        {problem?.field === "port" ? (
+          <Problem id={`${id}-port-help`}>{problem.message}</Problem>
+        ) : (
+          <p id={`${id}-port-help`} className="mt-0.5 text-xs text-muted-foreground">
+            Change it if another app uses this one.
+          </p>
+        )}
+      </div>
+      <Input
+        id={`${id}-port`}
+        inputMode="numeric"
+        autoComplete="off"
+        className="w-18"
+        value={controls.portText}
+        disabled={pending}
+        aria-invalid={problem?.field === "port"}
+        aria-describedby={`${id}-port-help`}
+        onChange={(event) => controls.setPortText(event.target.value)}
+        onBlur={controls.commitPort}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") controls.commitPort();
+        }}
+      />
+    </div>
+  );
 
   return (
     <>
@@ -103,111 +145,91 @@ export function NetworkAccess({
           />
         </div>
         {editable && (
-          <div className={row}>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium">Network</div>
-              <p id={`${id}-network-help`} className="mt-0.5 text-xs text-muted-foreground">
-                {selected?.reach}
-              </p>
-            </div>
-            <Select
-              value={choice.option}
-              disabled={pending}
-              onValueChange={(value) => {
-                const option = options.find((entry) => entry.key === value);
-
-                if (!option?.selectable) return;
-                const next = controls.choose(option.key);
-
-                if (option.key !== "loopback") void controls.enable(next);
-              }}
-            >
-              <SelectTrigger
-                aria-label="Network"
-                aria-describedby={`${id}-network-help`}
-                className="w-56 max-w-1/2 shrink-0"
-              >
-                <SelectValue>{selected?.label}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {options.map((option) => (
-                  <SelectItem key={option.key} value={option.key} disabled={!option.selectable}>
-                    {option.label}
-                    {option.badge === "Not running" && ", not running"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-        {editable && choice.option === "loopback" && (
-          <form
-            className="px-4 py-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void controls.enable();
-            }}
+          <Disclosure
+            label="Connection settings"
+            value={`${selected?.label ?? "Custom address"}, port ${listener.port}`}
+            open={settingsShown}
+            onOpenChange={onSettingsOpenChange}
           >
-            <label htmlFor={`${id}-url`} className="text-sm font-medium">
-              Https address
-            </label>
-            <div className="mt-1.5 flex gap-2">
-              <Input
-                id={`${id}-url`}
-                placeholder="https://studio.tail1234.ts.net"
-                autoComplete="off"
-                spellCheck={false}
-                className="flex-1"
-                value={controls.publicUrl}
-                disabled={pending}
-                aria-invalid={problem?.field === "publicUrl"}
-                aria-describedby={`${id}-url-help`}
-                onChange={(event) => controls.setPublicUrl(event.target.value)}
-              />
-              <Button type="submit" variant="outline" disabled={pending}>
-                Use this address
-              </Button>
-            </div>
-            {problem?.field === "publicUrl" ? (
-              <Problem id={`${id}-url-help`}>{problem.message}</Problem>
-            ) : (
-              <p id={`${id}-url-help`} className="mt-1.5 text-xs text-muted-foreground">
-                The address other devices open. It must forward to 127.0.0.1:{listener.port}.
-              </p>
-            )}
-          </form>
-        )}
-        {(editable || (problem?.field === "port" && !fromEnvironment)) && (
-          <div className={row}>
-            <div className="min-w-0 flex-1">
-              <label htmlFor={`${id}-port`} className="text-sm font-medium">
-                Port
-              </label>
-              {problem?.field === "port" ? (
-                <Problem id={`${id}-port-help`}>{problem.message}</Problem>
-              ) : (
-                <p id={`${id}-port-help`} className="mt-0.5 text-xs text-muted-foreground">
-                  Change it if another app uses this one.
-                </p>
+            <div className="divide-y">
+              <div className={row}>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium">Network</div>
+                  <p id={`${id}-network-help`} className="mt-0.5 text-xs text-muted-foreground">
+                    {selected?.reach}
+                  </p>
+                </div>
+                <Select
+                  value={choice.option}
+                  disabled={pending}
+                  onValueChange={(value) => {
+                    const option = options.find((entry) => entry.key === value);
+
+                    if (!option?.selectable) return;
+                    const next = controls.choose(option.key);
+
+                    if (option.key !== "loopback") void controls.enable(next);
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Network"
+                    aria-describedby={`${id}-network-help`}
+                    className="w-56 max-w-1/2 shrink-0"
+                  >
+                    <SelectValue>{selected?.label}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {options.map((option) => (
+                      <SelectItem key={option.key} value={option.key} disabled={!option.selectable}>
+                        {option.label}
+                        {option.badge === "Not running" && ", not running"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {choice.option === "loopback" && (
+                <form
+                  className="px-4 py-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void controls.enable();
+                  }}
+                >
+                  <label htmlFor={`${id}-url`} className="text-sm font-medium">
+                    Https address
+                  </label>
+                  <div className="mt-1.5 flex gap-2">
+                    <Input
+                      id={`${id}-url`}
+                      placeholder="https://studio.tail1234.ts.net"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="flex-1"
+                      value={controls.publicUrl}
+                      disabled={pending}
+                      aria-invalid={problem?.field === "publicUrl"}
+                      aria-describedby={`${id}-url-help`}
+                      onChange={(event) => controls.setPublicUrl(event.target.value)}
+                    />
+                    <Button type="submit" variant="outline" disabled={pending}>
+                      Use this address
+                    </Button>
+                  </div>
+                  {problem?.field === "publicUrl" ? (
+                    <Problem id={`${id}-url-help`}>{problem.message}</Problem>
+                  ) : (
+                    <p id={`${id}-url-help`} className="mt-1.5 text-xs text-muted-foreground">
+                      The address other devices open. It must forward to 127.0.0.1:{listener.port}.
+                    </p>
+                  )}
+                </form>
               )}
+              {portRow}
             </div>
-            <Input
-              id={`${id}-port`}
-              inputMode="numeric"
-              autoComplete="off"
-              className="w-18"
-              value={controls.portText}
-              disabled={pending}
-              aria-invalid={problem?.field === "port"}
-              aria-describedby={`${id}-port-help`}
-              onChange={(event) => controls.setPortText(event.target.value)}
-              onBlur={controls.commitPort}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") controls.commitPort();
-              }}
-            />
-          </div>
+          </Disclosure>
         )}
+        {!editable && problem?.field === "port" && !fromEnvironment && portRow}
       </SettingsCard>
       <ConfirmDialog
         open={confirmingStop}

@@ -51,7 +51,7 @@ export function ConnectionStatus({
   );
 }
 
-export function CopyButton({ label, value }: { label: string; value: string }) {
+function useCopy(value: string) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number>(undefined);
 
@@ -67,15 +67,36 @@ export function CopyButton({ label, value }: { label: string; value: string }) {
       () => toast.error("Couldn’t copy to the clipboard"),
     );
 
+  return { copied, copy: () => void copy() };
+}
+
+export function CopyButton({ label, value }: { label: string; value: string }) {
+  const { copied, copy } = useCopy(value);
+
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon-sm"
       aria-label={copied ? `${label} copied` : `Copy ${label}`}
-      onClick={() => void copy()}
+      onClick={copy}
     >
       {copied ? <IconCheck aria-hidden="true" /> : <IconCopyCheck aria-hidden="true" />}
+    </Button>
+  );
+}
+
+export function CopyLinkButton({ link }: { link: string | null }) {
+  const { copied, copy } = useCopy(link ?? "");
+
+  return (
+    <Button type="button" variant="outline" size="sm" disabled={link === null} onClick={copy}>
+      {copied ? (
+        <IconCheck data-icon="inline-start" aria-hidden="true" />
+      ) : (
+        <IconCopyCheck data-icon="inline-start" aria-hidden="true" />
+      )}
+      {copied ? "Link copied" : "Copy link"}
     </Button>
   );
 }

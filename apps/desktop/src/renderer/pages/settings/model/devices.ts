@@ -561,8 +561,6 @@ export function parsePort(value: string): number | null {
   return port >= 1 && port <= 65535 ? port : null;
 }
 
-export type PairingKind = "phone" | "computer";
-
 export type PairingStep =
   | { readonly stage: "idle" }
   | { readonly stage: "creating" }
@@ -572,30 +570,19 @@ export type PairingStep =
   | { readonly stage: "connected"; readonly device: Device };
 
 export type PairingState = {
-  readonly kind: PairingKind;
-  readonly access: Readonly<Record<PairingKind, ReadonlyArray<CommandScope>>>;
+  readonly access: ReadonlyArray<CommandScope>;
   readonly step: PairingStep;
 };
 
 export type PairingEvent =
-  | {
-      readonly type: "create";
-      readonly kind: PairingKind;
-      readonly scopes: ReadonlyArray<CommandScope>;
-    }
-  | { readonly type: "show"; readonly kind: PairingKind }
+  | { readonly type: "create"; readonly scopes: ReadonlyArray<CommandScope> }
   | { readonly type: "started"; readonly started: PairingStarted }
   | { readonly type: "failed"; readonly message: string }
   | { readonly type: "change"; readonly change: PairingChange }
   | { readonly type: "tick"; readonly now: number };
 
 export function initialPairing(replacing: Device | null = null): PairingState {
-  const access: PairingState["access"] = { phone: ["read", "operate"], computer: scopeOrder };
-
-  if (!replacing) return { kind: "phone", access, step: { stage: "idle" } };
-  const kind = deviceKind(replacing) === "computer" ? "computer" : "phone";
-
-  return { kind, access: { ...access, [kind]: replacing.scopes }, step: { stage: "idle" } };
+  return { access: replacing?.scopes ?? ["read", "operate"], step: { stage: "idle" } };
 }
 
 export function pairingReducer(state: PairingState, event: PairingEvent): PairingState {
@@ -603,13 +590,7 @@ export function pairingReducer(state: PairingState, event: PairingEvent): Pairin
 
   switch (event.type) {
     case "create":
-      return {
-        kind: event.kind,
-        access: { ...state.access, [event.kind]: event.scopes },
-        step: { stage: "creating" },
-      };
-    case "show":
-      return { ...state, kind: event.kind };
+      return { access: event.scopes, step: { stage: "creating" } };
     case "started":
       return step.stage === "creating"
         ? { ...state, step: { stage: "offer", started: event.started } }

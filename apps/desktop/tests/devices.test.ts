@@ -324,19 +324,12 @@ describe("access", () => {
     expect(accessSummary(["read", "admin"])).toBe("Custom access: read, settings");
   });
 
-  test("a phone starts with read and operate, a computer with full access", () => {
-    const { kind, access: chosen } = initialPairing();
-
-    expect(kind).toBe("phone");
-    expect(accessKey(chosen.phone)).toBe("operate");
-    expect(accessKey(chosen.computer)).toBe("full");
+  test("every device starts with read and operate", () => {
+    expect(accessKey(initialPairing().access)).toBe("operate");
   });
 
   test("changing a device's access starts from what it has", () => {
-    const state = initialPairing({ ...ipad, platform: { os: "linux" }, clientKind: "desktop" });
-
-    expect(state.kind).toBe("computer");
-    expect(state.access.computer).toEqual(["read"]);
+    expect(initialPairing(ipad).access).toEqual(["read"]);
   });
 
   test("unchecking read keeps it and toggles stay in canonical order", () => {
@@ -364,7 +357,7 @@ describe("pairing", () => {
     });
   });
 
-  const create = { type: "create", kind: "phone", scopes: ["read", "terminal"] } as const;
+  const create = { type: "create", scopes: ["read", "terminal"] } as const;
 
   const waiting = pairingReducer(pairingReducer(initialPairing(), create), {
     type: "started",
@@ -381,7 +374,7 @@ describe("pairing", () => {
     const expired = pairingReducer(waiting, { type: "tick", now: early + 1 });
 
     expect(expired.step.stage).toBe("expired");
-    expect(expired.access.phone).toEqual(["read", "terminal"]);
+    expect(expired.access).toEqual(["read", "terminal"]);
   });
 
   test("a consumed code shows the connected device; changes for other codes are ignored", () => {
@@ -406,7 +399,7 @@ describe("pairing", () => {
     });
 
     expect(failed.step).toEqual({ stage: "failed", message: "nope" });
-    expect(failed.access.phone).toEqual(["read", "terminal"]);
+    expect(failed.access).toEqual(["read", "terminal"]);
   });
 
   test("pushed pairing changes keep the pending offers in step", () => {

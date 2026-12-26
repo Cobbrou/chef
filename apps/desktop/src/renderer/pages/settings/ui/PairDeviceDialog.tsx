@@ -9,7 +9,6 @@ import {
   type Device,
   initialPairing,
   type PairingChange,
-  type PairingKind,
   pairingReducer,
   type RemoteListener,
   sameAccess,
@@ -72,9 +71,10 @@ function PairDevice({
   const [replacing, setReplacing] = useState(requested);
   const [choosingNetwork, setChoosingNetwork] = useState(listener.state !== "listening");
   const [customizing, setCustomizing] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const request = useRef(0);
   const pendingId = useRef<string | null>(null);
-  const { kind, step } = state;
+  const { access, step } = state;
   const now = useNow(step.stage === "offer");
   const title = replacing ? `Change access for ${replacing.name}` : "Pair a device";
 
@@ -92,11 +92,11 @@ function PairDevice({
   }, [adapter]);
 
   const create = useCallback(
-    async (nextKind: PairingKind, scopes: ReadonlyArray<CommandScope>) => {
+    async (scopes: ReadonlyArray<CommandScope>) => {
       cancel();
       const current = request.current;
 
-      dispatch({ type: "create", kind: nextKind, scopes });
+      dispatch({ type: "create", scopes });
 
       try {
         const started = await adapter.startPairing(scopes);
@@ -146,12 +146,11 @@ function PairDevice({
   }, [trackPairing, replacing, replace]);
 
   const startsWithCode = useRef(!choosingNetwork);
-  const initialAccess = useRef({ kind, scopes: state.access[kind] });
+  const initialAccess = useRef(access);
 
   useEffect(() => {
     if (!open) return;
-    if (startsWithCode.current)
-      void create(initialAccess.current.kind, initialAccess.current.scopes);
+    if (startsWithCode.current) void create(initialAccess.current);
 
     return cancel;
   }, [open, create, cancel]);
@@ -159,14 +158,13 @@ function PairDevice({
   if (choosingNetwork)
     return (
       <PairingNetwork
-        title={title}
         listener={listener}
         here={here}
         adapter={adapter}
         applyListener={applyListener}
         onReady={() => {
           setChoosingNetwork(false);
-          void create(kind, state.access[kind]);
+          void create(access);
         }}
       />
     );
@@ -180,10 +178,9 @@ function PairDevice({
         rename={async (name) => applyDevices(await adapter.renameDevice(step.device.id, name))}
         onDone={onDone}
         onPairAnother={() => {
-          const next = initialPairing();
-
           setReplacing(null);
-          void create(next.kind, next.access[next.kind]);
+          setOptionsOpen(false);
+          void create(initialPairing().access);
         }}
       />
     );
@@ -191,14 +188,13 @@ function PairDevice({
   if (customizing)
     return (
       <CustomAccess
-        initial={state.access[kind]}
+        initial={access}
         here={here}
         onBack={() => setCustomizing(false)}
         onUse={(scopes) => {
           setCustomizing(false);
 
-          if (!sameAccess(scopes, state.access[kind]) || step.stage !== "offer")
-            void create(kind, scopes);
+          if (!sameAccess(scopes, access) || step.stage !== "offer") void create(scopes);
         }}
       />
     );
@@ -206,23 +202,16 @@ function PairDevice({
   return (
     <PairingCode
       title={title}
-      note={
-        replacing
-          ? "Choose the new access, then pair it again. Its current access ends then."
-          : null
-      }
+      changing={replacing !== null}
       state={state}
       now={now}
       listener={listener}
       here={here}
-      onKind={(next) => {
-        if (sameAccess(state.access[next], state.access[kind]))
-          dispatch({ type: "show", kind: next });
-        else void create(next, state.access[next]);
-      }}
-      onAccess={(scopes) => void create(kind, scopes)}
+      optionsOpen={optionsOpen}
+      onOptionsOpenChange={setOptionsOpen}
+      onAccess={(scopes) => void create(scopes)}
       onCustomize={() => setCustomizing(true)}
-      onNewCode={() => void create(kind, state.access[kind])}
+      onNewCode={() => void create(access)}
     />
   );
 }
