@@ -115,6 +115,7 @@ export class RequestRouter {
   constructor(
     private readonly runtime: ModelRuntime,
     private readonly accounts: ProviderAccounts,
+    private readonly readUsage: (account: StoredProviderAccount) => void,
   ) {}
 
   attach(sessionId: string, host: RunHost): () => void {
@@ -337,6 +338,7 @@ export class RequestRouter {
     const limit = target.model.maxTokens;
     let status: number | undefined;
     let received: Readonly<Record<string, string>> = {};
+    let reported = false;
 
     const send = () =>
       open(target.model, {
@@ -356,6 +358,8 @@ export class RequestRouter {
           received = response.headers;
 
           const windows = usageFromHeaders(received);
+
+          reported ||= windows.length > 0;
 
           if (account) await this.accounts.measured(account, windows);
           else await this.accounts.measuredWithoutAccount(target.model.provider, windows);
@@ -395,6 +399,8 @@ export class RequestRouter {
 
     if (!answering) for (const waiting of held) out.push(waiting);
     out.end();
+
+    if (account && !reported) this.readUsage(account);
 
     return null;
   }

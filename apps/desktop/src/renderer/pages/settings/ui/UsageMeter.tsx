@@ -1,6 +1,5 @@
+import { clockTime } from "@chef/client-runtime/model-accounts";
 import { limitStatus, type ProviderUsageWindow } from "@chef/domain";
-
-import { clockTime } from "../../../shared/lib/relative-time";
 
 const tones = {
   allowed: "text-foreground",

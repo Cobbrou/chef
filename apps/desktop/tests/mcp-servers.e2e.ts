@@ -133,8 +133,20 @@ test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls 
       .getByRole("group", { name: "Connectors", exact: true })
       .getByRole("option", { name: /^pantry-tools/ });
 
-    await request(window, { type: "set-mcp-server-enabled", name: "pantry-tools", enabled: false });
     await composer.click();
+    await window.keyboard.type("/");
+    const slashGroups = window
+      .getByRole("listbox", { name: "Skills, connectors and actions", exact: true })
+      .getByRole("group");
+
+    await expect(slashGroups).toHaveCount(2);
+    await expect(slashGroups.first()).toHaveAccessibleName("Skills");
+    await expect(slashGroups.last()).toHaveAccessibleName("Connectors");
+    await expect(slashGroups.last().getByRole("option", { name: /^pantry-tools/ })).toHaveCount(1);
+
+    await desktop.screenshot(test.info().outputPath("slash-menu.png"));
+    await window.keyboard.press("Backspace");
+    await request(window, { type: "set-mcp-server-enabled", name: "pantry-tools", enabled: false });
     await window.keyboard.type("Plate it with @pantry");
 
     await expect(connector).toHaveCount(0);

@@ -1,6 +1,7 @@
+import { fallbacksOf } from "@chef/client-runtime/model-accounts";
+import { planLimit, type PlanLimit } from "@chef/client-runtime/plan-limit";
 import { useEffect } from "react";
 
-import { fallbacksOf, planLimit, type PlanLimit } from "../../../entities/agent-model";
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";

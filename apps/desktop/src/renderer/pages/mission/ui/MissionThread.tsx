@@ -1,3 +1,5 @@
+import { type ModelTraits } from "@chef/client-runtime/agent-models";
+import { type Delegation, type ThreadMessage } from "@chef/client-runtime/thread-projection";
 import {
   type Bot,
   replyExcerptLimit,
@@ -14,12 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
-import {
-  ModelSelector,
-  useAccountModels,
-  usePlanLimit,
-  type ModelTraits,
-} from "../../../features/select-model";
+import { ModelSelector, useAccountModels, usePlanLimit } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
@@ -36,15 +33,12 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
-import {
-  ChatTranscript,
-  type Delegation,
-  HeldMessages,
-  type ThreadMessage,
-  type ThreadState,
-} from "../../../widgets/chat-transcript";
+import { ChatTranscript, HeldMessages, type ThreadState } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
+import { useMissionPrompt } from "../model/use-mission-prompt";
+import { useWorkDonePullRequests } from "../model/use-work-done-pull-requests";
 import { ArchivedNotice } from "./ArchivedNotice";
+import { WorkDoneToast, workDoneSuggestion } from "./WorkDoneToast";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -153,6 +147,8 @@ export function MissionThread({
   );
 
   const lastEntry = thread.entries.findLast((entry) => entry.kind === "message");
+  const missionPrompt = useMissionPrompt(mission, threadId, thread);
+  const workDone = useWorkDonePullRequests(mission, thread.workDoneMessageId);
   const suggestion = usePromptSuggestion(
     threadId,
     thread.status === "completed" &&
@@ -464,7 +460,24 @@ export function MissionThread({
                   Choose another model
                 </Button>
               }
-            />
+            >
+              {workDone.flatMap((entry) => {
+                const suggestion = workDoneSuggestion(entry);
+
+                return suggestion
+                  ? [
+                      <WorkDoneToast
+                        key={entry.repositoryId}
+                        mission={mission}
+                        entry={entry}
+                        suggestion={suggestion}
+                        repository={repositories.find((item) => item.id === entry.repositoryId)}
+                        prompt={missionPrompt}
+                      />,
+                    ]
+                  : [];
+              })}
+            </ConversationToasts>
           )}
           <div className="relative">
             <HeldMessages

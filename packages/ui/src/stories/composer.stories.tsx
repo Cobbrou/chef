@@ -339,9 +339,19 @@ function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
 
   const groups: MenuGroup[] =
     trigger.character === "/"
-      ? [{ label: "Skills", options: skills.filter((skill) => skill.label.includes(needle)) }]
+      ? [
+          { label: "Skills", options: skills.filter((skill) => skill.label.includes(needle)) },
+          {
+            label: "Connectors",
+            options: connectors.filter((connector) => connector.label.includes(needle)),
+          },
+        ]
       : trigger.character === "#"
         ? [
+            {
+              label: "Issues",
+              options: matchingForgeItems(needle).filter((item) => item.kind === "issue"),
+            },
             {
               label: "Missions",
               options: missions.filter((mission) => mission.label.toLowerCase().includes(needle)),
@@ -440,7 +450,9 @@ function InlineComposerDemo({
   const groups = trigger && !dismissed ? menuGroups(trigger) : [];
   const options = groups.flatMap((group) => group.options);
   const open = options.length > 0;
-  const unmatched = trigger?.character === "!" && !dismissed && !open;
+  const unmatched =
+    (trigger?.character === "!" || trigger?.character === "#") && !dismissed && !open;
+
   const activeIndex = Math.min(active, options.length - 1);
   const optionId = (option: ComposerMentionData) => `${id}-${option.key}`;
 
@@ -551,7 +563,7 @@ function InlineComposerDemo({
             aria-expanded={open}
             aria-controls={open ? `${id}-menu` : undefined}
             aria-activedescendant={open ? optionId(options[activeIndex]!) : undefined}
-            placeholder="Ask Chef… @ to mention, / for skills, # for missions, ! for issues and pull requests"
+            placeholder="Ask Chef… @ to mention, / for skills and connectors, # for issues, ! for pull requests"
             onChange={setValue}
             onSubmit={send}
             onPasteFiles={attach}
@@ -581,7 +593,8 @@ function InlineComposerDemo({
           >
             {unmatched && (
               <ComposerMenuNote>
-                No issue or pull request matches “{trigger?.query}”
+                No issue or {trigger?.character === "#" ? "mission" : "pull request"} matches “
+                {trigger?.query}”
               </ComposerMenuNote>
             )}
             {open && (
@@ -589,9 +602,9 @@ function InlineComposerDemo({
                 id={`${id}-menu`}
                 aria-label={
                   trigger?.character === "/"
-                    ? "Skills"
+                    ? "Skills and connectors"
                     : trigger?.character === "#"
-                      ? "Missions"
+                      ? "Issues and missions"
                       : trigger?.character === "!"
                         ? "Issues and pull requests"
                         : "Mentions"
@@ -908,9 +921,15 @@ export const PickSkill: Story = {
     const input = canvas.getByRole("combobox", { name: "Message" });
     const body = within(canvasElement.ownerDocument.body);
 
-    await userEvent.keyboard("/bet");
-    const menu = await body.findByRole("listbox", { name: "Skills" });
-    await expect(within(menu).getAllByRole("option")).toHaveLength(1);
+    await userEvent.keyboard("/");
+    const menu = await body.findByRole("listbox", { name: "Skills and connectors" });
+    const groups = within(menu).getAllByRole("group");
+    await expect(groups).toHaveLength(2);
+    await expect(groups[0]).toHaveAccessibleName("Skills");
+    await expect(groups[1]).toHaveAccessibleName("Connectors");
+
+    await userEvent.keyboard("bet");
+    await waitFor(() => expect(within(menu).getAllByRole("option")).toHaveLength(1));
     await userEvent.click(within(menu).getByRole("option", { name: /better-ui/ }));
 
     await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
@@ -972,8 +991,12 @@ export const PickMission: Story = {
     const body = within(canvasElement.ownerDocument.body);
 
     await userEvent.keyboard("#");
-    const menu = await body.findByRole("listbox", { name: "Missions" });
-    await expect(within(menu).getAllByRole("option")).toHaveLength(3);
+    const menu = await body.findByRole("listbox", { name: "Issues and missions" });
+    const groups = within(menu).getAllByRole("group");
+    await expect(groups).toHaveLength(2);
+    await expect(groups[0]).toHaveAccessibleName("Issues");
+    await expect(groups[1]).toHaveAccessibleName("Missions");
+    await expect(within(groups[1]!).getAllByRole("option")).toHaveLength(3);
 
     await userEvent.keyboard("pol");
     await waitFor(() => expect(within(menu).getAllByRole("option")).toHaveLength(1));
@@ -1073,7 +1096,7 @@ export const MultilineOffsets: Story = {
     await body.findByRole("listbox", { name: "Mentions" });
     await userEvent.keyboard("{Tab}");
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}then /tdd");
-    await body.findByRole("listbox", { name: "Skills" });
+    await body.findByRole("listbox", { name: "Skills and connectors" });
     await userEvent.keyboard("{Enter}please");
 
     await expectSerialized(canvas, {

@@ -42,6 +42,21 @@ export const selectedAccount = (providerId: string): ProviderAccountTarget | und
 
 const unknownResetRetryMs = 30 * 60_000;
 
+function withReported(
+  known: ReadonlyArray<ProviderUsageWindow>,
+  reported: ReadonlyArray<ProviderUsageWindow>,
+): ProviderUsage {
+  const readAt = Date.now();
+  const kept = currentWindows(known, readAt).filter(
+    ({ label }) => !reported.some((window) => window.label === label),
+  );
+
+  return {
+    windows: [...reported, ...kept].toSorted((a, b) => a.label.localeCompare(b.label)),
+    readAt,
+  };
+}
+
 export class ProviderAccounts {
   private readonly retryAt = new Map<string, number>();
   private changed = Promise.withResolvers<void>();
@@ -103,7 +118,11 @@ export class ProviderAccounts {
     account: StoredProviderAccount,
     windows: ReadonlyArray<ProviderUsageWindow>,
   ): Promise<void> {
-    if (windows.length > 0) await this.save(account, { usage: { windows, readAt: Date.now() } });
+    if (windows.length === 0) return;
+
+    const stored = (await this.of(account.providerId)).find(({ id }) => id === account.id);
+
+    await this.save(account, { usage: withReported(stored?.usage?.windows ?? [], windows) });
   }
 
   usageWithoutAccount(): Promise<ReadonlyMap<string, ProviderUsage>> {
@@ -116,16 +135,13 @@ export class ProviderAccounts {
   ): Promise<void> {
     if (windows.length === 0) return;
 
-    const readAt = Date.now();
     const known = (await this.usageWithoutAccount()).get(providerId)?.windows ?? [];
-    const kept = currentWindows(known, readAt).filter(
-      ({ label }) => !windows.some((window) => window.label === label),
-    );
 
-    await this.database.saveProviderUsage(this.agentAccountId, providerId, {
-      windows: [...windows, ...kept].toSorted((a, b) => a.label.localeCompare(b.label)),
-      readAt,
-    });
+    await this.database.saveProviderUsage(
+      this.agentAccountId,
+      providerId,
+      withReported(known, windows),
+    );
   }
 
   async save(account: Pick<StoredProviderAccount, "id">, state: ProviderAccountState) {

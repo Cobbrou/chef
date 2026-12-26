@@ -1,8 +1,8 @@
+import { fallbacksOf } from "@chef/client-runtime/model-accounts";
 import type { AgentAccountSettings, ModelFallbacks } from "@chef/domain";
 import { Switch } from "@chef/ui/components/switch";
 import { toast } from "sonner";
 
-import { fallbacksOf } from "../../../entities/agent-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
 

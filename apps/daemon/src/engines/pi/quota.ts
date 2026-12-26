@@ -33,7 +33,7 @@ const epoch = (value: string | undefined): number | null => {
   return seconds === undefined ? null : seconds * 1000;
 };
 
-function windowLabel(minutes: number | undefined, fallback: string): string {
+export function windowLabel(minutes: number | undefined, fallback: string): string {
   if (minutes === undefined) return fallback;
   if (minutes >= 40_000) return "Monthly";
   if (minutes >= 10_000 && minutes <= 10_100) return "Weekly";
