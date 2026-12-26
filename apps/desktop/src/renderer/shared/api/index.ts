@@ -89,10 +89,12 @@ import { requestCache } from "../lib/request-cache";
 import { AppUpdate, decodeAppUpdate, decodeUpdatedRelease, UpdatedRelease } from "./app-update";
 import {
   decodeServer,
+  decodeServerPreview,
   decodeServers,
   localServerId,
   qualify,
   ServerInfo,
+  ServerPreview,
   unqualify,
 } from "./servers";
 
@@ -111,6 +113,7 @@ export {
   serverOf,
   serverStatusLabels,
   type ServerInfo,
+  type ServerPreview,
   type ServerStatus,
 } from "./servers";
 
@@ -155,6 +158,11 @@ declare global {
       request(command: Command): Promise<Reply>;
       requestServer(serverId: string, command: Command): Promise<Reply>;
       servers(): Promise<ReadonlyArray<typeof ServerInfo.Encoded>>;
+      previewServer(input: {
+        address: string;
+        code: string;
+        netbirdHost?: string;
+      }): Promise<typeof ServerPreview.Encoded>;
       addServer(input: {
         address: string;
         code: string;
@@ -1082,6 +1090,11 @@ export const desktop = {
   servers: async (): Promise<ReadonlyArray<ServerInfo>> =>
     decodeServers(await window.chef.servers()),
   onServersChange,
+  previewServer: async (input: {
+    address: string;
+    code: string;
+    netbirdHost?: string;
+  }): Promise<ServerPreview> => decodeServerPreview(await window.chef.previewServer(input)),
   addServer: async (input: {
     address: string;
     code: string;
