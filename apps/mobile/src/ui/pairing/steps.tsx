@@ -291,8 +291,8 @@ export function FailureStep({
           />
           <Row
             icon="laptop"
-            title="Chef is listening"
-            detail="On the computer: Settings, Devices, Listen on the network."
+            title="Chef lets devices connect"
+            detail="On the computer: Settings, Devices, Let paired devices connect."
           />
         </Group>
       </StepScreen>

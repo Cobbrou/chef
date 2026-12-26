@@ -2,7 +2,11 @@
 
 import { expect, test } from "bun:test";
 
-import { privateHttpHost } from "../src/renderer/pages/settings/model/server-address";
+import {
+  connectionLabel,
+  needsAddress,
+  privateHttpHost,
+} from "../src/renderer/pages/settings/model/server-address";
 
 test("only plain http to a private address asks for a NetBird confirmation", () => {
   const link = `chef://pair?env=${encodeURIComponent("http://10.99.1.20:8787")}#7KQM-4XPD`;
@@ -13,4 +17,18 @@ test("only plain http to a private address asks for a NetBird confirmation", () 
   expect(privateHttpHost("http://100.64.0.1:8787")).toBeNull();
   expect(privateHttpHost("")).toBeNull();
   expect(privateHttpHost("chef://pair?env=")).toBeNull();
+});
+
+test("only a typed code asks for an address", () => {
+  expect(needsAddress("")).toBe(false);
+  expect(needsAddress("chef://pa")).toBe(false);
+  expect(needsAddress("chef://pair?env=x#cps_1")).toBe(false);
+  expect(needsAddress("7KQM-4XPD")).toBe(true);
+});
+
+test("the check step says what protects the connection", () => {
+  expect(connectionLabel("https://chef.example.com")).toBe("Encrypted");
+  expect(connectionLabel("http://100.92.41.17:8787")).toBe("Encrypted by your private network");
+  expect(connectionLabel("http://10.99.1.20:8787")).toBe("Encrypted by NetBird");
+  expect(connectionLabel("http://127.0.0.1:8787")).toBe("On this computer");
 });

@@ -233,7 +233,7 @@ chef-daemon pair
 
 It prints a pairing code, like `7KQM-4XPD`, a `chef://pair` link and the address it advertises. `--url https://chef.example.com` puts the address the app reaches, such as the proxy's, in the link. The command talks to the daemon over its local socket, so only someone logged in to the server as its user can run it. The code works once and expires after a few minutes.
 
-In the desktop app, open **Settings > Servers > Add server**, enter the server's address and the code, or paste the link. The app pairs as a device of the server and keeps the device token encrypted with the operating system's keychain. The server's missions then appear in the sidebar next to This computer's. Removing the server in the app forgets the token on that computer; revoke the device from the server to cut its access.
+In the desktop app, open **Settings > Servers > Add server** and paste the link, or type the code and the server's address. Check the details the server answers with, then add it. The app pairs as a device of the server and keeps the device token encrypted with the operating system's keychain. The server's missions then appear in the sidebar next to This computer's. Removing the server in the app forgets the token on that computer; remove the device from the server to cut its access.
 
 ## Configuration
 
