@@ -80,8 +80,12 @@ const isImageSource = Schema.is(Schema.NonEmptyString);
 
 const ImageRenderer = createContext<MarkdownImageRenderer | undefined>(undefined);
 
-function ImagePlaceholder({ alt }: { alt?: string }) {
-  return <span className="text-muted-foreground">{alt ? `[Image: ${alt}]` : "[Image]"}</span>;
+const otherFile = /\.(?!(?:a?png|jpe?g|gif|webp|avif|svg|ico|bmp)$)[a-z0-9]+$/i;
+
+function ImagePlaceholder({ source, alt }: { source: string; alt?: string }) {
+  const kind = otherFile.test(source) ? "File" : "Image";
+
+  return <span className="text-muted-foreground">{alt ? `[${kind}: ${alt}]` : `[${kind}]`}</span>;
 }
 
 // SAFETY: never fetch remote images; loading them can leak transcript access. Only `renderImage` may display a source.
@@ -90,7 +94,7 @@ function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
 
   return (
     (renderImage && isImageSource(src) && renderImage(src, alt ?? "")) || (
-      <ImagePlaceholder alt={alt} />
+      <ImagePlaceholder source={isImageSource(src) ? src : ""} alt={alt} />
     )
   );
 }
