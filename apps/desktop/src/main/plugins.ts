@@ -41,6 +41,7 @@ export class PluginHost {
   private active = false;
   private asking = false;
   private restarting = false;
+  private daemonFollows: { readonly safeMode: SafeMode | null } | undefined;
 
   constructor(private readonly options: PluginHostOptions) {
     this.safeMode = process.argv.includes(flag)
@@ -91,7 +92,7 @@ export class PluginHost {
     if (this.safeMode) {
       this.active = false;
       await this.clearMarker();
-      const reply = await this.daemonPlugins(this.safeMode === "requested");
+      const reply = await this.daemonPlugins(this.safeMode);
 
       return {
         safeMode: this.safeMode,
@@ -100,7 +101,7 @@ export class PluginHost {
       };
     }
 
-    const reply = await this.daemonPlugins(false);
+    const reply = await this.daemonPlugins(null);
     const plugins = reply
       ? reply.plugins.filter((plugin) => plugin.enabled && plugin.digest !== null)
       : [];
@@ -116,18 +117,25 @@ export class PluginHost {
     return { safeMode: null, daemonSafeMode: reply?.daemonSafeMode ?? null, plugins };
   }
 
-  private async daemonPlugins(safeMode: boolean) {
+  private async daemonPlugins(safeMode: SafeMode | null) {
     const { request } = this.options;
     const reply = await request({ type: "plugins" });
 
-    if (reply.type !== "plugins" || reply.daemonSafeMode === undefined)
-      return reply.type === "plugins" ? reply : undefined;
+    if (reply.type !== "plugins") return undefined;
 
-    if ((reply.daemonSafeMode?.reason === "requested") === safeMode) return reply;
+    if (reply.daemonSafeMode === undefined || this.daemonFollows?.safeMode === safeMode)
+      return reply;
 
-    const changed = await request({ type: "set-plugin-safe-mode", on: safeMode });
+    const on = safeMode === "requested";
+    const changed =
+      (reply.daemonSafeMode?.reason === "requested") === on
+        ? reply
+        : await request({ type: "set-plugin-safe-mode", on });
 
-    return changed.type === "plugins" ? changed : reply;
+    if (changed.type !== "plugins") return reply;
+    this.daemonFollows = { safeMode };
+
+    return changed;
   }
 
   private started(): void {
@@ -152,6 +160,7 @@ export class PluginHost {
     clearTimeout(this.starting);
     this.starting = undefined;
     this.safeMode = mode;
+    this.daemonFollows = undefined;
     this.updateMenu();
 
     const contents = this.options.window()?.webContents;

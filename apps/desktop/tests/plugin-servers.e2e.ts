@@ -344,7 +344,6 @@ test("with servers on different versions, each mission talks to its own server, 
         const source = await writePot(pantryDirectory, "2.1.0", "pantry");
 
         await pantry.request({ type: "install-pi-package", source });
-        await notice.getByRole("button", { name: "Check again", exact: true }).click();
 
         await expect(notice).toHaveCount(0);
 
@@ -370,8 +369,11 @@ test("with servers on different versions, each mission talks to its own server, 
         await expect(answer).toContainText('{"from":"2.0.0","total":1');
         await expect(notice).toHaveCount(0);
 
-        await pantry.request({ type: "set-plugin-enabled", id: "pot", enabled: false });
         await open(`${pantryId}~${onPantry}`);
+
+        await expect(notice).toHaveCount(0);
+
+        await pantry.request({ type: "set-plugin-enabled", id: "pot", enabled: false });
 
         await expect(notice).toContainText("It’s off.");
 

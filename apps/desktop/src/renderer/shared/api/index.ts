@@ -869,6 +869,17 @@ export const desktop = {
   setSafeMode: (on: boolean) => window.chef.setSafeMode(on),
   onInspect: (listener: () => void) => window.chef.onInspect(listener),
   onPluginsChanged: (listener: () => void) => window.chef.onPluginsChanged(listener),
+  onAnyPluginsChanged: (listener: () => void): (() => void) => {
+    const local = window.chef.onPluginsChanged(listener);
+    const remote = onServerPush(({ push }) => {
+      if (push.type === "plugins-changed") listener();
+    });
+
+    return () => {
+      local();
+      remote();
+    };
+  },
   pluginUpdates: async (sources: ReadonlyArray<string>): Promise<ReadonlyArray<PluginUpdate>> => {
     const response = await send({ type: "plugin-updates", sources });
 

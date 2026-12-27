@@ -176,6 +176,7 @@ export function PluginChangesDialog({
 
 export function SafeModeNotice() {
   const safeMode = usePluginHost((state) => state.safeMode);
+  const daemonOff = usePluginHost((state) => state.daemonSafeMode !== null);
 
   if (!safeMode) return null;
 
@@ -186,7 +187,9 @@ export function SafeModeNotice() {
       <AlertDescription>
         {safeMode === "failed-start"
           ? "Chef didn’t finish starting with your plug-ins, so their interfaces are off. Turn off the one you suspect, then leave safe mode."
-          : "Plug-ins are off, in the interface and in Chef’s local service. Pi extensions still load in conversations."}
+          : !daemonOff
+            ? "Plug-ins are off in the interface. Another device turned them back on in Chef’s local service."
+            : "Plug-ins are off, in the interface and in Chef’s local service. Pi extensions still load in conversations."}
         <div className="mt-2">
           <Button
             type="button"
@@ -204,18 +207,19 @@ export function SafeModeNotice() {
 
 export function DaemonSafeModeNotice() {
   const safeMode = usePluginHost((state) => state.daemonSafeMode);
+  const chosenHere = usePluginHost((state) => state.safeMode === "requested");
   const starting = useMarketplaceStore((state) => state.running.has("plugins:toggle"));
 
-  if (safeMode?.reason !== "failed-start") return null;
+  if (!safeMode || (safeMode.reason === "requested" && chosenHere)) return null;
 
   return (
     <Alert role="status">
       <IconGuardrail aria-hidden="true" />
       <AlertTitle>Plug-ins are off in Chef’s local service</AlertTitle>
       <AlertDescription>
-        It didn’t finish starting twice in a row
-        {safeMode.plugin ? `, the last time while starting “${safeMode.plugin}”` : ""}. Turn off the
-        plug-in you suspect, then turn the others back on.
+        {safeMode.reason === "requested"
+          ? "Another device turned them off. Agents keep working without them."
+          : `It didn’t finish starting twice in a row${safeMode.plugin ? `, the last time while starting “${safeMode.plugin}”` : ""}. Turn off the plug-in you suspect, then turn the others back on.`}
         <div className="mt-2">
           <Button
             type="button"

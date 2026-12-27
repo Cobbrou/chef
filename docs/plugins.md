@@ -114,7 +114,7 @@ These calls stay the same within a major version of the SDK. Make them while the
 | `chef.missionTab({ id, title, component })`                   | A tab in the mission's sidebar, after Activity, Changes and Files. `component` gets the current `mission`          |
 | `chef.button("composer", { id, label, icon, onPress })`       | A button in every message composer. `onPress` gets `{ draft, projectId, missionId, agentId }`                      |
 | `chef.button("mission-header", { id, label, icon, onPress })` | A button at the top of a mission. `onPress` gets `{ mission }`                                                     |
-| `chef.toolCard({ tool, component })`                          | Draws the calls to a tool in conversations. `component` gets `{ call, missionId }`                                 |
+| `chef.toolCard({ tool, component })`                          | Draws the calls to a tool in the desktop app's conversations. `component` gets `{ call, missionId }`               |
 
 - A tool card shows under the agent's work in the conversation. See [Add a tool for agents](#add-a-tool-for-agents).
 - `icon` is a component that gets a `className`. Put it on your `<svg>`, and draw with `currentColor`.
@@ -172,7 +172,7 @@ A copied address ends with a fingerprint, such as `@1c9e4f`. If Chef changes tha
 
 ## Change the daemon
 
-The daemon part runs in Chef's daemon, so it applies to work started from the desktop, from the phone and by an agent. Add `"daemon": "dist/daemon.js"` to the `chef` section, and `"type": "module"` to `package.json` (or name the file `.mjs`).
+The daemon part runs in Chef's daemon, so it applies to work started from the desktop, from [the phone](#on-the-phone) and by an agent. Add `"daemon": "dist/daemon.js"` to the `chef` section, and `"type": "module"` to `package.json` (or name the file `.mjs`).
 
 ```js
 import { definePlugin } from "@chef/plugin-sdk/daemon";
@@ -314,6 +314,26 @@ Chef still lists the call in the agent's work, above the card. If a card throws,
 
 A folder on this computer reloads by itself when one of these files changes, or its `package.json`.
 
+## On the phone
+
+The phone app runs no plug-in code. It sends commands to the servers it is paired with, and plug-ins run there:
+
+| Part           | On the phone                                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Daemon part    | Works. Your overrides apply to what the phone asks for, and a mission you refuse shows your message with your plug-in's name                                       |
+| Pi extension   | Works. Agents on the server have its tools. Each call is an ordinary step, such as "Used stir_pot", without your card. Opening the step shows its input and output |
+| Interface part | Doesn't show: no pages, mission tabs, buttons, tool cards, styles or changes to Chef's interface                                                                   |
+
+So that your plug-in is useful there too:
+
+- **Return text that makes sense by itself** from a tool: "Stirred 3 times", not "Done" with the rest in the card. It is also what the agent reads.
+- **Give a tool a clear name.** The phone shows its `name`, not its `label`.
+- **Write errors that say what to do.** For a mission refused by an override, the message is all the person sees: "Ask the team before you change production", not "Not allowed".
+- **Put a rule in the daemon part**, not in the interface part. A button you change with `chef.press` stops nobody on the phone.
+- **Don't make a page the only way** to set up the daemon part or to see its result. Give agents a tool for it, for example.
+
+A phone can turn a plug-in on or off if its access includes `admin`. With less, it can read the list but not change it. The change applies to the server at once, whichever device makes it, and the desktop app there follows: see [When something fails](#when-something-fails) for what it does with open files.
+
 ## Check it
 
 Named operations, pages, tabs and buttons stay the same within a major version of the SDK. Every other address can change in any release of Chef. Each release publishes the list of its override points, as `override-points.json`, and `chef-plugin check` compares a plug-in with it:
@@ -366,7 +386,7 @@ Safe mode is also in **Help › Restart in Safe Mode**, and starting Chef with `
 
 When a plug-in is off, its open pages say that they are gone and can be closed, and a mission that showed its tab goes back to Activity.
 
-Turning on or off a plug-in that changes existing parts redraws the interface. Open tabs and unsent messages stay. Chef asks you to save open files first. A plug-in that only adds pages, tabs, buttons or styles comes and goes without a redraw.
+Turning on or off a plug-in that changes existing parts redraws the interface. Open tabs and unsent messages stay. Chef asks you to save open files first, also when another device made the change. A plug-in that only adds pages, tabs, buttons or styles comes and goes without a redraw.
 
 ### What Chef can't contain
 
@@ -387,5 +407,5 @@ Turning on a plug-in from a folder also trusts what is written there later, by y
 
 - **It has your permissions.** There is no sandbox: a plug-in can do anything you can do in Chef, including approving commands. Only install ones you trust.
 - **It can't change** Electron's main process, how plug-ins load, safe mode, permission checks, how commands are read, secrets, the database, a single line inside a function, constants, or the inside of libraries such as the terminal and the code editor.
-- **Its interface part runs on this computer's desktop app only.** Chef never loads interface code from a remote server, and the phone app loads none.
+- **Its interface part runs on this computer's desktop app only.** Chef never loads interface code from a remote server, and the phone app loads none: see [On the phone](#on-the-phone).
 - **Its daemon part needs Node.js 22.15 or later.** The desktop app includes one.

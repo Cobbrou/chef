@@ -227,7 +227,11 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
   const changed = differ(next, instances);
   const redraws = differ(overriding(next), overriding(instances));
 
-  if (redraws && !canRedraw()) {
+  const held = redraws && !canRedraw();
+
+  if (!held) toast.dismiss("plugins:redraw");
+
+  if (held) {
     for (const instance of next) if (!instances.includes(instance)) instance.dispose();
 
     toast.warning("Save your open files first", {
