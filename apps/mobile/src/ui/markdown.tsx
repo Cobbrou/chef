@@ -46,7 +46,7 @@ export function CodeBlock({
           onPress={() => void Clipboard.setStringAsync(text).then(() => toast("Copied"))}
         />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scroll}>
         <Txt variant="mono" selectable style={styles.codeText}>
           {text}
         </Txt>
@@ -185,7 +185,11 @@ function Block({ token }: { readonly token: Token }) {
       const { header, rows } = as<Tokens.Table>(token);
 
       return (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.table}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={[styles.scroll, styles.table]}
+        >
           <View>
             {[header, ...rows].map((cells, row) => (
               <View key={row} style={[styles.tableRow, row > 0 && styles.tableLine]}>
@@ -244,7 +248,7 @@ export const Markdown = memo(function Markdown({ text }: { readonly text: string
 
 const useStyles = themed((colors) =>
   StyleSheet.create({
-    fill: { flex: 1, minWidth: 0 },
+    fill: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
     blocks: { gap: 12 },
     tight: { gap: 4 },
     heading: { marginTop: 4 },
@@ -261,6 +265,7 @@ const useStyles = themed((colors) =>
       backgroundColor: colors.card,
       overflow: "hidden",
     },
+    scroll: { flexGrow: 0, flexShrink: 0 },
     codeHead: { flexDirection: "row", alignItems: "center", paddingLeft: 14, height: 40 },
     codeText: { paddingHorizontal: 14, paddingBottom: 14 },
     quote: { paddingLeft: 14, borderLeftWidth: 2, borderLeftColor: colors.border },

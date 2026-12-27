@@ -1167,6 +1167,18 @@ export const InlineMarkdown: Story = {
   },
 };
 
+export const EnterWithoutSubmit: Story = {
+  render: () => <ComposerEditor aria-label="Prompt" />,
+  play: async ({ canvas, userEvent }) => {
+    const prompt = canvas.getByLabelText("Prompt");
+
+    await userEvent.click(prompt);
+    await userEvent.keyboard("First{Enter}Second");
+    await waitFor(() => expect(prompt.querySelectorAll("br")).toHaveLength(1));
+    await expect(prompt).toHaveTextContent("FirstSecond");
+  },
+};
+
 export const InlineMarkdownSend: Story = {
   render: () => <InlineComposerDemo autoFocus />,
   play: async ({ canvas }) => {
