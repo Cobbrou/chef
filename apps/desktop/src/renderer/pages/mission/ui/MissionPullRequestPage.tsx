@@ -53,7 +53,7 @@ function MergeStatus({
   prompt: MissionPrompt | undefined;
   onPromptSent(): void;
 }) {
-  const fix = useConflictFix(pullRequest, repository, prompt, onPromptSent);
+  const fix = useConflictFix(pullRequest, repository, prompt, { onSent: onPromptSent });
   const base = pullRequest.baseBranch;
   const { TheName } = forgeCopy(provider);
 
