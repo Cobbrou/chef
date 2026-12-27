@@ -11,13 +11,32 @@ import {
 } from "@chef/client-runtime/marketplace-entries";
 import { packageName } from "@chef/client-runtime/pi-package-name";
 import { plural } from "@chef/client-runtime/plural";
-import type { InstalledSkill, MarketplaceKind, McpServer, PiPackage } from "@chef/domain";
+import type {
+  InstalledPlugin,
+  InstalledSkill,
+  MarketplaceKind,
+  McpServer,
+  PackagePart,
+  PiPackage,
+} from "@chef/domain";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 
 import { SkillSheet, type SkillText } from "../../marketplace/add-sheet";
+import {
+  accessNote,
+  newPartText,
+  partNames,
+  partRow,
+  partsOf,
+  pluginOf,
+  pluginProblem,
+  removalText,
+  unlistedPlugins,
+} from "../../marketplace/plugin-state";
+import { SafeModeBanner } from "../../marketplace/safe-mode";
 import {
   type Market,
   serverState,
@@ -822,6 +841,7 @@ function ConnectorPage(page: Page & { readonly slug: string }) {
 }
 
 function PluginPage({
+  environment,
   editable,
   market,
   title,
@@ -829,35 +849,83 @@ function PluginPage({
   about,
   source,
   pkg,
+  plugin,
+  listed,
 }: Page & {
   readonly title: string;
   readonly summary?: string;
   readonly about?: string;
   readonly source: string;
   readonly pkg: PiPackage | null;
+  readonly plugin: InstalledPlugin | null;
+  readonly listed?: ReadonlyArray<PackagePart>;
 }) {
+  const [installing, setInstalling] = useState(false);
   const [removing, setRemoving] = useState(false);
   const extensions =
     market.plugins?.extensions.filter((extension) => pkg && extension.source === pkg.source) ?? [];
 
+  const { chefPlugins, safeMode } = market;
+  const server = environment.label;
+  const allOff = safeMode !== null;
+  const parts = pkg || plugin ? partsOf(plugin, extensions, listed) : (listed ?? []);
+  const problem = plugin && pluginProblem(plugin, allOff);
+  const install = () =>
+    market.run(
+      "install",
+      { type: "install-pi-package", source },
+      "pi-extension-catalog",
+      chefPlugins ? `${title} is installed` : `${title} is ready`,
+    );
+
+  const setEnabled = (id: string, enabled: boolean, tag = "toggle") =>
+    market.run(tag, { type: "set-plugin-enabled", id, enabled }, "plugins");
+
   return (
     <>
       <Head media={<Icon icon="artifact" size={44} />} title={title} detail={summary}>
-        {!pkg && editable ? (
+        {!pkg && !plugin && editable ? (
           <Button
             label="Install"
             busy={market.pending === "install"}
-            onPress={() =>
-              void market.run(
-                "install",
-                { type: "install-pi-package", source },
-                "pi-extension-catalog",
-                `${title} is ready`,
-              )
-            }
+            onPress={() => (chefPlugins ? setInstalling(true) : void install())}
           />
         ) : null}
       </Head>
+      {safeMode && plugin?.daemon ? (
+        <SafeModeBanner market={market} safeMode={safeMode} server={server} editable={editable} />
+      ) : null}
+      {problem ? (
+        <View style={styles.banner}>
+          <Banner
+            tone="bad"
+            icon="warning"
+            title={
+              plugin?.daemon?.running ? "Part of it isn’t working" : `It doesn’t work on ${server}`
+            }
+            detail={problem}
+          />
+        </View>
+      ) : null}
+      {plugin?.newParts?.length ? (
+        <View style={styles.banner}>
+          <Banner
+            icon="upgrade"
+            title="An update added a part"
+            detail={newPartText(plugin)}
+            action={
+              editable ? (
+                <Button
+                  label="Turn on"
+                  size="sm"
+                  busy={market.pending === "new-part"}
+                  onPress={() => void setEnabled(plugin.id, true, "new-part")}
+                />
+              ) : undefined
+            }
+          />
+        </View>
+      ) : null}
       {pkg?.updateAvailable && editable ? (
         <View style={styles.banner}>
           <Banner
@@ -883,10 +951,26 @@ function PluginPage({
       ) : null}
       {about ? <About text={about} /> : null}
       <Group>
+        {plugin ? (
+          <SwitchRow
+            title="Use this plug-in"
+            detail={
+              plugin.daemon
+                ? `Applies to ${server} at once`
+                : parts.includes("app")
+                  ? "Applies to the desktop app at once"
+                  : undefined
+            }
+            value={plugin.enabled}
+            disabled={!editable}
+            onChange={(enabled) => setEnabled(plugin.id, enabled)}
+          />
+        ) : null}
         {extensions.map((extension) => (
           <SwitchRow
             key={extension.path}
             title={extension.name}
+            detail={chefPlugins ? "Pi extension. New conversations follow this switch" : undefined}
             value={extension.enabled}
             disabled={!editable}
             onChange={(enabled) =>
@@ -898,21 +982,57 @@ function PluginPage({
             }
           />
         ))}
-        <Row title="Package" detail={pkg?.source ?? source} />
-        {pkg?.version ? <Row title="Version" value={pkg.version} /> : null}
+        {plugin?.bundled ? (
+          <Row title="Comes with Chef" detail="You can turn it off, but not remove it." />
+        ) : (
+          <Row title="Package" detail={pkg?.source ?? source} />
+        )}
+        {(pkg?.version ?? plugin?.version) ? (
+          <Row title="Version" value={pkg?.version ?? plugin?.version} />
+        ) : null}
         {pkg && editable ? (
           <Row title="Remove" icon="delete" tone="destructive" onPress={() => setRemoving(true)} />
         ) : null}
       </Group>
-      <Note>Plug-ins run with full access on the server. New conversations load them.</Note>
+      {chefPlugins && parts.length > 0 ? (
+        <>
+          <SectionHeader title="What it has" />
+          <Group>
+            {parts.map((part) => {
+              const { value, detail } = partRow(part, { plugin, extensions, allOff, server });
+
+              return <Row key={part} title={partNames[part]} value={value} detail={detail} />;
+            })}
+          </Group>
+        </>
+      ) : null}
+      <Note>
+        {chefPlugins
+          ? accessNote(parts)
+          : "Plug-ins run with full access on the server. New conversations load them."}
+      </Note>
+      <Sheet
+        open={installing}
+        title={`Install ${title}?`}
+        onClose={() => setInstalling(false)}
+        footer={
+          <Button
+            label="Install"
+            busy={market.pending === "install"}
+            onPress={() => void install().then((done) => done && setInstalling(false))}
+          />
+        }
+      >
+        <Txt tone="mutedForeground" style={styles.words}>
+          {`Installing it turns it on at once. ${accessNote(listed ?? [])}${
+            listed?.includes("app") ? " Its interface shows only in the desktop app." : ""
+          } Install only plug-ins you trust.`}
+        </Txt>
+      </Sheet>
       <RemoveSheet
         open={removing}
         title={`Remove ${title}?`}
-        detail={
-          market.plugins?.plugins?.some((item) => item.source === pkg?.source && item.hasData)
-            ? "New conversations won’t load it. The server keeps the data it saved; to delete it too, remove it from the desktop app."
-            : "New conversations won’t load it."
-        }
+        detail={removalText(plugin, extensions)}
         busy={market.pending === "remove"}
         onClose={() => setRemoving(false)}
         onRemove={() =>
@@ -971,22 +1091,34 @@ function Entry({ section, id, ...page }: ServerPage & { section: string; id: str
 
   const plugin = catalog.plugins.find((entry) => entry.slug === id);
 
-  if (plugin)
+  if (plugin) {
+    const { pkg } = pluginState(plugin, plugins);
+
     return (
       <PluginPage
         {...props}
-        title={plugin.slug}
+        title={plugin.name ?? plugin.slug}
         summary={plugin.summary}
         about={plugin.description}
         source={plugin.source}
-        pkg={pluginState(plugin, plugins).pkg}
+        pkg={pkg}
+        plugin={pluginOf(plugins, pkg)}
+        listed={plugin.parts}
       />
     );
+  }
 
-  const pkg = plugins?.packages.find((entry) => `package:${entry.source}` === id);
+  const row = unlistedPlugins(plugins, catalog.plugins).find((entry) => entry.id === id);
+  const source = row?.pkg?.source ?? row?.plugin?.source;
 
-  return pkg ? (
-    <PluginPage {...props} title={packageName(pkg.source)} source={pkg.source} pkg={pkg} />
+  return row && source ? (
+    <PluginPage
+      {...props}
+      title={row.plugin?.name ?? packageName(source)}
+      source={source}
+      pkg={row.pkg}
+      plugin={row.plugin}
+    />
   ) : (
     <Empty icon="artifact" title="Plug-in not found" />
   );

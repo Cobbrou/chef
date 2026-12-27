@@ -171,7 +171,11 @@ export function PluginSheet({
           value={source}
           onChangeText={setSource}
           placeholder="npm:my-pi-package"
-          help="From npm, Git or a folder on the server. Plug-ins run with full access there, so add only ones you trust."
+          help={
+            market.chefPlugins
+              ? "From npm, Git or a folder on the server. Plug-ins run with full access there and start at once, so add only ones you trust."
+              : "From npm, Git or a folder on the server. Plug-ins run with full access there, so add only ones you trust."
+          }
         />
       </View>
     </Sheet>
