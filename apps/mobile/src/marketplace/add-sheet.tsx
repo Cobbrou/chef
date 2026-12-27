@@ -1,4 +1,4 @@
-import { skillDescriptionLimit } from "@chef/domain";
+import { isPiPackageSource, skillDescriptionLimit } from "@chef/domain";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -149,7 +149,7 @@ export function PluginSheet({
         <Button
           label="Add"
           busy={market.pending === "add"}
-          disabled={!value || /\s/.test(value)}
+          disabled={!isPiPackageSource(value)}
           onPress={() =>
             void market
               .run(

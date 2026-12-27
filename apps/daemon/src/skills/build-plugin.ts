@@ -25,31 +25,46 @@ ${command} --help
 
 Below, \`chef-plugin\` stands for \`${command}\`. It checks against this version of Chef.
 
-Read the guide before you write code: ${JSON.stringify(`${sdk}/README.md`)}. It lists every call, how to style, and what fails how. Don't guess a call that isn't in it.
+The guide is ${JSON.stringify(`${sdk}/README.md`)}. It lists every call, how to style, and what fails how. Read the sections you need before you write code. Don't guess a call that isn't in it.
 
 ## 1. Agree on the change
 
-Say in one sentence what will change and where. Ask only when two readings would give different plug-ins. Prefer the smallest tool that does it:
+Say in one sentence what will change and where. Ask only when two readings would give different plug-ins, or when the request doesn't say what to build.
 
-1. \`chef.page\`, \`chef.missionTab\`, \`chef.button\` and \`chef.operation\` for something new. They stay the same within a major version.
-2. \`chef.press\` or \`chef.element\` for one button, link or field.
-3. \`chef.component\` or \`chef.function\` for the rest.
+## 2. Pick the example to start from
 
-An agent's tools and prompts belong in a Pi extension. The same package can hold one: read "Add a tool for agents" in the guide.
+Each one is short, complete, and checked with this version of Chef. They are in ${JSON.stringify(`${sdk}/examples`)}. Read the closest one, and only that one:
 
-## 2. Create the folder
+| To                                             | Read                 | It uses                                      |
+| ---------------------------------------------- | -------------------- | -------------------------------------------- |
+| Add a page                                     | \`page.tsx\`         | \`chef.page\`, live data, links to missions  |
+| Add a tab to missions                          | \`mission-tab.tsx\`  | \`chef.missionTab\`                          |
+| Add a button to the composer or a mission      | \`button.tsx\`       | \`chef.button\`                              |
+| Ask before something Chef already does         | \`confirmation.tsx\` | \`chef.press\`, a dialog                     |
+| Change how Chef looks                          | \`look.tsx\`         | \`chef.globalStyles\`, \`chef.element\`      |
+| Refuse or change missions before they start    | \`mission-rule.ts\`  | \`chef.operation\` in the daemon part        |
+| Save data, or give agents a tool and a skill   | \`agent-tool/\`      | All three parts, \`chef.storage\`, a tool card |
 
-Put it where the user wants it. Otherwise use a new folder next to their projects, never inside Chef's data folder. Its name becomes the plug-in's id.
+A \`.tsx\` file goes in \`src/app.tsx\`, a \`.ts\` file in \`src/daemon.ts\`. For \`agent-tool\`, create both parts, copy its \`src\` and \`skills\`, and take \`files\`, \`pi\` and \`devDependencies\` from its \`package.json\`, keeping the dependencies you have. Then rename everything to the user's words.
+
+For anything else, prefer the smallest call: \`chef.press\` or \`chef.element\` for one button, link or field, then \`chef.component\` or \`chef.function\`. A rule everyone must follow goes in the daemon part, since the phone and agents don't press Chef's buttons.
+
+## 3. Create the folder
+
+Put it where the user wants it. Otherwise use \`~/chef-plugins/<id>\`. Never use Chef's data folder, nor this mission's own folder or worktree: they can be deleted. The folder's name becomes the plug-in's id: lowercase letters, digits and \`-\`.
 
 \`\`\`sh
 chef-plugin new <folder>                          # interface only
+chef-plugin new <folder> --part daemon            # daemon only
 chef-plugin new <folder> --part app --part daemon # both parts
 cd <folder> && npm install
 \`\`\`
 
 To change an existing plug-in, work in its own folder and keep its \`id\`.
 
-## 3. Find the address
+## 4. Find the address
+
+Only for a part Chef already has:
 
 \`\`\`sh
 chef-plugin find reconnect
@@ -62,15 +77,18 @@ Search for the words on the button, then for the file or component. Each result 
 - Read the source file before you override a function or a component, to know its arguments or props. It is in https://github.com/suiramdev/chef, at the tag of this version.
 - When several results fit, or none does, ask the user to choose **Help › Inspect Interface** in Chef, click the part, and paste the address it copies.
 
-## 4. Write it
+## 5. Write it
 
-- Edit \`src/app.tsx\` and \`src/daemon.ts\`, not \`dist\`.
+- Edit \`src\`, not \`dist\`.
 - Keep Chef's own behavior unless the user asked to replace it: render \`Original\`, call \`next\`.
 - Use Chef's components from \`@chef/ui\` and its theme variables, so it fits light and dark.
 - Bundle everything else. Chef only provides React, \`@chef/ui\` and the SDK.
 - Clean up timers and listeners with \`chef.onDispose\`.
+- Show what happens when there is no data yet, and when a call fails.
 
-## 5. Check it
+If it gives agents a tool, also give them a skill that says when to use it, as \`agent-tool\` does: \`skills/<name>/SKILL.md\`, announced by the Pi part with \`resources_discover\`. Other agents know the plug-in only through its tools and this skill. Read "Bring a skill for agents" in the guide.
+
+## 6. Check it
 
 \`\`\`sh
 npx tsc
@@ -80,17 +98,17 @@ chef-plugin build <folder>
 
 \`check\` names each override that doesn't work and says why. Fix every one, and don't hand over a plug-in that doesn't pass.
 
-## 6. Hand it over
+## 7. Hand it over
 
 Never turn a plug-in on, install one, or make Chef do it: not through its socket, its database, its data folder, a script or its window. A plug-in has all of the user's permissions, so the decision is theirs, even when they ask you to finish the job.
 
 Tell the user:
 
 - what it changes, and anything it can do that they may not expect, such as sending data elsewhere or starting work;
-- to open **Marketplace › Plug-ins › Add plug-in** and enter the folder's full path, if it isn't there yet;
+- to open **Marketplace › Plug-ins › Add plug-in** and enter the folder's full path, if it isn't there yet. Write the path on its own line, starting with \`/\`, without quotes or \`\\\` before spaces;
 - what to try to see the change.
 
-Once they turned it on, Chef loads each new build of that folder by itself, so say when you build. A part you add later stays off until they turn it on. If a build doesn't start, Chef keeps the last one and says why on the Installed tab: ask the user for the message.
+Once they turned it on, Chef loads each new build of that folder by itself, so say when you build. A part you add later stays off until they turn it on. A new tool or skill reaches agents in new conversations. If a build doesn't start, Chef keeps the last one and says why on the Installed tab: ask the user for the message.
 
 ## Publish
 

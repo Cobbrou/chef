@@ -1,4 +1,5 @@
 import { packageName } from "@chef/client-runtime/pi-package-name";
+import { isPiPackageSource } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Dialog,
@@ -62,7 +63,7 @@ function InstallForm({
 
     if (pending) return;
 
-    if (trimmed.length === 0 || /\s/.test(trimmed)) {
+    if (!isPiPackageSource(trimmed)) {
       setInvalid("Enter npm:name, a Git or https URL, or the full path to a folder.");
 
       return;

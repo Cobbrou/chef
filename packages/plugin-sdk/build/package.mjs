@@ -87,6 +87,7 @@ export async function stagePluginSdk(directory, { chef, name = importedName } = 
   );
 
   await cp(path.join(repository, "LICENSE"), path.join(directory, "LICENSE"));
+  await cp(path.join(sdk, "examples"), path.join(directory, "examples"), { recursive: true });
   await writeFile(
     path.join(directory, "package.json"),
     `${JSON.stringify(await manifest(name), null, 2)}\n`,

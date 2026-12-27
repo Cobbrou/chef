@@ -71,7 +71,7 @@ export default defineConfig({
       },
     },
     {
-      files: ["packages/plugin-analytics/**"],
+      files: ["packages/plugin-analytics/**", "packages/plugin-sdk/examples/**"],
       rules: { "shadcn/no-restyle": "off", "shadcn/no-unknown-classes": "off" },
     },
     {

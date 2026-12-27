@@ -8,7 +8,7 @@ A plug-in that changes how agents work is a Pi extension instead: see [Pi extens
 
 ## Ask Chef to write one
 
-Describe the change in a mission: "Ask me before the Archive button archives a mission." The agent uses Chef's **build-plugin** skill to find the button, write the plug-in, and check it against your version of Chef. It tells you which folder to add in **Marketplace › Plug-ins › Add plug-in**. Only you turn it on: see [What an agent can do](#what-an-agent-can-do).
+Choose **Marketplace › Plug-ins › Create a plug-in**, and pick an idea or describe your own. Chef opens a new mission with the request written, and sends nothing until you do. You can also describe the change in any mission: "Ask me before the Stop button stops an agent." The agent uses Chef's **build-plugin** skill to find the button, write the plug-in, and check it against your version of Chef. It tells you which folder to add in **Marketplace › Plug-ins › Add plug-in**. Only you turn it on: see [What an agent can do](#what-an-agent-can-do).
 
 ## Get the command
 
@@ -103,6 +103,22 @@ npx esbuild src/app.tsx --bundle --format=esm --jsx=automatic --outfile=dist/app
 Chef provides `react`, `react-dom`, `react/jsx-runtime`, `@chef/plugin-sdk/app` and every module of `@chef/ui`. Bundle anything else. The SDK has types for all of them: `import type { Mission, Snapshot } from "@chef/plugin-sdk/app"` gives Chef's own.
 
 Analytics is a plug-in too, and uses nothing this page doesn't describe: see `packages/plugin-analytics`.
+
+## Start from an example
+
+The `examples` folder next to `bin` has a short, working plug-in for each common job. A test types, checks and builds every one of them against each version of Chef.
+
+| Example            | What it does                                                                   |
+| ------------------ | ------------------------------------------------------------------------------ |
+| `page.tsx`         | A page that shows missions in columns                                          |
+| `mission-tab.tsx`  | A tab with the mission's branches                                              |
+| `button.tsx`       | A button that adds a checklist to the message, and one at the top of a mission |
+| `confirmation.tsx` | A question before **Stop agent** stops the agent                               |
+| `look.tsx`         | Warm colors in the light and dark themes                                       |
+| `mission-rule.ts`  | A rule in the daemon that refuses or changes missions before they start        |
+| `agent-tool`       | A tool and a skill for agents, saved data, and a page that shows it            |
+
+Copy a `.tsx` file to `src/app.tsx`, or a `.ts` file to `src/daemon.ts`. `agent-tool` is a whole plug-in: create one with both parts, then copy its files over and merge the two `package.json`.
 
 ## Add pages, tabs and buttons
 
@@ -313,6 +329,26 @@ chef.toolCard({
 Chef still lists the call in the agent's work, above the card. If a card throws, only the card goes away. If two plug-ins draw the same tool, the first one in the order does.
 
 A folder on this computer reloads by itself when one of these files changes, or its `package.json`.
+
+### Bring a skill for agents
+
+A tool's description says what it does. A skill says when to use it, and how your tools work together, so that agents other than the one that wrote the plug-in use it well. Put it in `skills/<name>/SKILL.md`, and announce the folder from the Pi extension:
+
+```js
+import { fileURLToPath } from "node:url";
+
+const skills = fileURLToPath(new URL("../skills", import.meta.url));
+
+export default function (pi) {
+  pi.on("resources_discover", () => ({ skillPaths: [skills] }));
+}
+```
+
+- Start `SKILL.md` with a `name` and a `description`. Agents see only these two until they read the file, so the description says when the skill applies.
+- Chef doesn't read a `skills` entry in the `pi` section: only `resources_discover` adds the folder.
+- If a skill with the same name is already there, that one is used. Choose a name of your own.
+- The skill comes and goes with the Pi extension's switch, in new conversations. It isn't on the Skills page or in the `/` menu, and an agent limited to chosen skills doesn't get it.
+- To publish the plug-in, add `skills` to `files` in `package.json`.
 
 ## On the phone
 

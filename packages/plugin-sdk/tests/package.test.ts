@@ -1,6 +1,16 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,6 +33,12 @@ const chefPlugin = (...args: ReadonlyArray<string>) =>
     ({ code, stdout, stderr }) => ({ code, output: `${stdout}${stderr}` }),
   );
 
+const typecheck = (folder: string) =>
+  run("node", [require.resolve("typescript/bin/tsc")], { cwd: folder }).then(
+    () => "",
+    ({ stdout }) => String(stdout),
+  );
+
 async function installFromTarball(folder: string): Promise<void> {
   const modules = path.join(folder, "node_modules");
   const target = path.join(modules, "@chef", "plugin-sdk");
@@ -38,7 +54,7 @@ async function installFromTarball(folder: string): Promise<void> {
 
   await symlink(path.join(packages, "@types"), path.join(modules, "@types"), "dir");
 
-  for (const name of ["csstype", "esbuild", "undici-types"])
+  for (const name of ["@earendil-works", "csstype", "esbuild", "typebox", "undici-types"])
     await symlink(path.join(packages, name), path.join(modules, name), "dir");
 }
 
@@ -66,12 +82,6 @@ test("the packed SDK creates, types, builds and checks a plug-in outside this re
 
   await installFromTarball(folder);
 
-  const typecheck = () =>
-    run("node", [require.resolve("typescript/bin/tsc")], { cwd: folder }).then(
-      () => "",
-      ({ stdout }) => String(stdout),
-    );
-
   await writeFile(
     path.join(folder, "src", "pi.ts"),
     `import { connectToChef } from "@chef/plugin-sdk/pi";
@@ -81,7 +91,7 @@ export const stir = (): Promise<number> =>
 `,
   );
 
-  expect(await typecheck()).toBe("");
+  expect(await typecheck(folder)).toBe("");
 
   const outsideChef = `import { connectToChef } from "@chef/plugin-sdk/pi";
 console.log(connectToChef("soup").inChef);`;
@@ -101,7 +111,7 @@ export default definePlugin((chef) => void chef.request({ type: "nope" }));
 `,
   );
 
-  const mistakes = await typecheck();
+  const mistakes = await typecheck(folder);
 
   expect(mistakes.match(/^src\/wrong\.tsx\(\d+/gm)).toHaveLength(3);
 
@@ -173,3 +183,42 @@ export default (chef) => {
   expect(next.output).toContain(`${address}@abcdef`);
   expect(next.output).toContain("3 of its 4 overrides don't work.");
 }, 60_000);
+
+const examples = await readdir(path.resolve(import.meta.dirname, "../examples"));
+
+test("there is an example for each common job", () => {
+  expect(examples.toSorted()).toEqual([
+    "agent-tool",
+    "button.tsx",
+    "confirmation.tsx",
+    "look.tsx",
+    "mission-rule.ts",
+    "mission-tab.tsx",
+    "page.tsx",
+  ]);
+});
+
+test.each(examples)(
+  "the packed example %s is typed, works in this Chef and builds",
+  async (example) => {
+    const source = path.join(sdk, "examples", example);
+    const { name, ext } = path.parse(example);
+    const folder = path.join(directory, name);
+    const parts = { "": ["app", "daemon"], ".tsx": ["app"], ".ts": ["daemon"] }[ext] ?? [];
+
+    await chefPlugin("new", folder, ...parts.flatMap((part) => ["--part", part]));
+    await installFromTarball(folder);
+
+    if (ext === "") await cp(source, folder, { recursive: true });
+    else await cp(source, path.join(folder, "src", `${parts[0]}${ext}`));
+
+    expect(await typecheck(folder)).toBe("");
+
+    const checked = await chefPlugin("check", folder);
+
+    expect(checked.output).toMatch(/All its overrides work\.|It works, and overrides nothing\./);
+    expect(checked.code).toBe(0);
+    expect(await chefPlugin("build", folder)).toEqual({ code: 0, output: "Built.\n" });
+  },
+  120_000,
+);
