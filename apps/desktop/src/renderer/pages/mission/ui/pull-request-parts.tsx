@@ -1,5 +1,6 @@
 import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
 import { overallCheck } from "@chef/client-runtime/merge-lines";
+import { conflictFixPrompt, type AgentMessage } from "@chef/client-runtime/work-done";
 import type {
   GitHubBranch,
   PullRequest,
@@ -17,11 +18,7 @@ import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { desktop, userMessage } from "../../../shared/api";
 import { CheckStateIcon, checkStateLabels } from "../../../shared/ui/check-state";
 import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
-import {
-  conflictFixPrompt,
-  type AgentMessage,
-  type MissionPrompt,
-} from "../model/use-mission-prompt";
+import type { MissionPrompt } from "../model/use-mission-prompt";
 
 type Provider = WorkspacePullRequest["provider"];
 
@@ -45,10 +42,6 @@ export function checksSummary(checks: ReadonlyArray<PullRequestCheck>): string {
   ]
     .filter(Boolean)
     .join(" · ");
-}
-
-export function isOpen(pullRequest: PullRequest): boolean {
-  return pullRequest.state === "open" || pullRequest.state === "draft";
 }
 
 export function PullRequestStateIcon({ pullRequest }: { pullRequest: PullRequest }) {
@@ -165,16 +158,6 @@ export function WorkspaceStatusMessage({
           : `This branch has no ${name} remote, so Chef can't look up its ${request}.`}
     </p>
   );
-}
-
-export function creatableBranches({
-  result,
-}: Pick<WorkspacePullRequest, "result">): { head: GitHubBranch; base: GitHubBranch } | undefined {
-  return result.status === "none" &&
-    result.base !== null &&
-    (result.base.repository !== result.head.repository || result.base.branch !== result.head.branch)
-    ? { head: result.head, base: result.base }
-    : undefined;
 }
 
 export function CreatePullRequest({

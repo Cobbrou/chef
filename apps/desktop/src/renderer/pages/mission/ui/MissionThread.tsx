@@ -2,6 +2,7 @@ import { type ModelTraits } from "@chef/client-runtime/agent-models";
 import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention, sentMention } from "@chef/client-runtime/mentions";
 import { type Delegation, type ThreadMessage } from "@chef/client-runtime/thread-projection";
+import { workDoneSuggestion } from "@chef/client-runtime/work-done";
 import {
   type Bot,
   replyExcerptLimit,
@@ -37,7 +38,7 @@ import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { useWorkDonePullRequests } from "../model/use-work-done-pull-requests";
 import { ArchivedNotice } from "./ArchivedNotice";
-import { WorkDoneToast, workDoneSuggestion } from "./WorkDoneToast";
+import { WorkDoneToast } from "./WorkDoneToast";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);

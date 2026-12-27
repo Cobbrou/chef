@@ -39,6 +39,7 @@ import { Txt } from "../ui/text";
 import { toast } from "../ui/toast";
 import { Transcript, type TranscriptRowBlock } from "../ui/transcript";
 import { LearnedChange } from "./learned-change";
+import { WorkDone } from "./work-done";
 
 const drafts = new Map<string, Prompt>();
 
@@ -113,7 +114,7 @@ export function MissionChat({
         context:
           tag === "send"
             ? attachments.contextOf(written.mentions)
-            : { mentions: [], attachmentIds: [] },
+            : { mentions: written.mentions, attachmentIds: [] },
         model: choice.model,
         effort: choice.traits.effort,
         effortAuto: choice.traits.auto && catalog.hasClassifier,
@@ -275,6 +276,13 @@ export function MissionChat({
       ) : operates ? (
         <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
           <Compacting environment={environment} threadId={mission.id} />
+          <WorkDone
+            environment={environment}
+            mission={mission}
+            finished={active ? null : thread.workDoneMessageId}
+            disabled={!connected || busy || thread.loading || thread.error !== null}
+            onAsk={(message) => void deliver(message, "work-done")}
+          />
           <HeldMessages messages={waiting} />
           <Composer
             environment={environment}

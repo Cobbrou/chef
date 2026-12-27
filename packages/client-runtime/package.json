@@ -50,6 +50,7 @@
     "./run-settings": "./src/run-settings.ts",
     "./spending-facts": "./src/spending-facts.ts",
     "./terminal-stream": "./src/terminal-stream.ts",
+    "./work-done": "./src/work-done.ts",
     "./thread-projection": "./src/thread-projection.ts",
     "./transcript": "./src/transcript.ts"
   },
