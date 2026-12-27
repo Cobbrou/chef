@@ -1,5 +1,8 @@
 import { type ModelTraits } from "@chef/client-runtime/agent-models";
+import { ellipsize } from "@chef/client-runtime/ellipsize";
+import { messageMention, sentMention } from "@chef/client-runtime/mentions";
 import { type Delegation, type ThreadMessage } from "@chef/client-runtime/thread-projection";
+import { workDoneStep, workDoneSuggestion } from "@chef/client-runtime/work-done";
 import {
   type Bot,
   replyExcerptLimit,
@@ -19,15 +22,12 @@ import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import { ModelSelector, useAccountModels } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { ellipsize } from "../../../shared/lib/ellipsize";
 import {
   emptyComposerValue,
   projectIndependentValue,
   PromptComposer,
   promptContext,
   PromptSubmit,
-  messageMention,
-  sentMention,
   withoutMention,
   type ComposerAttachment,
   type PromptComposerHandle,
@@ -39,7 +39,7 @@ import { useDismissedWorkDone } from "../model/use-dismissed-work-done";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { useWorkDonePullRequests } from "../model/use-work-done-pull-requests";
 import { ArchivedNotice } from "./ArchivedNotice";
-import { WorkDoneToast, workDoneStep, workDoneSuggestion } from "./WorkDoneToast";
+import { WorkDoneToast } from "./WorkDoneToast";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);

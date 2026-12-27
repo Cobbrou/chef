@@ -1,5 +1,20 @@
-import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -23,12 +38,14 @@ export function Sheet({
   open,
   title,
   onClose,
+  onClosed,
   children,
   footer,
 }: {
   readonly open: boolean;
   readonly title?: string;
   readonly onClose: () => void;
+  readonly onClosed?: () => void;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
 }) {
@@ -56,6 +73,17 @@ export function Sheet({
     );
   }, [height, offset, open]);
 
+  const closedOnAndroid = useEffectEvent(() => {
+    if (Platform.OS === "android") onClosed?.();
+  });
+
+  const wasMounted = useRef(mounted);
+
+  useEffect(() => {
+    if (wasMounted.current && !mounted) closedOnAndroid();
+    wasMounted.current = mounted;
+  }, [mounted]);
+
   const drag = Gesture.Pan()
     .enabled(open)
     .activeOffsetY(8)
@@ -72,12 +100,11 @@ export function Sheet({
     opacity: Math.max(0, 1 - offset.get() / Math.max(1, height * 0.6)),
   }));
 
-  if (!mounted) return null;
-
   return (
     <Modal
       transparent
-      visible
+      visible={mounted}
+      onDismiss={onClosed}
       statusBarTranslucent
       navigationBarTranslucent
       onRequestClose={onClose}

@@ -1,7 +1,11 @@
 import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
+import {
+  openPullRequestPrompt,
+  type Branches,
+  type WorkDoneSuggestion,
+} from "@chef/client-runtime/work-done";
 import type {
   ForgeItemTarget,
-  GitHubBranch,
   Mission,
   PullRequest,
   Repository,
@@ -25,18 +29,14 @@ import { useState, type ReactElement } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
-import { openPullRequestPrompt, type MissionPrompt } from "../model/use-mission-prompt";
+import type { MissionPrompt } from "../model/use-mission-prompt";
 import { MergePullRequestDialog } from "./pull-request-actions";
 import {
-  creatableBranches,
   CreatePullRequest,
-  isOpen,
   PullRequestStateIcon,
   useConflictFix,
   useQuickPrompt,
 } from "./pull-request-parts";
-
-type Branches = { head: GitHubBranch; base: GitHubBranch };
 
 type Suggestion = {
   mission: Mission;
@@ -245,51 +245,6 @@ function SquashToast(suggestion: PullRequestSuggestion) {
       }
     />
   );
-}
-
-export type WorkDoneSuggestion =
-  | { type: "open"; branches: Branches }
-  | { type: "fix-conflicts"; pullRequest: PullRequest }
-  | { type: "mark-ready"; pullRequest: PullRequest; target: ForgeItemTarget }
-  | { type: "squash"; pullRequest: PullRequest };
-
-export function workDoneSuggestion(entry: WorkspacePullRequest): WorkDoneSuggestion | undefined {
-  if (entry.result.status !== "found") {
-    const branches = entry.changed ? creatableBranches(entry) : undefined;
-
-    return branches && { type: "open", branches };
-  }
-
-  const { pullRequest } = entry.result;
-
-  if (!isOpen(pullRequest)) return undefined;
-
-  if (pullRequest.mergeable === "conflicting" || pullRequest.mergeState === "dirty")
-    return { type: "fix-conflicts", pullRequest };
-
-  if (pullRequest.state === "draft")
-    return entry.provider && pullRequest.baseRepository
-      ? {
-          type: "mark-ready",
-          pullRequest,
-          target: {
-            provider: entry.provider,
-            hostname: new URL(pullRequest.url).hostname,
-            repository: pullRequest.baseRepository,
-            kind: "pull-request",
-            number: pullRequest.number,
-          },
-        }
-      : undefined;
-
-  return pullRequest.mergeMethods.includes("squash") ? { type: "squash", pullRequest } : undefined;
-}
-
-export function workDoneStep(entry: WorkspacePullRequest, suggestion: WorkDoneSuggestion): string {
-  const subject =
-    suggestion.type === "open" ? suggestion.branches.head.branch : suggestion.pullRequest.number;
-
-  return `${entry.repositoryId}:${suggestion.type}:${subject}`;
 }
 
 export function WorkDoneToast({
