@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
+import { Bots } from "../../src/agents/bots";
 import { DaemonParts } from "../../src/plugins/daemon-parts";
 import { attempt, runPromise } from "../../src/shared/errors";
 import { SecretStore } from "../../src/shared/secrets";
@@ -26,6 +27,7 @@ import {
   scriptedPi,
   Threads,
 } from "../controlled-pi";
+import { starterAgents } from "./starter-agents";
 
 const seasoning = `
 import { definePlugin } from "@chef/plugin-sdk/daemon";
@@ -35,8 +37,18 @@ export default definePlugin((chef) => {
     if (mission.prompt.includes("burn")) throw new Error("Nothing burns here");
     return next({ ...mission, prompt: mission.prompt + " Asked by a " + mission.startedBy.type + "." });
   });
+  chef.operation("message.send", async (next, message) => {
+    if (message.text.includes("burn")) throw new Error("No message about burning");
+    const missions = await chef.missions();
+    const reached = missions.find(({ id }) => id === message.to.missionId)?.name;
+    const known = missions.some(({ id }) => id === message.sentBy.missionId);
+    await next({ ...message, sentBy: { type: "user" }, text: message.text + " From an " + message.sentBy.type + " in a mission: " + known + ", to " + typeof reached + "." });
+  });
 });
 `;
+
+const startedBy = (answer: { readonly text: string } | undefined): string =>
+  JSON.parse(answer!.text).id;
 
 const results = (context: Context) =>
   context.messages.flatMap((message) =>
@@ -75,27 +87,40 @@ await runPromise(
           }),
           emit: () => undefined,
           checkArguments: () => undefined,
+          snapshot: async () => ({ ...(await database.snapshot()), activity: [] }),
         });
 
         await parts.sync([{ id: "seasoning", name: "Seasoning", file, digest: "1" }]);
         assert.equal(parts.state("seasoning").problem, null);
 
-        const calls = ["Please burn the toast.", "Boil the eggs."];
+        const bots = new Bots(database);
+
+        await bots.seed(starterAgents());
+        const ownerBotId = (await bots.list()).find(({ name }) => name === "Dev")!.id;
         let answers: ReadonlyArray<{ text: string; isError: boolean }> = [];
+
+        const calls = [
+          () => ["create_mission", { prompt: "Please burn the toast." }],
+          () => ["create_mission", { prompt: "Boil the eggs." }],
+          () => ["message_agent", { agent: "Reviewer", message: "Shall we burn it?" }],
+          () => ["message_mission", { mission: startedBy(answers[1]), message: "Let it burn." }],
+          () => ["message_mission", { mission: startedBy(answers[1]), message: "Add salt." }],
+        ] as const;
 
         const step: FauxResponseStep = (context) => {
           if (!context.messages.some((message) => said(message).includes("Plan breakfast.")))
             return reply("On it.");
 
           answers = results(context);
-          const prompt = calls[answers.length];
+          const call = calls[answers.length];
 
-          return prompt === undefined
-            ? reply("Planned.")
-            : act(fauxToolCall("create_mission", { prompt }, { id: `call-${answers.length}` }));
+          if (!call) return reply("Planned.");
+          const [name, input] = call();
+
+          return act(fauxToolCall(name, input, { id: `call-${answers.length}` }));
         };
 
-        pi.script(step, step, step, step);
+        pi.script(...Array.from({ length: 8 }, () => step));
 
         const parent = await threads.manager.start({
           type: "start-mission",
@@ -106,23 +131,36 @@ await runPromise(
           approvalMode: "auto",
           mode: "checkout",
           prompt: "Plan breakfast.",
+          ownerBotId,
           context: { mentions: [], attachmentIds: [] },
         });
 
         await threads.completed(parent);
 
-        const [burned, boiled] = answers;
+        const [burned, boiled, refused, alsoRefused, sent] = answers;
 
         assert.equal(burned?.isError, true);
         assert.match(burned?.text ?? "", /Seasoning stopped this: Nothing burns here/);
         assert.equal(boiled?.isError, false, boiled?.text);
 
-        const child = { id: JSON.parse(boiled!.text).id };
+        const child = { id: startedBy(boiled) };
 
-        await threads.completed(child);
+        for (const answer of [refused, alsoRefused]) {
+          assert.equal(answer?.isError, true);
+          assert.match(answer?.text ?? "", /Seasoning stopped this: No message about burning/);
+        }
+
+        assert.equal(sent?.isError, false, sent?.text);
+        await threads.settle(
+          async () => pi.unanswered() === 0 && threads.manager.activity().length === 0,
+        );
 
         assert.deepEqual(threads.userPrompts(parent.id), ["Plan breakfast. Asked by a user."]);
-        assert.deepEqual(threads.userPrompts(child.id), ["Boil the eggs. Asked by a mission."]);
+        assert.deepEqual(threads.userPrompts(child.id), [
+          "Boil the eggs. Asked by a mission.",
+          "Add salt. From an agent in a mission: true, to string.",
+        ]);
+
         assert.equal(
           (await database.snapshot()).missions.length,
           2,
@@ -139,5 +177,5 @@ await runPromise(
 );
 
 process.stdout.write(
-  "One override of mission.start changed and stopped missions a user and an agent started.\n",
+  "Overrides changed and stopped missions a user and an agent started, and an agent's messages.\n",
 );

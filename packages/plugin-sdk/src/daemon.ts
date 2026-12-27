@@ -6,8 +6,10 @@ import type {
   MethodOutput,
   PluginApi,
 } from "./calls";
+import type { Agent, Mission, Project } from "./data";
 
 export type { Json, PluginApi } from "./calls";
+export type { Agent, Mission, MissionStatus, MissionWorkspace, Project, Repository } from "./data";
 
 export type PluginAccess = "read" | "operate" | "git" | "terminal" | "admin";
 
@@ -44,8 +46,73 @@ export interface StartedMission {
   readonly name: string;
 }
 
+export interface MissionArchive {
+  readonly missionId: string;
+}
+
+export interface MessageSend {
+  readonly to:
+    | { readonly type: "mission"; readonly missionId: string }
+    | { readonly type: "agent"; readonly agentId: string };
+  readonly sentBy:
+    | { readonly type: "user" }
+    | { readonly type: "agent"; readonly agentId: string; readonly missionId: string | null };
+  readonly text: string;
+}
+
+export interface ChangesCommit {
+  readonly missionId: string;
+  readonly repositoryId: string;
+  readonly message: string;
+  readonly amend: boolean;
+  readonly push: boolean;
+}
+
+export interface MissionPullRequest {
+  readonly from: "mission";
+  readonly missionId: string;
+  readonly repositoryId: string;
+  readonly title: string;
+  readonly body: string;
+}
+
+export interface BranchPullRequest {
+  readonly from: "branch";
+  readonly repository: {
+    readonly provider: string;
+    readonly hostname: string;
+    readonly repository: string;
+  };
+  readonly base: string;
+  readonly head: string;
+  readonly title: string;
+  readonly body: string;
+  readonly draft: boolean;
+  readonly reviewers: ReadonlyArray<string>;
+  readonly assignees: ReadonlyArray<string>;
+  readonly labels: ReadonlyArray<string>;
+  readonly milestone: string | null;
+}
+
+export type PullRequestOpen = MissionPullRequest | BranchPullRequest;
+
+export interface OpenedPullRequest {
+  readonly number: number;
+  readonly url: string | null;
+}
+
 export interface ChefOperations {
   readonly "mission.start": { readonly input: MissionStart; readonly result: StartedMission };
+  readonly "mission.archive": { readonly input: MissionArchive; readonly result: void };
+  readonly "message.send": { readonly input: MessageSend; readonly result: void };
+  readonly "changes.commit": {
+    readonly input: ChangesCommit;
+    readonly result: { readonly commit: string };
+  };
+  readonly "pull-request.open": {
+    readonly input: PullRequestOpen;
+    readonly result: OpenedPullRequest;
+  };
 }
 
 export type OperationName = keyof ChefOperations;
@@ -68,6 +135,9 @@ export interface ChefDaemon<Api extends PluginApi = AnyPluginApi> {
   readonly signal: AbortSignal;
   readonly storage: PluginStorage;
   readonly secrets: PluginSecrets;
+  missions(): Promise<ReadonlyArray<Mission>>;
+  projects(): Promise<ReadonlyArray<Project>>;
+  agents(): Promise<ReadonlyArray<Agent>>;
   operation<Name extends OperationName>(
     name: Name,
     override: (

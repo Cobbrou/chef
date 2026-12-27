@@ -1,5 +1,5 @@
 import type { PluginDaemonPart } from "@chef/domain";
-import type { ChefDaemon } from "@chef/plugin-sdk/daemon";
+import type { ChefDaemon, OperationName } from "@chef/plugin-sdk/daemon";
 import { seam } from "@chef/plugin-sdk/seams";
 import { splitTarget, targetStatus } from "@chef/plugin-sdk/targets";
 import { log } from "evlog";
@@ -7,6 +7,7 @@ import { log } from "evlog";
 import { addresses } from "./addresses";
 import { errorMessage, PluginError } from "./errors";
 import {
+  changedInput,
   checkInput,
   isOperation,
   type OperationOverride,
@@ -136,19 +137,21 @@ export class DaemonRegistrations {
     };
   }
 
-  operationLayer(override: Call, next: OperationOverride, name: string): OperationOverride {
+  operationLayer(override: Call, next: OperationOverride, name: OperationName): OperationOverride {
     return async (input, run) => {
       const failures = new Failures(this.plugin);
       const { work, until } = this.running.begin();
       let started: Promise<unknown> | undefined;
 
-      const original = (changed: unknown) => {
+      const original = (given: unknown) => {
         if (started) throw new Error("It called next twice.");
 
-        if (isOperation(name)) checkInput(name, changed);
+        const changed = changedInput(name, given, input);
+
+        checkInput(name, changed);
 
         started = work.inChef(
-          next({ ...Object(changed), startedBy: Object(input).startedBy }, run).then(
+          next(changed, run).then(
             (value) => {
               failures.succeeded();
 

@@ -1200,6 +1200,13 @@ export const WorkspaceBranch = Schema.Struct({
 
 export type WorkspaceBranch = typeof WorkspaceBranch.Type;
 
+export const CommitAction = Schema.Struct({
+  kind: Schema.Literal("commit"),
+  message: Schema.String.check(Schema.isMaxLength(65_536)),
+  amend: Schema.Boolean,
+  push: Schema.Boolean,
+});
+
 export const WorkspaceGitAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literals(["stage", "unstage", "discard"]),
@@ -1208,12 +1215,7 @@ export const WorkspaceGitAction = Schema.Union([
       Schema.isMaxLength(10_000),
     ),
   }),
-  Schema.Struct({
-    kind: Schema.Literal("commit"),
-    message: Schema.String.check(Schema.isMaxLength(65_536)),
-    amend: Schema.Boolean,
-    push: Schema.Boolean,
-  }),
+  CommitAction,
   Schema.Struct({ kind: Schema.Literals(["push", "pull", "fetch"]) }),
 ]);
 

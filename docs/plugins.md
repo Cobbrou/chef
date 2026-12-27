@@ -51,7 +51,7 @@ A plug-in is a folder with a `package.json` and one file per part. This one only
   "chef": {
     "id": "hello",
     "name": "Hello",
-    "sdk": "^0.1.2",
+    "sdk": "^0.1.3",
     "app": "dist/app.js"
   }
 }
@@ -77,7 +77,7 @@ export default definePlugin((chef) => {
     title: "Hello",
     sidebar: true,
     component() {
-      const missions = chef.useSnapshot()?.missions ?? [];
+      const missions = chef.useMissions();
 
       return h("p", { className: "hello" }, `You have ${missions.length} missions.`);
     },
@@ -100,7 +100,7 @@ npx esbuild src/app.tsx --bundle --format=esm --jsx=automatic --outfile=dist/app
   --external:@chef/plugin-sdk/app "--external:@chef/ui/*"
 ```
 
-Chef provides `react`, `react-dom`, `react/jsx-runtime`, `@chef/plugin-sdk/app` and every module of `@chef/ui`. Bundle anything else. The SDK has types for all of them: `import type { Mission, Snapshot } from "@chef/plugin-sdk/app"` gives Chef's own.
+Chef provides `react`, `react-dom`, `react/jsx-runtime`, `@chef/plugin-sdk/app` and every module of `@chef/ui`. Bundle anything else. The SDK has types for all of them: `import type { Mission } from "@chef/plugin-sdk/app"`.
 
 Analytics is a plug-in too, and uses nothing this page doesn't describe: see `packages/plugin-analytics`.
 
@@ -108,13 +108,13 @@ Analytics is a plug-in too, and uses nothing this page doesn't describe: see `pa
 
 These calls stay the same within a major version of the SDK. Make them while the plug-in starts. Each `id` is lowercase letters, digits and `-`.
 
-| Call                                                          | Effect                                                                                                             |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `chef.page({ id, title, icon, sidebar, component })`          | A page that opens as a tab, at `/plugins/<plug-in id>/<id>`. `sidebar: true` adds a link to it. `icon` is optional |
-| `chef.missionTab({ id, title, component })`                   | A tab in the mission's sidebar, after Activity, Changes and Files. `component` gets the current `mission`          |
-| `chef.button("composer", { id, label, icon, onPress })`       | A button in every message composer. `onPress` gets `{ draft, projectId, missionId, agentId }`                      |
-| `chef.button("mission-header", { id, label, icon, onPress })` | A button at the top of a mission. `onPress` gets `{ mission }`                                                     |
-| `chef.toolCard({ tool, component })`                          | Draws the calls to a tool in the desktop app's conversations. `component` gets `{ call, missionId }`               |
+| Call                                                          | Effect                                                                                                                                      |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chef.page({ id, title, icon, sidebar, component })`          | A page that opens as a tab, at `/plugins/<plug-in id>/<id>`. `sidebar: true` adds a link to it. `icon` is optional                          |
+| `chef.missionTab({ id, title, component })`                   | A tab in the mission's sidebar, after Activity, Changes and Files. `component` gets the current [`mission`](#read-chefs-data-and-act-on-it) |
+| `chef.button("composer", { id, label, icon, onPress })`       | A button in every message composer. `onPress` gets `{ draft, projectId, missionId, agentId }`                                               |
+| `chef.button("mission-header", { id, label, icon, onPress })` | A button at the top of a mission. `onPress` gets `{ mission }`                                                                              |
+| `chef.toolCard({ tool, component })`                          | Draws the calls to a tool in the desktop app's conversations. `component` gets `{ call, missionId }`                                        |
 
 - A tool card shows under the agent's work in the conversation. See [Add a tool for agents](#add-a-tool-for-agents).
 - `icon` is a component that gets a `className`. Put it on your `<svg>`, and draw with `currentColor`.
@@ -123,20 +123,56 @@ These calls stay the same within a major version of the SDK. Make them while the
 - A page's component gets `path`: what follows its address. `chef.open({ type: "page", id: "hello", path: "today" })` shows it with `path` set to `today`, in the same tab.
 - `draft.text` is the message being written, and `draft.setText(text)` changes it. Mentions in the text you keep stay.
 - `chef.AgentAvatar` draws an agent, from its `agentId`. `null` is Pi.
+- `chef.href`, and a page's `address` and `sidebar: "more"`, need version 0.1.2 of the SDK.
 
 ## Read Chef's data and act on it
+
+These calls stay the same within a major version of the SDK, and need version 0.1.3 of it. The hooks update the page when the data changes.
+
+| Call                                                                 | Effect                                                                                             |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `chef.useMissions()`                                                 | A hook: the missions of this computer and every connected server, archived ones included           |
+| `chef.useProjects()`, `chef.useAgents()`                             | Hooks: the same for projects and agents                                                            |
+| `chef.useServers()`                                                  | A hook: this computer first, then the servers Chef knows, as `{ id, name, connected }`             |
+| `chef.startMission({ prompt, projectId, agentId, serverId })`        | Starts a mission in its own worktree, and resolves with it. Only `prompt` is required              |
+| `chef.sendMessage(missionId, text)`                                  | Sends a message to a mission, as the user                                                          |
+| `chef.archiveMission(missionId)`, `chef.unarchiveMission(missionId)` | Archives a mission, or brings it back                                                              |
+| `chef.open(place)`                                                   | Opens `{ type: "mission", missionId }`, `{ type: "new-mission" }`, or `{ type: "page", id, path }` |
+| `chef.href(place)`                                                   | The address of the same places, for a real link: `<a href={chef.href({ type: "new-mission" })}>`   |
+
+```jsx
+function Waiting() {
+  const missions = chef.useMissions().filter((mission) => mission.status === "waiting");
+
+  return missions.map((mission) => (
+    <button key={mission.id} onClick={() => chef.open({ type: "mission", missionId: mission.id })}>
+      {mission.name}
+    </button>
+  ));
+}
+```
+
+| Type      | Fields                                                                                                                                                           |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Mission` | `id`, `serverId`, `name`, `projectId`, `agentId`, `status`, `unread`, `archived`, `lastActivityAt`, and `workspaces`, a list of `{ repositoryId, branch, path }` |
+| `Project` | `id`, `serverId`, `name`, `archived`, and `repositories`, a list of `{ id, name, path }`                                                                         |
+| `Agent`   | `id`, `serverId`, `name`, `title`, `description`, `archived`                                                                                                     |
+
+- `status` is `idle`, `working`, or `waiting` when the mission needs the user. `projectId` is `null` for a mission without a project, and `agentId` is `null` for Pi.
+- `serverId` says which server something is on. This computer's is `local`.
+- An action goes to the server that has the mission, project or agent you name. `startMission` takes `serverId` for a mission with neither, and starts on this computer without it. A mission's project and agent must be on the same server.
+- An action does what the user would do in Chef: the same settings, permissions and [named operations](#named-operations). It rejects with a message to show when Chef or a plug-in refuses.
+- `path` is a folder on that server, not always on this computer.
+
+### Chef's own format
+
+When these aren't enough, a plug-in can read and send what Chef itself does. It is Chef's internal protocol, in `packages/protocol`, and can change in any release.
 
 | Call                    | Effect                                                                                                                                                      |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `chef.useSnapshot()`    | A hook: the projects, missions, agents and activity Chef shows, kept up to date. In a mission, it is the data of that mission's server. `null` until loaded |
 | `chef.useSnapshots()`   | A hook: the same for this computer and every connected server, as a list                                                                                    |
 | `chef.request(command)` | Sends a command to the daemon and resolves with its reply. It rejects when the daemon refuses                                                               |
-| `chef.open(place)`      | Opens `{ type: "mission", missionId }`, `{ type: "new-mission" }`, or `{ type: "page", id, path }`                                                          |
-| `chef.href(place)`      | The address of the same places, for a real link: `<a href={chef.href({ type: "new-mission" })}>`                                                            |
-
-`chef.href`, and a page's `address` and `sidebar: "more"`, need version 0.1.2 of the SDK.
-
-The snapshot and the commands are Chef's own protocol, in `packages/protocol`. They can change in any release.
 
 ## Style it
 
@@ -190,7 +226,7 @@ export default definePlugin((chef) => {
 
 | Call                                      | Effect                                                                                                                       |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `chef.operation(name, override)`          | Wraps a named operation. Its name and its input stay the same within a major version                                         |
+| `chef.operation(name, override)`          | Wraps a [named operation](#named-operations). Its name, input and result stay the same within a major version                |
 | `chef.function(address, override)`        | Runs `override(next, ...args)` instead of a daemon function or a service's method                                            |
 | `chef.method(name, run, { access })`      | A method your interface part can call                                                                                        |
 | `chef.emit(name, data)`                   | Sends an event to your interface part                                                                                        |
@@ -201,9 +237,45 @@ export default definePlugin((chef) => {
 
 Call `operation`, `function`, `method` and `background` while the plug-in is being set up. Setup has 5 seconds: move slow work to `chef.background`.
 
+### Read missions, projects and agents
+
+`await chef.missions()`, `await chef.projects()` and `await chef.agents()` give the [same types](#read-chefs-data-and-act-on-it) as the interface's hooks, for this server only. There, `serverId` is always `local`. Call them each time you need them.
+
 ### Named operations
 
-`mission.start` is the only one so far. Its input is the mission about to start: `prompt`, `projectId`, `agentAccountId`, `ownerBotId`, `model`, `effort`, `approvalMode`, `mode`, `context`, the branches, and `startedBy`, which says whether a user, a mission or an agent's chat asked for it. Chef checks what you pass to `next` like any other request. Call `next` once. To stop the mission, throw an error: the person or the agent sees its message with your plug-in's name. Forking a mission doesn't go through `mission.start`.
+| Name                | Input                                                                                                                              | `next` gives              | You can't change                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------- |
+| `mission.start`     | `prompt`, `projectId`, `agentAccountId`, `ownerBotId`, `model`, `effort`, `approvalMode`, `mode`, `context`, branches, `startedBy` | `{ id, projectId, name }` | `startedBy`                                     |
+| `mission.archive`   | `missionId`                                                                                                                        | nothing                   |                                                 |
+| `message.send`      | `text`, `to`, `sentBy`                                                                                                             | nothing                   | `to`, `sentBy`                                  |
+| `changes.commit`    | `missionId`, `repositoryId`, `message`, `amend`, `push`                                                                            | `{ commit }`              | `missionId`, `repositoryId`                     |
+| `pull-request.open` | `from`, `title`, `body`, and what the next list says                                                                               | `{ number, url }`         | `from`, and the mission or repository it is for |
+
+```js
+chef.operation("changes.commit", async (next, input) => {
+  if (input.message.length < 10) throw new Error("Say what this commit changes");
+
+  const { commit } = await next({ ...input, message: `feat: ${input.message}` });
+
+  await announce(commit);
+});
+```
+
+- **Change it:** pass a different input to `next`. Chef checks it like any other request. What you can't change stays as it was, without an error.
+- **Refuse it:** throw an error before you call `next`. The person or the agent sees its message with your plug-in's name.
+- **Follow it:** do your work after `await next(input)`. An error there is reported too, but what Chef did stays.
+
+Call `next` once.
+
+An override applies to the desktop, [a paired phone](#on-the-phone) and Chef's own tools for agents. It runs after Chef has checked that whoever asks may do it. What each name covers:
+
+- `mission.start` covers new missions, also the ones agents start. Forking a mission isn't one. `startedBy` says whether a user, a mission or an agent's chat asked for it.
+- `mission.archive` runs once per mission. Unarchiving isn't covered, and neither is archiving a project.
+- `message.send` covers messages from the user and between agents, to a mission or to an agent's chat. `to` and `sentBy` say which. The first prompt of a mission belongs to `mission.start`. Answers to an agent's question, and what Chef itself tells an agent, aren't covered. Mentions in the text you keep stay.
+- `changes.commit` covers the commits people make in a mission's **Changes** tab. With `push`, Chef pushes in the same step.
+- `pull-request.open` covers pull requests and merge requests. From a mission, `from` is `"mission"` and the input has `missionId` and `repositoryId`. From **Contributions**, `from` is `"branch"` and it has `repository`, `base`, `head`, `draft`, `reviewers`, `assignees`, `labels` and `milestone`. `url` is `null` when the forge doesn't give it.
+
+An agent that runs `git commit` or `gh pr create` in its terminal doesn't go through Chef, so no override hears of it. Use a Git hook or a rule on the forge for that.
 
 ### Addresses
 
@@ -320,7 +392,7 @@ The phone app runs no plug-in code. It sends commands to the servers it is paire
 
 | Part           | On the phone                                                                                                                                                       |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Daemon part    | Works. Your overrides apply to what the phone asks for, and a mission you refuse shows your message with your plug-in's name                                       |
+| Daemon part    | Works. Your overrides apply to what the phone asks for, and what you refuse shows your message with your plug-in's name                                            |
 | Pi extension   | Works. Agents on the server have its tools. Each call is an ordinary step, such as "Used stir_pot", without your card. Opening the step shows its input and output |
 | Interface part | Doesn't show: no pages, mission tabs, buttons, tool cards, styles or changes to Chef's interface                                                                   |
 
@@ -328,7 +400,7 @@ So that your plug-in is useful there too:
 
 - **Return text that makes sense by itself** from a tool: "Stirred 3 times", not "Done" with the rest in the card. It is also what the agent reads.
 - **Give a tool a clear name.** The phone shows its `name`, not its `label`.
-- **Write errors that say what to do.** For a mission refused by an override, the message is all the person sees: "Ask the team before you change production", not "Not allowed".
+- **Write errors that say what to do.** For something an override refuses, the message is all the person sees: "Ask the team before you change production", not "Not allowed".
 - **Put a rule in the daemon part**, not in the interface part. A button you change with `chef.press` stops nobody on the phone.
 - **Don't make a page the only way** to set up the daemon part or to see its result. Give agents a tool for it, for example.
 
@@ -336,7 +408,7 @@ A phone can turn a plug-in on or off if its access includes `admin`. With less, 
 
 ## Check it
 
-Named operations, pages, tabs and buttons stay the same within a major version of the SDK. Every other address can change in any release of Chef. Each release publishes the list of its override points, as `override-points.json`, and `chef-plugin check` compares a plug-in with it:
+Named operations, pages, tabs, buttons, and the [data and actions](#read-chefs-data-and-act-on-it) stay the same within a major version of the SDK. Every other address can change in any release of Chef. Each release publishes the list of its override points, as `override-points.json`, and `chef-plugin check` compares a plug-in with it:
 
 ```sh
 chef-plugin check                  # the Chef the command came with, or the latest release

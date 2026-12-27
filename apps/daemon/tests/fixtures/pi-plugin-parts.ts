@@ -111,6 +111,7 @@ await runPromise(
           database,
           secrets: { seal: async (value) => value, open: async (value) => value },
           checkArguments: () => {},
+          snapshot: async () => ({ ...(await database.snapshot()), activity: [] }),
           emit: (plugin, event, data) => void events.push(`${plugin} ${event} ${data}`),
         });
 

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 
 import { desktop, isPluginUnavailable, type PluginEvent, type SafeMode } from "../api";
+import { actions } from "./actions";
 import { type Additions, Contributions, mergeAdditions, noAdditions } from "./contributions";
 import { liveData } from "./live-data";
 import { applyOverrides, type Override, Registrations } from "./overrides";
@@ -157,6 +158,7 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
       ...registrations.api,
       ...contributions.api,
       ...liveData,
+      ...actions,
       href: (destination) => hrefOf(plugin.id, destination),
       open: (destination) => {
         window.location.hash = hrefOf(plugin.id, destination);

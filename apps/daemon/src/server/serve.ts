@@ -123,6 +123,7 @@ export const serve = (
       database: store,
       secrets,
       checkArguments: checkCommand,
+      snapshot: () => readSnapshot(),
       emit: (plugin, event, data) => broadcast({ type: "plugin-event", plugin, event, data }),
     });
 

@@ -6,9 +6,11 @@ import type { Page } from "playwright";
 
 export async function writePlugin(
   directory: string,
-  { id, name, app }: { id: string; name: string; app: string },
+  { id, name, ...parts }: { id: string; name: string; app?: string; daemon?: string },
 ): Promise<string> {
   const folder = path.join(directory, id);
+  const written = Object.entries(parts);
+  const files = Object.fromEntries(written.map(([part]) => [part, `dist/${part}.js`]));
 
   await mkdir(path.join(folder, "dist"), { recursive: true });
   await writeFile(
@@ -16,11 +18,14 @@ export async function writePlugin(
     JSON.stringify({
       name: `chef-${id}`,
       version: "1.0.0",
-      chef: { id, name, sdk: "^0.1.0", app: "dist/app.js" },
+      type: "module",
+      chef: { id, name, sdk: "^0.1.0", ...files },
     }),
   );
 
-  await writeFile(path.join(folder, "dist", "app.js"), app);
+  await Promise.all(
+    written.map(([part, code]) => writeFile(path.join(folder, "dist", `${part}.js`), code)),
+  );
 
   return folder;
 }
