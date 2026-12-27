@@ -31,7 +31,7 @@ Read the guide before you write code: ${JSON.stringify(`${sdk}/README.md`)}. It 
 
 Say in one sentence what will change and where. Ask only when two readings would give different plug-ins. Prefer the smallest tool that does it:
 
-1. \`chef.page\`, \`chef.missionTab\`, \`chef.button\` and \`chef.operation\` for something new. They stay the same within a major version.
+1. \`chef.page\`, \`chef.missionTab\`, \`chef.button\` and \`chef.operation\` for something new, with \`chef.useMissions\`, \`chef.startMission\` and the other calls in "Read Chef's data and act on it". They stay the same within a major version. \`chef.useSnapshot\` and \`chef.request\` don't: use them only for what those can't do.
 2. \`chef.press\` or \`chef.element\` for one button, link or field.
 3. \`chef.component\` or \`chef.function\` for the rest.
 

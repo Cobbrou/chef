@@ -1,10 +1,18 @@
+import type { OperationName } from "./daemon";
+
 export type TargetStatus = "on" | "missing" | "changed";
 
 export type TargetKind = "function" | "element";
 
 export type Addresses = Readonly<Record<string, string>>;
 
-export const operationNames = ["mission.start"] as const;
+export const operationNames = [
+  "mission.start",
+  "mission.archive",
+  "message.send",
+  "changes.commit",
+  "pull-request.open",
+] as const satisfies ReadonlyArray<OperationName>;
 
 export function splitTarget(target: string): {
   readonly address: string;

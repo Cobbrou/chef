@@ -223,6 +223,7 @@ export function Layout() {
     <DesktopStateContext.Provider
       value={{
         view: visibleView,
+        local: { view: visibleView, connectionLost },
         refresh,
         connectionLost,
         servers: visibleServers,

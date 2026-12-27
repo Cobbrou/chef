@@ -12,4 +12,5 @@ export { useInspector } from "./inspector";
 export { PluginPart, PluginPartIcon } from "./PluginPart";
 export { PluginRoot } from "./PluginRoot";
 export { PluginServerNotice } from "./PluginServerNotice";
+export { usePluginMission } from "./live-data";
 export { useServerPlugins } from "./use-server-plugins";
