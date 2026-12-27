@@ -21,6 +21,14 @@ import { type ReactNode, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ConnectorSheet, PluginSheet, SkillSheet } from "../../marketplace/add-sheet";
+import {
+  partNames,
+  partsOf,
+  pluginOf,
+  pluginPill,
+  unlistedPlugins,
+} from "../../marketplace/plugin-state";
+import { SafeModeBanner } from "../../marketplace/safe-mode";
 import { type Section, serverState, useMarketplace } from "../../marketplace/use-marketplace";
 import { type ServerPage, ServerPageScreen } from "../../settings/server-page";
 import { AvatarImage, BotAvatar } from "../../ui/avatar";
@@ -39,6 +47,7 @@ type Item = {
   readonly installed: boolean;
   readonly category: string | null;
   readonly found: boolean;
+  readonly bundled?: boolean;
 };
 
 const nouns: Record<Section, string> = {
@@ -57,7 +66,8 @@ function Market({ environment, snapshot, editable }: ServerPage) {
   const [only, setOnly] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
-  const { catalog, skills, plugins, servers } = market;
+  const { catalog, skills, plugins, servers, safeMode } = market;
+  const allOff = safeMode !== null;
 
   if (!catalog)
     return market.error ? (
@@ -183,35 +193,42 @@ function Market({ environment, snapshot, editable }: ServerPage) {
     plugins: () => [
       ...catalog.plugins.map((plugin) => {
         const { installed, pkg } = pluginState(plugin, plugins);
+        const own = pluginOf(plugins, pkg);
 
         return {
           id: plugin.slug,
-          title: plugin.slug,
+          title: plugin.name ?? plugin.slug,
           detail: plugin.summary,
           media: icon("artifact"),
-          state: pkg?.updateAvailable ? update : installed ? added : null,
+          state: installed
+            ? pluginPill(own, { allOff, updateAvailable: pkg?.updateAvailable })
+            : null,
           installed,
           category: null,
           found: found(pluginMatches(search, plugin)),
         };
       }),
-      ...(plugins?.packages ?? [])
-        .filter(
-          (pkg) =>
-            !catalog.plugins.some(
-              (plugin) => packageName(plugin.source) === packageName(pkg.source),
-            ),
-        )
-        .map((pkg) => ({
-          id: `package:${pkg.source}`,
-          title: packageName(pkg.source),
-          detail: pkg.source,
+      ...unlistedPlugins(plugins, catalog.plugins).map(({ id, plugin, pkg }) => {
+        const title = plugin?.name ?? packageName(pkg?.source ?? "");
+        const extensions =
+          plugins?.extensions.filter((extension) => pkg && extension.source === pkg.source) ?? [];
+
+        return {
+          id,
+          title,
+          detail: plugin
+            ? [...partsOf(plugin, extensions).map((part) => partNames[part]), plugin.version]
+                .filter(Boolean)
+                .join(" · ")
+            : (pkg?.source ?? ""),
           media: icon("artifact"),
-          state: pkg.updateAvailable ? update : added,
+          state: pluginPill(plugin, { allOff, updateAvailable: pkg?.updateAvailable }),
           installed: true,
           category: null,
-          found: found(matches(search, pkg.source)),
-        })),
+          found: found(matches(search, title, pkg?.source ?? "")),
+          bundled: plugin?.bundled,
+        };
+      }),
     ],
   };
 
@@ -228,20 +245,25 @@ function Market({ environment, snapshot, editable }: ServerPage) {
   );
 
   const groups =
-    only === null && section !== "plugins"
+    section === "plugins"
       ? [
-          ...categories.map(({ slug, label }) => ({
-            title: label,
-            items: shown.filter((item) => item.category === slug),
-          })),
-          {
-            title: "On this server",
-            items: shown.filter(
-              (item) => !categories.some((category) => category.slug === item.category),
-            ),
-          },
+          { title: "", items: shown.filter((item) => !item.bundled) },
+          { title: "Comes with Chef", items: shown.filter((item) => item.bundled) },
         ]
-      : [{ title: "", items: shown }];
+      : only === null
+        ? [
+            ...categories.map(({ slug, label }) => ({
+              title: label,
+              items: shown.filter((item) => item.category === slug),
+            })),
+            {
+              title: "On this server",
+              items: shown.filter(
+                (item) => !categories.some((category) => category.slug === item.category),
+              ),
+            },
+          ]
+        : [{ title: "", items: shown }];
 
   return (
     <>
@@ -294,6 +316,14 @@ function Market({ environment, snapshot, editable }: ServerPage) {
             }
           />
         </View>
+      ) : null}
+      {section === "plugins" && safeMode ? (
+        <SafeModeBanner
+          market={market}
+          safeMode={safeMode}
+          server={environment.label}
+          editable={editable}
+        />
       ) : null}
       {shown.length === 0 ? (
         <Empty icon="store" title={`No ${nouns[section]} match`} />
