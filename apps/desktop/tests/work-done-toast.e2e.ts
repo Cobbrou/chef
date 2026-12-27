@@ -78,7 +78,7 @@ function pullRequest(
   };
 }
 
-test("once the agent calls its work finished, a toast above the composer opens the pull request, marks it ready, has its conflicts fixed, then squashes and merges it", async () => {
+test("once the agent calls its work finished, a toast above the composer asks the agent for the pull request or opens the creation form, marks it ready, has its conflicts fixed, then squashes and merges it", async () => {
   test.setTimeout(120_000);
   const socketDirectory = await mkdtemp(path.join(tmpdir(), "chef-gh-"));
   const socket = path.join(socketDirectory, "api.sock");
@@ -197,6 +197,10 @@ test("once the agent calls its work finished, a toast above the composer opens t
             return step === 0 ? say("The conflicts are resolved.", true) : undefined;
           });
 
+          pi.server.script("Open a pull request for the work in", (_request, step) =>
+            step === 0 ? say("I need your sign-in to push.", true) : undefined,
+          );
+
           pi.server.script("fixture:finish", steps(say("The engine is ready.", true)));
 
           const { window, account } = await pi.launch();
@@ -281,6 +285,22 @@ test("once the agent calls its work finished, a toast above the composer opens t
 
           await window.reload();
           await open.click();
+
+          await expect(
+            window
+              .getByRole("log", { name: "Messages", exact: true })
+              .getByText("then open a pull request into ada/engine:main."),
+          ).toBeVisible();
+
+          await expect(conversation.getByText("I need your sign-in to push.")).toBeVisible({
+            timeout: 30_000,
+          });
+
+          await expect(open).toBeEnabled({ timeout: 30_000 });
+
+          await conversation
+            .getByRole("button", { name: "Create the pull request manually", exact: true })
+            .click();
 
           const dialog = window.getByRole("dialog", { name: "Open a pull request", exact: true });
 

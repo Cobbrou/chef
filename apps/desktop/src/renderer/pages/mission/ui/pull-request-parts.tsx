@@ -12,12 +12,16 @@ import { IconAi } from "@pixilui/icons/react/ai";
 import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { CheckStateIcon, checkStateLabels } from "../../../shared/ui/check-state";
 import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
-import { conflictFixPrompt, type MissionPrompt } from "../model/use-mission-prompt";
+import {
+  conflictFixPrompt,
+  type AgentMessage,
+  type MissionPrompt,
+} from "../model/use-mission-prompt";
 
 type Provider = WorkspacePullRequest["provider"];
 
@@ -216,12 +220,19 @@ export function CreatePullRequest({
   );
 }
 
-export function useConflictFix(
-  pullRequest: PullRequest,
-  repository: Pick<Repository, "id" | "name">,
-  prompt: MissionPrompt | undefined,
-  onSent?: () => void,
-) {
+export function useQuickPrompt({
+  label,
+  message,
+  prompt,
+  variant,
+  onSent,
+}: {
+  label: string;
+  message: AgentMessage;
+  prompt: MissionPrompt | undefined;
+  variant?: ComponentProps<typeof Button>["variant"];
+  onSent?: () => void;
+}) {
   const reasonId = useId();
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
@@ -251,14 +262,13 @@ export function useConflictFix(
     button: (
       <Button
         type="button"
-        variant="outline"
+        variant={variant}
         size="sm"
         disabled={prompt.unavailable !== undefined}
         aria-describedby={reason ? reasonId : undefined}
         onClick={() => {
           setError(undefined);
-          const { text, mentions } = conflictFixPrompt(pullRequest, repository);
-          prompt.send(text, mentions).then(
+          prompt.send(message.text, message.mentions).then(
             () => onSent?.(),
             (failure) => {
               if (mounted.current) setError(userMessage(failure));
@@ -267,8 +277,26 @@ export function useConflictFix(
         }}
       >
         <IconAi data-icon="inline-start" aria-hidden="true" />
-        Fix conflicts
+        {label}
       </Button>
     ),
   };
+}
+
+export function useConflictFix(
+  pullRequest: PullRequest,
+  repository: Pick<Repository, "id" | "name">,
+  prompt: MissionPrompt | undefined,
+  {
+    variant = "outline",
+    onSent,
+  }: Pick<Parameters<typeof useQuickPrompt>[0], "variant" | "onSent"> = {},
+) {
+  return useQuickPrompt({
+    label: "Fix conflicts",
+    message: conflictFixPrompt(pullRequest, repository),
+    prompt,
+    variant,
+    onSent,
+  });
 }
