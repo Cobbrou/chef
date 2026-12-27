@@ -98,7 +98,6 @@ await Effect.runPromise(
         const log = path.join(directory, "pot.log");
         const ghLog = path.join(directory, "gh.log");
         const ghRoutes = path.join(directory, "routes.json");
-        const gitConfig = path.join(directory, "gitconfig");
 
         const environment: NodeJS.ProcessEnv = {
           ...process.env,
@@ -106,8 +105,6 @@ await Effect.runPromise(
           PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
           FAKE_GH_ROUTES: ghRoutes,
           FAKE_GH_LOG: ghLog,
-          GIT_CONFIG_GLOBAL: gitConfig,
-          GIT_CONFIG_NOSYSTEM: "1",
         };
 
         delete environment.CHEF_DAEMON_TCP;
@@ -122,11 +119,6 @@ await Effect.runPromise(
         yield* Effect.promise(async () => {
           await Promise.all(
             [dataDir, root, bin, checkout].map((folder) => mkdir(folder, { mode: 0o700 })),
-          );
-
-          await writeFile(
-            gitConfig,
-            "[user]\n\tname = Chef\n\temail = chef@example.invalid\n[commit]\n\tgpgsign = false\n",
           );
 
           await writeFile(ghRoutes, JSON.stringify({ routes, graphql: [] }));
@@ -144,6 +136,9 @@ await Effect.runPromise(
         });
 
         git(checkout, "init", "--quiet", "--initial-branch=main");
+        git(checkout, "config", "user.name", "Chef");
+        git(checkout, "config", "user.email", "chef@example.invalid");
+        git(checkout, "config", "commit.gpgsign", "false");
         git(checkout, "commit", "--quiet", "--allow-empty", "--message", "Initial");
         git(checkout, "remote", "add", "origin", "https://github.com/acme/app.git");
 
