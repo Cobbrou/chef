@@ -10,6 +10,7 @@ import { Option, Schema } from "effect";
 import { log } from "evlog";
 
 import { PluginError } from "../../plugins/errors";
+import type { PluginChanges } from "../../plugins/plugin-changes";
 import { Plugins, type PluginPackage } from "../../plugins/plugins";
 import { loadPiSdk, openPiDirectory } from "./sdk";
 
@@ -37,6 +38,7 @@ export interface PiExtensionsOptions {
     | "deletePluginData"
   >;
   readonly plugins?: Plugins;
+  readonly pluginChanges?: PluginChanges;
 }
 
 export type PiPackageSetting = string | { readonly source: string; readonly extensions: string[] };
@@ -133,7 +135,11 @@ export class PiExtensions {
     return this.changes;
   }
 
-  async catalog(installed?: string): Promise<PiExtensionCatalog> {
+  catalog(installed?: string): Promise<PiExtensionCatalog> {
+    return this.readCatalog(installed).finally(() => this.options.pluginChanges?.publish());
+  }
+
+  private async readCatalog(installed: string | undefined): Promise<PiExtensionCatalog> {
     const sdk = await this.sdk();
     const sources = await this.options.database.piPackages();
     const { manager } = this.packages(sdk, sources);
@@ -160,6 +166,12 @@ export class PiExtensions {
         updateAvailable: this.updates.has(source),
       };
     });
+
+    this.options.pluginChanges?.record(
+      "packages",
+      { extensions, packages },
+      { first: this.changes > 0 ? "changed" : "known" },
+    );
 
     return {
       directory: this.directory,
@@ -264,10 +276,12 @@ export class PiExtensions {
 
       this.changes += 1;
 
+      const catalog = await this.catalog();
+
       if (failures.length > 0)
         throw new PiExtensionError(`Some packages didn't update. ${failures.join(" ")}`, "source");
 
-      return this.catalog();
+      return catalog;
     });
   }
 

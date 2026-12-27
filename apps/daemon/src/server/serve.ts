@@ -34,6 +34,7 @@ import { checkCommand } from "../plugins/check-command";
 import { DaemonParts } from "../plugins/daemon-parts";
 import { FolderWatch } from "../plugins/folder-watch";
 import { connectPi } from "../plugins/pi-host";
+import { PluginChanges } from "../plugins/plugin-changes";
 import { Plugins } from "../plugins/plugins";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
@@ -125,11 +126,12 @@ export const serve = (
       emit: (plugin, event, data) => broadcast({ type: "plugin-event", plugin, event, data }),
     });
 
+    const pluginChanges = new PluginChanges(() => broadcast({ type: "plugins-changed" }));
+
     const pluginFolders = new FolderWatch(
       () =>
         void piExtensions
           .catalog()
-          .then(() => broadcast({ type: "plugins-changed" }))
           .catch((cause: unknown) => reportError("plugin_reload_failed", cause)),
     );
 
@@ -138,6 +140,7 @@ export const serve = (
       daemonParts,
       pluginFolders,
       join(dirname(fileURLToPath(import.meta.url)), "plugins"),
+      pluginChanges,
     );
 
     yield* attempt(() => connectPi(dataDir, plugins)).pipe(
@@ -148,6 +151,7 @@ export const serve = (
       dataDirectory: dataDir,
       database: store,
       plugins,
+      pluginChanges,
     });
 
     void piExtensions

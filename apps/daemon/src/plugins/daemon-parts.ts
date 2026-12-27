@@ -45,6 +45,10 @@ export class DaemonParts {
     return this.off;
   }
 
+  get revision(): string {
+    return JSON.stringify([this.off, this.parts.map(({ part }) => part), [...this.failures]]);
+  }
+
   state(id: string): PluginDaemonPart {
     const part = this.parts.find((item) => item.part.id === id);
     const failure = this.failures.get(id);

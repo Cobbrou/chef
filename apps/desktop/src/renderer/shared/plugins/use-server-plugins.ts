@@ -49,5 +49,7 @@ export function useServerPlugins(wanted: ReadonlyArray<string>): {
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
 
+  useEffect(() => desktop.onAnyPluginsChanged(refresh), [refresh]);
+
   return { found, refresh };
 }

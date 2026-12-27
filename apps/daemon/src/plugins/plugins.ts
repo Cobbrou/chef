@@ -23,6 +23,7 @@ import type { DaemonPartFile } from "./daemon-part";
 import type { DaemonParts } from "./daemon-parts";
 import { errorMessage, PluginError } from "./errors";
 import type { FolderWatch } from "./folder-watch";
+import type { PluginChanges } from "./plugin-changes";
 import { sdkProblem } from "./sdk-version";
 
 export interface PluginCall {
@@ -211,6 +212,7 @@ export class Plugins {
     private readonly daemonParts?: DaemonParts,
     private readonly folders?: FolderWatch,
     private readonly bundledDirectory?: string,
+    private readonly changes?: PluginChanges,
   ) {}
 
   private bundled: Promise<ReadonlyArray<StoredPlugin>> | undefined;
@@ -246,7 +248,31 @@ export class Plugins {
     );
   }
 
-  async startDaemonParts(): Promise<void> {
+  async startDaemonParts(): Promise<ReadonlyArray<InstalledPlugin>> {
+    await this.syncDaemonParts();
+
+    return this.recorded();
+  }
+
+  private async recorded(): Promise<ReadonlyArray<InstalledPlugin>> {
+    const plugins = await this.list();
+
+    this.changes?.record(
+      "plugins",
+      [
+        plugins.map(({ hasData: _hasData, daemon, ...plugin }) => ({
+          ...plugin,
+          daemon: daemon !== undefined,
+        })),
+        this.daemonParts?.revision,
+      ],
+      { first: "known" },
+    );
+
+    return plugins;
+  }
+
+  private async syncDaemonParts(): Promise<void> {
     const plugins = await this.known();
 
     await this.watchFolders(plugins);
@@ -291,8 +317,16 @@ export class Plugins {
     }
   }
 
+  setSafeMode(on: boolean): Promise<ReadonlyArray<InstalledPlugin>> {
+    return this.change(async () => {
+      await this.daemonParts?.setSafeMode(on);
+
+      return this.recorded();
+    });
+  }
+
   setEnabled(id: string, enabled: boolean): Promise<ReadonlyArray<InstalledPlugin>> {
-    return this.serial(async () => {
+    return this.change(async () => {
       const plugins = await this.known();
       const changed = plugins.find((plugin) => plugin.id === id);
 
@@ -311,14 +345,13 @@ export class Plugins {
       );
 
       log.info({ action: "plugin_toggled", id, enabled, parts: next.parts });
-      await this.startDaemonParts();
 
-      return this.list();
+      return this.startDaemonParts();
     });
   }
 
   setOrder(ids: ReadonlyArray<string>): Promise<ReadonlyArray<InstalledPlugin>> {
-    return this.serial(async () => {
+    return this.change(async () => {
       const plugins = await this.known();
       const place = (id: string) => (ids.includes(id) ? ids.indexOf(id) : ids.length);
 
@@ -327,9 +360,8 @@ export class Plugins {
       );
 
       log.info({ action: "plugins_reordered", ids });
-      await this.startDaemonParts();
 
-      return this.list();
+      return this.startDaemonParts();
     });
   }
 
@@ -435,9 +467,7 @@ export class Plugins {
     if (JSON.stringify(plugins) !== JSON.stringify(stored))
       await this.database.savePlugins(plugins);
 
-    await this.startDaemonParts();
-
-    return this.list();
+    return this.startDaemonParts();
   }
 
   async withoutPi(sources: ReadonlyArray<string>): Promise<ReadonlySet<string>> {
@@ -492,6 +522,10 @@ export class Plugins {
       mediaType: mediaTypes[extname(file)] ?? "application/octet-stream",
       content: content.toString("base64"),
     };
+  }
+
+  private change<T>(run: () => Promise<T>): Promise<T> {
+    return this.serial(run).finally(() => this.changes?.publish());
   }
 
   private serial<T>(run: () => Promise<T>): Promise<T> {

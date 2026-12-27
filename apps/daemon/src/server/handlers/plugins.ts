@@ -31,11 +31,7 @@ export const pluginCommand: Handler<CommandOf<(typeof types)[number]>> = (
     ),
     Match.when({ type: "set-plugin-safe-mode" }, ({ on }) =>
       Effect.map(
-        attempt(async () => {
-          await daemonParts.setSafeMode(on);
-
-          return plugins.list();
-        }),
+        attempt(() => plugins.setSafeMode(on)),
         (list) =>
           send({ id, type: "plugins", plugins: list, daemonSafeMode: daemonParts.safeMode }),
       ),

@@ -457,7 +457,7 @@ export class Servers {
     const connection = new EnvironmentConnection({
       route: { url: entry.stored.url, token: opened.success },
       client: { kind: "desktop", version: this.options.appVersion },
-      accepts: ["plugin-event"],
+      accepts: ["plugin-event", "plugins-changed"],
       maxBackoffMs: 30_000,
       onState: (state, detail) => {
         if (entry.connection !== connection) return;
