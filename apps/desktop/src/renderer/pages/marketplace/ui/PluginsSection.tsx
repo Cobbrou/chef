@@ -20,6 +20,7 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
+import { IconAi } from "@pixilui/icons/react/ai";
 import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
 import { IconClipboard } from "@pixilui/icons/react/clipboard";
 import { IconDelete } from "@pixilui/icons/react/delete";
@@ -39,6 +40,7 @@ import type { SectionSearch } from "../lib/search";
 import { toggleInterfacePlugin, togglePlugin } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
 import { AddPluginDialog } from "./AddPluginDialog";
+import { CreatePluginDialog } from "./CreatePluginDialog";
 import { EntryIcon, EntryRow, EntrySection, Loaded, UpdateNotice } from "./MarketplaceLayout";
 import { MarketplacePage, NothingFound } from "./MarketplacePage";
 import {
@@ -136,15 +138,22 @@ const checkedAgo = (iso: string) => {
 export function MarketplacePlugins({ search }: { search: SectionSearch }) {
   const { view } = useDesktopState();
   const [adding, setAdding] = useState(false);
+  const [creating, setCreating] = useState(false);
   const plugins = ready(useMarketplaceStore((state) => state.plugins));
 
   if (view.status !== "ready") return null;
 
   const add = (
-    <Button type="button" variant="outline" onClick={() => setAdding(true)}>
-      <IconAdd data-icon="inline-start" aria-hidden="true" />
-      Add plug-in
-    </Button>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" onClick={() => setAdding(true)}>
+        <IconAdd data-icon="inline-start" aria-hidden="true" />
+        Add plug-in
+      </Button>
+      <Button type="button" onClick={() => setCreating(true)}>
+        <IconAi data-icon="inline-start" aria-hidden="true" />
+        Create a plug-in
+      </Button>
+    </div>
   );
 
   return (
@@ -170,6 +179,7 @@ export function MarketplacePlugins({ search }: { search: SectionSearch }) {
         installed={(query) => <InstalledPlugins query={query} />}
       />
       {adding && <AddPluginDialog onClose={() => setAdding(false)} />}
+      {creating && <CreatePluginDialog onClose={() => setCreating(false)} />}
     </>
   );
 }
@@ -264,7 +274,7 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
             <ListActions catalog={catalog} />
           </div>
           <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No plug-ins yet. Install one from Browse, or add your own.
+            No plug-ins yet. Install one from Browse, create one with an agent, or add your own.
           </p>
         </div>
       )}

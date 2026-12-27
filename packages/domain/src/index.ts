@@ -1605,9 +1605,11 @@ export const SkillsSource = Schema.String.check(
 );
 
 export const PiPackageSource = Schema.String.check(
-  Schema.isPattern(/^\S+$/),
+  Schema.isPattern(/^(?:\S+|(?:~?[\\/]|[A-Za-z]:[\\/])[^\r\n]+)$/),
   Schema.isMaxLength(2048),
 );
+
+export const isPiPackageSource = Schema.is(PiPackageSource);
 
 export const PiExtensionEntry = Schema.Struct({
   name: Schema.String,

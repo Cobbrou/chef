@@ -1,8 +1,9 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { expect, test } from "@playwright/test";
 
@@ -14,9 +15,16 @@ import {
   setApprovalMode,
   withDesktop,
 } from "./desktop-fixture";
+import { missionSidebar, openMissionTool } from "./mission-sidebar";
 import { withNpmRegistry } from "./npm-registry";
 import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastToolResult, messageText, type PiReply, type PiScript } from "./pi-model-server";
+import {
+  lastToolResult,
+  lastUserText,
+  messageText,
+  type PiReply,
+  type PiScript,
+} from "./pi-model-server";
 import { install } from "./plugin-fixture";
 
 const modules = path.resolve(__dirname, "../../../node_modules");
@@ -135,6 +143,261 @@ test("an agent builds a change to a button Chef didn't prepare, only the user tu
 
     killTree(dev);
   }).finally(() => dev && killTree(dev));
+});
+
+const decisionsAuthor =
+  (folder: string): PiScript =>
+  (request, step) => {
+    const seen = request.messages.map(messageText).join("\n");
+    const skill = /read its file (.+build-plugin\/SKILL\.md) and follow it/.exec(seen)?.[1];
+    const command = /`(node "[^"]+chef-plugin\.js")`/.exec(seen)?.[1];
+    const examples = /"([^"]+plugin-sdk\/examples)"/.exec(seen)?.[1];
+    const merge = `const fs = require("fs"), [to, from] = process.argv.slice(1).map((file) => JSON.parse(fs.readFileSync(file))); fs.writeFileSync(process.argv[1], JSON.stringify({ ...to, files: from.files, pi: from.pi }));`;
+
+    if (step === 0) return { toolCall: { name: "read", arguments: { path: skill ?? "missing" } } };
+
+    if (step === 1)
+      return bash(
+        [
+          "set -e",
+          `${command} new "${folder}" --part app --part daemon`,
+          `cp -R "${examples}/agent-tool/src" "${examples}/agent-tool/skills" "${folder}/"`,
+          `node -e '${merge}' "${folder}/package.json" "${examples}/agent-tool/package.json"`,
+          `ln -s "${modules}" "${folder}/node_modules"`,
+          `${command} check "${folder}"`,
+          `${command} build "${folder}"`,
+        ].join("\n"),
+      );
+
+    return step === 2
+      ? { text: `Add this folder to try it:\n\n${folder}\n\n${lastToolResult(request)}` }
+      : undefined;
+  };
+
+const decisionsUser: PiScript = (request, step) => {
+  const seen = request.messages.map(messageText).join("\n");
+
+  if (step > 0) return { text: "Noted." };
+
+  return seen.includes("skills/decision-log/SKILL.md")
+    ? {
+        toolCall: {
+          name: "record_decision",
+          arguments: { text: "Dates use Temporal", reason: "It is in the standard" },
+        },
+      }
+    : { text: "I don't know the decision-log skill." };
+};
+
+test("Create a plug-in fills in the request and sends nothing, and what the agent builds from an example gives other agents a tool and a skill", async () => {
+  test.skip(process.platform === "win32", "The agent's script needs a POSIX shell.");
+  test.setTimeout(240_000);
+
+  await withPiDesktop(async (desktop, pi) => {
+    const folder = path.join(desktop.directory, "My plug-ins", "decisions");
+
+    pi.server.script("Build a Chef plug-in that gives agents a tool", decisionsAuthor(folder));
+    pi.server.script("Use Temporal for dates", decisionsUser);
+
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    await setApprovalMode(window, "auto");
+    await window.reload();
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
+
+    await openInstalled(window, "Skills");
+    await window.getByRole("switch", { name: "Enable build-plugin", exact: true }).click();
+    await window
+      .getByRole("navigation", { name: "Marketplace", exact: true })
+      .getByRole("link", { name: "Plug-ins", exact: true })
+      .click();
+
+    await window.getByRole("tab", { name: /^Installed/ }).click();
+
+    await expect(window.getByText("No plug-ins yet.", { exact: false })).toBeVisible();
+
+    await window.getByRole("button", { name: "Create a plug-in", exact: true }).click();
+
+    const dialog = window.getByRole("dialog", { name: "Create a plug-in", exact: true });
+    const idea = (name: RegExp) => dialog.getByRole("button", { name });
+
+    await expect(idea(/^Decision log/)).toBeDisabled();
+
+    await dialog.getByRole("button", { name: "Turn on", exact: true }).click();
+
+    await expect(idea(/^Decision log/)).toBeEnabled();
+
+    await desktop.screenshot(test.info().outputPath("create-plugin.png"));
+    await idea(/^Something else/).click();
+
+    const form = window.getByRole("form", { name: "New mission", exact: true });
+    const prompt = form.getByLabel("Prompt", { exact: true });
+
+    await expect(prompt).toHaveText("build-plugin skill Build a Chef plug-in that ");
+    await expect(prompt).toBeFocused();
+
+    await openInstalled(window, "Plug-ins");
+    await window.getByRole("button", { name: "Create a plug-in", exact: true }).click();
+    await idea(/^Decision log/).press("Enter");
+
+    await expect(prompt).toHaveText(
+      /^build-plugin skill Build a Chef plug-in that gives agents a tool/,
+    );
+
+    await expect(prompt).toBeFocused();
+
+    await desktop.screenshot(test.info().outputPath("create-plugin-composer.png"));
+    await choosePi(window, form);
+
+    const reply = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
+
+    expect(reply.type === "snapshot" && reply.snapshot.missions).toEqual([]);
+    expect(pi.server.requests.filter(({ kind }) => kind === "conversation")).toEqual([]);
+
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
+
+    await expect(window.getByText(/It works, and overrides nothing\./).last()).toBeVisible({
+      timeout: 60_000,
+    });
+
+    await openInstalled(window, "Plug-ins");
+
+    await expect(window.getByText("No plug-ins yet.", { exact: false })).toBeVisible();
+
+    await install(window, folder, "Decisions");
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
+
+    await choosePi(window, form);
+    await prompt.fill("Use Temporal for dates");
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
+
+    await expect(
+      window.getByText('Recorded "Dates use Temporal". There are 1 decisions.', { exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
+
+    await window
+      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("link", { name: "Decisions", exact: true })
+      .click();
+
+    await expect(window.getByText("Dates use Temporal", { exact: true })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("decisions-page.png"));
+  });
+});
+
+test("each example the skill offers does its job in Chef", async () => {
+  test.setTimeout(300_000);
+
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script("Keep the soup warm", () => ({
+      text: "Stirring.",
+      end: "hangUntilAborted",
+    }));
+
+    const { window } = await pi.launch();
+    const sdk = path.join(await resources(desktop), "plugin-sdk");
+    const run = promisify(execFile);
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    await openInstalled(window, "Plug-ins");
+
+    for (const [example, part, name] of [
+      ["page.tsx", "app", "Page"],
+      ["mission-tab.tsx", "app", "Mission Tab"],
+      ["button.tsx", "app", "Button"],
+      ["confirmation.tsx", "app", "Confirmation"],
+      ["look.tsx", "app", "Look"],
+      ["mission-rule.ts", "daemon", "Mission Rule"],
+    ] as const) {
+      const { name: id, ext } = path.parse(example);
+      const folder = path.join(desktop.directory, id);
+      const command = path.join(sdk, "bin", "chef-plugin.js");
+
+      await run("node", [command, "new", folder, "--part", part]);
+      await copyFile(
+        path.join(sdk, "examples", example),
+        path.join(folder, "src", `${part}${ext}`),
+      );
+
+      await symlink(modules, path.join(folder, "node_modules"), "junction");
+      await run("node", [command, "build", folder]);
+      await install(window, folder, name);
+    }
+
+    await expect(window.locator("html")).toHaveCSS("--fluid-accent", "#c2632d");
+
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
+
+    const form = window.getByRole("form", { name: "New mission", exact: true });
+    const prompt = form.getByLabel("Prompt", { exact: true });
+
+    await choosePi(window, form);
+    await prompt.fill("Change production");
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
+
+    await expect(
+      window
+        .getByText(/Mission Rule stopped this: Ask the team before you change production/)
+        .first(),
+    ).toBeVisible();
+
+    await prompt.fill("Keep the soup warm");
+    await form.getByRole("button", { name: "Add my checklist", exact: true }).click();
+
+    await expect(prompt).toContainText("List what you left out");
+
+    await desktop.screenshot(test.info().outputPath("example-button.png"));
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
+
+    await expect(window.getByText("Stirring.", { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const sent = pi.server.requests.findLast(({ kind }) => kind === "conversation");
+
+    expect(sent && lastUserText(sent)).toContain("Run the tests before you finish.");
+
+    const stop = window.getByRole("button", { name: "Stop agent", exact: true });
+    const question = window.getByRole("alertdialog", { name: "Stop the agent?", exact: true });
+
+    await stop.click();
+    await question.getByRole("button", { name: "Keep working", exact: true }).click();
+
+    await expect(question).toHaveCount(0);
+    await expect(stop).toBeVisible();
+
+    await openMissionTool(window, "Files");
+    await missionSidebar(window).getByRole("tab", { name: "Branches", exact: true }).click();
+
+    await expect(
+      missionSidebar(window).getByText("This mission has no branch yet.", { exact: true }),
+    ).toBeVisible();
+
+    await window
+      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("link", { name: "Board", exact: true })
+      .click();
+
+    const working = window.getByRole("region", { name: "Working", exact: true });
+
+    await expect(working.getByRole("link")).toHaveCount(1);
+
+    await desktop.screenshot(test.info().outputPath("example-page.png"));
+    await working.getByRole("link").click();
+    await stop.click();
+    await desktop.screenshot(test.info().outputPath("example-confirmation.png"));
+    await question.getByRole("button", { name: "Stop", exact: true }).click();
+
+    await expect(stop).toHaveCount(0);
+  });
 });
 
 const jar = (more = "") => `
