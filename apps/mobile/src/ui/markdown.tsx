@@ -1,3 +1,4 @@
+import { embedPlaceholder } from "@chef/client-runtime/embed-placeholder";
 import * as Clipboard from "expo-clipboard";
 import { openBrowserAsync } from "expo-web-browser";
 import { lexer, type Token, type Tokens } from "marked";
@@ -103,7 +104,7 @@ function Inline({ tokens }: { readonly tokens: ReadonlyArray<Token> | undefined 
       case "image":
         return (
           <Text key={index} style={styles.muted}>
-            {token["text"] ? `[Image: ${token["text"]}]` : "[Image]"}
+            {embedPlaceholder(String(token["href"] ?? ""), token["text"])}
           </Text>
         );
       default:

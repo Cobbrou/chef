@@ -1,15 +1,18 @@
 import { formatByteSize } from "@chef/client-runtime/format-bytes";
 import type { MessageAttachment, MessageImage } from "@chef/domain";
 import { Image } from "expo-image";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { type ReactNode, useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { themed } from "../lib/theme";
-import { useRemote } from "../model/remote";
+import { playableUri } from "../model/playable";
+import { messageOf, useRemote } from "../model/remote";
 import { IconButton, Spinner } from "./controls";
 import { Icon } from "./icon";
 import { Txt } from "./text";
+import { toastError } from "./toast";
 
 type Where = {
   readonly environmentKey: string;
@@ -101,20 +104,25 @@ function Chip({
   name,
   meta,
   media,
+  action,
+  busy = false,
   onPress,
 }: {
   readonly name: string;
   readonly meta?: string;
   readonly media: ReactNode;
+  readonly action?: "Open image" | "Play";
+  readonly busy?: boolean;
   readonly onPress?: () => void;
 }) {
   const styles = useStyles();
 
   return (
     <Pressable
-      accessibilityRole={onPress ? "imagebutton" : "text"}
-      accessibilityLabel={onPress ? `Open image ${name}` : name}
-      disabled={!onPress}
+      accessibilityRole={action === "Play" ? "button" : onPress ? "imagebutton" : "text"}
+      accessibilityLabel={onPress && action ? `${action} ${name}` : name}
+      accessibilityState={{ busy }}
+      disabled={!onPress || busy}
       hitSlop={10}
       onPress={onPress}
       style={styles.chip}
@@ -155,6 +163,7 @@ function ImageChip({
             <Spinner size={12} />
           )
         }
+        action="Open image"
         onPress={uri ? () => setOpen(true) : undefined}
       />
       <ImageViewer uri={open ? uri : null} title={attachment.name} onClose={() => setOpen(false)} />
@@ -180,6 +189,75 @@ export function SentAttachment({
   );
 }
 
+function Player({ uri, title }: { readonly uri: string; readonly title: string }) {
+  const styles = useStyles();
+  const player = useVideoPlayer(uri, (created) => created.play());
+
+  return (
+    <VideoView
+      player={player}
+      style={styles.player}
+      contentFit="contain"
+      nativeControls
+      accessibilityLabel={title}
+    />
+  );
+}
+
+function Recording({ attachment, ...where }: Where & { readonly attachment: MessageAttachment }) {
+  const styles = useStyles();
+  const [uri, setUri] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  if (uri) return <Player uri={uri} title={attachment.name} />;
+
+  const open = async () => {
+    setLoading(true);
+
+    try {
+      setUri(await playableUri(where.environmentKey, where.missionId, where.threadId, attachment));
+    } catch (cause) {
+      toastError(messageOf(cause));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <View style={styles.file}>
+      <Chip
+        name={attachment.name}
+        meta={formatByteSize(attachment.size)}
+        media={
+          loading ? <Spinner size={12} /> : <Icon icon="play" size={14} tone="mutedForeground" />
+        }
+        action="Play"
+        busy={loading}
+        onPress={() => void open()}
+      />
+    </View>
+  );
+}
+
+function ResponseEmbed({
+  attachment,
+  ...where
+}: Where & { readonly attachment: MessageAttachment }) {
+  const styles = useStyles();
+
+  if (attachment.mediaType.startsWith("image/"))
+    return <Picture attachment={attachment} {...where} />;
+
+  if (/^(?:video|audio)\//.test(attachment.mediaType))
+    return <Recording attachment={attachment} {...where} />;
+
+  return (
+    <View style={styles.file}>
+      <SentAttachment attachment={attachment} {...where} />
+    </View>
+  );
+}
+
 export function AttachmentChips({
   attachments,
   ...where
@@ -195,7 +273,7 @@ export function AttachmentChips({
   );
 }
 
-export function ResponseImages({
+export function ResponseEmbeds({
   images,
   ...where
 }: Where & { readonly images: ReadonlyArray<MessageImage> }) {
@@ -204,7 +282,7 @@ export function ResponseImages({
   return (
     <View style={styles.images}>
       {images.map(({ attachment }) => (
-        <Picture key={attachment.id} attachment={attachment} {...where} />
+        <ResponseEmbed key={attachment.id} attachment={attachment} {...where} />
       ))}
     </View>
   );
@@ -244,6 +322,13 @@ const useStyles = themed((colors) =>
       overflow: "hidden",
       justifyContent: "center",
       alignItems: "stretch",
+      backgroundColor: colors.active,
+    },
+    file: { flexDirection: "row" },
+    player: {
+      aspectRatio: 16 / 9,
+      borderRadius: 16,
+      overflow: "hidden",
       backgroundColor: colors.active,
     },
     images: { gap: 8, paddingTop: 8 },

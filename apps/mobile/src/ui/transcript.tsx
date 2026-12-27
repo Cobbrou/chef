@@ -34,7 +34,7 @@ import { FlatList, Pressable, StyleSheet, View } from "react-native";
 
 import { fonts, radius, themed } from "../lib/theme";
 import type { ThreadState } from "../model/use-thread";
-import { AttachmentChips, ResponseImages, SentAttachment } from "./attachments";
+import { AttachmentChips, ResponseEmbeds, SentAttachment } from "./attachments";
 import { AvatarImage } from "./avatar";
 import { Button, Spinner } from "./controls";
 import { Banner, Loading } from "./feedback";
@@ -491,7 +491,7 @@ const Message = memo(function Message({
         {body}
       </View>
       {message.images.length > 0 ? (
-        <ResponseImages
+        <ResponseEmbeds
           environmentKey={environmentKey}
           missionId={missionId}
           threadId={threadId}

@@ -17,6 +17,7 @@
     "./duration": "./src/duration.ts",
     "./effort-step": "./src/effort-step.ts",
     "./ellipsize": "./src/ellipsize.ts",
+    "./embed-placeholder": "./src/embed-placeholder.ts",
     "./engine-capabilities": "./src/engine-capabilities.ts",
     "./forge-copy": "./src/forge-copy.ts",
     "./forge-item-groups": "./src/forge-item-groups.ts",
