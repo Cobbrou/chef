@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("one override of mission.start applies to missions a user and an agent start", async () => {
+test("overrides apply to missions a user and an agent start, and to messages an agent sends", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

@@ -29,6 +29,7 @@ import {
   pullRequestWakeUpBatch,
   threadApprovalMode,
 } from "@chef/domain";
+import type { MessageSend } from "@chef/plugin-sdk/daemon";
 import type {
   MessageDelivery,
   SendAgentMessageCommand,
@@ -67,6 +68,7 @@ import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing } from "./event-projector";
 import { decodeHeldRequest, encodeHeldRequest, type MessageCommand } from "./held-request";
+import { keptMentions } from "./kept-mentions";
 import type { LiveRun, ThreadCallbacks } from "./live-run";
 import { chosenModel, type MissionModel } from "./mission-model";
 import {
@@ -247,6 +249,7 @@ export class ThreadManager {
 
           return mission;
         },
+        ({ id, projectId, name }) => ({ id, projectId, name }),
       );
     } catch (cause) {
       if (started) await this.callbacks.snapshotChanged();
@@ -650,6 +653,52 @@ export class ThreadManager {
   }
 
   async send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
+    return this.sending(
+      { type: "mission", missionId: command.missionId },
+      command,
+      author,
+      (changed) => this.sendNow(changed, author),
+    );
+  }
+
+  async sendToAgent(
+    command: SendAgentMessageCommand,
+    author?: Author,
+  ): Promise<{ threadId: string; delivery: MessageDelivery }> {
+    return this.sending({ type: "agent", agentId: command.botId }, command, author, (changed) =>
+      this.sendToAgentNow(changed, author),
+    );
+  }
+
+  private sending<Message extends MessageCommand, Sent>(
+    to: MessageSend["to"],
+    command: Message,
+    author: Author | undefined,
+    send: (command: Message) => Promise<Sent>,
+  ): Promise<Sent> {
+    const { prompt, context } = command;
+
+    return runOperation(
+      "message.send",
+      {
+        to,
+        sentBy:
+          author?.type === "bot"
+            ? { type: "agent", agentId: author.botId, missionId: null }
+            : { type: "user" },
+        text: prompt,
+      },
+      ({ text }) =>
+        send({
+          ...command,
+          prompt: text,
+          context: { ...context, mentions: keptMentions(context.mentions, prompt, text) },
+        }),
+      () => undefined,
+    );
+  }
+
+  private async sendNow(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
     const mission = (await this.database.snapshot()).missions.find(
       (item) => item.id === command.missionId,
     );
@@ -670,7 +719,7 @@ export class ThreadManager {
     );
   }
 
-  async sendToAgent(
+  private async sendToAgentNow(
     command: SendAgentMessageCommand,
     author?: Author,
   ): Promise<{ threadId: string; delivery: MessageDelivery }> {

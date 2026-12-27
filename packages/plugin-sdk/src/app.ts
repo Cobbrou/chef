@@ -1,4 +1,3 @@
-import type { Mission } from "@chef/domain";
 import type { Command, Reply, Snapshot } from "@chef/protocol";
 import type { ComponentType, MouseEvent } from "react";
 
@@ -11,9 +10,20 @@ import type {
   MethodOutput,
   PluginApi,
 } from "./calls";
+import type { Agent, Mission, NewMission, Project, Server } from "./data";
 
 export type { Json, PluginApi } from "./calls";
-export type { Mission, ThreadEvent } from "@chef/domain";
+export type {
+  Agent,
+  Mission,
+  MissionStatus,
+  MissionWorkspace,
+  NewMission,
+  Project,
+  Repository,
+  Server,
+} from "./data";
+export type { ThreadEvent } from "@chef/domain";
 export type { Command, Reply, Snapshot } from "@chef/protocol";
 
 export interface ComponentOverrideProps<Props extends object> {
@@ -118,6 +128,14 @@ export interface ChefApp<Api extends PluginApi = AnyPluginApi> {
   button<Place extends ButtonPlace>(place: Place, button: PluginButton<ButtonPlaces[Place]>): void;
   styles(css: string): void;
   globalStyles(css: string): void;
+  useMissions(): ReadonlyArray<Mission>;
+  useProjects(): ReadonlyArray<Project>;
+  useAgents(): ReadonlyArray<Agent>;
+  useServers(): ReadonlyArray<Server>;
+  startMission(mission: NewMission): Promise<Mission>;
+  archiveMission(missionId: string): Promise<void>;
+  unarchiveMission(missionId: string): Promise<void>;
+  sendMessage(missionId: string, text: string): Promise<void>;
   useSnapshot(): Snapshot | null;
   useSnapshots(): ReadonlyArray<Snapshot>;
   request(command: Command): Promise<Exclude<Reply, { type: "error" }>>;

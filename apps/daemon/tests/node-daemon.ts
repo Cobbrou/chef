@@ -48,6 +48,7 @@ export function runNodeDaemonFixture(fixture: string): Promise<void> {
             maxBuffer: 1024 * 1024,
             env: {
               ...process.env,
+              CHEF_TEST_FAKE_GH: fileURLToPath(new URL("./fixtures/fake-gh.mjs", import.meta.url)),
               CHEF_TEST_MARKETPLACE: fileURLToPath(
                 new URL("../../../node_modules/chef-catalog/marketplace", import.meta.url),
               ),

@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { InstalledPlugin } from "@chef/domain";
-import { type CommandScope, protocolVersion, type Response, type Snapshot } from "@chef/protocol";
+import type { Response, Snapshot } from "@chef/protocol";
 import { Effect, Schedule } from "effect";
 
-import { type Daemon, type DaemonClient, withDaemon } from "./daemon-client";
+import { type DaemonClient, withDaemon } from "./daemon-client";
+import { greet, pairPhone, reply } from "./phone-client";
 
 const environment: NodeJS.ProcessEnv = { ...process.env, CHEF_SECRET_STORE: "file" };
 
@@ -34,29 +35,6 @@ export default definePlugin((chef) => {
 });
 `;
 
-function reply<Type extends Response["type"]>(
-  response: Response,
-  type: Type,
-): Extract<Response, { type: Type }> {
-  const matches = (value: Response): value is Extract<Response, { type: Type }> =>
-    value.type === type;
-
-  if (!matches(response)) assert.fail(`Expected ${type}, got ${JSON.stringify(response)}`);
-
-  return response;
-}
-
-const greet = (client: DaemonClient, kind: "desktop" | "mobile") =>
-  Effect.map(
-    client.request({
-      type: "hello",
-      protocolVersion,
-      client: { kind, version: "test" },
-      accepts: ["plugins-changed"],
-    }),
-    (response) => reply(response, "hello"),
-  );
-
 const snapshotOf = (client: DaemonClient) =>
   Effect.map(
     client.request({ type: "snapshot" }),
@@ -73,33 +51,6 @@ const eventually = (description: string, check: () => Promise<boolean>) =>
     ),
     Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 200 }),
   );
-
-const pairPhone = (
-  daemon: Daemon,
-  owner: DaemonClient,
-  address: string,
-  scopes: ReadonlyArray<CommandScope>,
-) =>
-  Effect.gen(function* () {
-    const { secret } = reply(
-      yield* owner.request({ type: "start-pairing", scopes }),
-      "pairing-started",
-    );
-
-    const pairing = yield* daemon.tcp(address, secret);
-
-    yield* greet(pairing, "mobile");
-    const { token } = reply(
-      yield* pairing.request({ type: "pair-device", deviceName: "Phone" }),
-      "device-paired",
-    );
-
-    const phone = yield* daemon.tcp(address, token);
-
-    assert.deepEqual((yield* greet(phone, "mobile")).scopes, scopes);
-
-    return phone;
-  });
 
 await Effect.runPromise(
   Effect.acquireUseRelease(

@@ -1,22 +1,16 @@
-import { type ChefApp, definePlugin, type Mission } from "@chef/plugin-sdk/app";
+import { type ChefApp, definePlugin, type MissionStatus } from "@chef/plugin-sdk/app";
 import { Badge } from "@chef/ui/components/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 
-const columns = ["Needs you", "Working", "Done"] as const;
+const columns: ReadonlyArray<{ title: string; status: MissionStatus }> = [
+  { title: "Needs you", status: "waiting" },
+  { title: "Working", status: "working" },
+  { title: "Done", status: "idle" },
+];
 
 const board = (chef: ChefApp) =>
   function Board() {
-    const snapshot = chef.useSnapshot();
-
-    if (snapshot === null) return null;
-
-    const columnOf = (mission: Mission): (typeof columns)[number] => {
-      const status = snapshot.activity.find((item) => item.missionId === mission.id)?.status;
-
-      return status === "awaiting-approval" ? "Needs you" : status ? "Working" : "Done";
-    };
-
-    const missions = snapshot.missions.filter((mission) => mission.archivedAt === null);
+    const missions = chef.useMissions().filter(({ archived }) => !archived);
 
     if (missions.length === 0)
       return (
@@ -30,13 +24,13 @@ const board = (chef: ChefApp) =>
 
     return (
       <div className="board">
-        {columns.map((column) => {
-          const found = missions.filter((mission) => columnOf(mission) === column);
+        {columns.map(({ title, status }) => {
+          const found = missions.filter((mission) => mission.status === status);
 
           return (
-            <section key={column} aria-label={column}>
+            <section key={title} aria-label={title}>
               <h2>
-                {column} <Badge variant="secondary">{found.length}</Badge>
+                {title} <Badge variant="secondary">{found.length}</Badge>
               </h2>
               {found.map((mission) => (
                 <a key={mission.id} href={chef.href({ type: "mission", missionId: mission.id })}>

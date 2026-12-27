@@ -37,6 +37,7 @@ import {
   PluginPart,
   PluginServerNotice,
   usePluginHost,
+  usePluginMission,
 } from "../../../shared/plugins";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { DelegatedRunSteps, WorkStatus } from "../../../widgets/chat-transcript";
@@ -204,6 +205,7 @@ export function MissionSidebar({
 
 function PluginMissionTab({ tab, mission }: { tab: AddedMissionTab; mission: Mission }) {
   const Content = tab.component;
+  const shown = usePluginMission(mission);
 
   return (
     <>
@@ -223,7 +225,7 @@ function PluginMissionTab({ tab, mission }: { tab: AddedMissionTab; mission: Mis
         }
       >
         <ScrollArea className="min-h-0 flex-1">
-          <Content mission={mission} />
+          <Content mission={shown} />
         </ScrollArea>
       </PluginPart>
     </>

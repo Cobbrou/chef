@@ -24,7 +24,7 @@ export default definePlugin((chef) => {
     title: ${JSON.stringify(name)},
     sidebar: true,
     component() {
-      const missions = chef.useSnapshot()?.missions ?? [];
+      const missions = chef.useMissions();
 
       return <p className="${id}">You have {missions.length} missions.</p>;
     },

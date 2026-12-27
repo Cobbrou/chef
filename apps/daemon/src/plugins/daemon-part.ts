@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { Database } from "@chef/database";
 import type { ChefDaemon, PluginAccess } from "@chef/plugin-sdk/daemon";
+import { type PluginData, pluginData } from "@chef/plugin-sdk/stable";
 import { log } from "evlog";
 
 import type { SecretStore } from "../shared/secrets";
@@ -24,6 +25,7 @@ export interface DaemonPartServices {
     "pluginData" | "pluginDataKeys" | "savePluginData" | "deletePluginData"
   >;
   readonly secrets: Pick<SecretStore, "seal" | "open">;
+  readonly snapshot: () => Promise<Parameters<typeof pluginData>[1]>;
   readonly emit: (plugin: string, event: string, data: string) => void;
   readonly checkArguments: CheckArguments;
 }
@@ -178,8 +180,11 @@ export class DaemonPart {
 
   private api(): ChefDaemon {
     const { id } = this.part;
-    const { database, secrets, emit } = this.services;
+    const { database, secrets, emit, snapshot } = this.services;
     const context = (name: string) => `plugin:${id}:${name}`;
+
+    const read = async <Part extends keyof PluginData>(part: Part): Promise<PluginData[Part]> =>
+      pluginData("local", await snapshot())[part];
 
     const saving = () => {
       if (this.forgotten) throw new Error("This plug-in's data was deleted.");
@@ -217,6 +222,9 @@ export class DaemonPart {
         },
         delete: (name) => database.deletePluginData(id, { kind: "secret", key: name }),
       },
+      missions: () => read("missions"),
+      projects: () => read("projects"),
+      agents: () => read("agents"),
       operation: (name, override) => {
         this.registering("operation");
         this.registrations.api.operation(name, override);

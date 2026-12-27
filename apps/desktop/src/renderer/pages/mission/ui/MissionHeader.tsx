@@ -30,7 +30,12 @@ import { OwnerIcon } from "../../../features/select-owner";
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
-import { PluginPartIcon, pressPluginButton, usePluginHost } from "../../../shared/plugins";
+import {
+  PluginPartIcon,
+  pressPluginButton,
+  usePluginHost,
+  usePluginMission,
+} from "../../../shared/plugins";
 import { DetailRow } from "../../../shared/ui/detail-row";
 import { MissionDropdownMenuItems, useMissionMenu } from "../../../widgets/mission-actions";
 import { useMissionUsageTotal, type MissionThreadUsage } from "../model/mission-thread-usage";
@@ -55,6 +60,7 @@ export function MissionHeader({
   const { server } = useDesktopState();
   const [open, setOpen] = useState(false);
   const menu = useMissionMenu(mission, () => setOpen(false));
+  const shown = usePluginMission(mission);
   const buttons = usePluginHost((state) => state.additions.buttons["mission-header"]);
 
   return (
@@ -99,7 +105,7 @@ export function MissionHeader({
           <HeaderButton
             key={button.key}
             label={button.label}
-            onClick={() => pressPluginButton(button, { mission })}
+            onClick={() => pressPluginButton(button, { mission: shown })}
           >
             <PluginPartIcon part={button} />
           </HeaderButton>

@@ -964,10 +964,10 @@ export const desktop = {
     if (response.type !== "plugins")
       throw new Error("The local service returned an unexpected response");
   },
-  command: (command: Command) => {
+  command: (command: Command, serverId?: string) => {
     selectedMissionId = undefined;
 
-    return send(command);
+    return send(command, serverId);
   },
   changePiPackages: (
     command: Exclude<
