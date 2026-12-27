@@ -8,7 +8,7 @@ import path from "node:path";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Effect, Schema } from "effect";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
 import { withPiDesktop } from "./pi-fixture";
@@ -29,6 +29,11 @@ const git = (directory: string, ...args: string[]) =>
 
 const request = (window: Page, command: Command): Promise<Reply> =>
   window.evaluate((value) => globalThis.window.chef.request(value), command);
+
+const longReport = Array.from(
+  { length: 60 },
+  (_, index) => `- Finished step ${index + 1} of the engine.`,
+).join("\n");
 
 const say = (text: string, workDone?: boolean) => ({
   toolCall: {
@@ -201,7 +206,12 @@ test("once the agent calls its work finished, a toast above the composer asks th
             step === 0 ? say("I need your sign-in to push.", true) : undefined,
           );
 
-          pi.server.script("fixture:finish", steps(say("The engine is ready.", true)));
+          pi.server.script(
+            "fixture:finish",
+            steps(say(`${longReport}\n\nThe engine is ready.`, true)),
+          );
+
+          pi.server.script("fixture:again", steps(say("Checked once more.", true)));
 
           const { window, account } = await pi.launch();
 
@@ -281,6 +291,39 @@ test("once the agent calls its work finished, a toast above the composer asks th
           await expect(open).toBeVisible();
           await expect(squash).toHaveCount(0);
 
+          const transcript = window.getByRole("region", {
+            name: "Conversation transcript",
+            exact: true,
+          });
+
+          const toast = conversation.locator('[data-slot="composer-toast"] > div');
+          const jump = conversation.getByRole("button", { name: "Jump to latest", exact: true });
+          const box = async (target: Locator) => {
+            const bounds = await target.boundingBox();
+
+            if (!bounds) throw new Error("Expected a visible element");
+
+            return { top: bounds.y, bottom: bounds.y + bounds.height };
+          };
+
+          const clearance = async (above: Locator, below: Locator) =>
+            (await box(below)).top - (await box(above)).bottom;
+
+          await expect(jump).toHaveCount(0);
+          await expect
+            .poll(() => clearance(conversation.getByText("The engine is ready."), toast))
+            .toBeGreaterThan(0);
+
+          await expect.poll(() => clearance(transcript, toast)).toBeCloseTo(8, 0);
+          await expect.poll(() => clearance(toast, composer)).toBeCloseTo(8, 0);
+
+          await transcript.hover();
+          await window.mouse.wheel(0, -300);
+
+          await expect(jump).toBeVisible();
+          await expect.poll(() => clearance(jump, toast)).toBeGreaterThan(8);
+          await expect.poll(() => clearance(transcript, toast)).toBeCloseTo(8, 0);
+
           await desktop.screenshot(test.info().outputPath("work-done-open.png"));
 
           await window.reload();
@@ -344,6 +387,32 @@ test("once the agent calls its work finished, a toast above the composer asks th
           await expect(open).toHaveCount(0);
 
           await desktop.screenshot(test.info().outputPath("work-done-squash.png"));
+          await conversation.getByRole("button", { name: "Close toast", exact: true }).click();
+
+          await expect(squash).toHaveCount(0);
+          await expect(message).toBeFocused();
+
+          await window.reload();
+
+          await expect(conversation.getByText("The conflicts are resolved.")).toBeVisible();
+          await expect
+            .poll(async () => {
+              const reply = await request(window, {
+                type: "mission-pull-requests",
+                missionId: started.missionId,
+              });
+
+              return reply.type === "mission-pull-requests" && reply.pullRequests[0]?.result.status;
+            })
+            .toBe("found");
+
+          await expect(state("is open")).toHaveCount(0);
+
+          await message.fill("fixture:again");
+          await message.press("Enter");
+
+          await expect(state("is open")).toBeVisible({ timeout: 30_000 });
+
           await squash.click();
 
           const confirm = window.getByRole("alertdialog", {

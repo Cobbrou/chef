@@ -42,6 +42,7 @@ type Suggestion = {
   mission: Mission;
   entry: WorkspacePullRequest;
   title: string;
+  onDismiss: () => void;
 };
 
 function CreatePullRequestDialog({
@@ -49,7 +50,7 @@ function CreatePullRequestDialog({
   entry,
   branches,
   trigger,
-}: Omit<Suggestion, "title"> & { branches: Branches; trigger: ReactElement }) {
+}: Omit<Suggestion, "title" | "onDismiss"> & { branches: Branches; trigger: ReactElement }) {
   const [open, setOpen] = useState(false);
   const { request } = forgeCopy(entry.provider);
 
@@ -81,6 +82,7 @@ function CreatePullRequestDialog({
 
 function OpenPullRequestToast({
   title,
+  onDismiss,
   repository,
   prompt,
   ...target
@@ -102,6 +104,7 @@ function OpenPullRequestToast({
     <ComposerToast
       icon={<IconPullRequest />}
       title={title}
+      onDismiss={onDismiss}
       action={
         quick ? (
           <ButtonGroup aria-label={label}>
@@ -160,6 +163,7 @@ function FixConflictsToast({
       icon={<PullRequestStateIcon pullRequest={pullRequest} />}
       title={`${title}. ${reference(suggestion)} conflicts with ${pullRequest.baseBranch}.`}
       action={fix?.button}
+      onDismiss={suggestion.onDismiss}
     >
       {fix?.reason && <p className="pl-6 text-xs text-muted-foreground">{fix.reason}</p>}
     </ComposerToast>
@@ -200,6 +204,7 @@ function MarkReadyToast({
     <ComposerToast
       icon={<PullRequestStateIcon pullRequest={pullRequest} />}
       title={`${title}. ${reference(suggestion)} is a draft.`}
+      onDismiss={suggestion.onDismiss}
       action={
         <Button type="button" size="sm" disabled={busy} onClick={() => void markReady()}>
           {busy && <Spinner data-icon="inline-start" aria-hidden />}
@@ -223,6 +228,7 @@ function SquashToast(suggestion: PullRequestSuggestion) {
     <ComposerToast
       icon={<PullRequestStateIcon pullRequest={pullRequest} />}
       title={`${title}. ${reference(suggestion)} is open.`}
+      onDismiss={suggestion.onDismiss}
       action={
         <MergePullRequestDialog
           missionId={mission.id}
@@ -279,22 +285,32 @@ export function workDoneSuggestion(entry: WorkspacePullRequest): WorkDoneSuggest
   return pullRequest.mergeMethods.includes("squash") ? { type: "squash", pullRequest } : undefined;
 }
 
+export function workDoneStep(entry: WorkspacePullRequest, suggestion: WorkDoneSuggestion): string {
+  const subject =
+    suggestion.type === "open" ? suggestion.branches.head.branch : suggestion.pullRequest.number;
+
+  return `${entry.repositoryId}:${suggestion.type}:${subject}`;
+}
+
 export function WorkDoneToast({
   mission,
   entry,
   suggestion,
   repository,
   prompt,
+  onDismiss,
 }: {
   mission: Mission;
   entry: WorkspacePullRequest;
   suggestion: WorkDoneSuggestion;
   repository: Pick<Repository, "id" | "name"> | undefined;
   prompt: MissionPrompt;
+  onDismiss: () => void;
 }) {
   const shared = {
     mission,
     entry,
+    onDismiss,
     title:
       repository && mission.workspaces.length > 1
         ? `Work finished in ${repository.name}`

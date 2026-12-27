@@ -491,7 +491,9 @@ export function AgentChat({
             </Alert>
           )}
           <WaitingOnYou agent={agent} />
-          {threadId && !archived && <ConversationToasts threadId={threadId} />}
+          {threadId && !archived && (
+            <ConversationToasts threadId={threadId} onDismissed={() => input.current?.focus()} />
+          )}
           {threadId && (
             <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />
           )}
