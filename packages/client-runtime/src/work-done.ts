@@ -65,6 +65,13 @@ export function workDoneSuggestion(entry: WorkspacePullRequest): WorkDoneSuggest
   return pullRequest.mergeMethods.includes("squash") ? { type: "squash", pullRequest } : undefined;
 }
 
+export function workDoneStep(entry: WorkspacePullRequest, suggestion: WorkDoneSuggestion): string {
+  const subject =
+    suggestion.type === "open" ? suggestion.branches.head.branch : suggestion.pullRequest.number;
+
+  return `${entry.repositoryId}:${suggestion.type}:${subject}`;
+}
+
 export function openPullRequestPrompt(
   { head, base }: Branches,
   provider: WorkspacePullRequest["provider"],
