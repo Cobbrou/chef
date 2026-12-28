@@ -18,14 +18,16 @@ type Waiting = { mission: Mission; approvals: ReadonlyArray<WaitingApproval> };
 
 const needs = (approvals: ReadonlyArray<WaitingApproval>) => {
   const questions = approvals.filter((approval) => approval.questions?.length).length;
-  const decisions = approvals.length - questions;
+  const credentials = approvals.filter((approval) => approval.credentials).length;
+  const decisions = approvals.length - questions - credentials;
 
-  return [
+  const needed = [
     decisions > 0 && `${decisions} ${decisions === 1 ? "approval" : "approvals"}`,
     questions > 0 && `${questions} ${questions === 1 ? "question" : "questions"}`,
-  ]
-    .filter(Boolean)
-    .join(" and ");
+    credentials > 0 && `${credentials} ${credentials === 1 ? "credential" : "credentials"}`,
+  ].filter((part) => part !== false);
+
+  return new Intl.ListFormat("en").format(needed);
 };
 
 export function WaitingOnYou({ agent }: { agent: Bot }) {

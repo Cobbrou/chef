@@ -3,6 +3,7 @@ import type {
   ApprovalQuestion,
   Bot,
   BotSkills,
+  CredentialRequest,
   EffortDirection,
   EffortLevel,
   HarnessId,
@@ -12,6 +13,7 @@ import type {
 
 import type { PiAccountRuntime } from "../engines/pi/account-runtime";
 import type { McpScope } from "../engines/pi/mcp";
+import type { AgentCredentials } from "./credentials";
 import type { SessionKeep } from "./live-sessions";
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
@@ -25,6 +27,7 @@ export interface AgentApprovalRequest {
   input: string;
   callId?: string;
   questions?: readonly ApprovalQuestion[];
+  credentials?: CredentialRequest;
   action?: AgentApprovalAction;
   signal: AbortSignal;
 }
@@ -178,6 +181,7 @@ export interface AgentRequest {
   missions?: AgentMissions;
   messages?: AgentMessages;
   subagents?: AgentSubagents;
+  credentials?: AgentCredentials;
   rules?: AgentRules;
   agentSkills?: string;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.

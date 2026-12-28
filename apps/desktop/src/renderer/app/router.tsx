@@ -69,8 +69,6 @@ const homeRoute = createRoute({
   },
 });
 
-const analyticsRoute = createRoute({ getParentRoute: () => rootRoute, path: "analytics" });
-
 const contributionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "contributions",
@@ -160,6 +158,13 @@ const marketplacePluginRoute = createRoute({
   },
 });
 
+const pluginPageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "plugins/$pluginId/$",
+});
+
+const pluginAddressRoute = createRoute({ getParentRoute: () => rootRoute, path: "$" });
+
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
 
 const settingsIndexRoute = createRoute({
@@ -237,6 +242,7 @@ const agentSettingsRoute = createRoute({
 });
 
 const behaviorRoute = settingsPage("behavior");
+const credentialsRoute = settingsPage("credentials");
 const modelsRoute = settingsPage("models");
 const availableModelsRoute = settingsPage("models/available");
 
@@ -321,7 +327,8 @@ const routeTree = rootRoute.addChildren([
   contributionRoute,
   legacyPullRequestsRoute,
   draftsRoute,
-  analyticsRoute,
+  pluginPageRoute,
+  pluginAddressRoute,
   marketplaceRoute.addChildren([
     marketplaceIndexRoute,
     marketplaceAgentsRoute,
@@ -346,6 +353,7 @@ const routeTree = rootRoute.addChildren([
     legacyNewAgentRoute,
     agentSettingsRoute,
     behaviorRoute,
+    credentialsRoute,
     modelsRoute,
     availableModelsRoute,
     legacyModelConnectionsRoute,
@@ -365,6 +373,10 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export const router = createRouter({ routeTree, history: createHashHistory() });
+
+export const chefPaths: ReadonlySet<string> = new Set(
+  Object.keys(router.routesByPath).map((path) => `/${path.split("/")[1]}`),
+);
 
 export type PageMatch = (typeof router)["state"]["matches"][number];
 

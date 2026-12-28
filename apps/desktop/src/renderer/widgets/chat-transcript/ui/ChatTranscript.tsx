@@ -419,7 +419,12 @@ const TranscriptMessage = memo(function TranscriptMessage({
       thinking={
         thinking
           ? (answer) => (
-              <ThinkingBubble activity={thinking} agentName={label} followed={followed}>
+              <ThinkingBubble
+                activity={thinking}
+                missionId={missionId}
+                agentName={label}
+                followed={followed}
+              >
                 {answer}
               </ThinkingBubble>
             )

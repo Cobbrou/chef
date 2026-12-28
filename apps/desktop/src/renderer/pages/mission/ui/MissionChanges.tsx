@@ -358,6 +358,8 @@ function WorkspaceChangesView({
     } catch (cause) {
       setActionError(userMessage(cause));
 
+      if (action.kind === "commit") setRefresh((value) => value + 1);
+
       return false;
     } finally {
       busy.current = false;

@@ -22,23 +22,26 @@ import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import { ModelSelector, useAccountModels } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { useUnsent } from "../../../shared/model";
 import {
   emptyComposerValue,
+  noAttachments,
   projectIndependentValue,
   PromptComposer,
   promptContext,
   PromptSubmit,
   withoutMention,
-  type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
 import { ChatTranscript, HeldMessages, type ThreadState } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { useDismissedWorkDone } from "../model/use-dismissed-work-done";
+import { useMergedPullRequests } from "../model/use-merged-pull-requests";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { useWorkDonePullRequests } from "../model/use-work-done-pull-requests";
 import { ArchivedNotice } from "./ArchivedNotice";
+import { MergedToast } from "./MergedToast";
 import { WorkDoneToast } from "./WorkDoneToast";
 
 const isActive = (status: Delegation["status"] | "idle") =>
@@ -100,7 +103,7 @@ export function MissionThread({
       ? view.snapshot.agentAccounts.find((item) => item.id === mission.agentAccountId)
       : undefined;
 
-  const [prompt, setPrompt] = useState(emptyComposerValue);
+  const [prompt, setPrompt] = useUnsent(`mission:${mission.id}`, emptyComposerValue);
   const bots = view.status === "ready" ? view.snapshot.bots : noBots;
   const answerer = bots.find((bot) => bot.id === mission.ownerBotId);
   const rootAgent = useMemo(
@@ -108,7 +111,11 @@ export function MissionThread({
     [answerer],
   );
 
-  const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
+  const [attachments, setAttachments] = useUnsent(
+    `mission:${mission.id}:attachments`,
+    noAttachments,
+  );
+
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
@@ -148,6 +155,7 @@ export function MissionThread({
   const missionPrompt = useMissionPrompt(mission, threadId, thread);
   const workDone = useWorkDonePullRequests(mission, thread.workDoneMessageId);
   const { dismissed, dismiss } = useDismissedWorkDone(mission.id, thread.workDoneMessageId);
+  const { merged, dismiss: dismissMerged } = useMergedPullRequests(mission);
   const suggestion = usePromptSuggestion(
     threadId,
     thread.status === "completed" &&
@@ -285,10 +293,14 @@ export function MissionThread({
     });
   }, [mission.model, mission.effort, mission.effortAuto]);
 
+  const composedFor = useRef(mission.id);
+
   useEffect(() => {
+    if (composedFor.current === mission.id) return;
+    composedFor.current = mission.id;
     setPrompt(projectIndependentValue);
     setAttachments([]);
-  }, [mission.id]);
+  }, [mission.id, setPrompt, setAttachments]);
 
   // SAFETY: a button or form in a generated interface sends its message with the composer's current model choice, leaving the composer's draft untouched.
   const sendInterfacePrompt = useRef<(text: string) => void>(() => {});
@@ -472,6 +484,17 @@ export function MissionThread({
                       />,
                     ];
               })}
+              {merged.length > 0 && (
+                <MergedToast
+                  key="merged"
+                  mission={mission}
+                  merged={merged}
+                  onDismiss={() => {
+                    dismissMerged();
+                    input.current?.focus();
+                  }}
+                />
+              )}
             </ConversationToasts>
           )}
           <div className="relative">

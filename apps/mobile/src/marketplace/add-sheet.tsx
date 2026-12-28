@@ -1,4 +1,4 @@
-import { skillDescriptionLimit } from "@chef/domain";
+import { isPiPackageSource, skillDescriptionLimit } from "@chef/domain";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -149,7 +149,7 @@ export function PluginSheet({
         <Button
           label="Add"
           busy={market.pending === "add"}
-          disabled={!value || /\s/.test(value)}
+          disabled={!isPiPackageSource(value)}
           onPress={() =>
             void market
               .run(
@@ -171,7 +171,11 @@ export function PluginSheet({
           value={source}
           onChangeText={setSource}
           placeholder="npm:my-pi-package"
-          help="From npm, Git or a folder on the server. Plug-ins run with full access there, so add only ones you trust."
+          help={
+            market.chefPlugins
+              ? "From npm, Git or a folder on the server. Plug-ins run with full access there and start at once, so add only ones you trust."
+              : "From npm, Git or a folder on the server. Plug-ins run with full access there, so add only ones you trust."
+          }
         />
       </View>
     </Sheet>

@@ -86,6 +86,7 @@ import { useRevealedText } from "../model/use-revealed-text";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
 import { MessageBubble } from "./thread-transcript";
+import { ToolCards } from "./ToolCards";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 
@@ -479,18 +480,20 @@ export type FollowedThinking = { current: string | null };
 
 export function ThinkingBubble({
   activity,
+  missionId,
   agentName,
   followed,
   children,
 }: {
   activity: PrimaryActivity;
+  missionId: string | null;
   agentName: string;
   followed: FollowedThinking;
   children?: ReactNode;
 }) {
   const view = useMemo(() => agentTrace(activity), [activity]);
   const active = view.outcome === "working" || view.outcome === "waiting";
-  const [open, setOpen] = useState(() => active && followed.current === activity.turn);
+  const [open, setOpen] = useState(() => followed.current === activity.turn);
 
   const toggle = (next: boolean) => {
     if (active) followed.current = next ? activity.turn : null;
@@ -515,6 +518,7 @@ export function ThinkingBubble({
           </AgentTraceSwap>
         </AgentTraceTrigger>
       </div>
+      <ToolCards steps={view.steps} missionId={missionId} />
       {active || children ? (
         <MessageBubble from="assistant" wide={open}>
           {view.steps.length > 0 && (

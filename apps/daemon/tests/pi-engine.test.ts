@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import type { StoredCredential } from "@chef/database";
 import {
   type ApprovalRule,
   type Mission,
@@ -37,6 +38,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
+import { CredentialVault } from "../src/agents/credentials";
 import type { AgentApprovalRequest, AgentManager, AgentRequest } from "../src/agents/request";
 import { runAgent } from "../src/agents/run";
 import {
@@ -330,6 +332,7 @@ function withBroker(
     run: (missionId) => (missionId === run.mission.id ? run : undefined),
     lease: () => null,
     mode: async (run) => run.approvalMode,
+    saveCredentials: async () => {},
     emit: async (_run, events) => {
       for (const event of events) {
         if (event.type !== "approval-requested") continue;
@@ -1342,6 +1345,270 @@ describe("Pi approvals", () => {
       expect(closedIn).toBeLessThan(2_000);
       expect(await exists(path.join(pi.cwd, "late"))).toBe(false);
       expect(pi.faux.getPendingResponseCount()).toBe(1);
+    }));
+});
+
+describe("Pi credentials", () => {
+  const secret = "sk_live_p4ntry/basil+9";
+
+  function vaultIn(directory: string) {
+    let rows: ReadonlyArray<StoredCredential> = [];
+
+    return new CredentialVault(
+      {
+        credentials: async () => rows,
+        saveCredentials: async (saved, supersedes) => {
+          const names = new Set(saved.map(({ name }) => name));
+          const shared = new Set(saved.map(({ sharedId }) => sharedId));
+          const holders = new Set([supersedes, ...saved.map(({ holderId }) => holderId)]);
+
+          rows = [
+            ...rows.filter(
+              (row) =>
+                !shared.has(row.sharedId) && (!names.has(row.name) || !holders.has(row.holderId)),
+            ),
+            ...saved,
+          ];
+        },
+        deleteCredential: async (id) => {
+          const kept = rows.filter((row) => row.sharedId !== id);
+          const deleted = kept.length < rows.length;
+          rows = kept;
+
+          return deleted;
+        },
+      },
+      new SecretStore({ directory, backend: "file", hasSealedSecrets: async () => false }),
+    );
+  }
+
+  const saving =
+    (vault: CredentialVault, value: string): During =>
+    (session, event) =>
+      event.type !== "approval.requested"
+        ? Effect.void
+        : attempt(async () => {
+            const { credentials } = event.request;
+
+            if (credentials)
+              await vault.save(null, credentials, {
+                values: Object.fromEntries(credentials.fields.map(({ name }) => [name, value])),
+                audience: "agent",
+              });
+          }).pipe(
+            Effect.andThen(
+              session.respond(event.requestId, Effect.succeed({ decision: "allow" as const })),
+            ),
+          );
+
+  const ask = calling("request_credential", {
+    reason: "To list your invoices.",
+    credentials: [{ name: "BILLING_KEY", label: "Billing key" }],
+  });
+
+  test("a requested credential reaches only the commands that name it, and no value reaches the model, the events or the session file", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const basic = Buffer.from(`api:${secret}`).toString("base64");
+
+      pi.faux.setResponses([
+        answer(pi.calls, ask),
+        answer(
+          pi.calls,
+          calling("bash", {
+            command:
+              'printf %s "$BILLING_KEY" > got; echo "plain $BILLING_KEY"; printf "api:%s" "$BILLING_KEY" | base64; for part in "${BILLING_KEY:0:9}" "${BILLING_KEY:9}"; do printf %s "$part"; sleep 0.1; done',
+          }),
+        ),
+        answer(pi.calls, calling("bash", { command: "env | grep -c BILLING || true" })),
+        answer(pi.calls, calling("read", { path: "got" })),
+        answer(pi.calls, calling("bash", { command: "printf 'reads: '; cat got; exit 3" })),
+        answer(pi.calls, ask),
+        answer(pi.calls, calling("list_credentials", {})),
+        answer(pi.calls, fauxAssistantMessage("Done.")),
+      ]);
+
+      const { failure, events, resumeToken } = await turn(
+        pi.input({ credentials: vault.forAgent(null) }),
+        "List my invoices.",
+        saving(vault, secret),
+      );
+
+      expect(failure).toBeUndefined();
+      expect(await readFile(path.join(pi.cwd, "got"), "utf8")).toBe(secret);
+
+      const results = toolResults(pi.calls.at(-1));
+
+      expect(results[0]).toContain("The user saved BILLING_KEY.");
+      expect(results[1]).toContain("plain [hidden: BILLING_KEY]");
+      expect(results[1]).toEndWith("[hidden: BILLING_KEY]");
+      // SAFETY: grep names BILLING, which is not the whole variable name, so the variable is absent.
+      expect(results[2]!.trim()).toBe("0");
+      expect(results[3]).toContain("[hidden: BILLING_KEY]");
+      expect(results[4]).toContain("reads: [hidden: BILLING_KEY]");
+      expect(results[5]).toContain("already saved BILLING_KEY");
+      expect(results[6]).toContain('"name":"BILLING_KEY"');
+
+      const asked = events.flatMap((event) =>
+        event.type === "approval.requested" && event.request.credentials ? [event.request] : [],
+      );
+
+      expect(asked.map(({ credentials }) => credentials)).toEqual([
+        {
+          reason: "To list your invoices.",
+          fields: [{ name: "BILLING_KEY", label: "Billing key", saved: false }],
+        },
+      ]);
+
+      const session = await readFile(Option.getOrThrow(resumeToken).value, "utf8");
+      const sealed = JSON.stringify(await vault.list());
+
+      for (const seen of [JSON.stringify(pi.calls), JSON.stringify(events), session, sealed]) {
+        expect(seen).not.toContain(secret);
+        expect(seen).not.toContain(basic.slice(8, -4));
+      }
+    }));
+
+  test("an agent can't use another agent's credential, and a denied request leaves it without one", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const request = {
+        reason: "To sign in.",
+        fields: [{ name: "BILLING_KEY", label: "Billing key", saved: false }],
+      };
+
+      await vault.save(randomUUID(), request, {
+        values: { BILLING_KEY: secret },
+        audience: "agent",
+      });
+
+      await writeFile(path.join(pi.cwd, "found"), secret);
+
+      pi.faux.setResponses([
+        answer(pi.calls, ask),
+        answer(pi.calls, calling("bash", { command: 'echo "key:$BILLING_KEY."; cat found' })),
+        answer(pi.calls, fauxAssistantMessage("I can't list them.")),
+      ]);
+
+      await turn(
+        pi.input({ credentials: vault.forAgent(null) }),
+        "List my invoices.",
+        (session, event) =>
+          event.type === "approval.requested"
+            ? session.respond(
+                event.requestId,
+                Effect.succeed({ decision: event.request.credentials ? "deny" : "allow" }),
+              )
+            : Effect.void,
+      );
+
+      const results = toolResults(pi.calls.at(-1));
+
+      expect(results[0]).toContain("You don't have BILLING_KEY. Don't ask for it in the chat");
+      expect(results[1]).toContain("key:.");
+      expect(results[1]).toContain("[hidden: BILLING_KEY]");
+    }));
+
+  test("sharing a credential with all agents replaces the asking agent's own, and a deleted one is gone at once", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const request = {
+        reason: "To sign in.",
+        fields: [{ name: "BILLING_KEY", label: "Billing key", saved: false }],
+      };
+
+      const save = (value: string, audience: "agent" | "all") =>
+        vault.save(null, request, { values: { BILLING_KEY: value }, audience });
+
+      const mine = vault.forAgent(null);
+      const others = vault.forAgent(randomUUID());
+
+      await save("first-value", "agent");
+
+      expect(await others.environment("echo $BILLING_KEY")).toEqual({});
+
+      await save("second-value", "all");
+
+      expect(await mine.environment("echo $BILLING_KEY")).toEqual({ BILLING_KEY: "second-value" });
+      expect(await others.environment("echo ${BILLING_KEY}")).toEqual({
+        BILLING_KEY: "second-value",
+      });
+
+      expect(await mine.environment("echo $BILLING_KEY_2 $OLD_BILLING_KEY")).toEqual({});
+      await expect(save("abc", "agent")).rejects.toThrow("too short");
+
+      const [saved] = await vault.list();
+
+      await vault.remove(saved!.id);
+
+      expect(await mine.environment("echo $BILLING_KEY")).toEqual({});
+    }));
+
+  test("a credential added in Settings reaches only the agents it is shared with, and a system variable is refused", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const [first, second] = [randomUUID(), randomUUID()];
+      const holderIds = [first, second];
+      const credential = { name: "BILLING_KEY", label: "Billing key", value: secret, holderIds };
+
+      await vault.add(credential);
+
+      for (const holderId of holderIds)
+        expect(await vault.forAgent(holderId).environment("echo $BILLING_KEY")).toEqual({
+          BILLING_KEY: secret,
+        });
+
+      expect(await vault.list()).toMatchObject([{ name: "BILLING_KEY", holderIds }]);
+
+      expect(await vault.forAgent(null).environment("echo $BILLING_KEY")).toEqual({});
+
+      await expect(vault.add({ ...credential, name: "NODE_OPTIONS" })).rejects.toThrow(
+        "system variable",
+      );
+
+      await expect(vault.add({ ...credential, value: "  " })).rejects.toThrow("Enter a value");
+
+      await vault.add({ ...credential, value: "rotated-value", holderIds: [second] });
+
+      const saved = await vault.list();
+
+      expect(saved.map((item) => item.holderIds)).toEqual([[first], [second]]);
+
+      await vault.remove(saved[0]!.id);
+
+      expect(await vault.forAgent(first).environment("echo $BILLING_KEY")).toEqual({});
+      expect(await vault.forAgent(second).environment("echo $BILLING_KEY")).toEqual({
+        BILLING_KEY: "rotated-value",
+      });
+    }));
+
+  test("editing a credential renames and shares it while keeping its value, unless a new one is given", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const holderId = randomUUID();
+
+      await vault.add({ name: "OLD_KEY", label: "Key", value: secret, holderIds: ["pi"] });
+
+      const [saved] = await vault.list();
+      const edited = { name: "NEW_KEY", label: "Renamed", holderIds: [holderId] };
+
+      await vault.update(saved!.id, { ...edited, value: null });
+
+      expect(await vault.list()).toMatchObject([{ id: saved!.id, ...edited }]);
+      expect(await vault.forAgent(null).environment("echo $OLD_KEY $NEW_KEY")).toEqual({});
+      expect(await vault.forAgent(holderId).environment("echo $NEW_KEY")).toEqual({
+        NEW_KEY: secret,
+      });
+
+      await vault.update(saved!.id, { ...edited, value: "rotated-value" });
+
+      expect(await vault.forAgent(holderId).environment("echo $NEW_KEY")).toEqual({
+        NEW_KEY: "rotated-value",
+      });
+
+      await vault.remove(saved!.id);
+
+      await expect(vault.update(saved!.id, { ...edited, value: null })).rejects.toThrow("deleted");
     }));
 });
 

@@ -197,6 +197,7 @@ export async function executeChatRun(
           resumeAt: session?.resumeAt ?? null,
           signal: run.controller.signal,
           mcp,
+          credentials: host.credentials?.forAgent(bot.id),
           skills: bot.skills,
           agentManager: agentManagerFor(bot.skills, host.agentManager, bot.id),
           rules: host.rules(run, bot.id),

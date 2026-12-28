@@ -8,6 +8,7 @@ const root = path.resolve(import.meta.dirname, "..");
 const workspaces = [
   "apps/desktop",
   "apps/daemon",
+  "apps/docs",
   "apps/e2e",
   "apps/mobile",
   "apps/website",
@@ -16,6 +17,8 @@ const workspaces = [
   "packages/domain",
   "packages/protocol",
   "packages/database",
+  "packages/plugin-analytics",
+  "packages/plugin-sdk",
   "packages/ui",
 ];
 
@@ -41,10 +44,27 @@ const allowed = {
     "@chef/avatars",
     "@chef/domain",
     "@chef/protocol",
+    "@chef/plugin-sdk/app",
+    "@chef/plugin-sdk/seams",
+    "@chef/plugin-sdk/stable",
+    "@chef/plugin-sdk/targets",
     ...runtimeExports,
     ...uiExports,
   ],
-  "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database"],
+  "apps/daemon": [
+    "@chef/domain",
+    "@chef/protocol",
+    "@chef/database",
+    "@chef/plugin-sdk/bun",
+    "@chef/plugin-sdk/daemon",
+    "@chef/plugin-sdk/pi",
+    "@chef/plugin-sdk/scan",
+    "@chef/plugin-sdk/seams",
+    "@chef/plugin-sdk/stable",
+    "@chef/plugin-sdk/targets",
+    "@chef/plugin-sdk/version",
+  ],
+  "apps/docs": [],
   "apps/e2e": [],
   "apps/mobile": [
     "@chef/avatars",
@@ -63,8 +83,14 @@ const allowed = {
   "packages/domain": [],
   "packages/protocol": ["@chef/domain"],
   "packages/database": ["@chef/domain"],
+  "packages/plugin-analytics": ["@chef/plugin-sdk/app", ...uiExports],
+  "packages/plugin-sdk": ["@chef/domain", "@chef/protocol"],
   "packages/ui": uiExports,
 };
+
+const stableTypes = new Set(
+  ["calls", "daemon", "data", "pi"].map((name) => `packages/plugin-sdk/src/${name}.ts`),
+);
 
 const errors = [];
 
@@ -112,6 +138,9 @@ async function check(file) {
         )
       )
         errors.push(`${rel}: only Electron main holds server connections and tokens (${target})`);
+
+      if (stableTypes.has(rel) && target.startsWith("@chef/"))
+        errors.push(`${rel}: a plug-in's stable types can't use Chef's own (${target})`);
 
       if (target.startsWith("@chef/") && !allowed[owner]?.includes(target))
         errors.push(`${rel}: forbidden or deep workspace import ${target}`);
