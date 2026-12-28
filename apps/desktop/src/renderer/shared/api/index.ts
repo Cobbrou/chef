@@ -308,9 +308,9 @@ export const desktop = {
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
     return response.snapshot;
   },
-  request: async (command: SnapshotCommand): Promise<Snapshot> => {
+  request: async (command: SnapshotCommand, serverId?: string): Promise<Snapshot> => {
     selectedMissionId = undefined;
-    const response = await send(command);
+    const response = await send(command, serverId);
 
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
     return response.snapshot;

@@ -10,18 +10,11 @@ import {
 } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
-import type { AgentCredentials } from "../../agents/credentials";
+import { type AgentCredentials, isReserved } from "../../agents/credentials";
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../../agents/request";
 import { attempt, runPromise } from "../../shared/errors";
 import type { PiExtension, PiTool, PiToolResult } from "./sdk";
 import { text } from "./tool-reply";
-
-const reservedNames =
-  /^(PATH|HOME|SHELL|USER|LOGNAME|PWD|OLDPWD|TMPDIR|TERM|IFS|ENV|BASH_.*|LD_.*|DYLD_.*|NODE_.*|GIT_.*|PI_.*|CHEF_.*)$/;
-
-const reservable: ReadonlySet<string> = new Set(["NODE_AUTH_TOKEN", "GIT_TOKEN", "GIT_PASSWORD"]);
-
-const isReserved = (name: string) => reservedNames.test(name) && !reservable.has(name);
 
 const CredentialAsk = Schema.Struct({
   reason: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(credentialReasonLimit)),

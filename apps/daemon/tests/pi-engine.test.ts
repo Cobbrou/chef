@@ -1359,15 +1359,19 @@ describe("Pi credentials", () => {
         credentials: async () => rows,
         saveCredentials: async (saved, supersedes) => {
           const names = new Set(saved.map(({ name }) => name));
+          const shared = new Set(saved.map(({ sharedId }) => sharedId));
           const holders = new Set([supersedes, ...saved.map(({ holderId }) => holderId)]);
 
           rows = [
-            ...rows.filter((row) => !names.has(row.name) || !holders.has(row.holderId)),
+            ...rows.filter(
+              (row) =>
+                !shared.has(row.sharedId) && (!names.has(row.name) || !holders.has(row.holderId)),
+            ),
             ...saved,
           ];
         },
         deleteCredential: async (id) => {
-          const kept = rows.filter((row) => row.id !== id);
+          const kept = rows.filter((row) => row.sharedId !== id);
           const deleted = kept.length < rows.length;
           rows = kept;
 
@@ -1538,6 +1542,73 @@ describe("Pi credentials", () => {
       await vault.remove(saved!.id);
 
       expect(await mine.environment("echo $BILLING_KEY")).toEqual({});
+    }));
+
+  test("a credential added in Settings reaches only the agents it is shared with, and a system variable is refused", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const [first, second] = [randomUUID(), randomUUID()];
+      const holderIds = [first, second];
+      const credential = { name: "BILLING_KEY", label: "Billing key", value: secret, holderIds };
+
+      await vault.add(credential);
+
+      for (const holderId of holderIds)
+        expect(await vault.forAgent(holderId).environment("echo $BILLING_KEY")).toEqual({
+          BILLING_KEY: secret,
+        });
+
+      expect(await vault.list()).toMatchObject([{ name: "BILLING_KEY", holderIds }]);
+
+      expect(await vault.forAgent(null).environment("echo $BILLING_KEY")).toEqual({});
+
+      await expect(vault.add({ ...credential, name: "NODE_OPTIONS" })).rejects.toThrow(
+        "system variable",
+      );
+
+      await expect(vault.add({ ...credential, value: "  " })).rejects.toThrow("Enter a value");
+
+      await vault.add({ ...credential, value: "rotated-value", holderIds: [second] });
+
+      const saved = await vault.list();
+
+      expect(saved.map((item) => item.holderIds)).toEqual([[first], [second]]);
+
+      await vault.remove(saved[0]!.id);
+
+      expect(await vault.forAgent(first).environment("echo $BILLING_KEY")).toEqual({});
+      expect(await vault.forAgent(second).environment("echo $BILLING_KEY")).toEqual({
+        BILLING_KEY: "rotated-value",
+      });
+    }));
+
+  test("editing a credential renames and shares it while keeping its value, unless a new one is given", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const holderId = randomUUID();
+
+      await vault.add({ name: "OLD_KEY", label: "Key", value: secret, holderIds: ["pi"] });
+
+      const [saved] = await vault.list();
+      const edited = { name: "NEW_KEY", label: "Renamed", holderIds: [holderId] };
+
+      await vault.update(saved!.id, { ...edited, value: null });
+
+      expect(await vault.list()).toMatchObject([{ id: saved!.id, ...edited }]);
+      expect(await vault.forAgent(null).environment("echo $OLD_KEY $NEW_KEY")).toEqual({});
+      expect(await vault.forAgent(holderId).environment("echo $NEW_KEY")).toEqual({
+        NEW_KEY: secret,
+      });
+
+      await vault.update(saved!.id, { ...edited, value: "rotated-value" });
+
+      expect(await vault.forAgent(holderId).environment("echo $NEW_KEY")).toEqual({
+        NEW_KEY: "rotated-value",
+      });
+
+      await vault.remove(saved!.id);
+
+      await expect(vault.update(saved!.id, { ...edited, value: null })).rejects.toThrow("deleted");
     }));
 });
 

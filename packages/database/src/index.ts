@@ -6,7 +6,7 @@ import {
   AgentAccountSettings,
   AgentChange,
   AgentCredential,
-  type CredentialHolder,
+  CredentialHolder,
   ModelFallbacks,
   ProviderUsage,
   ApprovalRule,
@@ -396,7 +396,14 @@ export type StoredMcpOAuthCredential = {
   readonly sealed: string;
 };
 
-export type StoredCredential = AgentCredential & { readonly sealed: string };
+const StoredCredential = Schema.Struct({
+  ...Struct.omit(AgentCredential.fields, ["holderIds"]),
+  sharedId: AgentCredential.fields.id,
+  holderId: CredentialHolder,
+  sealed: Schema.String,
+});
+
+export type StoredCredential = typeof StoredCredential.Type;
 
 // SAFETY: only explicit user toggles are stored; a discovered extension without a row is enabled.
 export type StoredPiExtension = {
@@ -535,7 +542,7 @@ export interface Database {
     credentials: ReadonlyArray<StoredCredential>,
     supersedes: CredentialHolder | null,
   ): Promise<void>;
-  deleteCredential(id: string): Promise<boolean>;
+  deleteCredential(sharedId: string): Promise<boolean>;
   piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
   setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
   skillStates(): Promise<ReadonlyMap<string, boolean>>;
@@ -907,9 +914,7 @@ const storedMcpServer = ({
   connector: connector === null ? null : Schema.decodeUnknownSync(ConnectorLinkJson)(connector),
 });
 
-const decodeStoredCredentials = Schema.decodeUnknownSync(
-  Schema.Array(Schema.Struct({ ...AgentCredential.fields, sealed: Schema.String })),
-);
+const decodeStoredCredentials = Schema.decodeUnknownSync(Schema.Array(StoredCredential));
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
 
@@ -2657,6 +2662,13 @@ export async function openDatabase(filename: string): Promise<Database> {
               UNIQUE (holder, name)
             )`;
 
+            const credentialColumns = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(agent_credentials)`).map((column) => column.name);
+
+            if (!credentialColumns.includes("shared_id"))
+              yield* sql`ALTER TABLE agent_credentials ADD COLUMN shared_id TEXT`;
+
             yield* sql`DROP TABLE IF EXISTS user_invites`;
 
             for (const table of ["missions", "drafts"] as const) {
@@ -3847,7 +3859,8 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`SELECT id, name, label, holder AS holderId, sealed,
+          const rows = yield* sql`SELECT id, COALESCE(shared_id, id) AS sharedId, name, label,
+            holder AS holderId, sealed,
             updated_at AS updatedAt
             FROM agent_credentials ORDER BY name, holder`;
 
@@ -3861,12 +3874,24 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              for (const { id, name, label, holderId, sealed, updatedAt } of credentials) {
+              for (const sharedId of new Set(credentials.map((credential) => credential.sharedId)))
+                yield* sql`DELETE FROM agent_credentials
+                  WHERE COALESCE(shared_id, id) = ${sharedId}`;
+
+              for (const {
+                id,
+                sharedId,
+                name,
+                label,
+                holderId,
+                sealed,
+                updatedAt,
+              } of credentials) {
                 yield* sql`INSERT INTO agent_credentials
-                  (id, name, label, holder, sealed, updated_at)
-                  VALUES (${id}, ${name}, ${label}, ${holderId}, ${sealed}, ${updatedAt})
+                  (id, shared_id, name, label, holder, sealed, updated_at)
+                  VALUES (${id}, ${sharedId}, ${name}, ${label}, ${holderId}, ${sealed}, ${updatedAt})
                   ON CONFLICT(holder, name) DO UPDATE SET label = excluded.label,
-                    sealed = excluded.sealed, updated_at = excluded.updated_at`;
+                    shared_id = excluded.shared_id, sealed = excluded.sealed, updated_at = excluded.updated_at`;
 
                 if (supersedes !== null && supersedes !== holderId)
                   yield* sql`DELETE FROM agent_credentials
@@ -3876,11 +3901,12 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    deleteCredential: (id) =>
+    deleteCredential: (sharedId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`DELETE FROM agent_credentials WHERE id = ${id} RETURNING id`;
+          const rows = yield* sql`DELETE FROM agent_credentials
+            WHERE COALESCE(shared_id, id) = ${sharedId} RETURNING id`;
 
           return rows.length !== 0;
         }),
