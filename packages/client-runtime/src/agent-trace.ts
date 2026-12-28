@@ -1,5 +1,6 @@
 import {
   agentMessageStopReason,
+  askMentionedAgentToolName,
   listCredentialsToolName,
   requestCredentialToolName,
   subagentToolName,
@@ -116,6 +117,7 @@ const toolKinds: Record<string, TraceToolKind> = {
   update_tasks: "plan",
   skill: "skill",
   ask_agent: "agent",
+  [askMentionedAgentToolName]: "agent",
   message_agent: "message",
   message_mission: "message",
   show_ui: "interface",
@@ -160,7 +162,10 @@ const titles: Record<
   web: () => ["Searching the web", "Searched the web"],
   plan: () => ["Updating the plan", "Updated the plan"],
   skill: () => ["Loading a skill", "Loaded a skill"],
-  agent: () => ["Asking another agent", "Asked another agent"],
+  agent: (_target, _toolName, { agent }) => [
+    `Asking ${agent ?? "another agent"}`,
+    `Asked ${agent ?? "another agent"}`,
+  ],
   message: (_target, toolName, { agent, mission, ask }) =>
     toolName.toLowerCase() === "message_mission"
       ? [`Posting in ${mission ?? "a mission"}`, `Posted in ${mission ?? "a mission"}`]
@@ -269,7 +274,7 @@ function toolStep(tool: Tool, activity: PrimaryActivity, active: boolean): Trace
       oneLine(kind === "interface" ? sent.title : null) ??
       (tool.toolName === requestCredentialToolName
         ? oneLine(sent.credentials?.map(({ label }) => label).join(", "))
-        : tool.toolName === listCredentialsToolName
+        : tool.toolName === listCredentialsToolName || tool.toolName === askMentionedAgentToolName
           ? null
           : oneLine(tool.input)),
     note,

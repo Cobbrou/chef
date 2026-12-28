@@ -17,6 +17,7 @@ import type { AgentCredentials } from "../agents/credentials";
 import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
+  AgentCollaborators,
   AgentEffortControl,
   AgentImage,
   AgentInterfaces,
@@ -155,6 +156,7 @@ export interface OpenSessionInput {
   readonly agentManager?: AgentManager;
   readonly missions?: AgentMissions;
   readonly messages?: AgentMessages;
+  readonly collaborators?: AgentCollaborators;
   readonly subagents?: AgentSubagents;
   readonly credentials?: AgentCredentials;
   readonly rules?: AgentRules;

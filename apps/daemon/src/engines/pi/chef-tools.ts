@@ -7,6 +7,7 @@ import {
   agentTaskTitleLimit,
   type AgentTask,
   ApprovalQuestion,
+  askMentionedAgentToolName,
   EffortDirection,
   effortNoteLimit,
   interfaceProgramLimit,
@@ -85,7 +86,7 @@ const answeredTools: ReadonlySet<string> = new Set([
   updateTasksToolName,
 ]);
 
-const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName]);
+const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName, askMentionedAgentToolName]);
 
 const fileTools: ReadonlySet<string> = new Set([...editTools, ...lookupTools, ...searchTools]);
 
