@@ -1,20 +1,14 @@
 import { formatByteSize } from "@chef/client-runtime/format-bytes";
 import type { MessageAttachment, MessageImage } from "@chef/domain";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@chef/ui/components/dialog";
+import { Dialog, DialogTrigger } from "@chef/ui/components/dialog";
 import { MessageAttachment as MessageAttachmentChip } from "@chef/ui/components/message-attachment";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { IconAddImage } from "@pixilui/icons/react/add-image";
 import { IconFile } from "@pixilui/icons/react/file";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { desktop } from "../../../shared/api";
+import { ImageDialogContent } from "../../../shared/ui/image-dialog";
 import type { MarkdownImageRenderer } from "../../../shared/ui/markdown";
 
 const previews = new Map<string, string>();
@@ -196,9 +190,7 @@ function SentImage({ inline, ...thumbnail }: ThumbnailProps & { inline: boolean 
           />
         }
       />
-      <ImageDialogContent title={attachment.name} description={size}>
-        <img src={preview.src} alt={attachment.name} className={fullImageClassName} />
-      </ImageDialogContent>
+      <ImageDialogContent title={attachment.name} description={size} src={preview.src} />
     </Dialog>
   );
 }
@@ -358,28 +350,6 @@ function ResponseFile(file: ThumbnailProps) {
   );
 }
 
-const fullImageClassName = "mx-auto max-h-160 max-w-full rounded-lg object-contain";
-
-function ImageDialogContent({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  return (
-    <DialogContent className="sm:max-w-5xl">
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
-      {children}
-    </DialogContent>
-  );
-}
-
 function ResponseImage({ alt, ...thumbnail }: ThumbnailProps & { alt: string }) {
   const { attachment } = thumbnail;
   const [preview, setPreview] = usePreview(thumbnail);
@@ -420,9 +390,8 @@ function ResponseImage({ alt, ...thumbnail }: ThumbnailProps & { alt: string }) 
       <ImageDialogContent
         title={label}
         description={`${attachment.name} · ${formatByteSize(attachment.size)}`}
-      >
-        <img src={preview.src} alt={label} className={fullImageClassName} />
-      </ImageDialogContent>
+        src={preview.src}
+      />
     </Dialog>
   );
 }

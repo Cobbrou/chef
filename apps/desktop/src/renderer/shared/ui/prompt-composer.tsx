@@ -56,6 +56,7 @@ import {
   type ComposerEditorValue,
   type ComposerTrigger,
 } from "@chef/ui/components/composer-editor";
+import { Dialog } from "@chef/ui/components/dialog";
 import { ForgeItemIcon } from "@chef/ui/components/forge-item-icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconAi } from "@pixilui/icons/react/ai";
@@ -88,12 +89,15 @@ import { playSound } from "../lib/sound";
 import { PluginPartIcon, pressPluginButton, usePluginHost } from "../plugins";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
 import { FindBar, isFindShortcut } from "./find";
+import { ImageDialogContent } from "./image-dialog";
+import { type FileOpener, useMentionOpener } from "./mention-opener";
 
 export type ComposerAttachment = {
   key: string;
   name: string;
   mediaType: string;
   size: number;
+  file: File;
   status: "pending" | "ready";
   attachment: MessageAttachment | null;
 };
@@ -382,6 +386,30 @@ function PromptContextUsage({ usage: { usedTokens, contextWindow } }: { usage: C
   );
 }
 
+function AttachedImage({ image, onClose }: { image: ComposerAttachment | null; onClose(): void }) {
+  const [shown, setShown] = useState<ComposerAttachment | null>(null);
+  const [src, setSrc] = useState<string>();
+  const file = shown?.file;
+
+  if (image && image !== shown) setShown(image);
+
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  return (
+    <Dialog open={image !== null} onOpenChange={(open) => !open && onClose()}>
+      {shown && (
+        <ImageDialogContent title={shown.name} description={formatByteSize(shown.size)} src={src} />
+      )}
+    </Dialog>
+  );
+}
+
 export function PromptComposer({
   ref,
   value,
@@ -393,6 +421,7 @@ export function PromptComposer({
   chatBotId = null,
   agentAccountId,
   repositories,
+  fileOpener,
   onSubmit,
   formLabel,
   label,
@@ -417,6 +446,7 @@ export function PromptComposer({
   chatBotId?: string | null;
   agentAccountId: string | null;
   repositories: ReadonlyArray<Repository>;
+  fileOpener?: FileOpener;
   onSubmit(): void;
   formLabel: string;
   label: string;
@@ -714,6 +744,21 @@ export function PromptComposer({
     },
     [bots, projects],
   );
+
+  const [viewedImage, setViewedImage] = useState<ComposerAttachment | null>(null);
+
+  const attachmentOpener = useCallback(
+    (key: string) => {
+      const image = attachments.find(
+        (item) => item.key === key && item.mediaType.startsWith("image/"),
+      );
+
+      return image && (() => setViewedImage(image));
+    },
+    [attachments],
+  );
+
+  const mentionOpener = useMentionOpener({ attachmentOpener, fileOpener });
 
   function forgeSearch(current: NonNullable<ComposerTrigger>) {
     const results = forgeResults?.scope === forgeScope ? forgeResults : undefined;
@@ -1123,6 +1168,7 @@ export function PromptComposer({
             name,
             mediaType,
             size: file.size,
+            file,
             status: "pending",
             attachment: null,
           },
@@ -1158,227 +1204,233 @@ export function PromptComposer({
   const issue = error ?? notice;
 
   return (
-    <form
-      ref={form}
-      aria-label={formLabel}
-      className="w-full"
-      onSubmit={(event) => {
-        event.preventDefault();
-
-        if (disabled || blocked || rephrasing) return;
-
-        const pending = attachmentIssue(attachments);
-
-        if (pending) {
-          setNotice(pending);
-          editor.current?.focus();
-
-          return;
-        }
-
-        playSound("submit");
-        onSubmit();
-      }}
-    >
-      <Composer
-        onKeyDown={(event) => {
-          const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
-
-          if (!inside || !value.text || !isFindShortcut(event)) return;
+    <>
+      <form
+        ref={form}
+        aria-label={formLabel}
+        className="w-full"
+        onSubmit={(event) => {
           event.preventDefault();
-          setFindRequest((current) => current + 1);
-        }}
-        onDragEnter={(event) => {
-          if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(event) => {
-          if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-        }}
-        onDragLeave={(event) => {
-          const target = event.relatedTarget;
 
-          if (!(target instanceof Node && event.currentTarget.contains(target))) setDragging(false);
-        }}
-        onDrop={(event) => {
-          if (!carriesFiles(event.dataTransfer)) return;
-          event.preventDefault();
-          setDragging(false);
-          attach(Array.from(event.dataTransfer.files));
-          editor.current?.focus();
+          if (disabled || blocked || rephrasing) return;
+
+          const pending = attachmentIssue(attachments);
+
+          if (pending) {
+            setNotice(pending);
+            editor.current?.focus();
+
+            return;
+          }
+
+          playSound("submit");
+          onSubmit();
         }}
       >
-        {findRequest > 0 && (
-          <div className="px-2 pt-2">
-            <FindBar
-              label="Find in message"
-              request={findRequest}
-              getTarget={promptInput}
-              onClose={closeFind}
-            />
-          </div>
-        )}
-        {header}
-        <ComposerMenuPopover
-          open={listed || notes.length > 0}
-          getAnchorRect={() => trigger?.getAnchorRect() ?? null}
-        >
-          {listed && (
-            <ComposerMenu
-              id={`${id}-menu`}
-              aria-label={trigger ? menuLabels[trigger.character] : undefined}
-            >
-              {groups.map(({ group, entries }) => (
-                <ComposerMenuGroup key={group} label={group}>
-                  {entries.map(({ item, index }) => (
-                    <ComposerMenuItem
-                      key={item.key}
-                      id={`${id}-option-${index}`}
-                      active={index === active}
-                      icon={item.icon}
-                      label={item.label}
-                      description={item.description}
-                      truncate={item.truncate}
-                      onClick={() => choose(item)}
-                    />
-                  ))}
-                </ComposerMenuGroup>
-              ))}
-            </ComposerMenu>
-          )}
-          {notes.map((note) => (
-            <ComposerMenuNote key={note}>{note}</ComposerMenuNote>
-          ))}
-        </ComposerMenuPopover>
-        <ComposerEditor
-          ref={editor}
-          id={`${id}-prompt`}
-          value={value}
-          onChange={(next) => {
-            if (sameValue(next, shown.current)) return;
-            shown.current = next;
-            setNotice(undefined);
-            setRephrased(null);
-            onValueChange(next);
-          }}
-          onTriggerChange={(next) => {
-            latestTrigger.current = next;
-            setTrigger(next);
-            setCursor(null);
+        <Composer
+          onKeyDown={(event) => {
+            const inside =
+              event.target instanceof Node && event.currentTarget.contains(event.target);
 
-            if (next === null) setDismissed(undefined);
+            if (!inside || !value.text || !isFindShortcut(event)) return;
+            event.preventDefault();
+            setFindRequest((current) => current + 1);
           }}
-          onMenuKey={menuKey}
-          onSubmit={() => form.current?.requestSubmit()}
-          onPasteFiles={attach}
-          placeholder={placeholder}
-          suggestion={disabled || rephrasing ? undefined : (suggestion ?? undefined)}
-          renderMentionIcon={renderMentionIcon}
-          disabled={disabled}
-          busy={rephrasing}
-          autoFocus={autoFocus}
-          aria-label={label}
-          aria-invalid={!!issue}
-          aria-describedby={issue ? `${id}-error` : `${id}-help`}
-          aria-expanded={listed}
-          aria-controls={listed ? `${id}-menu` : undefined}
-          aria-activedescendant={listed ? `${id}-option-${active}` : undefined}
-        />
-        {issue && (
-          <p id={`${id}-error`} role="alert" className="px-4 pb-1 text-sm text-destructive">
-            {issue}
-          </p>
-        )}
-        <ComposerFooter>
-          <ComposerFooterStart>
-            <ComposerButton
-              label="Attach files"
-              icon={<IconAttach />}
-              disabled={disabled}
-              onClick={() => picker.current?.click()}
-            />
-            {rephraseAvailable && (
-              <ComposerButton
-                id={`${id}-rephrase`}
-                label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
-                hint={rephrasing ? "Stop rephrasing (Esc)" : "Rephrase prompt with AI"}
-                icon={rephrasing ? <IconStop fill="currentColor" /> : <IconEnhance />}
-                disabled={!rephrasing && rephraseBlocked}
-                onClick={() => (rephrasing ? stopRephrasing() : void rephrase())}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && rephrasing) {
-                    event.preventDefault();
-                    stopRephrasing();
-                  }
-                }}
+          onDragEnter={(event) => {
+            if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragOver={(event) => {
+            if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+          }}
+          onDragLeave={(event) => {
+            const target = event.relatedTarget;
+
+            if (!(target instanceof Node && event.currentTarget.contains(target)))
+              setDragging(false);
+          }}
+          onDrop={(event) => {
+            if (!carriesFiles(event.dataTransfer)) return;
+            event.preventDefault();
+            setDragging(false);
+            attach(Array.from(event.dataTransfer.files));
+            editor.current?.focus();
+          }}
+        >
+          {findRequest > 0 && (
+            <div className="px-2 pt-2">
+              <FindBar
+                label="Find in message"
+                request={findRequest}
+                getTarget={promptInput}
+                onClose={closeFind}
               />
+            </div>
+          )}
+          {header}
+          <ComposerMenuPopover
+            open={listed || notes.length > 0}
+            getAnchorRect={() => trigger?.getAnchorRect() ?? null}
+          >
+            {listed && (
+              <ComposerMenu
+                id={`${id}-menu`}
+                aria-label={trigger ? menuLabels[trigger.character] : undefined}
+              >
+                {groups.map(({ group, entries }) => (
+                  <ComposerMenuGroup key={group} label={group}>
+                    {entries.map(({ item, index }) => (
+                      <ComposerMenuItem
+                        key={item.key}
+                        id={`${id}-option-${index}`}
+                        active={index === active}
+                        icon={item.icon}
+                        label={item.label}
+                        description={item.description}
+                        truncate={item.truncate}
+                        onClick={() => choose(item)}
+                      />
+                    ))}
+                  </ComposerMenuGroup>
+                ))}
+              </ComposerMenu>
             )}
-            {pluginButtons.map((button) => (
-              <ComposerButton
-                key={button.key}
-                label={button.label}
-                icon={<PluginPartIcon part={button} className="size-3.5" />}
-                disabled={disabled || rephrasing}
-                onClick={() =>
-                  pressPluginButton(button, {
-                    draft: pluginDraft,
-                    projectId,
-                    missionId,
-                    agentId: chatBotId,
-                  })
-                }
-              />
+            {notes.map((note) => (
+              <ComposerMenuNote key={note}>{note}</ComposerMenuNote>
             ))}
-            {controls}
-          </ComposerFooterStart>
-          <ComposerFooterEnd>
-            {rephrased && !issue && (
-              <span className="flex items-center gap-1 ps-1.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
-                <IconAi aria-hidden="true" className="size-4 text-chart-2" />
-                Rephrased
-                <Button type="button" variant="ghost" size="sm" onClick={undoRephrase}>
-                  Undo
-                </Button>
-              </span>
-            )}
-            {contextUsage && <PromptContextUsage usage={contextUsage} />}
-            {submit}
-          </ComposerFooterEnd>
-        </ComposerFooter>
-        <ComposerWave state={rephrasing ? "working" : landed ? "landed" : "idle"} />
-        <ComposerDropOverlay visible={dragging} />
-      </Composer>
-      <input
-        ref={picker}
-        type="file"
-        multiple
-        hidden
-        tabIndex={-1}
-        aria-hidden
-        onChange={(event) => {
-          attach(Array.from(event.currentTarget.files ?? []));
-          event.currentTarget.value = "";
-          editor.current?.focus();
-        }}
-      />
-      <p id={`${id}-help`} className="sr-only">
-        {`Type @ to mention an agent, a project, a mission, a skill, a connector, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for issues and missions, ! for issues and pull requests, or / for skills and connectors. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
-        {suggestion && !value.text && " Press Tab to use the suggested message."}
-        {rephraseAvailable &&
-          " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
-      </p>
-      <p role="status" className="sr-only">
-        {rephrasing
-          ? "Rephrasing your prompt…"
-          : notes.length > 0
-            ? notes.join(" ")
-            : rephrased
-              ? "Prompt rephrased."
-              : ""}
-      </p>
-    </form>
+          </ComposerMenuPopover>
+          <ComposerEditor
+            ref={editor}
+            id={`${id}-prompt`}
+            value={value}
+            onChange={(next) => {
+              if (sameValue(next, shown.current)) return;
+              shown.current = next;
+              setNotice(undefined);
+              setRephrased(null);
+              onValueChange(next);
+            }}
+            onTriggerChange={(next) => {
+              latestTrigger.current = next;
+              setTrigger(next);
+              setCursor(null);
+
+              if (next === null) setDismissed(undefined);
+            }}
+            onMenuKey={menuKey}
+            onSubmit={() => form.current?.requestSubmit()}
+            onPasteFiles={attach}
+            placeholder={placeholder}
+            suggestion={disabled || rephrasing ? undefined : (suggestion ?? undefined)}
+            renderMentionIcon={renderMentionIcon}
+            mentionOpener={mentionOpener}
+            disabled={disabled}
+            busy={rephrasing}
+            autoFocus={autoFocus}
+            aria-label={label}
+            aria-invalid={!!issue}
+            aria-describedby={issue ? `${id}-error` : `${id}-help`}
+            aria-expanded={listed}
+            aria-controls={listed ? `${id}-menu` : undefined}
+            aria-activedescendant={listed ? `${id}-option-${active}` : undefined}
+          />
+          {issue && (
+            <p id={`${id}-error`} role="alert" className="px-4 pb-1 text-sm text-destructive">
+              {issue}
+            </p>
+          )}
+          <ComposerFooter>
+            <ComposerFooterStart>
+              <ComposerButton
+                label="Attach files"
+                icon={<IconAttach />}
+                disabled={disabled}
+                onClick={() => picker.current?.click()}
+              />
+              {rephraseAvailable && (
+                <ComposerButton
+                  id={`${id}-rephrase`}
+                  label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
+                  hint={rephrasing ? "Stop rephrasing (Esc)" : "Rephrase prompt with AI"}
+                  icon={rephrasing ? <IconStop fill="currentColor" /> : <IconEnhance />}
+                  disabled={!rephrasing && rephraseBlocked}
+                  onClick={() => (rephrasing ? stopRephrasing() : void rephrase())}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && rephrasing) {
+                      event.preventDefault();
+                      stopRephrasing();
+                    }
+                  }}
+                />
+              )}
+              {pluginButtons.map((button) => (
+                <ComposerButton
+                  key={button.key}
+                  label={button.label}
+                  icon={<PluginPartIcon part={button} className="size-3.5" />}
+                  disabled={disabled || rephrasing}
+                  onClick={() =>
+                    pressPluginButton(button, {
+                      draft: pluginDraft,
+                      projectId,
+                      missionId,
+                      agentId: chatBotId,
+                    })
+                  }
+                />
+              ))}
+              {controls}
+            </ComposerFooterStart>
+            <ComposerFooterEnd>
+              {rephrased && !issue && (
+                <span className="flex items-center gap-1 ps-1.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
+                  <IconAi aria-hidden="true" className="size-4 text-chart-2" />
+                  Rephrased
+                  <Button type="button" variant="ghost" size="sm" onClick={undoRephrase}>
+                    Undo
+                  </Button>
+                </span>
+              )}
+              {contextUsage && <PromptContextUsage usage={contextUsage} />}
+              {submit}
+            </ComposerFooterEnd>
+          </ComposerFooter>
+          <ComposerWave state={rephrasing ? "working" : landed ? "landed" : "idle"} />
+          <ComposerDropOverlay visible={dragging} />
+        </Composer>
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => {
+            attach(Array.from(event.currentTarget.files ?? []));
+            event.currentTarget.value = "";
+            editor.current?.focus();
+          }}
+        />
+        <p id={`${id}-help`} className="sr-only">
+          {`Type @ to mention an agent, a project, a mission, a skill, a connector, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for issues and missions, ! for issues and pull requests, or / for skills and connectors. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
+          {suggestion && !value.text && " Press Tab to use the suggested message."}
+          {rephraseAvailable &&
+            " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
+        </p>
+        <p role="status" className="sr-only">
+          {rephrasing
+            ? "Rephrasing your prompt…"
+            : notes.length > 0
+              ? notes.join(" ")
+              : rephrased
+                ? "Prompt rephrased."
+                : ""}
+        </p>
+      </form>
+      <AttachedImage image={viewedImage} onClose={() => setViewedImage(null)} />
+    </>
   );
 }

@@ -3502,6 +3502,24 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
 
     await desktop.screenshot(test.info().outputPath("follow-up-inline-mentions.png"));
 
+    await mention("plating.png").click();
+    const attached = window.getByRole("dialog", { name: "plating.png", exact: true });
+
+    await expect(attached.getByRole("img", { name: "plating.png", exact: true })).toBeVisible();
+
+    await window.keyboard.press("Escape");
+
+    await expect(attached).toHaveCount(0);
+
+    await mention("recipe.ts").click();
+    const opened = window.getByRole("region", { name: "File src/recipe.ts", exact: true });
+
+    await expect(opened).toContainText("export const salt = 1;");
+
+    await opened.getByRole("button", { name: "Close file", exact: true }).click();
+
+    await expect(opened).toHaveCount(0);
+
     await draft.press("Enter");
 
     const sent = window.getByRole("article", { name: "You message", exact: true }).nth(1);
@@ -3743,6 +3761,20 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     for (let index = 0; index < "#plan".length; index += 1) await draft.press("Backspace");
 
     await desktop.screenshot(test.info().outputPath("folder-and-mission-mentions.png"));
+
+    await mention("mission").getByText("Soup tasting").click();
+
+    await expect.poll(() => new URL(window.url()).hash).toBe(`#/missions/${earlier.missionId}`);
+
+    await window
+      .getByRole("tablist", { name: "Open pages", exact: true })
+      .getByRole("tab", { selected: false })
+      .last()
+      .click();
+
+    await expect.poll(() => new URL(window.url()).hash).toBe(`#/missions/${current.missionId}`);
+
+    await draft.focus();
     await draft.press("Enter");
 
     const sent = window.getByRole("article", { name: "You message", exact: true }).nth(1);
