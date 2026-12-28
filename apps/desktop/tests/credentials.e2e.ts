@@ -72,6 +72,7 @@ test("an agent asks for an API key in a secure form, uses it in a command withou
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     const card = window.getByRole("region", { name: "The agent needs a credential", exact: true });
+    const audience = card.getByRole("combobox", { name: "Available to this agent only" });
     const input = card.getByLabel("Billing API key", { exact: true });
 
     await expect(card).toBeVisible({ timeout: 20_000 });
@@ -95,7 +96,13 @@ test("an agent asks for an API key in a secure form, uses it in a command withou
 
     await expect(card.getByRole("alert")).toHaveCount(0);
 
+    await expect(audience).toBeVisible();
+
     await window.screenshot({ path: test.info().outputPath("credential-form.png") });
+    await card.screenshot({ path: test.info().outputPath("credential-card.png") });
+    await window.emulateMedia({ colorScheme: "dark" });
+    await card.screenshot({ path: test.info().outputPath("credential-dark.png") });
+    await window.emulateMedia({ colorScheme: "light" });
     await input.press("Enter");
 
     await expect(

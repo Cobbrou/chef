@@ -158,9 +158,9 @@ function Question({
   );
 }
 
-const audiences: ReadonlyArray<{ value: CredentialAudience; label: string; detail: string }> = [
-  { value: "agent", label: "Only this agent", detail: "Other agents won’t get it." },
-  { value: "all", label: "All agents", detail: "Any of your agents can use it." },
+const audiences: ReadonlyArray<{ value: CredentialAudience; label: string }> = [
+  { value: "agent", label: "This agent only" },
+  { value: "all", label: "All agents" },
 ];
 
 function CredentialFields({
@@ -183,12 +183,14 @@ function CredentialFields({
   return (
     <View style={styles.credentials}>
       <View style={styles.request}>
-        <Txt variant="item">{request.reason}</Txt>
+        <Txt variant="caption" tone="mutedForeground">
+          {request.reason}
+        </Txt>
         {request.fields.map(({ name, label, saved }) => (
           <Field
             key={name}
             label={label}
-            help={saved ? `Replaces the one you saved as ${name}.` : `Saved as ${name}.`}
+            help={saved ? "Replaces the saved one." : undefined}
             value={values[name] ?? ""}
             onChangeText={(value) => onChange(name, value)}
             editable={!busy}
@@ -198,24 +200,17 @@ function CredentialFields({
             autoComplete="off"
           />
         ))}
-        <Txt variant="label">Who can use it</Txt>
+        <Txt variant="label">Available to</Txt>
       </View>
-      {audiences.map(({ value, label, detail }) => (
+      {audiences.map(({ value, label }) => (
         <Option
           key={value}
           label={label}
-          description={detail}
           chosen={audience === value}
           multiple={false}
           onPress={() => onAudience(value)}
         />
       ))}
-      <View style={styles.request}>
-        <Txt variant="caption" tone="mutedForeground">
-          Chef encrypts it on the server and keeps it out of the chat. The agent’s commands can use
-          it.
-        </Txt>
-      </View>
     </View>
   );
 }

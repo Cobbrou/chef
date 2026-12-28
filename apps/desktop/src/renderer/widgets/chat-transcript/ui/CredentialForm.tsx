@@ -1,29 +1,25 @@
 import type { CredentialAudience, CredentialRequest } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
-import { Field, FieldDescription, FieldLabel } from "@chef/ui/components/field";
+import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
 } from "@chef/ui/components/input-group";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
+import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/components/select";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
-import { IconKey } from "@pixilui/icons/react/key";
+import { IconHide } from "@pixilui/icons/react/hide";
+import { IconLock } from "@pixilui/icons/react/lock";
+import { IconReveal } from "@pixilui/icons/react/reveal";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 
 const audiences: ReadonlyArray<{ value: CredentialAudience; label: string }> = [
-  { value: "agent", label: "Only this agent" },
-  { value: "all", label: "All agents" },
+  { value: "agent", label: "this agent only" },
+  { value: "all", label: "all agents" },
 ];
 
 export function CredentialForm({
@@ -42,7 +38,7 @@ export function CredentialForm({
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const [audience, setAudience] = useState<CredentialAudience>("agent");
   const [pending, setPending] = useState<"allow" | "deny">();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<{ field?: string; message: string }>();
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const mounted = useRef(true);
   const busy = pending !== undefined;
@@ -61,7 +57,11 @@ export function CredentialForm({
     const missing = request.fields.find(({ name }) => !values[name]?.trim());
 
     if (decision === "allow" && missing) {
-      setError(`Enter the ${missing.label}, or deny this request.`);
+      setError({
+        field: missing.name,
+        message: `Enter the ${missing.label}, or deny this request.`,
+      });
+
       inputs.current.get(missing.name)?.focus();
 
       return;
@@ -84,7 +84,7 @@ export function CredentialForm({
     } catch (failure) {
       if (!mounted.current) return;
       setPending(undefined);
-      setError(userMessage(failure));
+      setError({ message: userMessage(failure) });
     }
   }
 
@@ -93,6 +93,13 @@ export function CredentialForm({
     void respond("allow");
   }
 
+  const single = request.fields.length === 1;
+  const reason = (
+    <p className="text-xs leading-5 break-words whitespace-pre-wrap text-muted-foreground">
+      {request.reason}
+    </p>
+  );
+
   return (
     <Elevated
       offset={2}
@@ -100,35 +107,37 @@ export function CredentialForm({
         <section
           id={`approval-${approvalId}`}
           tabIndex={-1}
-          aria-labelledby={`${id}-title`}
+          aria-label={single ? "The agent needs a credential" : "The agent needs credentials"}
           aria-busy={busy}
         />
       }
       className="rounded-2xl p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
-      <form noValidate autoComplete="off" onSubmit={submit} className="space-y-3">
-        <header className="flex items-start gap-2.5">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-            <IconKey aria-hidden="true" className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1 pt-px">
-            <h2 id={`${id}-title`} className="text-sm leading-5 font-semibold">
-              {request.fields.length === 1
-                ? "The agent needs a credential"
-                : "The agent needs credentials"}
-            </h2>
-            <p className="text-sm leading-5 break-words whitespace-pre-wrap text-muted-foreground">
-              {request.reason}
-            </p>
-          </div>
-        </header>
+      <form noValidate autoComplete="off" onSubmit={submit} className="space-y-2">
+        {!single && reason}
         {request.fields.map(({ name, label, saved }) => {
           const visible = shown.has(name);
+          const VisibilityIcon = visible ? IconHide : IconReveal;
+          const failed = error !== undefined && (error.field ?? name) === name;
 
           return (
-            <Field key={name}>
-              <FieldLabel htmlFor={`${id}-${name}`}>{label}</FieldLabel>
-              <InputGroup>
+            <div key={name} className="space-y-1.5">
+              <div>
+                <label htmlFor={`${id}-${name}`} className="text-sm leading-5 font-medium">
+                  {label}
+                </label>
+                {saved && (
+                  <span id={`${id}-${name}-saved`} className="text-xs text-muted-foreground">
+                    {" "}
+                    · Replaces the saved one
+                  </span>
+                )}
+                {single && reason}
+              </div>
+              <InputGroup size="compact">
+                <InputGroupAddon>
+                  <IconLock aria-hidden="true" />
+                </InputGroupAddon>
                 <InputGroupInput
                   id={`${id}-${name}`}
                   ref={(element: HTMLInputElement | null) => {
@@ -141,7 +150,10 @@ export function CredentialForm({
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  aria-describedby={`${id}-${name}-use`}
+                  aria-invalid={failed}
+                  aria-describedby={
+                    failed ? `${id}-error` : saved ? `${id}-${name}-saved` : undefined
+                  }
                   onChange={(event) => {
                     const { value } = event.target;
 
@@ -151,6 +163,7 @@ export function CredentialForm({
                 />
                 <InputGroupAddon align="inline-end">
                   <InputGroupButton
+                    size="icon-xs"
                     disabled={busy}
                     aria-label={`${visible ? "Hide" : "Show"} ${label}`}
                     onClick={() =>
@@ -163,59 +176,52 @@ export function CredentialForm({
                       })
                     }
                   >
-                    {visible ? "Hide" : "Show"}
+                    <VisibilityIcon aria-hidden="true" />
                   </InputGroupButton>
                 </InputGroupAddon>
               </InputGroup>
-              <FieldDescription id={`${id}-${name}-use`}>
-                {saved ? "Replaces the one you saved as " : "Saved as "}
-                <code className="font-mono">{name}</code>
-              </FieldDescription>
-            </Field>
+            </div>
           );
         })}
-        <Field orientation="horizontal">
-          <FieldLabel id={`${id}-audience`}>Who can use it</FieldLabel>
-          <Select
-            items={audiences}
-            value={audience}
-            disabled={busy}
-            onValueChange={(value) => {
-              if (value !== null) setAudience(value);
-            }}
-          >
-            <SelectTrigger className="w-44 shrink-0" aria-labelledby={`${id}-audience`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {audiences.map(({ value, label }) => (
-                <SelectItem key={value} value={value}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
+          <p id={`${id}-error`} role="alert" className="text-xs leading-5 text-destructive">
+            {error.message}
           </p>
         )}
-        <footer className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
-            Chef encrypts it and keeps it out of the chat. The agent’s commands can use it. Delete
-            it at any time in Settings.
+        <footer className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs leading-5 text-muted-foreground">
+            <span id={`${id}-audience`}>Available to</span>{" "}
+            <Select
+              items={audiences}
+              value={audience}
+              disabled={busy}
+              onValueChange={(value) => {
+                if (value !== null) setAudience(value);
+              }}
+            >
+              <InlineSelectTrigger aria-labelledby={`${id}-audience ${id}-audience-value`}>
+                <SelectValue id={`${id}-audience-value`} />
+              </InlineSelectTrigger>
+              <SelectContent>
+                {audiences.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </p>
-          <div className="ml-auto flex flex-wrap justify-end gap-2">
+          <div className="ml-auto flex gap-1">
             <Button
               type="button"
               variant="ghost"
+              size="sm"
               disabled={busy}
               onClick={() => void respond("deny")}
             >
               {pending === "deny" && <Spinner />}Deny
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" size="sm" disabled={busy}>
               {pending === "allow" && <Spinner />}Save
             </Button>
           </div>

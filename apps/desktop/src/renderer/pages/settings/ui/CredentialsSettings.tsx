@@ -17,8 +17,6 @@ import { desktop, useDesktopState } from "../../../shared/api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { SettingsCard, SettingsPage, SettingsRow, SettingsSection } from "./SettingsLayout";
 
-const savedOn = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-
 function holderName({ holderId }: AgentCredential, snapshot: Snapshot): string {
   if (holderId === "all") return "All agents";
   if (holderId === "pi") return `Only ${defaultAgentName}`;
@@ -45,8 +43,7 @@ function CredentialList({
             description={
               <>
                 <code className="font-mono">{credential.name}</code> ·{" "}
-                {holderName(credential, snapshot)} · Saved{" "}
-                {savedOn.format(new Date(credential.updatedAt))}
+                {holderName(credential, snapshot)}
               </>
             }
           >
@@ -88,7 +85,7 @@ export function CredentialsSettings() {
   return (
     <SettingsPage
       title="Credentials"
-      description="API keys, passwords and other secrets you gave your agents. They’re encrypted, and Chef never shows them again."
+      description="Keys and passwords your agents can use. Encrypted, and never shown again."
     >
       {places.length === 0 ? (
         <div className="rounded-lg border border-dashed">
@@ -99,8 +96,7 @@ export function CredentialsSettings() {
               </EmptyMedia>
               <EmptyTitle>No credentials yet</EmptyTitle>
               <EmptyDescription>
-                When an agent needs an API key or a password, it asks you in a secure form. What you
-                enter is listed here.
+                Agents ask you when they need a key or a password. What you save is listed here.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

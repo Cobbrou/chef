@@ -140,6 +140,7 @@ const ToolMessage = Schema.Struct({
   message: Schema.optional(Schema.String),
   ask: Schema.optional(Schema.Boolean),
   title: Schema.optional(Schema.String),
+  credentials: Schema.optional(Schema.Array(Schema.Struct({ label: Schema.String }))),
 });
 
 const decodeToolMessage = Schema.decodeUnknownOption(Schema.fromJsonString(ToolMessage));
@@ -270,7 +271,11 @@ function toolStep(tool: Tool, activity: PrimaryActivity, active: boolean): Trace
       oneLine(path) ??
       oneLine(pattern) ??
       oneLine(kind === "interface" ? sent.title : null) ??
-      oneLine(tool.input),
+      (tool.toolName === requestCredentialToolName
+        ? oneLine(sent.credentials?.map(({ label }) => label).join(", "))
+        : tool.toolName === listCredentialsToolName
+          ? null
+          : oneLine(tool.input)),
     note,
     command: command ?? null,
     path: path ?? null,
