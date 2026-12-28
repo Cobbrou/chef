@@ -102,6 +102,16 @@
       "url": "https://mcp.context7.com/mcp",
       "signIn": false,
       "registry": "io.github.upstash/context7"
+    },
+    {
+      "slug": "exa",
+      "name": "Exa",
+      "summary": "Search the web and read pages",
+      "description": "Lets agents search the web and read pages. Searches go to Exa, a third party, which may use them to improve its products, including training its models (https://exa.ai/privacy-policy). Free without an account, within Exa’s rate limit. For higher limits, edit the connection and add your API key as the x-api-key header.",
+      "category": "coding",
+      "author": "Exa",
+      "url": "https://mcp.exa.ai/mcp",
+      "signIn": false
     }
   ]
 }
