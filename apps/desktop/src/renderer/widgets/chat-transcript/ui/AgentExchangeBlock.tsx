@@ -94,75 +94,88 @@ function ItemBody({
 
 const itemTime = (item: ExchangeItem) => item.entry.createdAt;
 
-export const AgentExchangeBlock = memo(function AgentExchangeBlock({
-  exchange,
-  recipient,
-  missionId,
-  bots,
-}: {
+type AgentExchangeBlockProps = {
   exchange: Exchange;
   recipient: AgentReference | null;
   missionId: string | null;
   bots: Bots;
-}) {
-  const [open, setOpen] = useState(false);
-  const { view } = useDesktopState();
-  const missionName = (id: string) =>
-    view.status === "ready"
-      ? (view.snapshot.missions.find((mission) => mission.id === id)?.name ?? null)
-      : null;
+};
 
-  const summary = exchangeSummary(exchange.items, {
-    recipient,
-    mission: (id) => (id === missionId ? "this mission" : (missionName(id) ?? "a deleted mission")),
-    handOff: (change) => {
-      const { lead, trail } = ownerChangeParts(change);
-      const name =
-        change.missionId === missionId
-          ? "this mission"
-          : (missionName(change.missionId) ?? "a deleted mission");
-
-      return `${lead} ${name}${trail}`;
-    },
-  });
-
-  const participants = exchangeParticipants(exchange.items, recipient);
-
+function sameExchange(previous: Exchange, next: Exchange): boolean {
   return (
-    <AgentExchange open={open} onOpenChange={setOpen}>
-      <AgentExchangeTrigger
-        avatars={participants.slice(0, 3).map((agent) => (
-          <AgentAvatar key={agent.botId ?? agent.name} avatar={avatarOf(agent, bots)} />
-        ))}
-      >
-        {summary}
-      </AgentExchangeTrigger>
-      <AgentExchangeContent aria-label={summary}>
-        {exchange.items.map((item) => {
-          const sender = exchangeSender(item);
-          const to = exchangeRecipient(item, recipient);
-          const time = sentTime(itemTime(item));
-
-          return (
-            <AgentExchangeMessage
-              key={exchangeItemId(item)}
-              data-kind={item.kind}
-              avatar={<AgentAvatar avatar={avatarOf(sender, bots)} />}
-              sender={<AgentName agent={sender} bots={bots} />}
-              recipient={to === null ? undefined : <AgentName agent={to} bots={bots} />}
-              time={
-                time === null ? undefined : (
-                  <time dateTime={itemTime(item)} title={formatFullDate(itemTime(item))}>
-                    {time}
-                  </time>
-                )
-              }
-            >
-              <ItemBody item={item} missionId={missionId} missionName={missionName} />
-            </AgentExchangeMessage>
-          );
-        })}
-      </AgentExchangeContent>
-    </AgentExchange>
+    previous.id === next.id &&
+    previous.items.length === next.items.length &&
+    previous.items.every((item, index) => item.entry === next.items[index]?.entry)
   );
-});
+}
+
+export const AgentExchangeBlock = memo(
+  function AgentExchangeBlock({ exchange, recipient, missionId, bots }: AgentExchangeBlockProps) {
+    const [open, setOpen] = useState(false);
+    const { view } = useDesktopState();
+    const missionName = (id: string) =>
+      view.status === "ready"
+        ? (view.snapshot.missions.find((mission) => mission.id === id)?.name ?? null)
+        : null;
+
+    const summary = exchangeSummary(exchange.items, {
+      recipient,
+      mission: (id) =>
+        id === missionId ? "this mission" : (missionName(id) ?? "a deleted mission"),
+      handOff: (change) => {
+        const { lead, trail } = ownerChangeParts(change);
+        const name =
+          change.missionId === missionId
+            ? "this mission"
+            : (missionName(change.missionId) ?? "a deleted mission");
+
+        return `${lead} ${name}${trail}`;
+      },
+    });
+
+    const participants = exchangeParticipants(exchange.items, recipient);
+
+    return (
+      <AgentExchange open={open} onOpenChange={setOpen}>
+        <AgentExchangeTrigger
+          avatars={participants.slice(0, 3).map((agent) => (
+            <AgentAvatar key={agent.botId ?? agent.name} avatar={avatarOf(agent, bots)} />
+          ))}
+        >
+          {summary}
+        </AgentExchangeTrigger>
+        <AgentExchangeContent aria-label={summary}>
+          {exchange.items.map((item) => {
+            const sender = exchangeSender(item);
+            const to = exchangeRecipient(item, recipient);
+            const time = sentTime(itemTime(item));
+
+            return (
+              <AgentExchangeMessage
+                key={exchangeItemId(item)}
+                data-kind={item.kind}
+                avatar={<AgentAvatar avatar={avatarOf(sender, bots)} />}
+                sender={<AgentName agent={sender} bots={bots} />}
+                recipient={to === null ? undefined : <AgentName agent={to} bots={bots} />}
+                time={
+                  time === null ? undefined : (
+                    <time dateTime={itemTime(item)} title={formatFullDate(itemTime(item))}>
+                      {time}
+                    </time>
+                  )
+                }
+              >
+                <ItemBody item={item} missionId={missionId} missionName={missionName} />
+              </AgentExchangeMessage>
+            );
+          })}
+        </AgentExchangeContent>
+      </AgentExchange>
+    );
+  },
+  (previous, next) =>
+    previous.recipient === next.recipient &&
+    previous.missionId === next.missionId &&
+    previous.bots === next.bots &&
+    sameExchange(previous.exchange, next.exchange),
+);

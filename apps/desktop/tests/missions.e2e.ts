@@ -134,7 +134,7 @@ async function events(
 
     if (reply.type !== "thread-state") throw new Error("Expected thread replay");
 
-    expect(reply.events.length).toBeLessThanOrEqual(128);
+    expect(reply.events.length).toBeLessThanOrEqual(512);
 
     collected.push(...reply.events);
 
@@ -3705,7 +3705,7 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
 
     if (first.type !== "thread-state") throw new Error("Expected replay");
 
-    expect(first.events).toHaveLength(128);
+    expect(first.events).toHaveLength(512);
     expect(first.cursor).toBeLessThan(first.watermark);
   });
 });

@@ -1093,6 +1093,12 @@ export const schemaVersion = 30;
 
 export const agentChatPageRuns = 20;
 
+const agentChatPageLeastRuns = 5;
+
+const agentChatPageEvents = 1500;
+
+const threadReplayEvents = 512;
+
 const recentMessageRuns = 4;
 
 export class NewerDatabaseError extends Error {
@@ -5456,7 +5462,14 @@ export async function openDatabase(filename: string): Promise<Database> {
                 WHERE e.thread_id = ${threadId} AND r.parent_run_id IS NULL AND e.sequence < ${end}
                 GROUP BY e.run_id ORDER BY start DESC LIMIT ${agentChatPageRuns}`;
 
-              const cursor = starts.at(-1)?.start ?? end;
+              const oldest = starts
+                .filter(
+                  ({ start }, index) =>
+                    index < agentChatPageLeastRuns || end - start <= agentChatPageEvents,
+                )
+                .at(-1);
+
+              const cursor = oldest?.start ?? end;
               const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
                 WHERE thread_id = ${threadId} AND sequence >= ${cursor} AND sequence < ${end}
                 ORDER BY sequence`;
@@ -5532,7 +5545,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 return yield* Effect.fail(new Error("Invalid thread replay cursor"));
 
               const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
-          WHERE thread_id = ${threadId} AND sequence > ${after} ORDER BY sequence LIMIT 128`;
+          WHERE thread_id = ${threadId} AND sequence > ${after} ORDER BY sequence LIMIT ${threadReplayEvents}`;
 
               const events = rows.map((row) =>
                 Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(row.event),

@@ -43,6 +43,8 @@ const statusLabels = {
 
 const noRepositories: never[] = [];
 
+const noBots: ReadonlyArray<Bot> = [];
+
 const promptLimit = 16384;
 
 const seededVisits = new Set<string>();
@@ -87,7 +89,7 @@ function EarlierMessages({
   useEffect(() => {
     const node = sentinel.current;
 
-    if (!more || !reading || !node || !root) return;
+    if (!more || loading || !reading || !node || !root) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) load.current();
@@ -98,12 +100,12 @@ function EarlierMessages({
     observer.observe(node);
 
     return () => observer.disconnect();
-  }, [more, reading, root]);
+  }, [more, loading, reading, root]);
 
   if (!more) return null;
 
   return (
-    <div ref={sentinel} className="flex justify-center">
+    <div ref={sentinel} data-history-edge className="flex justify-center">
       <Button
         type="button"
         variant="ghost"
@@ -132,7 +134,7 @@ export function AgentChat({
   const shown = useLocation({ select: (location) => location.pathname === `/agents/${agent.id}` });
   const seededPrompt = useLocation({ select: (location) => location.state.agentPrompt });
   const seededMentions = useLocation({ select: (location) => location.state.agentMentions });
-  const bots = view.status === "ready" ? view.snapshot.bots : [];
+  const bots = view.status === "ready" ? view.snapshot.bots : noBots;
   const record =
     view.status === "ready"
       ? view.snapshot.threads.find(
@@ -196,7 +198,6 @@ export function AgentChat({
   const restoreFocus = useRef(false);
   const focusComposer = useRef(false);
   const seeded = useRef<ComposerEditorValue | undefined>(undefined);
-  const fromBottom = useRef<number | null>(null);
   const marked = useRef<string | undefined>(undefined);
   const readKey =
     record && isThreadUnread(record) ? `${record.id}@${record.lastActivityAt}` : undefined;
@@ -254,22 +255,21 @@ export function AgentChat({
     return () => cancelAnimationFrame(frame);
   }, [prompt]);
 
-  useLayoutEffect(() => {
-    const node = viewport.current;
-    const distance = fromBottom.current;
+  const { more, loadingOlder, loadOlder } = chat;
+  const earlier = useMemo(
+    () => (
+      <EarlierMessages
+        more={more}
+        loading={loadingOlder}
+        reading={!following}
+        onLoad={loadOlder}
+        root={viewportNode}
+      />
+    ),
+    [more, loadingOlder, following, loadOlder, viewportNode],
+  );
 
-    if (!node || distance === null) return;
-    fromBottom.current = null;
-    node.scrollTop = node.scrollHeight - distance;
-  }, [chat.first]);
-
-  const loadOlder = useCallback(() => {
-    const node = viewport.current;
-
-    if (!chat.more || chat.loadingOlder) return;
-    if (node) fromBottom.current = node.scrollHeight - node.scrollTop;
-    chat.loadOlder();
-  }, [chat]);
+  const intro = useMemo(() => <AgentIntro agent={agent} />, [agent]);
 
   const reply = useCallback(
     (message: ThreadMessage) => {
@@ -438,16 +438,8 @@ export function AgentChat({
             onPrompt={sendFromInterface}
             onFollowChange={setFollowing}
             viewportRef={viewport}
-            start={
-              <EarlierMessages
-                more={chat.more}
-                loading={chat.loadingOlder}
-                reading={!following}
-                onLoad={loadOlder}
-                root={viewportNode}
-              />
-            }
-            empty={<AgentIntro agent={agent} />}
+            start={earlier}
+            empty={intro}
           />
         ) : chat.loading ? null : chat.error ? (
           <Alert variant="destructive" className="mx-auto mt-6 max-w-3xl">

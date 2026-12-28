@@ -1,5 +1,9 @@
 import { reuseEqual } from "@chef/client-runtime/reuse-equal";
-import { projectThread, type ThreadProjection } from "@chef/client-runtime/thread-projection";
+import {
+  appendThreadEvent,
+  projectThread,
+  type ThreadProjection,
+} from "@chef/client-runtime/thread-projection";
 import type { ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +28,25 @@ const emptyHistory: History = {
   more: false,
 };
 
+const rememberedChatLimit = 12;
+const rememberedChats = new Map<string, RememberedChat>();
+
+function rememberChat(botId: string, chat: RememberedChat) {
+  rememberedChats.delete(botId);
+  rememberedChats.set(botId, chat);
+
+  for (const oldest of rememberedChats.keys()) {
+    if (rememberedChats.size <= rememberedChatLimit) break;
+    rememberedChats.delete(oldest);
+  }
+}
+
+function append(events: ThreadEvent[], added: ReadonlyArray<ThreadEvent>) {
+  for (const event of added) appendThreadEvent(events, event);
+
+  return events;
+}
+
 export type AgentChatState = ThreadProjection & {
   threadId: string | null;
   events: ReadonlyArray<ThreadEvent>;
@@ -36,11 +59,16 @@ export type AgentChatState = ThreadProjection & {
   loadOlder(): void;
 };
 
+type RememberedChat = { history: History; last: number };
+
 type Page = Awaited<ReturnType<typeof desktop.agentChat>>;
 
 export function useAgentChat(botId: string, knownThreadId: string | null): AgentChatState {
-  const [history, setHistory] = useState<History>(emptyHistory);
-  const [loading, setLoading] = useState(true);
+  const [history, setHistory] = useState<History>(
+    () => rememberedChats.get(botId)?.history ?? emptyHistory,
+  );
+
+  const [loading, setLoading] = useState(() => !rememberedChats.has(botId));
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string>();
   const [generation, setGeneration] = useState(0);
@@ -53,17 +81,18 @@ export function useAgentChat(botId: string, knownThreadId: string | null): Agent
     let reading = false;
     let readAgain = false;
     let fetchingOlder = false;
-    let threadId: string | null = knownThreadId;
-    let events: ThreadEvent[] = [];
-    let first = 0;
-    let last = 0;
-    let more = false;
-    let projection = emptyProjection;
+    const remembered = rememberedChats.get(botId);
+    let threadId: string | null = remembered?.history.threadId ?? knownThreadId;
+    let events: ThreadEvent[] = [...(remembered?.history.events ?? [])];
+    let first = remembered?.history.first ?? 0;
+    let last = remembered?.last ?? 0;
+    let more = remembered?.history.more ?? false;
+    let projection = remembered?.history.projection ?? emptyProjection;
     let frame: number | undefined;
     const pending = new Map<number, ThreadEvent>();
 
-    setHistory(emptyHistory);
-    setLoading(true);
+    setHistory(remembered?.history ?? emptyHistory);
+    setLoading(remembered === undefined);
     setError(undefined);
     setLoadingOlder(false);
 
@@ -74,7 +103,10 @@ export function useAgentChat(botId: string, knownThreadId: string | null): Agent
       if (!active) return;
 
       projection = reuseEqual(projection, projectThread(events));
-      setHistory({ threadId, events: [...events], projection, first, more });
+      const next = { threadId, events: [...events], projection, first, more };
+
+      setHistory(next);
+      rememberChat(botId, { history: next, last });
     }
 
     function schedulePublish() {
@@ -91,7 +123,7 @@ export function useAgentChat(botId: string, knownThreadId: string | null): Agent
         pending.delete(last);
 
         if (event) {
-          events.push(event);
+          appendThreadEvent(events, event);
           added = true;
         }
       }
@@ -102,14 +134,20 @@ export function useAgentChat(botId: string, knownThreadId: string | null): Agent
     }
 
     function merge(page: Page) {
+      const replaced = threadId !== page.threadId;
+
       threadId = page.threadId;
 
-      if (events.length === 0 || page.cursor > last + 1) {
-        events = [...page.events];
+      if (replaced || events.length === 0 || page.cursor > last + 1) {
+        events = append([], page.events);
+        last = 0;
         first = page.cursor;
         more = page.more;
       } else {
-        events.push(...page.events.filter((event) => event.sequence > last));
+        append(
+          events,
+          page.events.filter((event) => event.sequence > last),
+        );
       }
 
       last = Math.max(last, page.watermark);
@@ -186,7 +224,14 @@ export function useAgentChat(botId: string, knownThreadId: string | null): Agent
           Effect.map((page) => {
             if (!active || page.threadId !== chat || first !== before) return;
 
-            events = [...page.events.filter((event) => event.sequence < before), ...events];
+            events = [
+              ...append(
+                [],
+                page.events.filter((event) => event.sequence < before),
+              ),
+              ...events,
+            ];
+
             first = page.cursor;
             more = page.more;
             publish();
