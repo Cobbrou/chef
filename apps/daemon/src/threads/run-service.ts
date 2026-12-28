@@ -335,6 +335,7 @@ export class RunService {
     });
 
     this.callbacks.publish(rewound, threadId);
+    await this.callbacks.snapshotChanged();
   }
 
   respond(

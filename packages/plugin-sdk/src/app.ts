@@ -16,11 +16,13 @@ export type { Json, PluginApi } from "./calls";
 export type {
   Agent,
   Mission,
+  MissionRun,
   MissionStatus,
   MissionWorkspace,
   NewMission,
   Project,
   Repository,
+  RunResult,
   Server,
 } from "./data";
 export type { ThreadEvent } from "@chef/domain";

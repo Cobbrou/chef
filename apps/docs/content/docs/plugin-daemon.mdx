@@ -65,6 +65,8 @@ export default definePlugin((chef) => {
 });
 ```
 
+`chef.missions()` gives [the same fields](./plugin-interface.mdx#read-chefs-data) as in the interface, `preparing` and `lastRun` included, for this server only.
+
 Your code shares the daemon's process with every mission. An endless loop blocks them all, and an error in a timer of your own can stop the daemon, so use `chef.background` instead of timers.
 
 ## Talk to your interface

@@ -1,7 +1,13 @@
-import { isMissionUnread, type MissionActivity, missionActivityStatuses } from "@chef/domain";
+import {
+  type EndedRun,
+  type EndedRunStatus,
+  isMissionUnread,
+  type MissionActivity,
+  missionActivityStatuses,
+} from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 
-import type { Agent, Mission, MissionStatus, Project } from "./data";
+import type { Agent, Mission, MissionRun, MissionStatus, Project, RunResult } from "./data";
 
 export interface PluginData {
   readonly missions: ReadonlyArray<Mission>;
@@ -17,12 +23,31 @@ const statuses: Record<MissionActivity["status"], MissionStatus> = {
   "awaiting-approval": "waiting",
 };
 
+const results: Record<EndedRunStatus, RunResult> = {
+  completed: "completed",
+  failed: "failed",
+  cancelled: "stopped",
+  interrupted: "interrupted",
+};
+
+function lastRun(threads: Snapshot["threads"]): MissionRun | null | undefined {
+  let last: EndedRun | null = null;
+
+  for (const { lastEndedRun } of threads) {
+    if (lastEndedRun === undefined) return undefined;
+    if (lastEndedRun && (!last || lastEndedRun.endedAt > last.endedAt)) last = lastEndedRun;
+  }
+
+  return last && { result: results[last.status], endedAt: last.endedAt };
+}
+
 function missionReader(serverId: string, { activity, threads }: MissionSources) {
   const active = missionActivityStatuses(activity);
   const threadsOf = Map.groupBy(threads, ({ missionId }) => missionId);
 
   return (mission: Snapshot["missions"][number]): Mission => {
     const status = active.get(mission.id);
+    const owned = threadsOf.get(mission.id) ?? [];
 
     return {
       id: mission.id,
@@ -31,7 +56,9 @@ function missionReader(serverId: string, { activity, threads }: MissionSources) 
       projectId: mission.projectId,
       agentId: mission.ownerBotId,
       status: status === undefined ? "idle" : statuses[status],
-      unread: isMissionUnread(mission, threadsOf.get(mission.id) ?? []),
+      preparing: status === "preparing",
+      lastRun: lastRun(owned),
+      unread: isMissionUnread(mission, owned),
       archived: mission.archivedAt !== null,
       lastActivityAt: mission.lastActivityAt,
       workspaces: mission.workspaces.map(({ repositoryId, branch, workspacePath }) => ({

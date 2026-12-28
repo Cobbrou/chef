@@ -51,7 +51,7 @@ A plug-in is a folder with a `package.json` and one file per part. This one only
   "chef": {
     "id": "hello",
     "name": "Hello",
-    "sdk": "^0.1.3",
+    "sdk": "^0.1.4",
     "app": "dist/app.js"
   }
 }
@@ -110,7 +110,7 @@ The `examples` folder next to `bin` has a short, working plug-in for each common
 
 | Example            | What it does                                                                   |
 | ------------------ | ------------------------------------------------------------------------------ |
-| `page.tsx`         | A page that shows missions in columns                                          |
+| `page.tsx`         | A page that shows missions in columns, and how each one ended                  |
 | `mission-tab.tsx`  | A tab with the mission's branches                                              |
 | `button.tsx`       | A button that adds a checklist to the message, and one at the top of a mission |
 | `confirmation.tsx` | A question before **Stop agent** stops the agent                               |
@@ -168,17 +168,43 @@ function Waiting() {
 }
 ```
 
-| Type      | Fields                                                                                                                                                           |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Mission` | `id`, `serverId`, `name`, `projectId`, `agentId`, `status`, `unread`, `archived`, `lastActivityAt`, and `workspaces`, a list of `{ repositoryId, branch, path }` |
-| `Project` | `id`, `serverId`, `name`, `archived`, and `repositories`, a list of `{ id, name, path }`                                                                         |
-| `Agent`   | `id`, `serverId`, `name`, `title`, `description`, `archived`                                                                                                     |
+| Type      | Fields                                                                                                                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Mission` | `id`, `serverId`, `name`, `projectId`, `agentId`, `status`, `preparing`, `lastRun`, `unread`, `archived`, `lastActivityAt`, and `workspaces`, a list of `{ repositoryId, branch, path }` |
+| `Project` | `id`, `serverId`, `name`, `archived`, and `repositories`, a list of `{ id, name, path }`                                                                                                 |
+| `Agent`   | `id`, `serverId`, `name`, `title`, `description`, `archived`                                                                                                                             |
 
 - `status` is `idle`, `working`, or `waiting` when the mission needs the user. `projectId` is `null` for a mission without a project, and `agentId` is `null` for Pi.
+- `preparing` is `true` while Chef gets a run ready, before the agent starts: it creates the mission's worktree, for example. `status` is `working` then.
+- `lastRun` is [how the last run ended](#how-the-last-run-ended).
 - `serverId` says which server something is on. This computer's is `local`.
 - An action goes to the server that has the mission, project or agent you name. `startMission` takes `serverId` for a mission with neither, and starts on this computer without it. A mission's project and agent must be on the same server.
 - An action does what the user would do in Chef: the same settings, permissions and [named operations](#named-operations). It rejects with a message to show when Chef or a plug-in refuses.
 - `path` is a folder on that server, not always on this computer.
+
+### How the last run ended
+
+A run is what an agent does with one message, until it stops. `mission.lastRun` is `{ result, endedAt }` for the last run that ended. `endedAt` is a date as text, like `lastActivityAt`.
+
+| `result`      | The run                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| `completed`   | Went to its end. It doesn't say that the work is right                                            |
+| `failed`      | Stopped on an error, such as a worktree Chef couldn't create or a model provider that refused     |
+| `stopped`     | Was stopped by someone, also by archiving the mission                                             |
+| `interrupted` | Was cut short because Chef closed or crashed. After a crash, `endedAt` is when Chef started again |
+
+- It is `null` when no run has ended yet, and `undefined` when the mission's server has an older Chef that doesn't say. `preparing` works with those servers too.
+- While a new run is going, it keeps the result of the one before. Look at `status` first: a mission that failed and is being retried is `working`, with `lastRun.result` at `failed`.
+- If a mission has several conversations, it is the run that ended last in any of them. The agents a run calls for help don't count.
+- Archived missions keep it. After a rewind, it is the last run still in the conversation. A fork starts with the last run it copied.
+
+```js
+const failed = chef
+  .useMissions()
+  .filter(({ status, lastRun }) => status === "idle" && lastRun?.result === "failed");
+```
+
+`preparing` and `lastRun` need version 0.1.4 of the SDK, in the interface and in the daemon.
 
 ### Chef's own format
 
