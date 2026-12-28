@@ -10,7 +10,8 @@ import {
   AgentTraceDetail,
   AgentTraceDetails,
   AgentTraceField,
-  AgentTraceKinds,
+  AgentTraceGroup,
+  AgentTraceInset,
   AgentTraceMessage,
   AgentTraceOutcome,
   AgentTraceOutput,
@@ -19,6 +20,7 @@ import {
   AgentTraceSwap,
   AgentTraceThought,
   AgentTraceTrigger,
+  AgentTraceTyping,
 } from "@chef/ui/components/agent-trace";
 import { Bubble, BubbleContent } from "@chef/ui/components/bubble";
 import { Button } from "@chef/ui/components/button";
@@ -325,11 +327,6 @@ export const Actions: Story = {
     <AgentTrace>
       <AgentTraceTrigger>
         <span>Worked for 12s</span>
-        <AgentTraceKinds role="img" aria-label="Actions: thinking, commands, messages to agents">
-          <IconReasoning />
-          <IconTerminal />
-          <IconChat />
-        </AgentTraceKinds>
       </AgentTraceTrigger>
       <AgentTraceContent>
         <AgentTraceSteps>
@@ -398,6 +395,72 @@ export const Actions: Story = {
     await userEvent.click(command);
     await expect(command).toHaveAttribute("aria-expanded", "false");
     await expect(message).toHaveAttribute("aria-expanded", "true");
+  },
+};
+
+function ThinkingBubble({ answer }: { answer?: string }) {
+  return (
+    <AgentTrace>
+      <AgentTraceTrigger>{answer ? "Thought for 48s" : "Thinking"}</AgentTraceTrigger>
+      <Bubble variant="muted">
+        <BubbleContent>
+          <AgentTraceInset divided={answer !== undefined}>
+            <AgentTraceThought>The page paints before anything reads the theme.</AgentTraceThought>
+            <AgentTraceGroup
+              icon={<IconChecklist />}
+              title="Edited 1 file, ran 1 command"
+              failed={1}
+            >
+              <AgentTraceSteps>
+                <AgentTraceStep icon={<IconEdit />} title="Edited theme.ts" />
+                <AgentTraceStep
+                  icon={<IconTerminal />}
+                  status="failed"
+                  title="Ran a command"
+                  summary="bun test theme"
+                />
+              </AgentTraceSteps>
+            </AgentTraceGroup>
+          </AgentTraceInset>
+          {answer ?? <AgentTraceTyping>Lead is working</AgentTraceTyping>}
+        </BubbleContent>
+      </Bubble>
+    </AgentTrace>
+  );
+}
+
+export const Thinking: Story = {
+  render: () => (
+    <div className="grid gap-6">
+      <ThinkingBubble />
+      <AgentTraceTyping still>Lead is waiting for your approval</AgentTraceTyping>
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Lead is working")).toBeInTheDocument();
+    const trigger = canvas.getByRole("button", { name: "Thinking" });
+    await userEvent.click(trigger);
+    await expect(canvas.getByRole("region", { name: "Thinking" })).toBeVisible();
+
+    const tools = canvas.getByRole("button", { name: /Edited 1 file, ran 1 command.*1 failed/ });
+    await expect(tools).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(tools);
+    await waitFor(() => expect(canvas.getByText("bun test theme")).toBeVisible());
+
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.queryByRole("region", { name: "Thinking" })).toBeNull();
+  },
+};
+
+export const Answered: Story = {
+  render: () => <ThinkingBubble answer="Found it: the theme is applied after the first paint." />,
+  play: async ({ canvas }) => {
+    const answer = canvas.getByText(/^Found it/);
+    await userEvent.click(canvas.getByRole("button", { name: "Thought for 48s" }));
+    await waitFor(() => expect(canvas.getByText(/^The page paints/)).toBeVisible());
+    await expect(answer).toBeVisible();
   },
 };
 

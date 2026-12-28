@@ -40,7 +40,7 @@ export function ToolCards({
   if (drawn.length === 0) return null;
 
   return (
-    <div className="mt-3 grid min-w-0 gap-2">
+    <div className="mt-1 mb-2.5 grid min-w-0 gap-2">
       {drawn.map(({ step, card }) => (
         <PluginPart key={step.id} onFailure={card.onFailure}>
           <Card step={step} card={card} missionId={missionId} />

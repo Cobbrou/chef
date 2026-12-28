@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
+import { unfoldThinking } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -90,7 +91,9 @@ test("an agent messages another agent's chat and asks for an answer: the message
 
     await expect(transcript.locator('[data-slot="agent-message-stopped"]')).toHaveCount(0);
 
-    await trace.getByRole("button", { name: /^Worked for / }).click();
+    await expect(trace.getByRole("button", { name: /^Thought for / })).toBeVisible();
+
+    await unfoldThinking(trace);
 
     const rows = trace.locator('[data-slot="agent-trace-step"]');
     const asked = rows.filter({ hasText: "Asked Reviewer" });

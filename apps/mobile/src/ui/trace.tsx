@@ -22,8 +22,6 @@ const kindIcons = {
   thought: "reasoning",
   narration: "note",
   effort: "gauge",
-  sent: "message-done",
-  steered: "steer-agent",
   mission: "git-fork",
   learned: "memory-add",
   notice: "info",
