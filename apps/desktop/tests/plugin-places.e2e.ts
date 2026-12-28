@@ -38,7 +38,9 @@ export default definePlugin((chef) => {
     id: "shelf",
     title: "${name} shelf",
     component() {
-      return h("p", { style: { padding: "4px 8px" } }, chef.useMissions().length + " on the ${name} shelf");
+      return h("div", { style: { padding: "4px 8px" } },
+        h("p", null, chef.useMissions().length + " on the ${name} shelf"),
+        h("a", { href: chef.href({ type: "page", id: "door" }) }, "Open the ${name} door"));
     },
   });
 
@@ -231,6 +233,16 @@ test("two plug-ins add to menus, rows, the sidebar and Settings the same way eve
       await thymeShelf.getByRole("button", { name: "Thyme shelf", exact: true }).press("Enter");
 
       await expect(thymeShelf.getByText("3 on the Thyme shelf")).toBeHidden();
+
+      await desktop.resize(720, 800);
+      await window.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
+      await basilShelf.getByRole("link", { name: "Open the Basil door", exact: true }).click();
+
+      await expect(basilShelf).toHaveCount(0);
+      await expect(window.getByRole("link", { name: "Basil settings", exact: true })).toBeVisible();
+
+      await desktop.resize(1440, 900);
+      await goTo(window, "/");
 
       const riceRow = main.getByRole("link", { name: "Fried rice", exact: true });
       const stewRow = main.getByRole("link", { name: "Plain stew", exact: true });
@@ -437,7 +449,10 @@ test("two plug-ins add to menus, rows, the sidebar and Settings the same way eve
       await expect(thymeShelf).toContainText("3 on the Thyme shelf");
       await expect(basilShelf).toHaveCount(0);
       await expect(window.getByLabel("Prompt", { exact: true })).toHaveText("Keep simmering");
-      expect(await names(tabs.getByRole("tab"))).toEqual(opened);
+      expect(await names(tabs.getByRole("tab"))).toEqual(
+        opened.map((name) => (name === "Basil door" ? "Plug-in page" : name)),
+      );
+
       await expect(soupRow).toHaveAccessibleDescription(/ Thyme: Fresh$/);
 
       await soupRow.click({ button: "right" });

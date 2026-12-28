@@ -1208,6 +1208,10 @@ function MainNavigation({
 
 export function Navigation({ view }: { view: DesktopView }) {
   const pathname = useLocation({ select: (location) => location.pathname });
+  const { setOpenMobile } = useSidebar();
+
+  useEffect(() => setOpenMobile(false), [pathname, setOpenMobile]);
+
   const [openProjects, setOpenProjects] = useState<ReadonlySet<string>>(
     () => new Set([noProjectGroup]),
   );

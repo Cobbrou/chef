@@ -29,8 +29,8 @@ export function PluginOrderDialog({
         <DialogHeader>
           <DialogTitle>Order of plug-ins</DialogTitle>
           <DialogDescription>
-            When two plug-ins change the same part of Chef, the higher one has the last word. Their
-            pages, tabs and buttons follow this order too.
+            When two plug-ins change the same part of Chef, the higher one has the last word. What
+            they add to Chef follows this order too.
           </DialogDescription>
         </DialogHeader>
         <div className="rounded-lg border bg-background">
