@@ -5,7 +5,13 @@ import { create } from "zustand";
 
 import { desktop, isPluginUnavailable, type PluginEvent, type SafeMode } from "../api";
 import { actions } from "./actions";
-import { type Additions, Contributions, mergeAdditions, noAdditions } from "./contributions";
+import {
+  type Addition,
+  type Additions,
+  Contributions,
+  mergeAdditions,
+  noAdditions,
+} from "./contributions";
 import { liveData } from "./live-data";
 import { applyOverrides, type Override, Registrations } from "./overrides";
 import { errorMessage } from "./plugin-errors";
@@ -18,7 +24,7 @@ export type RunningPlugin = {
   readonly id: string;
   readonly name: string;
   readonly overrides: ReadonlyArray<Override>;
-  readonly adds: ReadonlyArray<string>;
+  readonly adds: ReadonlyArray<Addition>;
   readonly problem: string | null;
 };
 
@@ -267,8 +273,8 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
         name,
         overrides: overrides[index] ?? [],
         adds: [
-          ...contributions.summaries,
-          ...(global ? ["Has a stylesheet for the whole interface"] : []),
+          ...contributions.all,
+          ...(global ? [{ summary: "Has a stylesheet for the whole interface", area: null }] : []),
         ],
         problem: problems.get(id) ?? null,
       })),

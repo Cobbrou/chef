@@ -47,7 +47,7 @@ import {
   SourceControlSettings,
 } from "../pages/settings";
 import { serverOf, useDesktopState, type DesktopView, type ServerView } from "../shared/api";
-import { PluginPartIcon } from "../shared/plugins";
+import { PluginPartIcon, ReplaceableArea } from "../shared/plugins";
 import { AgentAvatar } from "../shared/ui/agent-avatar";
 import { usePageTabsStore } from "./page-tabs";
 import { PluginPage, usePluginPages } from "./PluginPage";
@@ -75,7 +75,11 @@ export function pageKey(match: PageMatch) {
 export function renderPage(match: PageMatch) {
   switch (match.routeId) {
     case "/":
-      return <HomePage initialProjectId={match.search.projectId} />;
+      return (
+        <ReplaceableArea place="home" shared={{ projectId: match.search.projectId ?? null }}>
+          <HomePage initialProjectId={match.search.projectId} />
+        </ReplaceableArea>
+      );
     case "/missions/$missionId":
       return match.paramsError ? (
         <MissionPage missionId="" />

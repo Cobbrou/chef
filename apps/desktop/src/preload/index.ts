@@ -138,6 +138,13 @@ contextBridge.exposeInMainWorld("chef", {
     return () => ipcRenderer.removeListener("chef:plugins-changed", handler);
   },
   setSafeMode: (on: boolean): void => ipcRenderer.send("chef:set-safe-mode", on),
+  onManagePlugins: (listener: () => void): (() => void) => {
+    const handler = () => listener();
+
+    ipcRenderer.on("chef:manage-plugins", handler);
+
+    return () => ipcRenderer.removeListener("chef:manage-plugins", handler);
+  },
   onInspect: (listener: () => void): (() => void) => {
     const handler = () => listener();
 

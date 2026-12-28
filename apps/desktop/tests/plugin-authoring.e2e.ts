@@ -25,7 +25,7 @@ import {
   type PiReply,
   type PiScript,
 } from "./pi-model-server";
-import { install } from "./plugin-fixture";
+import { captureThemes, goTo, install } from "./plugin-fixture";
 
 const modules = path.resolve(__dirname, "../../../node_modules");
 
@@ -307,15 +307,7 @@ test("each example the skill offers does its job in Chef", async () => {
     await window.emulateMedia({ reducedMotion: "reduce" });
     await openInstalled(window, "Plug-ins");
 
-    for (const [example, part, name] of [
-      ["page.tsx", "app", "Page"],
-      ["mission-tab.tsx", "app", "Mission Tab"],
-      ["button.tsx", "app", "Button"],
-      ["pins.tsx", "app", "Pins"],
-      ["confirmation.tsx", "app", "Confirmation"],
-      ["look.tsx", "app", "Look"],
-      ["mission-rule.ts", "daemon", "Mission Rule"],
-    ] as const) {
+    const add = async (example: string, part: string, name: string) => {
       const { name: id, ext } = path.parse(example);
       const folder = path.join(desktop.directory, id);
       const command = path.join(sdk, "bin", "chef-plugin.js");
@@ -329,7 +321,18 @@ test("each example the skill offers does its job in Chef", async () => {
       await symlink(modules, path.join(folder, "node_modules"), "junction");
       await run("node", [command, "build", folder]);
       await install(window, folder, name);
-    }
+    };
+
+    for (const [example, part, name] of [
+      ["page.tsx", "app", "Page"],
+      ["mission-tab.tsx", "app", "Mission Tab"],
+      ["button.tsx", "app", "Button"],
+      ["pins.tsx", "app", "Pins"],
+      ["confirmation.tsx", "app", "Confirmation"],
+      ["look.tsx", "app", "Look"],
+      ["mission-rule.ts", "daemon", "Mission Rule"],
+    ] as const)
+      await add(example, part, name);
 
     await expect(window.locator("html")).toHaveCSS("--fluid-accent", "#c2632d");
 
@@ -413,6 +416,36 @@ test("each example the skill offers does its job in Chef", async () => {
     await question.getByRole("button", { name: "Stop", exact: true }).click();
 
     await expect(stop).toHaveCount(0);
+
+    const mission = new URL(window.url()).hash;
+
+    await openInstalled(window, "Plug-ins");
+    await add("areas.tsx", "app", "Areas");
+    await window.getByRole("switch", { name: "Enable Look", exact: true }).click();
+    await goTo(window, mission);
+
+    const active = window.getByRole("navigation", { name: "Active missions", exact: true });
+    const details = window.getByRole("button", { name: "Details", exact: true });
+
+    await expect(active).toContainText("Nothing is running.");
+    await expect(main).toHaveCount(0);
+
+    await details.click();
+
+    await expect(details).toHaveAttribute("aria-expanded", "true");
+    await expect(missionSidebar(window)).toBeVisible();
+
+    await captureThemes(window, desktop, "example-areas");
+    await window.getByRole("button", { name: "Show everything", exact: true }).click();
+
+    await expect(main).toBeVisible();
+
+    await goTo(window, "/");
+
+    await expect(window.getByText("Nothing needs you.", { exact: true })).toBeVisible();
+    await expect(prompt).toBeVisible();
+
+    await captureThemes(window, desktop, "example-home");
   });
 });
 

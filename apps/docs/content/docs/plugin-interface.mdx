@@ -77,6 +77,39 @@ const markBranches = (chef: ChefApp) =>
 
 The row shows the icon. The mission's details and screen readers get the text too: "Branch: Has one".
 
+## Replace the sidebar, the home page or the mission header
+
+`chef.area` draws your component instead of Chef's. It needs version 0.1.5 of the SDK. Render the `Original` it gets to keep Chef's version:
+
+```tsx title="src/app.tsx"
+import { definePlugin } from "@chef/plugin-sdk/app";
+
+export default definePlugin((chef) => {
+  chef.area("home", {
+    component: function Home({ Original }) {
+      const waiting = chef.useMissions().filter(({ status }) => status === "waiting");
+
+      return (
+        <>
+          <p>Missions that need you: {waiting.length}</p>
+          <Original />
+        </>
+      );
+    },
+  });
+});
+```
+
+| Area               | What your component gets                               |
+| ------------------ | ------------------------------------------------------ |
+| `"sidebar"`        | `Original`, `collapsed`                                |
+| `"home"`           | `Original`, `projectId`                                |
+| `"mission-header"` | `Original`, `mission`, `sidebarOpen`, `setSidebarOpen` |
+
+If several plug-ins replace the same area, the first one in the user's order is outermost, and its `Original` is the next one's version. If your component throws, Chef shows that version instead.
+
+Users can always open **Help > Manage Plug-ins** to turn a plug-in off, even if it hides every link.
+
 ## Read Chef's data
 
 These hooks update your component when the data changes: `chef.useMissions()`, `chef.useProjects()`, `chef.useAgents()` and `chef.useServers()`. They cover this computer and every connected server.

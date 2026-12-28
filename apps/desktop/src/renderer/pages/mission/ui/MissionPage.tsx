@@ -26,7 +26,7 @@ import { useFileExplorer } from "../model/file-explorer";
 import { useMissionThreadUsage, type MissionThreadUsage } from "../model/mission-thread-usage";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";
 import { FileViewer } from "./FileViewer";
-import { MissionHeader } from "./MissionHeader";
+import { MissionHeaderArea } from "./MissionHeaderArea";
 import { missionActivity, MissionSidebar } from "./MissionSidebar";
 import { MissionThread } from "./MissionThread";
 
@@ -174,7 +174,7 @@ function MissionScreen({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <MissionHeader
+      <MissionHeaderArea
         mission={mission}
         project={project}
         usage={usage}

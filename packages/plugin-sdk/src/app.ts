@@ -118,6 +118,26 @@ export interface PluginMissionBadge {
   useBadge(mission: Mission): MissionBadge | null;
 }
 
+export interface AreaPlaces {
+  readonly sidebar: { readonly collapsed: boolean };
+  readonly home: { readonly projectId: string | null };
+  readonly "mission-header": {
+    readonly mission: Mission;
+    readonly sidebarOpen: boolean;
+    setSidebarOpen(open: boolean): void;
+  };
+}
+
+export type AreaPlace = keyof AreaPlaces;
+
+export type AreaProps<Place extends AreaPlace> = AreaPlaces[Place] & {
+  readonly Original: ComponentType;
+};
+
+export interface PluginArea<Place extends AreaPlace> {
+  readonly component: ComponentType<AreaProps<Place>>;
+}
+
 export type ChefDestination =
   | { readonly type: "mission"; readonly missionId: string }
   | { readonly type: "new-mission" }
@@ -159,6 +179,7 @@ export interface ChefApp<Api extends PluginApi = AnyPluginApi> {
   button<Place extends ButtonPlace>(place: Place, button: PluginButton<ButtonPlaces[Place]>): void;
   section(place: SectionPlace, section: PluginSection): void;
   missionBadge(badge: PluginMissionBadge): void;
+  area<Place extends AreaPlace>(place: Place, area: PluginArea<Place>): void;
   styles(css: string): void;
   globalStyles(css: string): void;
   useMissions(): ReadonlyArray<Mission>;

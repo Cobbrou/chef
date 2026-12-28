@@ -20,7 +20,7 @@ import {
 import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 
 import { desktop } from "../../../shared/api";
-import { type OverrideStatus, usePluginHost } from "../../../shared/plugins";
+import { type OverrideStatus, type RunningPlugin, usePluginHost } from "../../../shared/plugins";
 import { CommandError } from "../../../shared/ui/command-error";
 import { startDaemonParts } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
@@ -70,6 +70,11 @@ function sharedParts(
   );
 }
 
+const areaAddress = (area: string) => `area:${area}`;
+
+const areaOverrides = (adds: RunningPlugin["adds"]): ChangingPlugin["overrides"] =>
+  adds.flatMap(({ area }) => (area ? [{ address: areaAddress(area), status: "on" }] : []));
+
 function useEverywhere(): ReadonlyArray<ChangingPlugin> {
   const running = usePluginHost((state) => state.running);
   const installed = ready(useMarketplaceStore((state) => state.plugins))?.plugins ?? [];
@@ -79,6 +84,7 @@ function useEverywhere(): ReadonlyArray<ChangingPlugin> {
     name,
     overrides: [
       ...(running.find((plugin) => plugin.id === id)?.overrides ?? []),
+      ...areaOverrides(running.find((plugin) => plugin.id === id)?.adds ?? []),
       ...(daemon?.overrides ?? []),
     ],
   }));
@@ -130,21 +136,28 @@ export function PluginChangesDialog({
           <DialogTitle>What {plugin.name} changes</DialogTitle>
           <DialogDescription>
             {overrides.length + adds.length > 0
-              ? "What it adds to Chef, and the parts it overrides. Its code can also do more than this list shows."
+              ? "What it adds to Chef, and the parts it replaces or overrides. Its code can also do more than this list shows."
               : "It changes no part of Chef right now."}
           </DialogDescription>
         </DialogHeader>
         {problem && <CommandError message={problem} />}
         <ul className="grid gap-2">
-          {adds.map((added) => (
-            <li key={added}>
-              <Item variant="outline" size="sm">
-                <ItemContent className="min-w-0">
-                  <ItemTitle>{added}</ItemTitle>
-                </ItemContent>
-              </Item>
-            </li>
-          ))}
+          {adds.map(({ summary, area }) => {
+            const shared = area ? (others.get(areaAddress(area)) ?? []) : [];
+
+            return (
+              <li key={summary}>
+                <Item variant="outline" size="sm">
+                  <ItemContent className="min-w-0">
+                    <ItemTitle>{summary}</ItemTitle>
+                    {shared.length > 0 && (
+                      <ItemDescription>Also replaced by {listNames(shared)}.</ItemDescription>
+                    )}
+                  </ItemContent>
+                </Item>
+              </li>
+            );
+          })}
           {overrides.map(({ address, status }, index) => {
             const shared = others.get(address) ?? [];
 

@@ -98,7 +98,7 @@ import { SettingsNavigation } from "../pages/settings";
 import { type DesktopView, type ServerView, useDesktopState } from "../shared/api";
 import { useMinuteClock } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
-import { type AddedPage, PluginPartIcon, usePluginHost } from "../shared/plugins";
+import { type AddedPage, PluginPartIcon, ReplaceableArea, usePluginHost } from "../shared/plugins";
 import { AgentAvatarBadge, type AgentMood } from "../shared/ui/agent-avatar";
 import { addAgent } from "../widgets/agent-form";
 import { ArchivedMissions } from "./ArchivedMissions";
@@ -1208,7 +1208,7 @@ function MainNavigation({
 
 export function Navigation({ view }: { view: DesktopView }) {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const { setOpenMobile } = useSidebar();
+  const { state, isMobile, setOpenMobile } = useSidebar();
 
   useEffect(() => setOpenMobile(false), [pathname, setOpenMobile]);
 
@@ -1273,14 +1273,16 @@ export function Navigation({ view }: { view: DesktopView }) {
       ) : inSettings ? (
         <SettingsNavigation pathname={pathname} />
       ) : (
-        <SidebarSelection>
-          <MainNavigation
-            view={view}
-            openProjects={openProjects}
-            onProjectOpenChange={setProjectOpen}
-          />
-          <ArchivedMissions view={view} />
-        </SidebarSelection>
+        <ReplaceableArea place="sidebar" shared={{ collapsed: state === "collapsed" && !isMobile }}>
+          <SidebarSelection>
+            <MainNavigation
+              view={view}
+              openProjects={openProjects}
+              onProjectOpenChange={setProjectOpen}
+            />
+            <ArchivedMissions view={view} />
+          </SidebarSelection>
+        </ReplaceableArea>
       )}
     </Sidebar>
   );

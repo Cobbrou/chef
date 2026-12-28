@@ -18,6 +18,7 @@ export {
   useHasPluginMenuItems,
 } from "./PluginMenuItems";
 export { PluginPart, PluginPartIcon } from "./PluginPart";
+export { ReplaceableArea } from "./ReplaceableArea";
 export { PluginRoot } from "./PluginRoot";
 export { PluginServerNotice } from "./PluginServerNotice";
 export { usePluginMission } from "./live-data";
