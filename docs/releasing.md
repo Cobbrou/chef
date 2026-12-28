@@ -95,11 +95,12 @@ The newest stable release gets the image tags `X.Y.Z`, `X.Y`, `X` and `latest`. 
 
 ## Publish the plug-in SDK
 
-`@chef/plugin-sdk` isn't on npm yet. No workflow publishes it: a maintainer does, from the commit of a Chef release. Three things come first:
+`@chef/plugin-sdk` isn't on npm yet. No workflow publishes it: a maintainer does, from the commit of a Chef release. Two things come first:
 
-1. **Decide the licence for plug-ins**, the open question in [#529](https://github.com/suiramdev/chef/issues/529). The prepared package keeps this repository's licence and `"private": true`, so `npm publish` refuses it.
-2. **Choose the npm name.** Someone already holds the `@chef` scope on npm. If it isn't ours, publish under another name with `--name`: plug-ins keep importing `@chef/plugin-sdk`, and `chef-plugin new` writes the alias (`"@chef/plugin-sdk": "npm:<name>@^0.1.1"`).
-3. In `packages/plugin-sdk/build/package.mjs`, set `license` to that decision and remove `private: true`. Replace the `LICENSE` file it copies if the licence differs.
+1. **Choose the npm name.** Someone already holds the `@chef` scope on npm. If it isn't ours, publish under another name with `--name`: plug-ins keep importing `@chef/plugin-sdk`, and `chef-plugin new` writes the alias (`"@chef/plugin-sdk": "npm:<name>@^0.1.1"`).
+2. In `packages/plugin-sdk/build/package.mjs`, remove `private: true`, which makes `npm publish` refuse the package.
+
+Plug-in authors choose their own license: the package carries the [plug-in exception](../PLUGIN-EXCEPTION.md) next to Chef's `LICENSE`.
 
 Then, for each version of the SDK:
 
