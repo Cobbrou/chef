@@ -1,22 +1,3 @@
-import type { ChefApp } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
-import { Card, CardContent, CardDescription, CardHeader } from "@chef/ui/components/card";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@chef/ui/components/item";
-import { Skeleton } from "@chef/ui/components/skeleton";
 import NumberFlow from "@number-flow/react";
 import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
 import { IconChat } from "@pixilui/icons/react/chat";
@@ -26,6 +7,25 @@ import { IconGitCommit } from "@pixilui/icons/react/git-commit";
 import { IconImprove } from "@pixilui/icons/react/improve";
 import { IconNote } from "@pixilui/icons/react/note";
 import { IconPieChart } from "@pixilui/icons/react/pie-chart";
+import type { ChefApp } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
+import { Card, CardContent, CardDescription, CardHeader } from "@usechef/ui/components/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@usechef/ui/components/empty";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@usechef/ui/components/item";
+import { Skeleton } from "@usechef/ui/components/skeleton";
 import { useEffect, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 
 import { coffeeComparison, facts, type GenerationKind, type Spending } from "./spending";

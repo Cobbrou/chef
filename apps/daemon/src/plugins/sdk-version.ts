@@ -1,4 +1,4 @@
-import { sdkVersion } from "@chef/plugin-sdk/version";
+import { sdkVersion } from "@usechef/plugin-sdk/version";
 import { satisfies, validRange } from "semver";
 
 export function sdkProblem(sdk: string): string | null {

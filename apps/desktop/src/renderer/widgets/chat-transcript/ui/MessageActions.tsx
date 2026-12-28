@@ -1,5 +1,4 @@
 import { formatFullDate } from "@chef/client-runtime/relative-time";
-import type { ButtonPlaces } from "@chef/plugin-sdk/app";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,6 +25,7 @@ import { IconGitFork } from "@pixilui/icons/react/git-fork";
 import { IconMore } from "@pixilui/icons/react/more";
 import { IconReply } from "@pixilui/icons/react/reply";
 import { IconUndo } from "@pixilui/icons/react/undo";
+import type { ButtonPlaces } from "@usechef/plugin-sdk/app";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { PluginMenuItems, useHasPluginMenuItems } from "../../../shared/plugins";

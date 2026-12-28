@@ -1,7 +1,7 @@
 import path from "node:path";
 
-import { overridable } from "@chef/plugin-sdk/vite";
 import tailwindcss from "@tailwindcss/vite";
+import { overridable } from "@usechef/plugin-sdk/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 

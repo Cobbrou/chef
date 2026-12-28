@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 
-import { connectToChef } from "@chef/plugin-sdk/pi";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { connectToChef } from "@usechef/plugin-sdk/pi";
 import { Type } from "typebox";
 
 import type { DecisionsApi } from "./api";

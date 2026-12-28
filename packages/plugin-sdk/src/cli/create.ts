@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,11 +10,10 @@ import { sdkVersion } from "../version";
 import { Failure } from "./failure";
 import type { Part } from "./project";
 
-const sdkName = "@chef/plugin-sdk";
+const sdkName = "@usechef/plugin-sdk";
 const packageRoot = new URL("../", import.meta.url);
 const vendored = "chef-plugin-sdk.tgz";
 const isId = Schema.is(PluginId);
-const Package = Schema.fromJsonString(Schema.Struct({ name: Schema.String }));
 
 const app = (id: string, name: string) => `import { definePlugin } from "${sdkName}/app";
 
@@ -72,11 +71,7 @@ async function sdkDependency(folder: string): Promise<string> {
     return `file:vendor/${vendored}`;
   }
 
-  const { name } = Schema.decodeUnknownSync(Package)(
-    await readFile(new URL("package.json", packageRoot), "utf8"),
-  );
-
-  return name === sdkName ? `^${sdkVersion}` : `npm:${name}@^${sdkVersion}`;
+  return `^${sdkVersion}`;
 }
 
 const titled = (id: string) =>

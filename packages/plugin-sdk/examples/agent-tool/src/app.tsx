@@ -1,4 +1,4 @@
-import { type ChefApp, definePlugin } from "@chef/plugin-sdk/app";
+import { type ChefApp, definePlugin } from "@usechef/plugin-sdk/app";
 import { useEffect, useState } from "react";
 
 import type { Decision, DecisionsApi } from "./api";

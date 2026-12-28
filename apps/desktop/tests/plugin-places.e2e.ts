@@ -9,8 +9,8 @@ import { captureThemes, goTo, install, request, startMission, writePlugin } from
 import { type Server, standaloneServer, startRemoteMission } from "./server-fixture";
 
 const kit = (name: string) => `
-import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { createElement as h, useState } from "react";
 
 const Leaf = ({ className }) => h("svg", { className, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor" }, h("path", { d: "M3 13C3 6 7 3 13 3c0 6-3 10-10 10Zm0 0 5-5" }));

@@ -4,7 +4,7 @@ A Chef plug-in adds to Chef, or changes it: pages, tabs and buttons of its own, 
 
 A plug-in that changes how agents work is a Pi extension instead: see [Pi extensions in Chef](extensions.md). One package can hold both, and the two can talk: see [Add a tool for agents](#add-a-tool-for-agents).
 
-> The plug-in API is new. It is at version 0.1, and can change until 1.0. The SDK isn't on npm yet, where it will be `@usechef/plugin-sdk`: [Get the command](#get-the-command) says where to find it. [#308](https://github.com/suiramdev/chef/issues/308) lists what comes next.
+> The plug-in API is new. It is at version 0.1, and can change until 1.0. The SDK isn't on npm yet: [Get the command](#get-the-command) says where to find it. [#308](https://github.com/suiramdev/chef/issues/308) lists what comes next.
 
 ## Ask Chef to write one
 
@@ -51,7 +51,7 @@ A plug-in is a folder with a `package.json` and one file per part. This one only
   "chef": {
     "id": "hello",
     "name": "Hello",
-    "sdk": "^0.1.6",
+    "sdk": "^0.1.7",
     "app": "dist/app.js"
   }
 }
@@ -68,7 +68,7 @@ A plug-in is a folder with a `package.json` and one file per part. This one only
 `dist/app.js`:
 
 ```js
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 import { createElement as h } from "react";
 
 export default definePlugin((chef) => {
@@ -97,10 +97,10 @@ To build with your own bundler instead of `chef-plugin`, leave Chef's modules ou
 ```sh
 npx esbuild src/app.tsx --bundle --format=esm --jsx=automatic --outfile=dist/app.js \
   --external:react --external:react-dom --external:react/jsx-runtime \
-  --external:@chef/plugin-sdk/app "--external:@chef/ui/*"
+  --external:@usechef/plugin-sdk/app "--external:@usechef/ui/*"
 ```
 
-Chef provides `react`, `react-dom`, `react/jsx-runtime`, `@chef/plugin-sdk/app` and every module of `@chef/ui`. Bundle anything else. The SDK has types for all of them: `import type { Mission } from "@chef/plugin-sdk/app"`.
+Chef provides `react`, `react-dom`, `react/jsx-runtime`, `@usechef/plugin-sdk/app` and every module of `@usechef/ui`. Bundle anything else. The SDK has types for all of them: `import type { Mission } from "@usechef/plugin-sdk/app"`.
 
 Analytics is a plug-in too, and uses nothing this page doesn't describe: see `packages/plugin-analytics`.
 
@@ -149,7 +149,6 @@ These calls stay the same within a major version of the SDK. Make them while the
 - A mission's menu is the same everywhere: its row in the sidebar, by right-click or **⋯**, its header, the Archived lists, and missions of connected servers. `mission.archived` says whether it is archived. Deleting stays last.
 - `message` is `{ id, serverId, sentBy, text, sentAt }`. `sentBy` is `{ type: "user" }`, `{ type: "agent", agentId }` or `{ type: "chef" }`, and `agentId` is `null` for Pi. In a mission, `missionId` is set. In a chat with an agent, `agentId` is.
 - `chef.open({ type: "plugin-settings" })` opens your page in Settings. The plug-in's **⋯** menu in the Marketplace links to it too.
-- `chef.href`, and a page's `address` and `sidebar: "more"`, need version 0.1.2 of the SDK. The two menus, `chef.section`, `chef.missionBadge` and `plugin-settings` need 0.1.5.
 
 ### Show a status on missions
 
@@ -173,7 +172,7 @@ chef.missionBadge({
 
 ## Replace the sidebar, the home page or the mission header
 
-`chef.area(place, { component })` draws your component instead. It stays the same within a major version of the SDK, and needs version 0.1.6 of it.
+`chef.area(place, { component })` draws your component instead. It stays the same within a major version of the SDK.
 
 ```jsx
 chef.area("home", {
@@ -204,7 +203,7 @@ The user can always turn your plug-in off: **Help › Manage Plug-ins** opens th
 
 ## Read Chef's data and act on it
 
-These calls stay the same within a major version of the SDK, and need version 0.1.3 of it. The hooks update the page when the data changes.
+These calls stay the same within a major version of the SDK. The hooks update the page when the data changes.
 
 | Call                                                                 | Effect                                                                                                                            |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -265,7 +264,7 @@ const failed = chef
   .filter(({ status, lastRun }) => status === "idle" && lastRun?.result === "failed");
 ```
 
-`preparing` and `lastRun` need version 0.1.4 of the SDK, in the interface and in the daemon.
+`preparing` and `lastRun` work in the interface and in the daemon.
 
 ### Chef's own format
 
@@ -304,7 +303,7 @@ A copied address ends with a fingerprint, such as `@1c9e4f`. If Chef changes tha
 | `chef.function(address, override)`        | Runs `override(next, ...args)` instead of a function. Call `next(...args)` for the original                                         |
 | `chef.onDispose(callback)`, `chef.signal` | Clean up when the plug-in is turned off or replaced                                                                                 |
 
-- Render `Original`, not the component imported from `@chef/ui`, inside an override of that same component. Otherwise it draws itself forever.
+- Render `Original`, not the component imported from `@usechef/ui`, inside an override of that same component. Otherwise it draws itself forever.
 - A hook, such as `useMissionMenu`, is a function: `chef.function` can change what it returns. An override of a hook may use hooks itself.
 - `chef.press` acts on clicks. A menu that opens as soon as the pointer is down needs `chef.element`.
 - The addresses, props and functions behind them are Chef's own code. They can change in any release.
@@ -314,7 +313,7 @@ A copied address ends with a fingerprint, such as `@1c9e4f`. If Chef changes tha
 The daemon part runs in Chef's daemon, so it applies to work started from the desktop, from [the phone](#on-the-phone) and by an agent. Add `"daemon": "dist/daemon.js"` to the `chef` section, and `"type": "module"` to `package.json` (or name the file `.mjs`).
 
 ```js
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   chef.operation("mission.start", async (next, mission) => {
@@ -401,7 +400,7 @@ chef.on("stirred", (total) => show(total));
 Input, output and events travel as JSON. In TypeScript, give both parts the same description and Chef's types check the names and the values:
 
 ```ts
-import type { PluginApi } from "@chef/plugin-sdk/daemon";
+import type { PluginApi } from "@usechef/plugin-sdk/daemon";
 
 export interface PotApi extends PluginApi {
   methods: { stir: (by: number) => number };
@@ -438,18 +437,18 @@ Storage and secrets belong to the plug-in's `id`. They survive restarts and upda
 
 ## Add a tool for agents
 
-A package can also hold a Pi extension, in the `pi` section of `package.json`. `@chef/plugin-sdk/pi` connects it to the daemon part:
+A package can also hold a Pi extension, in the `pi` section of `package.json`. `@usechef/plugin-sdk/pi` connects it to the daemon part:
 
 ```json
 {
   "pi": { "extensions": ["./dist/pi.js"] },
-  "chef": { "id": "pot", "sdk": "^0.1.2", "app": "dist/app.js", "daemon": "dist/daemon.js" }
+  "chef": { "id": "pot", "sdk": "^0.1.7", "app": "dist/app.js", "daemon": "dist/daemon.js" }
 }
 ```
 
 ```js
 // dist/pi.js
-import { connectToChef } from "@chef/plugin-sdk/pi";
+import { connectToChef } from "@usechef/plugin-sdk/pi";
 
 export default function (pi) {
   const chef = connectToChef("pot");

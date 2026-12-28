@@ -21,7 +21,7 @@ export function overridable() {
     async load(id) {
       if (id === `\0${shared}`)
         return `export const run=(url)=>import(/* @vite-ignore */url);export default {${(await uiModules())
-          .map(({ name }) => `${JSON.stringify(name)}:()=>import(${JSON.stringify(name)})`)
+          .map(({ name, source }) => `${JSON.stringify(name)}:()=>import(${JSON.stringify(source)})`)
           .join(",")}}`;
 
       if (id !== `\0${catalog}`) return undefined;

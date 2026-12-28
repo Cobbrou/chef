@@ -15,8 +15,8 @@ import {
 } from "./plugin-fixture";
 
 const wrapper = (name: string) => `
-import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { createElement as h, useState } from "react";
 
 const wrap = (area, describe) => function Wrapped({ Original, ...given }) {

@@ -7,7 +7,7 @@ import { parseArgs, promisify } from "node:util";
 import { build } from "esbuild";
 
 import { overridePoints } from "./override-points.mjs";
-import { importedName, packagedModules, publishedName } from "./modules.mjs";
+import { packagedModules, sdkName } from "./modules.mjs";
 import { repository } from "./sources.mjs";
 
 const sdk = path.join(import.meta.dirname, "..");
@@ -44,11 +44,11 @@ const bundleCode = (directory) =>
     }),
   ]);
 
-async function manifest(name) {
+async function manifest() {
   const own = JSON.parse(await readFile(path.join(sdk, "package.json"), "utf8"));
 
   return {
-    name,
+    name: sdkName,
     version: own.version,
     private: true,
     description: "Build plug-ins for Chef",
@@ -74,7 +74,7 @@ async function manifest(name) {
   };
 }
 
-export async function stagePluginSdk(directory, { chef, name = importedName } = {}) {
+export async function stagePluginSdk(directory, { chef } = {}) {
   await rm(directory, { recursive: true, force: true });
   await mkdir(directory, { recursive: true });
   await Promise.all([bundleTypes(path.join(directory, "dist")), bundleCode(directory)]);
@@ -90,7 +90,7 @@ export async function stagePluginSdk(directory, { chef, name = importedName } = 
   await cp(path.join(sdk, "examples"), path.join(directory, "examples"), { recursive: true });
   await writeFile(
     path.join(directory, "package.json"),
-    `${JSON.stringify(await manifest(name), null, 2)}\n`,
+    `${JSON.stringify(await manifest(), null, 2)}\n`,
   );
 
   if (chef !== undefined)
@@ -130,6 +130,6 @@ if (process.argv[1] === import.meta.filename) {
 
   const directory = path.join(sdk, "out/package");
 
-  await stagePluginSdk(directory, { ...values, name: publishedName });
-  console.log(`Prepared ${publishedName} in ${directory}`);
+  await stagePluginSdk(directory, values);
+  console.log(`Prepared ${sdkName} in ${directory}`);
 }

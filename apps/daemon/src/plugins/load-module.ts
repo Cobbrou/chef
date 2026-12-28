@@ -1,7 +1,7 @@
 import nodeModule from "node:module";
 import { pathToFileURL } from "node:url";
 
-const sdk = "@chef/plugin-sdk/daemon";
+const sdk = "@usechef/plugin-sdk/daemon";
 const sdkUrl = "chef-plugin-sdk:daemon";
 const versionKey = "chef-load";
 

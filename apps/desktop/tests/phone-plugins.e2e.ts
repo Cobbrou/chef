@@ -11,8 +11,8 @@ import { choosePi, withPiDesktop } from "./pi-fixture";
 import { install, writePlugin } from "./plugin-fixture";
 
 const banner = `
-import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { useState } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 

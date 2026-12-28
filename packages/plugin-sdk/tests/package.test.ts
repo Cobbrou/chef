@@ -41,7 +41,7 @@ const typecheck = (folder: string) =>
 
 async function installFromTarball(folder: string): Promise<void> {
   const modules = path.join(folder, "node_modules");
-  const target = path.join(modules, "@chef", "plugin-sdk");
+  const target = path.join(modules, "@usechef", "plugin-sdk");
 
   await mkdir(target, { recursive: true });
   await run("tar", [
@@ -84,7 +84,7 @@ test("the packed SDK creates, types, builds and checks a plug-in outside this re
 
   await writeFile(
     path.join(folder, "src", "pi.ts"),
-    `import { connectToChef } from "@chef/plugin-sdk/pi";
+    `import { connectToChef } from "@usechef/plugin-sdk/pi";
 
 export const stir = (): Promise<number> =>
   connectToChef<{ methods: { stir(by: number): number }; events: {} }>("soup").call("stir", 1);
@@ -93,7 +93,7 @@ export const stir = (): Promise<number> =>
 
   expect(await typecheck(folder)).toBe("");
 
-  const outsideChef = `import { connectToChef } from "@chef/plugin-sdk/pi";
+  const outsideChef = `import { connectToChef } from "@usechef/plugin-sdk/pi";
 console.log(connectToChef("soup").inChef);`;
 
   expect(
@@ -102,8 +102,8 @@ console.log(connectToChef("soup").inChef);`;
 
   await writeFile(
     path.join(folder, "src", "wrong.tsx"),
-    `import { definePlugin, type Mission } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+    `import { definePlugin, type Mission } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 
 export const name: Mission["name"] = 3;
 export const button = <Button variant="nope" />;
@@ -136,7 +136,7 @@ It works, and overrides nothing.
   );
 
   expect(await readFile(path.join(folder, "dist", "app.js"), "utf8")).toContain(
-    'from "@chef/plugin-sdk/app"',
+    'from "@usechef/plugin-sdk/app"',
   );
 }, 60_000);
 

@@ -1,5 +1,5 @@
-import type { PluginIcon as Icon } from "@chef/plugin-sdk/app";
 import { IconPuzzle } from "@pixilui/icons/react/puzzle";
+import type { PluginIcon as Icon } from "@usechef/plugin-sdk/app";
 import type { ReactNode } from "react";
 
 import { OverrideBoundary } from "./OverrideBoundary";

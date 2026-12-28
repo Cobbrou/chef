@@ -1,7 +1,7 @@
 import { threadApprovalMode } from "@chef/domain";
-import type { ChefApp } from "@chef/plugin-sdk/app";
-import { pluginMission } from "@chef/plugin-sdk/stable";
 import type { Snapshot } from "@chef/protocol";
+import type { ChefApp } from "@usechef/plugin-sdk/app";
+import { pluginMission } from "@usechef/plugin-sdk/stable";
 
 import { desktop, localServerId, serverOf } from "../api";
 

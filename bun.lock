@@ -27,7 +27,6 @@
       },
       "dependencies": {
         "@chef/database": "workspace:*",
-        "@chef/plugin-sdk": "workspace:*",
         "@chef/protocol": "workspace:*",
         "@earendil-works/pi-ai": "1.10.0",
         "@earendil-works/pi-coding-agent": "1.10.0",
@@ -35,6 +34,7 @@
         "@gotgenes/pi-anthropic-auth": "^3.9.0",
         "@napi-rs/keyring": "^2.1.2",
         "@openuidev/lang-core": "1.1.1",
+        "@usechef/plugin-sdk": "workspace:*",
         "better-sqlite3": "^12.6.2",
         "effect": "4.0.5",
         "evlog": "^2.29.0",
@@ -61,7 +61,6 @@
         "@chef/avatars": "workspace:*",
         "@chef/client-runtime": "workspace:*",
         "@chef/domain": "workspace:*",
-        "@chef/plugin-sdk": "workspace:*",
         "@chef/protocol": "workspace:*",
         "@chef/ui": "workspace:*",
         "@lobehub/icons-static-svg": "1.102.0",
@@ -75,6 +74,7 @@
         "@streamdown/math": "^1.0.3",
         "@streamdown/mermaid": "^1.0.3",
         "@tanstack/react-router": "1.132.0",
+        "@usechef/plugin-sdk": "workspace:*",
         "@web-kits/audio": "^0.2.0",
         "@xterm/addon-fit": "^0.11.0",
         "@xterm/xterm": "^6.0.0",
@@ -278,10 +278,10 @@
       "name": "@chef/plugin-analytics",
       "version": "0.0.0",
       "dependencies": {
-        "@chef/plugin-sdk": "workspace:*",
         "@chef/ui": "workspace:*",
         "@number-flow/react": "^0.6.2",
         "@pixilui/icons": "^1.0.0",
+        "@usechef/plugin-sdk": "workspace:*",
         "react": "^19.1.1",
       },
       "devDependencies": {
@@ -291,8 +291,8 @@
       },
     },
     "packages/plugin-sdk": {
-      "name": "@chef/plugin-sdk",
-      "version": "0.1.6",
+      "name": "@usechef/plugin-sdk",
+      "version": "0.1.7",
       "dependencies": {
         "@babel/parser": "^7.28.0",
         "@chef/domain": "workspace:*",
@@ -637,8 +637,6 @@
     "@chef/mobile": ["@chef/mobile@workspace:apps/mobile"],
 
     "@chef/plugin-analytics": ["@chef/plugin-analytics@workspace:packages/plugin-analytics"],
-
-    "@chef/plugin-sdk": ["@chef/plugin-sdk@workspace:packages/plugin-sdk"],
 
     "@chef/protocol": ["@chef/protocol@workspace:packages/protocol"],
 
@@ -1795,6 +1793,8 @@
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 
     "@upsetjs/venn.js": ["@upsetjs/venn.js@2.0.0", "", { "optionalDependencies": { "d3-selection": "^3.0.0", "d3-transition": "^3.0.1" } }, "sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw=="],
+
+    "@usechef/plugin-sdk": ["@usechef/plugin-sdk@workspace:packages/plugin-sdk"],
 
     "@vercel/oidc": ["@vercel/oidc@3.2.0", "", {}, "sha512-UycprH3T6n3jH0k44NHMa7pnFHGu/N05MjojYr+Mc6I7obkoLIJujSWwin1pCvdy/eOxrI/l3uDLQsmcrOb4ug=="],
 
@@ -3872,8 +3872,6 @@
 
     "@chef/mobile/typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
-    "@chef/plugin-sdk/semver": ["semver@7.8.6", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="],
-
     "@chef/website/@types/node": ["@types/node@24.19.2", "", { "dependencies": { "undici-types": ">=7.24.0 <7.24.7" } }, "sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ=="],
 
     "@dotenvx/dotenvx/commander": ["commander@11.1.0", "", {}, "sha512-yPVavfyCcRhmorC7rWlkHn15b4wDVgVmBA7kV4QVBsF7kv/9TKJAbAXVTxvTnwP8HHKjRCJDClKbciiYS7p0DQ=="],
@@ -4161,6 +4159,8 @@
     "@types/connect/@types/node": ["@types/node@24.19.2", "", { "dependencies": { "undici-types": ">=7.24.0 <7.24.7" } }, "sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ=="],
 
     "@types/node/undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
+
+    "@usechef/plugin-sdk/semver": ["semver@7.8.6", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="],
 
     "@vitest/expect/@vitest/spy": ["@vitest/spy@5.0.2", "", {}, "sha512-Ijc7T1nT9efNb5LxvjaBrEqw3f/QwUv5EE0nKqZxgqsaV/FxAAZ8baGylA8X/Z2oS4Lp+K74Jr6dTJsDKxJDeg=="],
 

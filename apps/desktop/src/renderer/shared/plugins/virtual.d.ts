@@ -5,7 +5,7 @@ declare module "virtual:chef-seams" {
 }
 
 declare module "virtual:chef-shared-modules" {
-  import type { PluginSetup } from "@chef/plugin-sdk/app";
+  import type { PluginSetup } from "@usechef/plugin-sdk/app";
 
   export function run(url: string): Promise<{ readonly default?: PluginSetup }>;
 

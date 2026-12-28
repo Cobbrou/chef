@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { overridableDaemon } from "@chef/plugin-sdk/bun";
+import { overridableDaemon } from "@usechef/plugin-sdk/bun";
 
 export const externals = [
   "better-sqlite3",
@@ -27,7 +27,13 @@ async function bundlePlugin(name, directory) {
     target: "browser",
     outdir: path.dirname(path.join(root, chef.app)),
     naming: path.basename(chef.app),
-    external: ["react", "react-dom", "react/jsx-runtime", "@chef/plugin-sdk/app", "@chef/ui/*"],
+    external: [
+      "react",
+      "react-dom",
+      "react/jsx-runtime",
+      "@usechef/plugin-sdk/app",
+      "@usechef/ui/*",
+    ],
     loader: { ".css": "text" },
     define: { "process.env.NODE_ENV": '"production"' },
     minify: true,

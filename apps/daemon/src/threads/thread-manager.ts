@@ -29,13 +29,13 @@ import {
   pullRequestWakeUpBatch,
   threadApprovalMode,
 } from "@chef/domain";
-import type { MessageSend } from "@chef/plugin-sdk/daemon";
 import type {
   MessageDelivery,
   SendAgentMessageCommand,
   SendMessageCommand,
   StartMissionCommand,
 } from "@chef/protocol";
+import type { MessageSend } from "@usechef/plugin-sdk/daemon";
 
 import {
   AgentAccountError,

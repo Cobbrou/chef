@@ -39,7 +39,7 @@ test("a package's Pi extension calls its daemon part, says why when it can't, an
 
           const { stdout } = await execute(
             "node",
-            [outfile, fileURLToPath(import.meta.resolve("@chef/plugin-sdk/pi"))],
+            [outfile, fileURLToPath(import.meta.resolve("@usechef/plugin-sdk/pi"))],
             {
               timeout: 90_000,
               maxBuffer: 1024 * 1024,

@@ -23,10 +23,10 @@ const provided: Readonly<Record<Part, ReadonlyArray<string>>> = {
     "react-dom",
     "react/jsx-runtime",
     "react/jsx-dev-runtime",
-    "@chef/plugin-sdk/app",
-    "@chef/ui/*",
+    "@usechef/plugin-sdk/app",
+    "@usechef/ui/*",
   ],
-  daemon: ["@chef/plugin-sdk/daemon"],
+  daemon: ["@usechef/plugin-sdk/daemon"],
 };
 
 function loadEsbuild(folder: string): typeof Esbuild {

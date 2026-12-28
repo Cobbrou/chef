@@ -1,7 +1,7 @@
 import type { Mission } from "@chef/domain";
-import type { ChefApp, Mission as PluginMission } from "@chef/plugin-sdk/app";
-import { type PluginData, pluginData, pluginMission } from "@chef/plugin-sdk/stable";
 import type { Snapshot } from "@chef/protocol";
+import type { ChefApp, Mission as PluginMission } from "@usechef/plugin-sdk/app";
+import { type PluginData, pluginData, pluginMission } from "@usechef/plugin-sdk/stable";
 import { useContext, useMemo } from "react";
 
 import { desktop, DesktopStateContext, localServerId, serverOf, useDesktopState } from "../api";

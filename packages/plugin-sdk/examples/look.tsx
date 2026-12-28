@@ -1,4 +1,4 @@
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 
 export default definePlugin((chef) => {
   chef.globalStyles(`

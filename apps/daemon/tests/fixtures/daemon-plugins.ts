@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { InstalledPlugin } from "@chef/domain";
-import type { Json } from "@chef/plugin-sdk/daemon";
 import { protocolVersion, type Response, type Snapshot } from "@chef/protocol";
+import type { Json } from "@usechef/plugin-sdk/daemon";
 import { Effect, Schedule } from "effect";
 
 import { type DaemonClient, withDaemon } from "./daemon-client";
@@ -25,7 +25,7 @@ const environment: NodeJS.ProcessEnv = {
 delete environment.CHEF_DAEMON_MANAGED;
 
 const pot = (version: string) => `
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 import { version } from "./version.js";
 
 export default definePlugin((chef) => {

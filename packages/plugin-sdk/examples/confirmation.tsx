@@ -1,4 +1,4 @@
-import { type ComponentOverrideProps, definePlugin } from "@chef/plugin-sdk/app";
+import { type ComponentOverrideProps, definePlugin } from "@usechef/plugin-sdk/app";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -8,7 +8,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
+} from "@usechef/ui/components/alert-dialog";
 import { useEffect, useState } from "react";
 
 type Continue = () => void;

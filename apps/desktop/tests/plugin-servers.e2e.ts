@@ -17,8 +17,8 @@ declare global {
 }
 
 const app = (loadedFrom: string) => `
-import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { createElement as h, useEffect, useState } from "react";
 
 globalThis.loadedFrom = [...(globalThis.loadedFrom ?? []), ${JSON.stringify(loadedFrom)}];
@@ -82,7 +82,7 @@ export default definePlugin((chef) => {
 `;
 
 const daemon = (version: string) => `
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   let total = 0;
@@ -95,7 +95,7 @@ export default definePlugin((chef) => {
 `;
 
 const extension = `
-import { connectToChef } from "@chef/plugin-sdk/pi";
+import { connectToChef } from "@usechef/plugin-sdk/pi";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
