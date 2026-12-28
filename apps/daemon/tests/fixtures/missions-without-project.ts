@@ -191,7 +191,7 @@ await runPromise(
               assert.doesNotMatch(`${system}\n${prompt}`, new RegExp(repository.repositoryPath));
             }
 
-            assert.match(seen[1]!.prompt, /^User prompt:\nMake it vegetarian\.$/);
+            assert.match(seen[1]!.prompt, /^User prompt:\nMake it vegetarian\.\n/);
 
             const stored = (await database.snapshot()).missions.find(
               (item) => item.id === unassigned.id,

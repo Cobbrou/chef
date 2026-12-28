@@ -38,6 +38,7 @@ import {
   messageTool,
   messageToolName,
   messagingGuidance,
+  messagingReminder,
   steeringGuidance,
   questionTool,
   referenceTool,
@@ -253,6 +254,9 @@ export const openPiSession = (
     };
 
     let standingContext = "";
+
+    const remindedPrompt = (prompt: string) =>
+      messaging ? `${prompt}\n\n${messagingReminder}` : prompt;
 
     const promptSections = () => ({
       talking_to_the_user: messaging ? messagingGuidance : "",
@@ -734,7 +738,7 @@ export const openPiSession = (
 
         standingContext = turnInput.standingContext ?? "";
 
-        return session.prompt(command ?? turnInput.prompt, {
+        return session.prompt(command ?? remindedPrompt(turnInput.prompt), {
           images: piImages(turnInput),
           expandPromptTemplates: command !== undefined,
           source: "rpc",

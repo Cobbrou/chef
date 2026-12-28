@@ -57,7 +57,7 @@ import {
 } from "../src/engines/engine";
 import { EngineOptionUnsupported } from "../src/engines/options";
 import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
-import { messagingGuidance } from "../src/engines/pi/chef-tools";
+import { messagingGuidance, messagingReminder } from "../src/engines/pi/chef-tools";
 import { piDriver } from "../src/engines/pi/driver";
 import { PiRuntime } from "../src/engines/pi/runtime";
 import { openPiSession, PiResultMissing, type PiSession } from "../src/engines/pi/session";
@@ -1703,9 +1703,9 @@ describe("Pi questions and delegation", () => {
       const second = await send("Taste two.", "The pantry is /pantry.", first.token);
 
       expect(thread(second.call)).toEqual([
-        "user: Taste one.",
+        `user: Taste one.\n\n${messagingReminder}`,
         "assistant: Done.",
-        "user: Taste two.",
+        `user: Taste two.\n\n${messagingReminder}`,
       ]);
 
       expect(systemMessages(second.call)).toHaveLength(1);
@@ -1763,7 +1763,7 @@ describe("Pi questions and delegation", () => {
 
       expect(failure).toBeUndefined();
       expect(activeTools(pi.calls[0])).toContain("send_message");
-      expect(thread(pi.calls[0])).toEqual(["user: Check the shelves."]);
+      expect(thread(pi.calls[0])).toEqual([`user: Check the shelves.\n\n${messagingReminder}`]);
       expect(systemText(pi.calls[0])).toContain(messagingGuidance);
       expect(
         events.filter((event) => event.type === "message.sent" || event.type === "message.delta"),
