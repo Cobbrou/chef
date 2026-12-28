@@ -803,6 +803,46 @@ export const InlineMentions: Story = {
   },
 };
 
+function OpenableMentionsDemo() {
+  const [opened, setOpened] = useState<string[]>([]);
+  const [sent, setSent] = useState(0);
+
+  return (
+    <Composer>
+      <ComposerEditor
+        aria-label="Message"
+        value={sentence`Compare ${forgeItems[0]!} with ${mainFile} `}
+        mentionOpener={(mention) =>
+          mention.kind === "pull-request"
+            ? () => setOpened((current) => [...current, mention.label])
+            : undefined
+        }
+        onSubmit={() => setSent((count) => count + 1)}
+      />
+      <p role="status">{`Opened ${opened.length}, sent ${sent}`}</p>
+    </Composer>
+  );
+}
+
+export const OpenableMentions: Story = {
+  render: () => <OpenableMentionsDemo />,
+  play: async ({ canvas, userEvent }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const mention = await within(input).findByRole("button", { name: /Follow the system theme/ });
+
+    await expect(within(input).getAllByRole("button")).toHaveLength(1);
+    await userEvent.click(mention);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Opened 1, sent 0");
+
+    mention.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Opened 2, sent 0");
+    await userEvent.keyboard(" ");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Opened 3, sent 0");
+    await expect(input).toHaveTextContent(/Compare .*#131 Follow the system theme.*main\.tsx/);
+  },
+};
+
 export const ReplyMention: Story = {
   render: () => (
     <InlineComposerDemo initialValue={sentence`${reply} and keep it in ${mainFile} `} />

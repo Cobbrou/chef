@@ -1,4 +1,10 @@
-import { type ChefApp, definePlugin, type MissionStatus } from "@chef/plugin-sdk/app";
+import {
+  type ChefApp,
+  definePlugin,
+  type Mission,
+  type MissionStatus,
+  type RunResult,
+} from "@chef/plugin-sdk/app";
 import { Badge } from "@chef/ui/components/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 
@@ -7,6 +13,19 @@ const columns: ReadonlyArray<{ title: string; status: MissionStatus }> = [
   { title: "Working", status: "working" },
   { title: "Done", status: "idle" },
 ];
+
+const results: Record<RunResult, string> = {
+  completed: "Finished",
+  failed: "Failed",
+  stopped: "Stopped",
+  interrupted: "Interrupted",
+};
+
+function detail({ status, preparing, lastRun }: Mission) {
+  if (preparing) return "Getting ready…";
+
+  return status === "idle" && lastRun ? results[lastRun.result] : null;
+}
 
 const board = (chef: ChefApp) =>
   function Board() {
@@ -35,6 +54,7 @@ const board = (chef: ChefApp) =>
               {found.map((mission) => (
                 <a key={mission.id} href={chef.href({ type: "mission", missionId: mission.id })}>
                   {mission.name}
+                  <span>{detail(mission)}</span>
                 </a>
               ))}
             </section>
@@ -57,12 +77,15 @@ export default definePlugin((chef) => {
     .board section { display: grid; align-content: start; gap: 8px; }
     .board h2 { font-size: 14px; font-weight: 500; }
     .board a {
+      display: grid;
+      gap: 4px;
       padding: 12px;
       border: 1px solid var(--border);
       border-radius: var(--radius);
       background: var(--card);
       font-size: 14px;
     }
+    .board a span { color: var(--muted-foreground); }
     .board a:hover { background: var(--hover); }
   `);
 });

@@ -16,6 +16,8 @@ import {
   defaultMissionName,
   DiffSession,
   Draft,
+  type EndedRun,
+  EndedRunStatus,
   type EffortLevel,
   ForgeHost,
   HeldMessage,
@@ -1100,6 +1102,20 @@ const agentChatPageEvents = 1500;
 const threadReplayEvents = 512;
 
 const recentMessageRuns = 4;
+
+const isEndedRunStatus = Schema.is(EndedRunStatus);
+
+const endedRunOf = (event: ThreadEvent): EndedRun | null =>
+  event.type === "run-status" && isEndedRunStatus(event.status)
+    ? { status: event.status, endedAt: event.createdAt }
+    : null;
+
+const lastEndedRun = (
+  events: ReadonlyArray<ThreadEvent>,
+  runIds: ReadonlySet<string>,
+): EndedRun | null =>
+  events.flatMap((event) => (runIds.has(event.runId) ? (endedRunOf(event) ?? []) : [])).at(-1) ??
+  null;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -2627,6 +2643,26 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadNameColumns.includes("bot_id"))
               yield* sql`ALTER TABLE threads ADD COLUMN bot_id TEXT`;
 
+            if (!threadNameColumns.includes("ended_run_status")) {
+              yield* sql`ALTER TABLE threads ADD COLUMN ended_run_status TEXT`;
+              yield* sql`ALTER TABLE threads ADD COLUMN ended_run_at TEXT`;
+              yield* sql`UPDATE threads SET ended_run_status = ended.status, ended_run_at = ended.at
+                FROM (
+                  SELECT e.thread_id AS threadId, json_extract(e.event, '$.status') AS status,
+                    json_extract(e.event, '$.createdAt') AS at,
+                    ROW_NUMBER() OVER (PARTITION BY e.thread_id ORDER BY e.sequence DESC) AS position
+                  FROM thread_events e JOIN thread_runs r ON r.id = e.run_id
+                  WHERE json_extract(e.event, '$.type') = 'run-status'
+                    AND json_extract(e.event, '$.status') IN ${sql.in(EndedRunStatus.literals)}
+                    AND r.parent_run_id IS NULL
+                    AND e.run_id NOT IN (
+                      SELECT dropped.value FROM thread_events rewind,
+                        json_each(rewind.event, '$.runIds') AS dropped
+                      WHERE json_extract(rewind.event, '$.type') = 'thread-rewound')
+                ) AS ended
+                WHERE ended.threadId = threads.id AND ended.position = 1`;
+            }
+
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS missions_number ON missions (number)`;
 
             yield* sql`CREATE TABLE IF NOT EXISTS mission_numbers (
@@ -2833,6 +2869,13 @@ export async function openDatabase(filename: string): Promise<Database> {
       return row?.missionId ?? null;
     });
 
+  const setEndedRun = (threadId: string, ended: EndedRun | null) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE threads SET ended_run_status = ${ended?.status ?? null},
+        ended_run_at = ${ended?.endedAt ?? null} WHERE id = ${threadId}`;
+    });
+
   const threadCut = (threadId: string, messageId: string, action: "rewind" | "fork") =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -2983,6 +3026,10 @@ export async function openDatabase(filename: string): Promise<Database> {
 
       if (event.type === "run-status") {
         yield* sql`UPDATE thread_runs SET status = ${event.status} WHERE id = ${event.runId}`;
+
+        const endedRun = run.parentRunId === null ? endedRunOf(event) : null;
+
+        if (endedRun) yield* setEndedRun(run.threadId, endedRun);
 
         // SAFETY: activity marks a thread unread and drives the update sound and notification, so only a finished root run's output or a pending decision counts; starting, thinking, cancelling and child runs ending stay silent.
         const ended =
@@ -3334,8 +3381,12 @@ export async function openDatabase(filename: string): Promise<Database> {
               started_from_bot_id AS startedFromBotId, watch_pull_requests AS watchPullRequests
             FROM missions ORDER BY name, id`;
 
-          const threads = yield* sql`SELECT id, mission_id AS missionId, bot_id AS botId,
-              created_at AS createdAt, last_activity_at AS lastActivityAt, last_read_at AS lastReadAt
+          const threads = yield* sql<{
+            endedRunStatus: string | null;
+            endedRunAt: string | null;
+          }>`SELECT id, mission_id AS missionId, bot_id AS botId,
+              created_at AS createdAt, last_activity_at AS lastActivityAt, last_read_at AS lastReadAt,
+              ended_run_status AS endedRunStatus, ended_run_at AS endedRunAt
             FROM threads ORDER BY mission_id, created_at, id`;
 
           const workspaces = yield* sql<{
@@ -3473,7 +3524,13 @@ export async function openDatabase(filename: string): Promise<Database> {
                 }),
               ),
             ),
-            threads: Schema.decodeUnknownSync(Schema.Array(Thread))(threads),
+            threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
+              threads.map(({ endedRunStatus, endedRunAt, ...thread }) => ({
+                ...thread,
+                lastEndedRun:
+                  endedRunStatus === null ? null : { status: endedRunStatus, endedAt: endedRunAt },
+              })),
+            ),
             sessions: Schema.decodeUnknownSync(Schema.Array(Session))([
               ...sessions,
               ...diffSessions.map(({ path, staged, ...session }) => ({
@@ -5677,7 +5734,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             return yield* sql.withTransaction(
               Effect.gen(function* () {
-                const { missionId, runs, roots, cut, resume } = yield* threadCut(
+                const { missionId, runs, events, roots, cut, resume } = yield* threadCut(
                   threadId,
                   messageId,
                   "rewind",
@@ -5713,6 +5770,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (event.type !== "thread-rewound")
                   return yield* Effect.die(new Error("Unexpected rewind event"));
+
+                yield* setEndedRun(threadId, lastEndedRun(events, new Set(roots.slice(0, cut))));
 
                 yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
                   VALUES (${missionId}, ${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
@@ -5791,6 +5850,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 yield* saveWorkspaces(fork);
                 yield* ensurePrimaryThread(fork.id);
+                yield* setEndedRun(fork.id, lastEndedRun(events, new Set(roots.slice(0, cut))));
 
                 if (resume)
                   yield* sql`UPDATE threads SET resume_token = json_object(

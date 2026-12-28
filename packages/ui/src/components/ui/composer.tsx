@@ -540,6 +540,10 @@ type ComposerMentionIconRenderer = (mention: ComposerMentionData) => React.React
 
 const ComposerMentionIcon = React.createContext<ComposerMentionIconRenderer | null>(null)
 
+type ComposerMentionOpener = (mention: ComposerMentionData) => (() => void) | undefined
+
+const ComposerMentionOpen = React.createContext<ComposerMentionOpener | null>(null)
+
 type ComposerMentionProps = Omit<React.ComponentProps<"span">, "title" | "children"> & {
   mention: ComposerMentionData
   focusable?: boolean
@@ -555,21 +559,38 @@ function ComposerMention({
 }: ComposerMentionProps) {
   const hasTooltip = mention.title != null || mention.description != null
   const renderIcon = React.useContext(ComposerMentionIcon)
+  const open = React.useContext(ComposerMentionOpen)?.(mention)
 
   const chip = (
     <motion.span
       data-slot="composer-mention"
       data-kind={mention.kind}
-      tabIndex={focusable && hasTooltip ? 0 : undefined}
+      role={open ? "button" : undefined}
+      tabIndex={open || (focusable && hasTooltip) ? 0 : undefined}
       initial={animateIn ? { opacity: 0, scale: 0.96 } : false}
       animate={{ opacity: 1, scale: 1 }}
       transition={spring.moderate}
       className={cn(
         "inline-flex max-w-full items-baseline gap-1 rounded-md bg-active px-1 py-px align-baseline leading-[1.25] whitespace-nowrap text-foreground ring-1 ring-foreground/10 outline-none ring-inset select-none focus-visible:ring-ring",
         "[&_svg]:pointer-events-none [&_svg]:size-[1.0625em] [&_svg]:shrink-0 [&_svg]:self-center [&_svg:not([class*='text-'])]:text-foreground/70",
+        open && "cursor-pointer transition-shadow duration-80 hover:ring-foreground/40",
         className,
       )}
-      {...motionSafeProps(props)}
+      {...motionSafeProps(
+        open
+          ? mergeProps<"span">(
+              {
+                onClick: open,
+                onKeyDown: (event) => {
+                  if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return
+                  event.preventDefault()
+                  open()
+                },
+              },
+              props,
+            )
+          : props,
+      )}
     >
       {renderIcon?.(mention) ?? mentionIcons[mention.kind]}
       <span data-slot="composer-mention-label" className="max-w-64 min-w-0 truncate">
@@ -1017,6 +1038,7 @@ export {
   ComposerFooterStart,
   ComposerMention,
   ComposerMentionIcon,
+  ComposerMentionOpen,
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
@@ -1036,6 +1058,7 @@ export type {
   ComposerMentionData,
   ComposerMentionIconRenderer,
   ComposerMentionKind,
+  ComposerMentionOpener,
   ComposerMentionProps,
   ComposerMenuGroupProps,
   ComposerMenuItemProps,

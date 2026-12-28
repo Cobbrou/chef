@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { ChildRunParticipation, Database } from "@chef/database";
 import {
   type AgentReference,
+  askMentionedAgentToolName,
   type ApprovalMode,
   type Bot,
   type BotSkills,
@@ -11,6 +12,7 @@ import {
   type Author,
   type EffortLevel,
   type Mission,
+  nameList,
   type Recipient,
   subagentAnswerLimit,
   subagentParallelLimit,
@@ -145,6 +147,9 @@ export const messagingLine = `Message another agent's chat with message_agent (w
 
 const handOffLine =
   "Work another agent should own, and work that can ship as its own pull request, goes to a new Mission with create_mission, owned by the agent best suited to it. Only your own messages answer the user.";
+
+export const mentionedAgentsLine = (names: ReadonlyArray<string>) =>
+  `The user mentioned ${nameList(names)} in this message. You still answer this conversation, and none of them has received the message. When the user wants a mentioned agent to do work, hand it over yourself: start a Mission for each piece of work with create_mission, with that agent as its owner, and with subMission when the user asks for sub-missions. When the user wants a mentioned agent's view here, call ${askMentionedAgentToolName}. Give this Mission itself away with hand_off_mission only when the user asks for that agent to take this conversation over.`;
 
 export function botInstructions(
   bot: Bot,

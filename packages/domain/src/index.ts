@@ -440,6 +440,8 @@ export const updateTasksToolName = "update_tasks";
 
 export const subagentToolName = "run_subagents";
 
+export const askMentionedAgentToolName = "ask_mentioned_agent";
+
 export const requestCredentialToolName = "request_credential";
 
 export const listCredentialsToolName = "list_credentials";
@@ -674,6 +676,14 @@ export function missionWatchesPullRequests(
 
 export const defaultMissionName = "New mission";
 
+export const EndedRunStatus = Schema.Literals(["completed", "failed", "cancelled", "interrupted"]);
+
+export type EndedRunStatus = typeof EndedRunStatus.Type;
+
+export const EndedRun = Schema.Struct({ status: EndedRunStatus, endedAt: Schema.String });
+
+export type EndedRun = typeof EndedRun.Type;
+
 export const Thread = Schema.Struct({
   id: ThreadId,
   missionId: Schema.NullOr(MissionId),
@@ -681,6 +691,7 @@ export const Thread = Schema.Struct({
   createdAt: Schema.String,
   lastActivityAt: Schema.String,
   lastReadAt: Schema.NullOr(Schema.String),
+  lastEndedRun: Schema.optional(Schema.NullOr(EndedRun)),
 });
 
 export type Thread = typeof Thread.Type;
@@ -1334,10 +1345,7 @@ export const ThreadStatus = Schema.Literals([
   "preparing",
   "running",
   "awaiting-approval",
-  "completed",
-  "failed",
-  "cancelled",
-  "interrupted",
+  ...EndedRunStatus.literals,
 ]);
 
 export type ThreadStatus = typeof ThreadStatus.Type;

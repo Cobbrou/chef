@@ -23,6 +23,7 @@ import { ModelSelector, useAccountModels } from "../../../features/select-model"
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useUnsent } from "../../../shared/model";
+import type { FileOpener } from "../../../shared/ui/mention-opener";
 import {
   emptyComposerValue,
   noAttachments,
@@ -86,9 +87,11 @@ export function MissionThread({
   stopping,
   stopReason,
   stopError,
+  fileOpener,
 }: {
   mission: Mission;
   threadId: string;
+  fileOpener: FileOpener;
   project: Project | null;
   thread: ThreadState;
   stop: () => void;
@@ -525,6 +528,7 @@ export function MissionThread({
                 missionId={mission.id}
                 agentAccountId={mission.agentAccountId}
                 repositories={project?.repositories ?? noRepositories}
+                fileOpener={fileOpener}
                 onSubmit={() => void send()}
                 formLabel="Send message"
                 label="Message"

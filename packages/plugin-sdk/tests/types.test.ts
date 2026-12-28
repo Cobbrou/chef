@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { definePlugin as defineApp } from "../src/app";
+import { definePlugin as defineApp, type Mission } from "../src/app";
 import { definePlugin, type OperationName, type PluginApi } from "../src/daemon";
 import { operationNames } from "../src/targets";
 
@@ -67,6 +67,36 @@ test("a plug-in that adds to menus, rows, the sidebar and Settings still type-ch
   });
 
   expect(typeof app).toBe("function");
+});
+
+test("a plug-in reads whether a mission is being prepared and how its last run ended", () => {
+  const ending = ({ preparing, lastRun }: Mission) => {
+    const ready: boolean = !preparing;
+
+    if (!lastRun) return [ready, lastRun satisfies null | undefined];
+    const result: "completed" | "failed" | "stopped" | "interrupted" = lastRun.result;
+
+    return [ready, result, Date.parse(lastRun.endedAt)];
+  };
+
+  const app = defineApp((chef) => {
+    const useEndings = () => chef.useMissions().map(ending);
+
+    chef.button("mission-header", {
+      id: "ending",
+      label: "Ending",
+      icon: () => null,
+      onPress: ({ mission }) => void ending(mission),
+    });
+
+    return void useEndings;
+  });
+
+  const daemon = definePlugin((chef) => {
+    chef.method("endings", async () => (await chef.missions()).map(ending).length);
+  });
+
+  expect([typeof app, typeof daemon]).toEqual(["function", "function"]);
 });
 
 test("a plug-in written for the first stable version still type-checks", () => {

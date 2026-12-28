@@ -9,7 +9,16 @@ import type {
 import type { Agent, Mission, Project } from "./data";
 
 export type { Json, PluginApi } from "./calls";
-export type { Agent, Mission, MissionStatus, MissionWorkspace, Project, Repository } from "./data";
+export type {
+  Agent,
+  Mission,
+  MissionRun,
+  MissionStatus,
+  MissionWorkspace,
+  Project,
+  Repository,
+  RunResult,
+} from "./data";
 
 export type PluginAccess = "read" | "operate" | "git" | "terminal" | "admin";
 
