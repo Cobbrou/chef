@@ -92,6 +92,8 @@ const forwardedSubagents = (bindings: RunBindings): AgentSubagents => ({
   run: (tasks, callId, signal) =>
     bindings.subagents?.run(tasks, callId, signal) ??
     ended("The run that could start sub-agents has ended."),
+  begin: (callId, index, task) => bindings.subagents?.begin(callId, index, task),
+  release: (callId) => bindings.subagents?.release(callId),
 });
 
 const keyOf = (owner: SessionOwner) =>
