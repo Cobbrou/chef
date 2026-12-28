@@ -65,7 +65,7 @@ const failure = (
   if (status === 401 || status === 403)
     return {
       kind: "key",
-      text: `${webSearchConnector.name} refused the request (${status}). The user can check the connection and its API key in Marketplace › Connectors. ${goOn}`,
+      text: `${webSearchConnector.name} refused the request (${status}). The user can check the connection and its API key in Marketplace › Connectors; without a key, ${webSearchConnector.name} also refuses proxied connections. ${goOn}`,
     };
 
   return {
