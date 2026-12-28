@@ -53,7 +53,7 @@ When an agent repeats a mistake, give the rule an enforcer here (architecture, t
 | Tests use no fixed sleeps                                                                                              | [Testing](docs/agents/testing.md)           | Review (desktop e2e still has `waitForTimeout` calls)               |
 | UI text is English                                                                                                     | [UI](docs/agents/ui.md)                     | Review                                                              |
 | `docs/agents/*.md` are edited only by the repository owner                                                             | this file                                   | Review                                                              |
-| Screenshots are attached to PRs, never committed; release thumbnails are committed                                     | this file                                   | Review                                                              |
+| Screenshots are attached to PRs, never committed, except in `docs/tutorial/images/`; release thumbnails are committed  | this file                                   | Review                                                              |
 
 ## Agent skills
 
@@ -67,7 +67,7 @@ Issues and specs live in GitHub Issues for `suiramdev/chef`. Before reading or p
 
 ### Pull requests
 
-- Attach screenshots with `gh pr create --attach <file>`, `gh pr edit --attach` or `gh pr comment --attach` ([Attaching files with GitHub CLI](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli)). Never commit images or push a branch to host them.
+- Attach screenshots with `gh pr create --attach <file>`, `gh pr edit --attach` or `gh pr comment --attach` ([Attaching files with GitHub CLI](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli)). Never commit images or push a branch to host them. The one exception for screenshots is `docs/tutorial/images/`, for the pictures the tutorial shows.
 
 ### Triage
 

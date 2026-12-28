@@ -973,6 +973,61 @@ describe("agents in the chat", () => {
     ]);
   });
 
+  test("thinking of agents working at once keeps its place: each agent's leads its own message, and a mentioned agent's sits above the conversation's agent's", () => {
+    const { events, append } = history();
+    const work = (runId: string, callId: string) =>
+      append(runId, {
+        type: "tool-activity",
+        callId,
+        toolName: "Read",
+        status: "completed",
+        operation: { path: "src/app.ts" },
+      });
+
+    const order = () =>
+      projectThread(events).entries.map((entry) =>
+        entry.kind === "activity"
+          ? `${entry.agent?.name ?? "Pi"} thinking`
+          : entry.kind === "message"
+            ? entry.text
+            : entry.kind,
+      );
+
+    append("root", { type: "message-start", messageId: "prompt", role: "user" });
+    append("root", { type: "message-delta", messageId: "prompt", text: "@Dev check it" });
+    append("root", { type: "run-status", status: "running", message: null });
+    work("root", "root-read");
+    append("reply", {
+      type: "run-started",
+      parentRunId: "root",
+      mission: "@Dev check it",
+      tools: [],
+      kind: "reply",
+      agent: dev,
+    });
+
+    work("reply", "dev-read");
+
+    expect(order()).toEqual(["@Dev check it", "Dev thinking", "Pi thinking"]);
+
+    append("root", { type: "message-start", messageId: "sent", role: "assistant", sent: true });
+    append("root", { type: "message-delta", messageId: "sent", text: "Dev is on it." });
+    append("root", { type: "message-end", messageId: "sent" });
+
+    expect(order()).toEqual([
+      "@Dev check it",
+      "Pi thinking",
+      "Dev is on it.",
+      "Dev thinking",
+      "Pi thinking",
+    ]);
+
+    append("reply", { type: "run-status", status: "completed", message: null });
+    append("root", { type: "run-status", status: "completed", message: null });
+
+    expect(order()).toEqual(["@Dev check it", "Dev thinking", "Pi thinking", "Dev is on it."]);
+  });
+
   test("an agent consult from an older thread stays hidden, and a failed reply says which agent failed", () => {
     const { events, append } = history();
 

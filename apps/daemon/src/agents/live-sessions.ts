@@ -5,6 +5,7 @@ import { log } from "evlog";
 
 import type { EngineDriver, EngineError, EngineSession, OpenSessionInput } from "../engines/engine";
 import type {
+  AgentCollaborators,
   AgentEffortControl,
   AgentMissions,
   AgentMessages,
@@ -33,6 +34,7 @@ interface RunBindings {
   effortControl?: AgentEffortControl;
   missions?: AgentMissions;
   messages?: AgentMessages;
+  collaborators?: AgentCollaborators;
   subagents?: AgentSubagents;
 }
 
@@ -60,7 +62,7 @@ const tokenOf = (session: EngineSession) =>
 
 const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text, isError: true });
 
-// SAFETY: the effort, create_mission, messaging and sub-agent tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
+// SAFETY: the effort, create_mission, messaging, collaborator and sub-agent tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
 
 const forwardedMissions = (bindings: RunBindings): AgentMissions => ({
   start: (request) =>
@@ -78,6 +80,12 @@ const forwardedMessages = (bindings: RunBindings): AgentMessages => ({
   toMission: (request) =>
     bindings.messages?.toMission(request) ??
     ended("The run that could message Missions has ended."),
+});
+
+const forwardedCollaborators = (bindings: RunBindings): AgentCollaborators => ({
+  ask: (agent) =>
+    bindings.collaborators?.ask(agent) ??
+    ended("The run that could ask mentioned agents has ended."),
 });
 
 const forwardedSubagents = (bindings: RunBindings): AgentSubagents => ({
@@ -112,6 +120,7 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         agentManager: input.agentManager !== undefined,
         missions: input.missions !== undefined,
         messages: input.messages !== undefined,
+        collaborators: input.collaborators !== undefined,
         subagents: input.subagents !== undefined,
         credentials: input.credentials?.holderId ?? null,
         rules: input.rules !== undefined,
@@ -220,6 +229,7 @@ export class LiveSessions {
           effortControl: input.effortControl && forwardedEffortControl(entry.bindings),
           missions: input.missions && forwardedMissions(entry.bindings),
           messages: input.messages && forwardedMessages(entry.bindings),
+          collaborators: input.collaborators && forwardedCollaborators(entry.bindings),
           subagents: input.subagents && forwardedSubagents(entry.bindings),
           onCompacting: (compacting) => {
             if (entry.compacting === compacting) return;
@@ -268,6 +278,7 @@ export class LiveSessions {
     entry.bindings.effortControl = input.effortControl;
     entry.bindings.missions = input.missions;
     entry.bindings.messages = input.messages;
+    entry.bindings.collaborators = input.collaborators;
     entry.bindings.subagents = input.subagents;
   }
 
@@ -287,6 +298,7 @@ export class LiveSessions {
       entry.bindings.effortControl = undefined;
       entry.bindings.missions = undefined;
       entry.bindings.messages = undefined;
+      entry.bindings.collaborators = undefined;
       entry.bindings.subagents = undefined;
 
       const keep =

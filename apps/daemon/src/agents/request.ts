@@ -116,6 +116,10 @@ export interface AgentMessages {
   toMission(request: AgentMessageRequest & { mission: string }): Promise<AgentToolReply>;
 }
 
+export interface AgentCollaborators {
+  ask(agent: string): Promise<AgentToolReply>;
+}
+
 export interface AgentSubagentTask {
   readonly task: string;
   readonly readOnly: boolean;
@@ -180,6 +184,7 @@ export interface AgentRequest {
   agentManager?: AgentManager;
   missions?: AgentMissions;
   messages?: AgentMessages;
+  collaborators?: AgentCollaborators;
   subagents?: AgentSubagents;
   credentials?: AgentCredentials;
   rules?: AgentRules;

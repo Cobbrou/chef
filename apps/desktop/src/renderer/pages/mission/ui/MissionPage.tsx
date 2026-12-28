@@ -16,11 +16,12 @@ import {
 import { LoadingText } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useUnsent } from "../../../shared/model";
+import type { FileOpener } from "../../../shared/ui/mention-opener";
 import { ActivityLinkContext, useThread, type ThreadState } from "../../../widgets/chat-transcript";
 import { useFileExplorer } from "../model/file-explorer";
 import { useMissionThreadUsage, type MissionThreadUsage } from "../model/mission-thread-usage";
@@ -147,6 +148,15 @@ function MissionScreen({
   const usage = useMissionThreadUsage();
   const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
   const explorer = useFileExplorer(mission, revision);
+  const openFile = explorer.open;
+  const fileOpener = useCallback<FileOpener>(
+    ({ repositoryId, path }) =>
+      mission.workspaces.some((workspace) => workspace.repositoryId === repositoryId)
+        ? () => openFile({ repositoryId, path })
+        : undefined,
+    [mission.workspaces, openFile],
+  );
+
   const changed = useChangedFileCount(mission, `${revision}#${explorer.saves}`);
   const [entries, setEntries] = useState<ThreadState["entries"]>(noEntries);
   const handOffs = missionActivity(entries, mission, snapshot?.missions ?? []);
@@ -194,6 +204,7 @@ function MissionScreen({
                   threadId={threadId}
                   usage={usage}
                   onEntries={setEntries}
+                  fileOpener={fileOpener}
                 />
               ) : (
                 <Empty className="min-w-0 flex-1">
@@ -294,12 +305,14 @@ function ConversationPane({
   threadId,
   usage,
   onEntries,
+  fileOpener,
 }: {
   mission: Mission;
   project: Project | null;
   threadId: string;
   usage: MissionThreadUsage;
   onEntries(entries: ThreadState["entries"]): void;
+  fileOpener: FileOpener;
 }) {
   const thread = useThread(mission.id, threadId);
   const { connectionLost, view } = useDesktopState();
@@ -402,6 +415,7 @@ function ConversationPane({
         stopping={stopping}
         stopReason={stopReason}
         stopError={stopError}
+        fileOpener={fileOpener}
       />
     </>
   );
