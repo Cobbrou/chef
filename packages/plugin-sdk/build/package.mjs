@@ -86,7 +86,9 @@ export async function stagePluginSdk(directory, { chef, name = importedName } = 
     guide.replace(/\]\((?!https?:|#)/g, "](https://github.com/suiramdev/chef/blob/main/docs/"),
   );
 
-  await cp(path.join(repository, "LICENSE"), path.join(directory, "LICENSE"));
+  for (const file of ["LICENSE", "PLUGIN-EXCEPTION.md"])
+    await cp(path.join(repository, file), path.join(directory, file));
+
   await cp(path.join(sdk, "examples"), path.join(directory, "examples"), { recursive: true });
   await writeFile(
     path.join(directory, "package.json"),
