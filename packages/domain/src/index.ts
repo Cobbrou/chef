@@ -1431,11 +1431,13 @@ export const CredentialHolder = Schema.Union([Schema.Literals(["all", "pi"]), Bo
 
 export type CredentialHolder = typeof CredentialHolder.Type;
 
+export const CredentialHolders = Schema.Array(CredentialHolder).check(Schema.isMinLength(1));
+
 export const AgentCredential = Schema.Struct({
   id: UUID,
   name: CredentialName,
   label: CredentialLabel,
-  holderId: CredentialHolder,
+  holderIds: CredentialHolders,
   updatedAt: Schema.String,
 });
 
