@@ -40,6 +40,7 @@ import {
   KeybindsSettings,
   ModelsSettings,
   NotificationsSettings,
+  PluginSettings,
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
@@ -147,6 +148,8 @@ export function renderPage(match: PageMatch) {
       return <ForgeSettings forge={match.paramsError ? undefined : match.params.forge} />;
     case "/settings/archive":
       return <ArchiveSettings />;
+    case "/settings/plugins/$pluginId":
+      return <PluginSettings pluginId={match.params.pluginId} />;
     default:
       return <NotFoundPage />;
   }

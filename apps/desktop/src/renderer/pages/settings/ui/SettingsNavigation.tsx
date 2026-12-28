@@ -19,10 +19,12 @@ import {
 } from "@chef/ui/components/sidebar";
 import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
 import { IconForward } from "@pixilui/icons/react/forward";
+import { IconPuzzle } from "@pixilui/icons/react/puzzle";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { useDesktopState } from "../../../shared/api";
+import { usePluginHost } from "../../../shared/plugins";
 import { forgePages, settingsGroups, settingsItems, type SettingsItem } from "../config/sections";
 
 type SubmenuItem = Extract<SettingsItem, { submenu: string }>;
@@ -38,6 +40,11 @@ export function SettingsNavigation({ pathname }: { pathname: string }) {
   const { setOpenMobile } = useSidebar();
   const { view } = useDesktopState();
   const [expanded, setExpanded] = useState<Partial<Record<Submenu, boolean>>>({});
+  const pluginSections = usePluginHost((state) => state.additions.sections.settings);
+  const plugins = [
+    ...new Map(pluginSections.map(({ pluginId, pluginName }) => [pluginId, pluginName])),
+  ];
+
   const close = () => setOpenMobile(false);
 
   // SAFETY: entering a section always reveals its pages, even if the user collapsed them earlier.
@@ -175,6 +182,39 @@ export function SettingsNavigation({ pathname }: { pathname: string }) {
             </SidebarGroupContent>
           </SidebarGroup>
         ))}
+        {plugins.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Plug-ins</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {plugins.map(([pluginId, name]) => {
+                  const active = pathname === `/settings/plugins/${pluginId}`;
+
+                  return (
+                    <SidebarMenuItem key={pluginId}>
+                      <SidebarMenuButton
+                        size="sm"
+                        isActive={active}
+                        tooltip={name}
+                        render={
+                          <Link
+                            to="/settings/plugins/$pluginId"
+                            params={{ pluginId }}
+                            aria-current={active ? "page" : undefined}
+                            onClick={close}
+                          />
+                        }
+                      >
+                        <IconPuzzle aria-hidden="true" />
+                        <span className="truncate">{name}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
       </nav>
     </SidebarContent>
   );

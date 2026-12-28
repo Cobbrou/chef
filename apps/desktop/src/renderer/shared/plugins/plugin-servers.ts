@@ -2,7 +2,7 @@ import type { InstalledPlugin } from "@chef/domain";
 import type { ChefApp, Json, PluginServer } from "@chef/plugin-sdk/app";
 
 import { desktop, localServerId, type PluginEvent, serverOf } from "../api";
-import { idHere, idThere } from "../api/servers";
+import { idHere, idThere, isServerId } from "../api/servers";
 
 type Listener = {
   readonly event: string;
@@ -38,7 +38,7 @@ export class PluginServers {
     call: (name, input) => this.call(currentServerId(), name, input),
     on: (event, run) => this.listen({ event, run, hears: (id) => id === currentServerId() }),
     server: (id): PluginServer => {
-      const serverId = serverOf(id);
+      const serverId = isServerId(id) ? id : serverOf(id);
 
       return {
         call: (name, input) => this.call(serverId, name, input),

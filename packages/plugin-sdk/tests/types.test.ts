@@ -29,6 +29,46 @@ test("one description types both sides of a plug-in", () => {
   expect([typeof daemon, typeof app]).toEqual(["function", "function"]);
 });
 
+test("a plug-in that adds to menus, rows, the sidebar and Settings still type-checks", () => {
+  const app = defineApp((chef) => {
+    chef.button("mission-menu", {
+      id: "taste",
+      label: "Taste",
+      icon: () => null,
+      onPress: ({ mission }) => chef.archiveMission(mission.id),
+    });
+
+    chef.button("message-menu", {
+      id: "quote",
+      label: "Quote",
+      icon: () => null,
+      onPress: ({ message, missionId, agentId }) => {
+        const { id, serverId, text, sentAt, sentBy } = message;
+        const agent: string | null = sentBy.type === "agent" ? sentBy.agentId : agentId;
+        const others: "user" | "chef" | null = sentBy.type === "agent" ? null : sentBy.type;
+
+        void [id.concat(serverId, text), Date.parse(sentAt), missionId, agent, others];
+      },
+    });
+
+    for (const place of ["sidebar", "settings"] as const)
+      chef.section(place, { id: "shelf", title: "Shelf", component: () => null });
+
+    chef.missionBadge({
+      id: "taste",
+      title: "Taste",
+      useBadge: ({ archived }) =>
+        archived ? null : { label: "Fresh", icon: () => null, tone: "success" },
+    });
+
+    // @ts-expect-error Chef has no such place
+    void (() => chef.section("attic", { id: "a", title: "A", component: () => null }));
+    chef.onDispose(() => chef.href({ type: "plugin-settings" }));
+  });
+
+  expect(typeof app).toBe("function");
+});
+
 test("a plug-in reads whether a mission is being prepared and how its last run ended", () => {
   const ending = ({ preparing, lastRun }: Mission) => {
     const ready: boolean = !preparing;

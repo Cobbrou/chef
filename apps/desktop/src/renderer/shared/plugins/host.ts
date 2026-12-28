@@ -86,7 +86,9 @@ const hrefOf = (pluginId: string, destination: ChefDestination): string =>
       ? `/missions/${encodeURIComponent(destination.missionId)}`
       : destination.type === "page"
         ? pagePath(pluginId, destination.id, destination.path)
-        : "/"
+        : destination.type === "plugin-settings"
+          ? `/settings/plugins/${pluginId}`
+          : "/"
   }`;
 
 function reportFailure(id: string, name: string, address: string, cause: unknown): void {

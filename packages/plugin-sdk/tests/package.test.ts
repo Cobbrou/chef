@@ -207,6 +207,7 @@ test("there is an example for each common job", () => {
     "mission-rule.ts",
     "mission-tab.tsx",
     "page.tsx",
+    "pins.tsx",
   ]);
 });
 

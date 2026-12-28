@@ -13,6 +13,7 @@ import { IconRepository } from "@pixilui/icons/react/repository";
 
 import { useDesktopState } from "../shared/api";
 import { useMinuteClock } from "../shared/lib/relative-time";
+import { MissionBadges } from "../shared/plugins";
 import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
 import { pullRequestLook } from "./pull-request-state";
 
@@ -134,6 +135,7 @@ export function MissionHoverCard({
         </span>
       </p>
       <p className="line-clamp-2 font-medium">{mission.name}</p>
+      <MissionBadges mission={mission} />
       {workspaces.length > 0 && (
         <ul aria-label="Repositories" className="-mx-1.5 flex flex-col text-xs">
           {workspaces.map((workspace) => (

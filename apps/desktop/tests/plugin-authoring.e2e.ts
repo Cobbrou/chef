@@ -311,6 +311,7 @@ test("each example the skill offers does its job in Chef", async () => {
       ["page.tsx", "app", "Page"],
       ["mission-tab.tsx", "app", "Mission Tab"],
       ["button.tsx", "app", "Button"],
+      ["pins.tsx", "app", "Pins"],
       ["confirmation.tsx", "app", "Confirmation"],
       ["look.tsx", "app", "Look"],
       ["mission-rule.ts", "daemon", "Mission Rule"],
@@ -373,6 +374,21 @@ test("each example the skill offers does its job in Chef", async () => {
 
     await expect(question).toHaveCount(0);
     await expect(stop).toBeVisible();
+
+    const main = window.getByRole("navigation", { name: "Main", exact: true });
+    const pinned = main.getByRole("group", { name: "Pinned", exact: true });
+
+    await expect(pinned).toContainText("Pin a mission from its menu to keep it here.");
+
+    await main.locator('[data-selection-key^="mission:"]').click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Pin or unpin", exact: true }).click();
+
+    await expect(pinned.getByRole("link")).toHaveCount(1);
+    await expect(main.locator('[data-selection-key^="mission:"]')).toHaveAccessibleDescription(
+      /Pin: Pinned$/,
+    );
+
+    await desktop.screenshot(test.info().outputPath("example-pins.png"));
 
     await openMissionTool(window, "Files");
     await missionSidebar(window).getByRole("tab", { name: "Branches", exact: true }).click();

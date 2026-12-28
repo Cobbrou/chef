@@ -17,6 +17,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { OwnerIcon } from "../../../features/select-owner";
+import { MissionBadges } from "../../../shared/plugins";
 import { useItemMissions, workingLabel } from "../model/use-item-missions";
 import { useRepositoryChoices } from "../model/use-repository-choices";
 import { ChoiceSection, DetailSection, labelsNamed } from "./ChoiceSection";
@@ -78,6 +79,7 @@ function Missions() {
                     {entry.working && <Spinner role={undefined} aria-hidden className="size-3" />}
                     {entry.mission.archivedAt === null ? workingLabel(entry) : "Archived"}
                   </span>
+                  <MissionBadges mission={entry.mission} />
                 </span>
                 <IconArrowUpRight
                   aria-hidden="true"

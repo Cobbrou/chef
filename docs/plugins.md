@@ -51,7 +51,7 @@ A plug-in is a folder with a `package.json` and one file per part. This one only
   "chef": {
     "id": "hello",
     "name": "Hello",
-    "sdk": "^0.1.4",
+    "sdk": "^0.1.5",
     "app": "dist/app.js"
   }
 }
@@ -108,19 +108,20 @@ Analytics is a plug-in too, and uses nothing this page doesn't describe: see `pa
 
 The `examples` folder next to `bin` has a short, working plug-in for each common job. A test types, checks and builds every one of them against each version of Chef.
 
-| Example            | What it does                                                                   |
-| ------------------ | ------------------------------------------------------------------------------ |
-| `page.tsx`         | A page that shows missions in columns, and how each one ended                  |
-| `mission-tab.tsx`  | A tab with the mission's branches                                              |
-| `button.tsx`       | A button that adds a checklist to the message, and one at the top of a mission |
-| `confirmation.tsx` | A question before **Stop agent** stops the agent                               |
-| `look.tsx`         | Warm colors in the light and dark themes                                       |
-| `mission-rule.ts`  | A rule in the daemon that refuses or changes missions before they start        |
-| `agent-tool`       | A tool and a skill for agents, saved data, and a page that shows it            |
+| Example            | What it does                                                                     |
+| ------------------ | -------------------------------------------------------------------------------- |
+| `page.tsx`         | A page that shows missions in columns, and how each one ended                    |
+| `mission-tab.tsx`  | A tab with the mission's branches                                                |
+| `button.tsx`       | Buttons in the message composer, at the top of a mission and in a message's menu |
+| `pins.tsx`         | Pinned missions: a menu item, a mark on the row, a sidebar section and settings  |
+| `confirmation.tsx` | A question before **Stop agent** stops the agent                                 |
+| `look.tsx`         | Warm colors in the light and dark themes                                         |
+| `mission-rule.ts`  | A rule in the daemon that refuses or changes missions before they start          |
+| `agent-tool`       | A tool and a skill for agents, saved data, and a page that shows it              |
 
 Copy a `.tsx` file to `src/app.tsx`, or a `.ts` file to `src/daemon.ts`. `agent-tool` is a whole plug-in: create one with both parts, then copy its files over and merge the two `package.json`.
 
-## Add pages, tabs and buttons
+## Add pages, tabs, buttons and sections
 
 These calls stay the same within a major version of the SDK. Make them while the plug-in starts. Each `id` is lowercase letters, digits and `-`.
 
@@ -130,6 +131,11 @@ These calls stay the same within a major version of the SDK. Make them while the
 | `chef.missionTab({ id, title, component })`                   | A tab in the mission's sidebar, after Activity, Changes and Files. `component` gets the current [`mission`](#read-chefs-data-and-act-on-it) |
 | `chef.button("composer", { id, label, icon, onPress })`       | A button in every message composer. `onPress` gets `{ draft, projectId, missionId, agentId }`                                               |
 | `chef.button("mission-header", { id, label, icon, onPress })` | A button at the top of a mission. `onPress` gets `{ mission }`                                                                              |
+| `chef.button("mission-menu", { id, label, icon, onPress })`   | An item in every menu of a mission. `onPress` gets `{ mission }`                                                                            |
+| `chef.button("message-menu", { id, label, icon, onPress })`   | An item in the **⋯** menu of a message. `onPress` gets `{ message, missionId, agentId }`                                                    |
+| `chef.section("sidebar", { id, title, component })`           | A section in the sidebar, between **Agents** and **Missions**. The user can close it                                                        |
+| `chef.section("settings", { id, title, component })`          | A section on your plug-in's own page in **Settings**, which Chef adds with the first one                                                    |
+| `chef.missionBadge({ id, title, useBadge })`                  | A small status on a mission's row and in its details. See [Show a status on missions](#show-a-status-on-missions)                           |
 | `chef.toolCard({ tool, component })`                          | Draws the calls to a tool in the desktop app's conversations. `component` gets `{ call, missionId }`                                        |
 
 - A tool card shows under the agent's work in the conversation. See [Add a tool for agents](#add-a-tool-for-agents).
@@ -139,22 +145,45 @@ These calls stay the same within a major version of the SDK. Make them while the
 - A page's component gets `path`: what follows its address. `chef.open({ type: "page", id: "hello", path: "today" })` shows it with `path` set to `today`, in the same tab.
 - `draft.text` is the message being written, and `draft.setText(text)` changes it. Mentions in the text you keep stay.
 - `chef.AgentAvatar` draws an agent, from its `agentId`. `null` is Pi.
-- `chef.href`, and a page's `address` and `sidebar: "more"`, need version 0.1.2 of the SDK.
+- A mission's menu is the same everywhere: its row in the sidebar, by right-click or **⋯**, its header, the Archived lists, and missions of connected servers. `mission.archived` says whether it is archived. Deleting stays last.
+- `message` is `{ id, serverId, sentBy, text, sentAt }`. `sentBy` is `{ type: "user" }`, `{ type: "agent", agentId }` or `{ type: "chef" }`, and `agentId` is `null` for Pi. In a mission, `missionId` is set. In a chat with an agent, `agentId` is.
+- `chef.open({ type: "plugin-settings" })` opens your page in Settings. The plug-in's **⋯** menu in the Marketplace links to it too.
+- `chef.href`, and a page's `address` and `sidebar: "more"`, need version 0.1.2 of the SDK. The two menus, `chef.section`, `chef.missionBadge` and `plugin-settings` need 0.1.5.
+
+### Show a status on missions
+
+```jsx
+chef.missionBadge({
+  id: "review",
+  title: "Review",
+  useBadge(mission) {
+    const reviews = useReviews();
+
+    return reviews[mission.id] ? { label: "Approved", icon: CheckIcon, tone: "success" } : null;
+  },
+});
+```
+
+- `useBadge` is a hook: it can use other hooks, and the row changes when they do. Return `null` to show nothing.
+- `tone` is `neutral`, `success`, `warning` or `danger`. Without it, it is `neutral`.
+- The row has room for the icon only. Chef shows `title` and `label` when the pointer is on it, in the mission's details, and to screen readers: "Review: Approved".
+- It runs for every row, so read what you need once and share it, as `pins.tsx` does. Don't send a request per mission.
+- A conversation that names a mission shows no badge.
 
 ## Read Chef's data and act on it
 
 These calls stay the same within a major version of the SDK, and need version 0.1.3 of it. The hooks update the page when the data changes.
 
-| Call                                                                 | Effect                                                                                             |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `chef.useMissions()`                                                 | A hook: the missions of this computer and every connected server, archived ones included           |
-| `chef.useProjects()`, `chef.useAgents()`                             | Hooks: the same for projects and agents                                                            |
-| `chef.useServers()`                                                  | A hook: this computer first, then the servers Chef knows, as `{ id, name, connected }`             |
-| `chef.startMission({ prompt, projectId, agentId, serverId })`        | Starts a mission in its own worktree, and resolves with it. Only `prompt` is required              |
-| `chef.sendMessage(missionId, text)`                                  | Sends a message to a mission, as the user                                                          |
-| `chef.archiveMission(missionId)`, `chef.unarchiveMission(missionId)` | Archives a mission, or brings it back                                                              |
-| `chef.open(place)`                                                   | Opens `{ type: "mission", missionId }`, `{ type: "new-mission" }`, or `{ type: "page", id, path }` |
-| `chef.href(place)`                                                   | The address of the same places, for a real link: `<a href={chef.href({ type: "new-mission" })}>`   |
+| Call                                                                 | Effect                                                                                                                            |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `chef.useMissions()`                                                 | A hook: the missions of this computer and every connected server, archived ones included                                          |
+| `chef.useProjects()`, `chef.useAgents()`                             | Hooks: the same for projects and agents                                                                                           |
+| `chef.useServers()`                                                  | A hook: this computer first, then the servers Chef knows, as `{ id, name, connected }`                                            |
+| `chef.startMission({ prompt, projectId, agentId, serverId })`        | Starts a mission in its own worktree, and resolves with it. Only `prompt` is required                                             |
+| `chef.sendMessage(missionId, text)`                                  | Sends a message to a mission, as the user                                                                                         |
+| `chef.archiveMission(missionId)`, `chef.unarchiveMission(missionId)` | Archives a mission, or brings it back                                                                                             |
+| `chef.open(place)`                                                   | Opens `{ type: "mission", missionId }`, `{ type: "new-mission" }`, `{ type: "page", id, path }`, or `{ type: "plugin-settings" }` |
+| `chef.href(place)`                                                   | The address of the same places, for a real link: `<a href={chef.href({ type: "new-mission" })}>`                                  |
 
 ```jsx
 function Waiting() {
@@ -456,7 +485,7 @@ The phone app runs no plug-in code. It sends commands to the servers it is paire
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Daemon part    | Works. Your overrides apply to what the phone asks for, and what you refuse shows your message with your plug-in's name                                            |
 | Pi extension   | Works. Agents on the server have its tools. Each call is an ordinary step, such as "Used stir_pot", without your card. Opening the step shows its input and output |
-| Interface part | Doesn't show: no pages, mission tabs, buttons, tool cards, styles or changes to Chef's interface                                                                   |
+| Interface part | Doesn't show: no pages, mission tabs, buttons, menu items, sections, badges, tool cards, styles or changes to Chef's interface                                     |
 
 So that your plug-in is useful there too:
 
@@ -470,7 +499,7 @@ A phone can turn a plug-in on or off if its access includes `admin`. With less, 
 
 ## Check it
 
-Named operations, pages, tabs, buttons, and the [data and actions](#read-chefs-data-and-act-on-it) stay the same within a major version of the SDK. Every other address can change in any release of Chef. Each release publishes the list of its override points, as `override-points.json`, and `chef-plugin check` compares a plug-in with it:
+Named operations, everything in [Add pages, tabs, buttons and sections](#add-pages-tabs-buttons-and-sections), and the [data and actions](#read-chefs-data-and-act-on-it) stay the same within a major version of the SDK. Every other address can change in any release of Chef. Each release publishes the list of its override points, as `override-points.json`, and `chef-plugin check` compares a plug-in with it:
 
 ```sh
 chef-plugin check                  # the Chef the command came with, or the latest release
@@ -504,7 +533,7 @@ Its [`examples`](https://github.com/suiramdev/chef-catalog/tree/main/examples) f
 
 They apply in order, the first one outermost. If that one doesn't render `Original` or call `next`, the others have no effect there. A new plug-in goes last, so what already works stays.
 
-The Installed tab says which plug-ins change the same part. To choose which goes first, open **⋯ › Change order…**. Pages, tabs and buttons follow the same order.
+The Installed tab says which plug-ins change the same part. To choose which goes first, open **⋯ › Change order…**. Pages, tabs, buttons, menu items, sections and badges follow the same order.
 
 ## Plug-ins that come with Chef
 
@@ -514,8 +543,8 @@ To add one, put it in `packages`, give it a `chef` section, and list it in `apps
 
 ## When something fails
 
-- **A component that throws** is replaced by Chef's own. A page or tab that throws says so, and the rest of Chef keeps working.
-- **A button or function that throws** stops there. Chef doesn't run the original, which may already have done part of the work.
+- **A component that throws** is replaced by Chef's own. A page, tab or section that throws says so, a badge that throws goes away, and the rest of Chef keeps working.
+- **A button, menu item or function that throws** stops there. Chef doesn't run the original, which may already have done part of the work.
 - **A daemon override that throws** stops the operation, and the error names the plug-in. If it throws before calling `next`, nothing was saved. If it throws after, Chef had already done its part, which stays, and the error says so. Chef never tries again with the original.
 - **A daemon part that doesn't let the daemon start** twice in a row is left out of the next start, with every other daemon part. They stay off until you choose **Turn plug-ins back on** in Marketplace › Plug-ins.
 - **A plug-in that doesn't let Chef start** within 15 seconds puts Chef in safe mode, where no plug-in interface loads. The next start tries again.
@@ -524,7 +553,7 @@ Safe mode is also in **Help › Restart in Safe Mode**, and starting Chef with `
 
 When a plug-in is off, its open pages say that they are gone and can be closed, and a mission that showed its tab goes back to Activity.
 
-Turning on or off a plug-in that changes existing parts redraws the interface. Open tabs and unsent messages stay. Chef asks you to save open files first, also when another device made the change. A plug-in that only adds pages, tabs, buttons or styles comes and goes without a redraw.
+Turning on or off a plug-in that changes existing parts redraws the interface. Open tabs and unsent messages stay. Chef asks you to save open files first, also when another device made the change. A plug-in that only adds pages, tabs, buttons, sections, badges or styles comes and goes without a redraw.
 
 ### What Chef can't contain
 

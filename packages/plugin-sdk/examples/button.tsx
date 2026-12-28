@@ -26,4 +26,18 @@ export default definePlugin((chef) => {
     icon: ChecklistIcon,
     onPress: ({ mission }) => navigator.clipboard.writeText(mission.name),
   });
+
+  chef.button("message-menu", {
+    id: "second-opinion",
+    label: "Get a second opinion",
+    icon: ChecklistIcon,
+    onPress: async ({ message }) => {
+      const { id } = await chef.startMission({
+        prompt: `Check this answer, and say what it gets wrong:\n\n${message.text}`,
+        serverId: message.serverId,
+      });
+
+      chef.open({ type: "mission", missionId: id });
+    },
+  });
 });

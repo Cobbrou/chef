@@ -74,6 +74,10 @@ export function serverOf(id: string): string {
   return qualifiedId.exec(id)?.[1] ?? localServerId;
 }
 
+const remoteServerId = /^[0-9a-f]{8}$/;
+
+export const isServerId = (id: string): boolean => id === localServerId || remoteServerId.test(id);
+
 export const idThere = (id: string): string => qualifiedId.exec(id)?.[2] ?? id;
 
 export const idHere = (serverId: string, id: string): string =>
