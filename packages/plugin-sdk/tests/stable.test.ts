@@ -33,13 +33,21 @@ const mission = {
   startedFrom: null,
 };
 
-const thread = (missionId: string, lastReadAt: string) => ({
-  id: missionId,
+const failed = { status: "failed", endedAt: "2026-10-12T09:30:00.000Z" };
+
+const thread = (
+  missionId: string,
+  lastReadAt: string,
+  lastEndedRun: { status: string; endedAt: string } | null = null,
+  id = missionId,
+) => ({
+  id,
   missionId,
   botId: null,
   createdAt: "2026-10-12T08:00:00.000Z",
   lastActivityAt: "2026-10-12T10:00:00.000Z",
   lastReadAt,
+  lastEndedRun,
 });
 
 const stored = Schema.decodeUnknownSync(
@@ -102,7 +110,7 @@ test("what Chef stores becomes the data plug-ins are promised", () => {
       },
     ],
     threads: [
-      thread(waiting, "2026-10-12T09:00:00.000Z"),
+      thread(waiting, "2026-10-12T09:00:00.000Z", failed),
       thread(running, "2026-10-12T10:00:00.000Z"),
       thread(archived, "2026-10-12T10:00:00.000Z"),
     ],
@@ -119,6 +127,8 @@ test("what Chef stores becomes the data plug-ins are promised", () => {
     projectId: project,
     agentId: agent,
     status: "waiting",
+    preparing: false,
+    lastRun: { result: "failed", endedAt: "2026-10-12T09:30:00.000Z" },
     unread: true,
     archived: false,
     lastActivityAt: "2026-10-12T10:00:00.000Z",
@@ -134,10 +144,12 @@ test("what Chef stores becomes the data plug-ins are promised", () => {
         projectId: null,
         agentId: null,
         status: "working",
+        preparing: true,
+        lastRun: null,
         unread: false,
         workspaces: [],
       },
-      { ...rice, id: archived, status: "idle", unread: false, archived: true },
+      { ...rice, id: archived, status: "idle", lastRun: null, unread: false, archived: true },
     ],
     projects: [
       {
@@ -159,4 +171,73 @@ test("what Chef stores becomes the data plug-ins are promised", () => {
       },
     ],
   });
+});
+
+const lastRunOf = (
+  threads: ReadonlyArray<object>,
+  activity: ReadonlyArray<object> = [],
+  archivedAt: string | null = null,
+): ReadonlyArray<unknown> | undefined => {
+  const [found] = pluginData(
+    "local",
+    stored({ missions: [{ ...mission, archivedAt }], projects: [], bots: [], threads, activity }),
+  ).missions;
+
+  return found && [found.status, found.preparing, found.lastRun];
+};
+
+const read = "2026-10-12T10:00:00.000Z";
+
+test.each([
+  ["completed", "completed"],
+  ["failed", "failed"],
+  ["cancelled", "stopped"],
+  ["interrupted", "interrupted"],
+] as const)("a run Chef records as %s is %s for a plug-in, archived or not", (status, result) => {
+  const threads = [thread(waiting, read, { status, endedAt: read })];
+  const seen = ["idle", false, { result, endedAt: read }];
+
+  expect(lastRunOf(threads)).toEqual(seen);
+  expect(lastRunOf(threads, [], read)).toEqual(seen);
+});
+
+test("a new run keeps the result of the last one until it ends", () => {
+  const threads = [thread(waiting, read, failed)];
+  const during = (status: string) =>
+    lastRunOf(threads, [{ missionId: waiting, threadId: waiting, status }]);
+
+  const last = { result: "failed", endedAt: failed.endedAt };
+
+  expect(during("preparing")).toEqual(["working", true, last]);
+  expect(during("running")).toEqual(["working", false, last]);
+  expect(during("awaiting-approval")).toEqual(["waiting", false, last]);
+});
+
+test("a mission with several conversations has the run that ended last, and is prepared until one works", () => {
+  const older = thread(waiting, read, failed);
+  const newer = thread(waiting, read, { status: "completed", endedAt: read }, running);
+  const unused = thread(waiting, read, null, archived);
+  const last = { result: "completed", endedAt: read };
+
+  expect(lastRunOf([older, newer, unused])).toEqual(["idle", false, last]);
+  expect(lastRunOf([unused, newer, older])).toEqual(["idle", false, last]);
+
+  expect(
+    lastRunOf(
+      [older, newer],
+      [
+        { missionId: waiting, threadId: waiting, status: "preparing" },
+        { missionId: waiting, threadId: running, status: "running" },
+      ],
+    ),
+  ).toEqual(["working", false, last]);
+});
+
+test("an older server doesn't say how a run ended, which isn't the same as never having run", () => {
+  const { lastEndedRun: _, ...older } = thread(waiting, read);
+  const preparing = { missionId: waiting, threadId: waiting, status: "preparing" };
+
+  expect(lastRunOf([older], [preparing])).toEqual(["working", true, undefined]);
+  expect(lastRunOf([thread(waiting, read)])).toEqual(["idle", false, null]);
+  expect(lastRunOf([])).toEqual(["idle", false, null]);
 });

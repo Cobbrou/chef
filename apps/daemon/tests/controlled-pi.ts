@@ -214,6 +214,7 @@ export class Threads {
   readonly failures: unknown[] = [];
   readonly threadOf = new Map<string, string>();
   readonly manager: ThreadManager;
+  snapshots = 0;
   private waiting: Array<() => void> = [];
 
   constructor(
@@ -249,7 +250,10 @@ export class Threads {
 
           this.wake();
         },
-        snapshotChanged: async () => this.wake(),
+        snapshotChanged: async () => {
+          this.snapshots += 1;
+          this.wake();
+        },
         reportError: (cause) => this.failures.push(cause),
       },
       {

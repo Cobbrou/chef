@@ -1,11 +1,19 @@
 import path from "node:path";
 
+import type { Command } from "@chef/protocol";
 import { expect, type Page, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
-import { withPiDesktop } from "./pi-fixture";
+import { missionSidebar, openMissionTool } from "./mission-sidebar";
+import { fixtureGenerations, withPiDesktop } from "./pi-fixture";
 import { install, writePlugin } from "./plugin-fixture";
-import { remoteProject, type Server, standaloneServer, startRemoteMission } from "./server-fixture";
+import {
+  createRepository,
+  remoteProject,
+  type Server,
+  standaloneServer,
+  startRemoteMission,
+} from "./server-fixture";
 
 const board = `
 import { definePlugin } from "@chef/plugin-sdk/app";
@@ -65,10 +73,57 @@ export default definePlugin((chef) => {
 });
 `;
 
-const showBoard = (window: Page) =>
-  window.evaluate(() => {
-    location.hash = "/plugins/board/board";
-  });
+const runs = `
+import { definePlugin } from "@chef/plugin-sdk/app";
+import { Button } from "@chef/ui/components/button";
+import { createElement as h, useState } from "react";
+
+const stateOf = ({ status, preparing, lastRun, archived }) =>
+  [status, preparing && "preparing", lastRun ? lastRun.result : String(lastRun), archived && "archived"].filter(Boolean).join(" · ");
+
+export default definePlugin((chef) => {
+  chef.styles(\`
+    .runs { display: grid; gap: 16px; align-content: start; padding: 24px; }
+    .runs h1 { font-size: 20px; font-weight: 600; }
+    .runs li { display: flex; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
+    .runs li span { flex: 1; }
+  \`);
+
+  function Runs() {
+    const missions = chef.useMissions();
+    const [project] = chef.useProjects().filter(({ serverId }) => serverId === "local");
+    const [heard, setHeard] = useState("");
+
+    return h("div", { className: "runs" },
+      h("h1", null, "Runs"),
+      h(Button, { onClick: () => chef.startMission({ prompt: "Cook the rice", projectId: project.id }) }, "Start"),
+      h(Button, { variant: "outline", onClick: () => chef.call("runs").then(setHeard) }, "Ask the daemon"),
+      h("p", { role: "note" }, heard),
+      h("ul", null, missions.map((mission) => h("li", { key: mission.id, "aria-label": mission.serverId === "local" ? "Here" : "There" },
+        h("span", null, mission.name), h("output", null, stateOf(mission)),
+        h(Button, { variant: "outline", size: "sm", onClick: () => chef.open({ type: "mission", missionId: mission.id }) }, "Open")))));
+  }
+
+  chef.page({ id: "runs", title: "Runs", sidebar: true, component: Runs });
+  chef.missionTab({ id: "runs", title: "Runs", component: ({ mission }) => h("p", { className: "run-tab" }, stateOf(mission)) });
+});
+`;
+
+const heardRuns = `
+import { definePlugin } from "@chef/plugin-sdk/daemon";
+
+export default definePlugin((chef) => {
+  chef.method("runs", async () =>
+    (await chef.missions()).map(({ status, preparing, lastRun }) => [status, preparing, lastRun?.result, Date.parse(lastRun?.endedAt) <= Date.now()].join(" ")).join(", "));
+});
+`;
+
+const showPage = (window: Page, id: string) =>
+  window.evaluate((name) => {
+    location.hash = `/plugins/${name}/${name}`;
+  }, id);
+
+const showBoard = (window: Page) => showPage(window, "board");
 
 async function pair(window: Page, server: Server, name: string): Promise<void> {
   const pairing = await server.pair();
@@ -172,6 +227,136 @@ test("a plug-in lists missions of every server live, and starts, opens, messages
       await showBoard(window);
 
       await expect(there).toContainText("Kitchen · disconnected");
+    };
+
+    await use().finally(() => kitchen.stop());
+  });
+});
+
+test("a plug-in sees a mission being prepared and how each run ends, live, on every server", async () => {
+  test.setTimeout(240_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const directory = path.join(desktop.directory, "kitchen");
+    const kitchen = await standaloneServer(directory, pi.server);
+
+    pi.server.generate("title", (request) => {
+      const title = fixtureGenerations.title(request);
+
+      return { ...title, chunks: [{ hold: "title" }] };
+    });
+
+    pi.server.script("Cook the rice", () => ({
+      httpFailure: { status: 400, body: "The stove is off" },
+    }));
+
+    pi.server.script("Light the stove", () => ({ chunks: [{ hold: "stove" }, "Lit."] }));
+    pi.server.script("Stir it", () => ({ chunks: [{ hold: "stir" }, "Stirred."] }));
+    pi.server.script("Simmer it", () => ({ chunks: [{ hold: "simmer" }, "Simmered."] }));
+
+    const use = async () => {
+      const { window } = await pi.launch();
+      const request = (command: Command) =>
+        window.evaluate((value) => globalThis.window.chef.request(value), command);
+
+      const message = (missionId: string, prompt: string): Command => ({
+        type: "send-message",
+        missionId,
+        prompt,
+        model: pi.model,
+        effort: null,
+        approvalMode: "auto",
+        context: { mentions: [], attachmentIds: [] },
+      });
+
+      await window.emulateMedia({ reducedMotion: "reduce" });
+      await desktop.resize(1440, 900);
+      await request({
+        type: "create-project",
+        name: "Menu",
+        sources: [{ type: "local", path: await createRepository(desktop.directory, "Menu") }],
+      });
+
+      await openInstalled(window, "Plug-ins");
+      await install(
+        window,
+        await writePlugin(desktop.directory, {
+          id: "runs",
+          name: "Runs",
+          app: runs,
+          daemon: heardRuns,
+        }),
+        "Runs",
+      );
+
+      await showPage(window, "runs");
+      const page = window.locator(".runs");
+      const here = page.getByRole("listitem", { name: "Here", exact: true });
+      const there = page.getByRole("listitem", { name: "There", exact: true });
+      const state = here.getByRole("status");
+
+      await page.getByRole("button", { name: "Start", exact: true }).click();
+
+      await expect(state).toHaveText("working · preparing · null");
+
+      await desktop.screenshot(test.info().outputPath("preparing.png"));
+      pi.server.release("title");
+
+      await expect(state).toHaveText("idle · failed");
+
+      const snapshot = await request({ type: "snapshot" });
+      const mission = snapshot.type === "snapshot" ? (snapshot.snapshot.missions[0]?.id ?? "") : "";
+
+      await request(message(mission, "Light the stove"));
+      await pi.server.waiting("stove");
+
+      await expect(state).toHaveText("working · failed");
+
+      pi.server.release("stove");
+
+      await expect(state).toHaveText("idle · completed");
+
+      await request(message(mission, "Stir it"));
+      await pi.server.waiting("stir");
+
+      await expect(state).toHaveText("working · completed");
+
+      await request({ type: "cancel-run", missionId: mission });
+
+      await expect(state).toHaveText("idle · stopped");
+
+      await page.getByRole("button", { name: "Ask the daemon", exact: true }).click();
+
+      await expect(page.getByRole("note")).toHaveText("idle false stopped true");
+
+      await kitchen.start();
+      const soup = await startRemoteMission(kitchen, "Kitchen soup", "Make a soup.");
+
+      await pair(window, kitchen, "Kitchen");
+
+      await expect(there).toContainText("idle · completed");
+
+      await kitchen.request(message(soup, "Simmer it"));
+      await pi.server.waiting("simmer");
+
+      await expect(there).toContainText("working · completed");
+
+      await kitchen.stop();
+      await kitchen.start();
+
+      await expect(there).toContainText("idle · interrupted", { timeout: 60_000 });
+
+      await desktop.screenshot(test.info().outputPath("ended.png"));
+      await there.getByRole("button", { name: "Open", exact: true }).click();
+
+      await openMissionTool(window, "Activity");
+      await missionSidebar(window).getByRole("tab", { name: "Runs", exact: true }).click();
+
+      await expect(missionSidebar(window).locator(".run-tab")).toHaveText("idle · interrupted");
+
+      await request({ type: "set-mission-archived", missionId: mission, archived: true });
+      await showPage(window, "runs");
+
+      await expect(state).toHaveText("idle · stopped · archived");
     };
 
     await use().finally(() => kitchen.stop());
