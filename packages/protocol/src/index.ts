@@ -87,6 +87,8 @@ import {
   UUID,
   MissionActivity,
   WaitingApproval,
+  AgentCredential,
+  CredentialAudience,
   AgentChatActivity,
   MissionId,
   PullRequest,
@@ -139,6 +141,7 @@ export const Snapshot = Schema.Struct({
   bots: Schema.Array(Bot),
   defaultBotId: Schema.NullOr(BotId),
   mcpServers: Schema.Array(McpServer),
+  credentials: Schema.optional(Schema.Array(AgentCredential)),
   connectorUpdates: Schema.optional(ConnectorUpdates),
   marketplaceRevision: Schema.optional(Schema.String),
 });
@@ -307,6 +310,7 @@ export const SnapshotCommand = Schema.Union([
     archived: Schema.Boolean,
   }),
   Schema.Struct({ type: Schema.Literal("delete-project"), projectId: ProjectId }),
+  Schema.Struct({ type: Schema.Literal("delete-credential"), credentialId: UUID }),
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
   Schema.Struct({
     type: Schema.Literal("rename-mission"),
@@ -523,6 +527,12 @@ export const ThreadCommand = Schema.Union([
     approvalId: Schema.String,
     decision: Schema.Literals(["allow", "deny"]),
     answers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+    credentials: Schema.optional(
+      Schema.Struct({
+        values: Schema.Record(Schema.String, Schema.String),
+        audience: CredentialAudience,
+      }),
+    ),
     scope: Schema.optional(Schema.Literals(["once", "always"])),
   }),
   Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: UUID }),
@@ -1314,6 +1324,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-project-image": "admin",
   "set-project-archived": "admin",
   "delete-project": "admin",
+  "delete-credential": "admin",
   "create-bot": "admin",
   "update-bot": "admin",
   "archive-bot": "admin",

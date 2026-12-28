@@ -133,6 +133,7 @@ export function runEngineTurn<A, E>(
           missions: request.missions,
           messages: request.messages,
           subagents: request.subagents,
+          credentials: request.credentials,
           rules: request.rules,
           agentSkills: request.agentSkills,
         };

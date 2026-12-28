@@ -11,7 +11,9 @@ import {
   effortNoteLimit,
   interfaceProgramLimit,
   interfaceTitleLimit,
+  listCredentialsToolName,
   openuiReferenceToolName,
+  requestCredentialToolName,
   showUiToolName,
   subagentToolName,
   updateTasksToolName,
@@ -72,6 +74,8 @@ const searchTools: ReadonlySet<string> = new Set(["grep", "find", "antigravity_s
 // SAFETY: showing an interface only adds to the thread, so, like the reference, it never waits on an approval. Starting sub-agents doesn't either: each sub-agent's own commands and edits ask under the chat's approval mode.
 const answeredTools: ReadonlySet<string> = new Set([
   questionToolName,
+  requestCredentialToolName,
+  listCredentialsToolName,
   resultToolName,
   effortToolName,
   messageToolName,
@@ -154,7 +158,11 @@ function gate(
   return Option.some(undefined);
 }
 
-const verdict = (bridge: ChefBridge, decision: AgentApprovalDecision, abort: () => void) => {
+export const verdict = (
+  bridge: Pick<ChefBridge, "stop">,
+  decision: AgentApprovalDecision,
+  abort: () => void,
+) => {
   if (decision.decision === "allow") return undefined;
 
   const reason = denial(decision);

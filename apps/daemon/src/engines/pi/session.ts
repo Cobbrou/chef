@@ -47,6 +47,7 @@ import {
   showTool,
   tasksTool,
   type ChefBridge,
+  verdict,
 } from "./chef-tools";
 import {
   compactionOverrides,
@@ -55,6 +56,7 @@ import {
   exceedsBackgroundThreshold,
   isVirtualModel,
 } from "./compaction";
+import { credentialGuidance, credentialTools } from "./credential-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
 import { interfaceStream } from "./interface-stream";
 import {
@@ -190,7 +192,7 @@ export const openPiSession = (
 
     const ask = (request: AgentApprovalRequest) => {
       const requestId = String(++requests);
-      const question = request.questions !== undefined;
+      const question = request.questions !== undefined || request.credentials !== undefined;
 
       return Effect.gen(function* () {
         if (question) openQuestions += 1;
@@ -221,7 +223,7 @@ export const openPiSession = (
         return "This turn has ended, so the message was not delivered.";
 
       if (hasOpenQuestion())
-        return "This turn is waiting on the user's answer to your question, so this message was not delivered. Wait for their answer, then say this afterwards.";
+        return "This turn is waiting on the user's answer, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
       Queue.offerUnsafe(
         queue,
@@ -296,8 +298,17 @@ export const openPiSession = (
     };
 
     const isRestrictedRun = input.tools !== undefined;
+    const credentials = extensions ? input.credentials : undefined;
     const customTools = [
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
+      ...(credentials
+        ? credentialTools(credentials, {
+            ask: bridge.ask,
+            interrupted: (decision, abort) => {
+              verdict(bridge, decision, abort);
+            },
+          })
+        : []),
       ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
       ...(input.interfaces
         ? [referenceTool(input.interfaces), showTool(input.interfaces, streamedInterfaces)]
@@ -338,11 +349,13 @@ export const openPiSession = (
           appendSystemPrompt:
             [
               messaging ? steeringGuidance : undefined,
+              credentials ? credentialGuidance : undefined,
               input.instructions,
               input.schema ? resultInstruction : undefined,
             ]
               .filter((part) => part !== undefined)
               .join("\n\n") || undefined,
+          credentials: input.credentials,
           mcp: input.mcp,
           skills: input.skills,
           agentSkills: input.agentSkills,

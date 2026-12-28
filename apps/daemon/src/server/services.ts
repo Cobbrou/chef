@@ -4,6 +4,7 @@ import type { Push, Snapshot } from "@chef/protocol";
 import type { AgentAccountLogins } from "../agents/account-logins";
 import type { AgentAccountManager } from "../agents/accounts";
 import type { Bots } from "../agents/bots";
+import type { CredentialVault } from "../agents/credentials";
 import type { PiExtensions } from "../engines/pi/extensions";
 import type { CommitMessageWriter } from "../generation/commit-message";
 import type { CookAssistant } from "../generation/cook-assistant";
@@ -32,6 +33,7 @@ export interface Services {
   readonly threads: ThreadManager;
   readonly terminals: TerminalManager;
   readonly mcpServers: McpServers;
+  readonly credentials: CredentialVault;
   readonly piExtensions: PiExtensions;
   readonly marketplace: Marketplace;
   readonly connectors: ConnectorCatalog;

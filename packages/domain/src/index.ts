@@ -440,6 +440,10 @@ export const updateTasksToolName = "update_tasks";
 
 export const subagentToolName = "run_subagents";
 
+export const requestCredentialToolName = "request_credential";
+
+export const listCredentialsToolName = "list_credentials";
+
 export const subagentTaskLimit = 16_000;
 
 export const subagentAnswerLimit = 8_000;
@@ -1387,6 +1391,56 @@ export const ApprovalQuestion = Schema.Struct({
 
 export type ApprovalQuestion = typeof ApprovalQuestion.Type;
 
+export const credentialNamePattern = "^[A-Z][A-Z0-9_]{2,63}$";
+
+export const CredentialName = Schema.String.check(
+  Schema.isPattern(new RegExp(credentialNamePattern)),
+);
+
+export const credentialLabelLimit = 80;
+
+export const CredentialLabel = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(credentialLabelLimit),
+);
+
+export const credentialReasonLimit = 500;
+
+export const credentialRequestLimit = 4;
+
+export const CredentialField = Schema.Struct({
+  name: CredentialName,
+  label: CredentialLabel,
+  saved: Schema.Boolean,
+});
+
+export type CredentialField = typeof CredentialField.Type;
+
+export const CredentialRequest = Schema.Struct({
+  reason: Schema.String.check(Schema.isMaxLength(credentialReasonLimit)),
+  fields: Schema.Array(CredentialField),
+});
+
+export type CredentialRequest = typeof CredentialRequest.Type;
+
+export const CredentialAudience = Schema.Literals(["agent", "all"]);
+
+export type CredentialAudience = typeof CredentialAudience.Type;
+
+export const CredentialHolder = Schema.Union([Schema.Literals(["all", "pi"]), BotId]);
+
+export type CredentialHolder = typeof CredentialHolder.Type;
+
+export const AgentCredential = Schema.Struct({
+  id: UUID,
+  name: CredentialName,
+  label: CredentialLabel,
+  holderId: CredentialHolder,
+  updatedAt: Schema.String,
+});
+
+export type AgentCredential = typeof AgentCredential.Type;
+
 export const WaitingApproval = Schema.Struct({
   missionId: MissionId,
   threadId: ThreadId,
@@ -1394,6 +1448,7 @@ export const WaitingApproval = Schema.Struct({
   toolName: Schema.String,
   input: Schema.String,
   questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+  credentials: Schema.optional(CredentialRequest),
   alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
   reason: Schema.optional(Schema.NonEmptyString),
   requestedAt: Schema.String,
@@ -2203,6 +2258,7 @@ export const ThreadEvent = Schema.Union([
     callId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+    credentials: Schema.optional(CredentialRequest),
     alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
     // SAFETY: why Chef held this action for the developer even in auto mode or under a remembered rule.
     reason: Schema.optional(Schema.NonEmptyString),

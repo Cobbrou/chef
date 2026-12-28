@@ -42,6 +42,7 @@ import {
   type ResolvedAgentAccount,
 } from "../agents/accounts";
 import { sameName } from "../agents/agent-manager";
+import type { CredentialAnswer, CredentialVault } from "../agents/credentials";
 import {
   deleteMemory,
   listMemory,
@@ -183,6 +184,7 @@ export class ThreadManager {
     options: {
       readonly coalescing?: Coalescing;
       readonly sessions?: LiveSessions;
+      readonly credentials?: CredentialVault;
       readonly reportTiming?: ReportTiming;
     } = {},
   ) {
@@ -212,6 +214,7 @@ export class ThreadManager {
       prompts: this.prompts,
       runTurn: runEngineTurn,
       sessions: options.sessions,
+      credentials: options.credentials,
       coalescing: options.coalescing,
       settled: (threadId, status, runId) => this.settled(threadId, status, runId),
       waiting: {
@@ -1382,8 +1385,9 @@ export class ThreadManager {
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
     scope: "once" | "always" = "once",
+    credentials?: CredentialAnswer,
   ): Promise<void> {
-    return this.runs.respond(threadId, approvalId, decision, answers, scope);
+    return this.runs.respond(threadId, approvalId, decision, answers, scope, credentials);
   }
 
   async stageAttachment(input: {
