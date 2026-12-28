@@ -6,18 +6,26 @@ import {
 } from "@chef/domain";
 import { Effect, Schema } from "effect";
 
-import type { AgentSubagents } from "../../agents/request";
+import type { AgentSubagents, AgentSubagentTask } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import type { PiTool } from "./sdk";
 import { text, toolReply } from "./tool-reply";
 
+export const SubagentTask = Schema.Struct({
+  task: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(subagentTaskLimit)),
+  readOnly: Schema.optionalKey(Schema.Boolean),
+});
+
 const SubagentTasks = Schema.Struct({
-  tasks: Schema.Array(
-    Schema.Struct({
-      task: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(subagentTaskLimit)),
-      readOnly: Schema.optionalKey(Schema.Boolean),
-    }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(subagentParallelLimit)),
+  tasks: Schema.Array(SubagentTask).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(subagentParallelLimit),
+  ),
+});
+
+export const subagentTask = ({ task, readOnly }: typeof SubagentTask.Type): AgentSubagentTask => ({
+  task: task.trim(),
+  readOnly: readOnly ?? false,
 });
 
 const decodeTasks = Schema.decodeUnknownEffect(SubagentTasks);
@@ -63,13 +71,7 @@ export const subagentTool = (subagents: AgentSubagents): PiTool => ({
     runPromise(
       decodeTasks(params).pipe(
         Effect.flatMap(({ tasks }) =>
-          Effect.promise(() =>
-            subagents.run(
-              tasks.map((task) => ({ task: task.task.trim(), readOnly: task.readOnly ?? false })),
-              toolCallId,
-              signal,
-            ),
-          ),
+          Effect.promise(() => subagents.run(tasks.map(subagentTask), toolCallId, signal)),
         ),
         Effect.map(toolReply),
         Effect.catch(() =>
