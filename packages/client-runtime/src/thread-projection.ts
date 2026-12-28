@@ -80,8 +80,6 @@ export type ActivityStep =
   | { kind: "entry"; id: string; entry: FoldedEntry }
   | { kind: "narration"; id: string; text: string }
   | { kind: "thinking"; id: string; text: string; startedAt: string; endedAt: string }
-  | { kind: "sent"; id: string; text: string }
-  | { kind: "steered"; id: string; text: string }
   | ({ kind: "effort"; id: string } & EffortChange);
 
 export type PrimaryActivity = {
@@ -257,9 +255,10 @@ function foldedEntry(entry: ThreadProjection["entries"][number]): FoldedEntry | 
   return entry.kind === "notice" && entry.level !== "error" ? entry : null;
 }
 
-function foldWorkIntoOneActivityPerRun(
-  entries: ThreadProjection["entries"],
-): ThreadProjection["entries"] {
+const finished = (tool: ToolActivity | PrimaryActivity["tools"][number]) =>
+  tool.status === "completed" || tool.status === "failed";
+
+function foldWorkIntoThinking(entries: ThreadProjection["entries"]): ThreadProjection["entries"] {
   const turnsThatWorked = new Set(
     entries.flatMap((entry) =>
       entry.kind === "activity" && entry.steps.length > 0 ? [entry.turn] : [],
@@ -267,16 +266,44 @@ function foldWorkIntoOneActivityPerRun(
   );
 
   const sending = turnsThatSent(entries);
-  const folded = new Map<string, PrimaryActivity>();
-  const sentBefore = new Map<string, ActivityStep[]>();
+  const thinking = new Map<string, PrimaryActivity[]>();
+  const open = new Map<string, PrimaryActivity>();
+  const spoken = new Map<string, ThreadMessage>();
+  const unplaced = new Map<string, ActivityStep[]>();
   const runTurns = new Map<string, string>();
-  const result: ThreadProjection["entries"] = [];
+  const latestWork = new Map<string, PrimaryActivity>();
+  const placed = new Map<PrimaryActivity, number>();
+  const shown: ThreadProjection["entries"] = [];
 
-  const fold = (turn: string, step: ActivityStep) => {
-    const working = folded.get(`${turn}:activity`);
+  const think = (turn: string, from: Pick<PrimaryActivity, "runId" | "agent" | "status">) => {
+    const working = open.get(turn);
 
-    if (working) working.steps.push(step);
-    else sentBefore.set(turn, [...(sentBefore.get(turn) ?? []), step]);
+    if (working) return working;
+
+    const earlier = thinking.get(turn) ?? [];
+    const since = spoken.get(turn)?.createdAt;
+
+    const activity: PrimaryActivity = {
+      kind: "activity",
+      id: earlier.length === 0 ? `${turn}:activity` : `${turn}:activity:${earlier.length}`,
+      runId: from.runId,
+      turn,
+      status: from.status,
+      settled: true,
+      agent: from.agent,
+      tools: [],
+      steps: unplaced.get(turn) ?? [],
+      startedAt: since ?? "",
+      updatedAt: since ?? "",
+      endedAt: null,
+    };
+
+    unplaced.delete(turn);
+    open.set(turn, activity);
+    thinking.set(turn, [...earlier, activity]);
+    placed.set(activity, shown.length);
+
+    return activity;
   };
 
   for (const entry of entries) {
@@ -288,103 +315,121 @@ function foldWorkIntoOneActivityPerRun(
       folding && runTurns.get(folding.kind === "delegation" ? folding.parentRunId : folding.runId);
 
     if (folding && foldedTurn && turnsThatWorked.has(foldedTurn)) {
-      fold(foldedTurn, { kind: "entry", id: `${folding.id}:folded`, entry: folding });
+      const step: ActivityStep = { kind: "entry", id: `${folding.id}:folded`, entry: folding };
+      const working = open.get(foldedTurn);
+
+      if (working) working.steps.push(step);
+      else unplaced.set(foldedTurn, [...(unplaced.get(foldedTurn) ?? []), step]);
+
+      continue;
+    }
+
+    if (entry.kind === "activity") {
+      const activity = think(entry.turn, entry);
+
+      latestWork.set(entry.turn, entry);
+      activity.startedAt ||= entry.startedAt;
+      activity.status = entry.status;
+      activity.settled &&= entry.settled;
+      activity.updatedAt = entry.updatedAt;
+      activity.endedAt = entry.endedAt;
+      activity.tools.push(...entry.tools);
+      activity.steps.push(...entry.steps);
+      placed.set(activity, shown.length);
+
+      continue;
+    }
+
+    if (entry.kind !== "message") {
+      shown.push(entry);
 
       continue;
     }
 
     const isWorkLog =
-      entry.kind === "message" &&
       entry.role === "assistant" &&
       !entry.sent &&
       sending.turns.has(entry.turn) &&
       !sending.trailingRepliesAfterTools.has(entry.id);
 
-    const part =
-      isWorkLog ||
-      ((entry.kind === "activity" || (entry.kind === "message" && entry.interim)) &&
-        turnsThatWorked.has(entry.turn))
-        ? entry
-        : undefined;
-
-    if (!part) {
-      if (entry.kind === "message" && entry.steered && turnsThatWorked.has(entry.turn)) {
-        fold(entry.turn, { kind: "steered", id: `${entry.id}:steered`, text: entry.text });
-
-        const steering = folded.get(`${entry.turn}:activity`);
-
-        if (steering) steering.settled = false;
-      }
-
-      if (entry.kind === "message" && entry.sent && turnsThatWorked.has(entry.turn)) {
-        fold(entry.turn, { kind: "sent", id: `${entry.id}:sent`, text: entry.text });
-      }
-
-      result.push(entry);
-
-      continue;
-    }
-
-    const key = `${part.turn}:activity`;
-    let activity = folded.get(key);
-
-    if (!activity) {
-      activity = {
-        kind: "activity",
-        id: key,
-        runId: part.runId,
-        turn: part.turn,
-        status: part.kind === "activity" ? part.status : "running",
-        settled: true,
+    if (isWorkLog || (entry.interim && turnsThatWorked.has(entry.turn))) {
+      const activity = think(entry.turn, {
+        runId: entry.runId,
+        status: "running",
         agent:
-          part.kind === "activity"
-            ? part.agent
-            : part.author.type === "bot"
-              ? { botId: part.author.botId, name: part.author.name }
-              : null,
-        tools: [],
-        steps: [...(sentBefore.get(part.turn) ?? [])],
-        startedAt: part.kind === "activity" ? part.startedAt : part.createdAt,
-        updatedAt: part.kind === "activity" ? part.updatedAt : part.createdAt,
-        endedAt: part.kind === "activity" ? part.endedAt : null,
-      };
+          entry.author.type === "bot"
+            ? { botId: entry.author.botId, name: entry.author.name }
+            : null,
+      });
 
-      folded.set(key, activity);
-
-      result.push(activity);
-    }
-
-    if (part.kind === "message") {
-      activity.steps.push({ kind: "narration", id: part.id, text: part.text });
-      activity.settled &&= part.complete;
+      activity.startedAt ||= entry.createdAt;
+      activity.updatedAt ||= entry.createdAt;
+      activity.steps.push({ kind: "narration", id: entry.id, text: entry.text });
+      activity.settled &&= entry.complete;
+      placed.set(activity, shown.length);
 
       continue;
     }
 
-    activity.status = part.status;
-    activity.settled &&= part.settled;
-    activity.updatedAt = part.updatedAt;
-    activity.endedAt = part.endedAt;
-    activity.tools.push(...part.tools);
-    activity.steps.push(...part.steps);
+    if ((entry.role === "assistant" || entry.steered) && (entry.text || entry.complete)) {
+      const activity = open.get(entry.turn);
+
+      if (activity) {
+        activity.settled = true;
+        activity.endedAt = entry.createdAt;
+        placed.set(activity, shown.length);
+        open.delete(entry.turn);
+      }
+
+      spoken.set(entry.turn, entry);
+    }
+
+    shown.push(entry);
   }
 
-  // SAFETY: a turn keeps one chain of thought, right under the message it answers: every message the agent sends in that turn follows it, never comes before it.
-  for (const activity of folded.values()) {
-    const first = result.findIndex(
-      (entry) =>
-        entry === activity ||
-        (entry.kind === "message" &&
-          (entry.role === "assistant" || entry.steered) &&
-          entry.turn === activity.turn),
-    );
+  for (const [turn, work] of latestWork) {
+    const last = spoken.get(turn);
+    const working = !terminal(work.status);
 
-    if (result[first] === activity) continue;
-    result.splice(result.indexOf(activity), 1);
-    result.splice(first, 0, activity);
+    if (!open.has(turn) && !(working && (last?.sent || last?.steered))) continue;
+    const activity = think(turn, work);
+
+    activity.status = work.status;
+
+    if (working) {
+      activity.settled = false;
+      placed.set(activity, shown.length);
+    }
   }
 
-  return result;
+  for (const [turn, chain] of thinking) {
+    const last = chain.at(-1);
+    const previous = chain.at(-2);
+
+    if (
+      last &&
+      previous &&
+      open.get(turn) === last &&
+      last.status === "completed" &&
+      last.tools.length === 0
+    ) {
+      previous.steps.push(...last.steps);
+      last.steps = [];
+    }
+
+    chain.at(-1)?.steps.push(...(unplaced.get(turn) ?? []));
+
+    for (const activity of chain)
+      if (activity !== open.get(turn) && activity.tools.every(finished))
+        activity.status = "completed";
+  }
+
+  const before = Map.groupBy(placed.keys(), (activity) => placed.get(activity) ?? 0);
+
+  return [
+    ...shown.flatMap((entry, index) => [...(before.get(index) ?? []), entry]),
+    ...(before.get(shown.length) ?? []),
+  ];
 }
 
 type StreamedDelta = Extract<
@@ -459,7 +504,6 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   };
 
   function follow(segment: ThreadMessage | PrimaryActivity) {
-    // SAFETY: sending a message is a step of the chain of thought, not its end, so the work before it stays live until the agent actually moves on.
     if (segment.kind === "message" && segment.sent) {
       entries.push(segment);
 
@@ -690,9 +734,13 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         const steered = event.role === "user" && steers.has(event.runId);
 
         if (steered) {
-          const previous = latest.get(turnOf(event.runId));
+          const turn = turnOf(event.runId);
+          const previous = latest.get(turn);
 
-          if (previous?.kind === "message") previous.complete = true;
+          if (previous?.kind === "message") {
+            previous.complete = true;
+            latest.delete(turn);
+          }
         } else if (event.role === "user") steers.set(event.runId, 0);
 
         const reply = replies.get(event.runId);
@@ -986,7 +1034,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     for (const activity of activities.get(runId) ?? []) activity.agent ??= agent;
 
   return {
-    entries: foldWorkIntoOneActivityPerRun(entries).filter(
+    entries: foldWorkIntoThinking(entries).filter(
       (entry) =>
         entry.kind !== "activity" ||
         entry.steps.length > 0 ||

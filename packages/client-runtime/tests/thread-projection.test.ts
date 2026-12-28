@@ -324,7 +324,7 @@ describe("thread Run outcome projection", () => {
       return { events, append, message, send, tool, shape };
     };
 
-    test("one chain of thought folds all the turn's work above every message the agent sends, and marks where each went out", () => {
+    test("each message the agent sends follows the work that led to it, and what it only notes after its last message joins that message's work once the turn ends", () => {
       const { append, message, send, tool, shape } = sending();
 
       message("run", "log", "Let me acknowledge first.");
@@ -337,29 +337,28 @@ describe("thread Run outcome projection", () => {
       send("result", "Fixed: the matcher now trims slashes.");
       append("run", { type: "message-delta", messageId: "log", text: "I sent the summary." });
 
-      expect(shape()).toEqual([
-        [
-          "narration:Let me acknowledge first.",
-          "sent:On it: reading the router.",
-          "read-a",
-          "narration:Router read.",
-          "read-b",
-          "sent:Found the bug in the matcher.",
-          "read-c",
-          "sent:Fixed: the matcher now trims slashes.",
-          "narration:I sent the summary.",
-        ],
+      const said = [
+        ["narration:Let me acknowledge first."],
         "sent:On it: reading the router.",
+        ["read-a", "narration:Router read.", "read-b"],
         "sent:Found the bug in the matcher.",
-        "sent:Fixed: the matcher now trims slashes.",
-      ]);
+      ];
 
-      const shown = shape();
+      expect(shape()).toEqual([
+        ...said,
+        ["read-c"],
+        "sent:Fixed: the matcher now trims slashes.",
+        ["narration:I sent the summary."],
+      ]);
 
       append("run", { type: "message-end", messageId: "log" });
       append("run", { type: "run-status", status: "completed", message: null });
 
-      expect(shape()).toEqual(shown);
+      expect(shape()).toEqual([
+        ...said,
+        ["read-c", "narration:I sent the summary."],
+        "sent:Fixed: the matcher now trims slashes.",
+      ]);
     });
 
     test("plain text that ends the turn after more work than the last sent message is shown as the reply", () => {
@@ -372,49 +371,51 @@ describe("thread Run outcome projection", () => {
       append("run", { type: "run-status", status: "completed", message: null });
 
       expect(shape()).toEqual([
-        ["sent:On it.", "read-a"],
         "sent:On it.",
+        ["read-a"],
         "reply:The matcher drops trailing slashes.",
       ]);
     });
 
-    test("sending a message mid-thought keeps the chain of thought live, above the message also once more work follows it", () => {
+    test("a message sent mid-work completes the thinking behind it, and new thinking runs below it until the turn ends", () => {
       const { events, append, send, tool, shape } = sending();
-      const fold = () => projectThread(events).entries.find((entry) => entry.kind === "activity");
+      const states = () =>
+        projectThread(events).entries.flatMap((entry) =>
+          entry.kind === "activity" ? [[entry.id, entry.status, entry.settled]] : [],
+        );
 
       append("run", { type: "thinking-delta", text: "Read the router first." });
       tool("read-a");
       send("progress", "Found the matcher.");
 
       expect(shape()).toEqual([
-        ["thinking:Read the router first.", "read-a", "sent:Found the matcher."],
+        ["thinking:Read the router first.", "read-a"],
         "sent:Found the matcher.",
+        [],
       ]);
 
-      expect(fold()).toMatchObject({ settled: false, status: "running" });
+      expect(states()).toEqual([
+        ["run:activity", "completed", true],
+        ["run:activity:1", "running", false],
+      ]);
 
       append("run", { type: "thinking-delta", text: "Now the fix." });
       tool("read-b");
       send("result", "Fixed.");
 
+      append("run", { type: "run-status", status: "cancelled", message: null });
+
       expect(shape()).toEqual([
-        [
-          "thinking:Read the router first.",
-          "read-a",
-          "sent:Found the matcher.",
-          "thinking:Now the fix.",
-          "read-b",
-          "sent:Fixed.",
-        ],
+        ["thinking:Read the router first.", "read-a"],
         "sent:Found the matcher.",
+        ["thinking:Now the fix.", "read-b"],
         "sent:Fixed.",
       ]);
 
-      expect(fold()).toMatchObject({ settled: false, status: "running" });
-
-      append("run", { type: "run-status", status: "completed", message: null });
-
-      expect(fold()).toMatchObject({ status: "completed" });
+      expect(states()).toEqual([
+        ["run:activity", "completed", true],
+        ["run:activity:1", "completed", true],
+      ]);
     });
 
     test("work-log text still streaming keeps its fold working, and a bot's work log names the bot", () => {
@@ -463,7 +464,7 @@ describe("thread Run outcome projection", () => {
     });
   });
 
-  test("a message steered into a running Run keeps its turn and its one chain of thought, which marks where the guidance arrived and goes on working", () => {
+  test("a message steered into a running Run ends the thinking it interrupts, keeps what the agent had said, and new thinking runs below it", () => {
     const { events, append, message } = history();
     const tool = (callId: string) =>
       append("run", {
@@ -489,11 +490,16 @@ describe("thread Run outcome projection", () => {
 
     const folds = () => projectThread(events).entries.filter((entry) => entry.kind === "activity");
 
-    expect(folds()).toEqual([expect.objectContaining({ settled: false, status: "running" })]);
+    const interrupted = [
+      expect.objectContaining({ settled: true, status: "completed" }),
+      expect.objectContaining({ settled: false, status: "running" }),
+    ];
+
+    expect(folds()).toEqual(interrupted);
 
     tool("read-b");
 
-    expect(folds()).toEqual([expect.objectContaining({ settled: false, status: "running" })]);
+    expect(folds()).toEqual(interrupted);
 
     message("run", "second", "Switched to pnpm.");
     append("run", { type: "message-end", messageId: "second" });
@@ -517,8 +523,10 @@ describe("thread Run outcome projection", () => {
       ),
     ).toEqual([
       "user:Install the dependencies.",
-      ["read-a", "Using npm.", "Use pnpm instead.", "read-b"],
+      ["read-a"],
+      "assistant:Using npm.",
       "user:Use pnpm instead.",
+      ["read-b"],
       "assistant:Switched to pnpm.",
     ]);
   });
@@ -685,9 +693,10 @@ describe("intermediate output of a turn", () => {
       ),
     ).toEqual([
       "message",
-      ["notice", "delegation", "tool", "started-mission", "sent"],
       "notice",
+      ["notice", "delegation", "tool", "started-mission"],
       "message",
+      [],
     ]);
   });
 });
@@ -1121,8 +1130,8 @@ describe("owner changes", () => {
       ),
     ).toEqual([
       ["Oil the hinge", false],
-      ["activity", "Lead"],
       ["owner-changed", "bot", "Lead", "Dev", "Test the door."],
+      ["activity", "Lead"],
       ["Handed off.", false],
       ["activity", "Dev"],
       ["And the lock?", true],

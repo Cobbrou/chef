@@ -170,7 +170,7 @@
   "packages/client-runtime/src/agent-models.ts": 2,
   "packages/client-runtime/src/agent-trace.ts": 2,
   "packages/client-runtime/src/terminal-stream.ts": 2,
-  "packages/client-runtime/src/thread-projection.ts": 6,
+  "packages/client-runtime/src/thread-projection.ts": 4,
   "packages/database/src/index.ts": 43,
   "packages/domain/src/index.ts": 23,
   "packages/protocol/src/index.ts": 2,

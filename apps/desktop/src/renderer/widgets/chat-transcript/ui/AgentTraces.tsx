@@ -4,10 +4,11 @@ import {
   formatDuration,
   type AgentTraceView,
   kindOf,
+  type TraceBlock,
+  traceBlocks,
   type TraceKind,
   type TraceStep,
 } from "@chef/client-runtime/agent-trace";
-import { cookingPhrase } from "@chef/client-runtime/cooking-phrases";
 import { effortStepText } from "@chef/client-runtime/effort-step";
 import type {
   Delegation,
@@ -28,16 +29,16 @@ import {
   AgentTraceDetail,
   AgentTraceDetails,
   AgentTraceField,
-  AgentTraceKinds,
-  AgentTraceLive,
+  AgentTraceGroup,
+  AgentTraceInset,
   AgentTraceOutcome,
   AgentTraceOutput,
-  AgentTraceStatus,
   AgentTraceStep,
   AgentTraceSteps,
   AgentTraceSwap,
   AgentTraceThought,
   AgentTraceTrigger,
+  AgentTraceTyping,
 } from "@chef/ui/components/agent-trace";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -52,11 +53,9 @@ import { IconAi } from "@pixilui/icons/react/ai";
 import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
 import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
 import { IconBrowse } from "@pixilui/icons/react/browse";
-import { IconChat } from "@pixilui/icons/react/chat";
 import { IconChecklist } from "@pixilui/icons/react/checklist";
 import { IconDashboard } from "@pixilui/icons/react/dashboard";
 import { IconDeploy } from "@pixilui/icons/react/deploy";
-import { IconDisclosure } from "@pixilui/icons/react/disclosure";
 import { IconDone } from "@pixilui/icons/react/done";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconFile } from "@pixilui/icons/react/file";
@@ -71,23 +70,13 @@ import { IconProgress } from "@pixilui/icons/react/progress";
 import { IconReasoning } from "@pixilui/icons/react/reasoning";
 import { IconSearch } from "@pixilui/icons/react/search";
 import { IconSendTo } from "@pixilui/icons/react/send-to";
-import { IconSteerAgent } from "@pixilui/icons/react/steer-agent";
 import { IconStopCircle } from "@pixilui/icons/react/stop-circle";
 import { IconTerminal } from "@pixilui/icons/react/terminal";
 import { IconTool } from "@pixilui/icons/react/tool";
 import { IconUsers } from "@pixilui/icons/react/users";
 import { IconWarning } from "@pixilui/icons/react/warning";
 import { Match } from "effect";
-import {
-  createContext,
-  memo,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { StartedMissionRow } from "../../../entities/mission";
 import { useDesktopState } from "../../../shared/api";
@@ -96,13 +85,11 @@ import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { useRevealedText } from "../model/use-revealed-text";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
-import { textInsets, type TranscriptIndent } from "./TranscriptRow";
+import { MessageBubble } from "./thread-transcript";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 
 export type AgentIdentity = { readonly name: string; readonly avatar: AgentAvatarId };
-
-type Identify = (agent: AgentReference) => AgentIdentity;
 
 const isActive = (status: ThreadStatus) =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -112,10 +99,6 @@ export function agentIdentity(agent: AgentReference, chefLabel: string, bots: Bo
   return agent.botId === null
     ? { name: chefLabel, avatar: piAvatar }
     : { name: agent.name, avatar: botAvatarById(bots, agent.botId) };
-}
-
-function useIdentify(agentLabel: string, bots: Bots): Identify {
-  return useCallback((agent) => agentIdentity(agent, agentLabel, bots), [agentLabel, bots]);
 }
 
 export function AgentName({ agent }: { agent: AgentIdentity }) {
@@ -164,8 +147,7 @@ export function WorkStatus({ status }: { status: WorkState }) {
 // SAFETY: hand-off rows and Activity open the side panel through this; it takes the id of the item to show, or nothing for the whole list.
 export const ActivityLinkContext = createContext<(itemId?: string) => void>(() => undefined);
 
-// SAFETY: the live clock is its own leaf, so its one-second tick re-renders only the clock, never the opened steps.
-function LiveClock({ startedAt }: { startedAt: number }) {
+function useSecondsSince(startedAt: number) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -174,76 +156,15 @@ function LiveClock({ startedAt }: { startedAt: number }) {
     return () => clearInterval(tick);
   }, []);
 
-  return (
-    <AgentTraceDetail aria-hidden="true">
-      {formatDuration(Math.max(0, (now - startedAt) / 1000))}
-    </AgentTraceDetail>
-  );
+  return Math.max(0, (now - startedAt) / 1000);
 }
 
-function ThinkingPreview({ text }: { text: string }) {
-  const shown = useRevealedText(text, true);
-  const [open, setOpen] = useState(false);
-  const [instant, setInstant] = useState(false);
-  const [overflowing, setOverflowing] = useState(false);
-  const [node, measure] = useState<HTMLParagraphElement | null>(null);
-
-  useEffect(() => {
-    if (!node) return;
-    const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
-    const observer = new ResizeObserver(() =>
-      setOverflowing(node.scrollHeight > lineHeight * 2 + 1),
-    );
-
-    observer.observe(node);
-
-    return () => observer.disconnect();
-  }, [node]);
-
-  const toggle = () => setOpen((value) => !value);
-
+// SAFETY: the live clock is its own leaf, so its one-second tick re-renders only the clock, never the opened steps.
+function LiveClock({ startedAt }: { startedAt: number }) {
   return (
-    <div data-slot="thinking-preview" className="flex items-stretch gap-x-2.5">
-      <span aria-hidden="true" className="flex w-5 shrink-0 justify-center">
-        <span className="w-px bg-border" />
-      </span>
-      <div
-        aria-hidden="true"
-        data-open={open || undefined}
-        data-instant={instant || undefined}
-        className={
-          "min-w-0 flex-1 self-start overflow-hidden [height:calc-size(auto,min(size,2.5rem))] data-open:h-auto motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out-strong data-instant:transition-none" +
-          (overflowing && !open ? " mask-b-from-50%" : "")
-        }
-        onClick={() => {
-          if (!overflowing || getSelection()?.toString()) return;
-          setInstant(false);
-          toggle();
-        }}
-      >
-        <p
-          ref={measure}
-          className="text-sm leading-5 whitespace-pre-wrap text-muted-foreground italic wrap-anywhere"
-        >
-          {shown}
-        </p>
-      </div>
-      {overflowing || open ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          className="shrink-0"
-          aria-expanded={open}
-          aria-label={open ? "Collapse thinking" : "Expand thinking"}
-          onPointerDown={() => setInstant(false)}
-          onKeyDown={() => setInstant(true)}
-          onClick={toggle}
-        >
-          <IconDisclosure aria-hidden="true" />
-        </Button>
-      ) : null}
-    </div>
+    <AgentTraceDetail aria-hidden="true">
+      {formatDuration(useSecondsSince(startedAt))}
+    </AgentTraceDetail>
   );
 }
 
@@ -251,8 +172,6 @@ const kindIcons: Record<TraceKind, ReactNode> = {
   thought: <IconReasoning />,
   narration: <IconNote />,
   effort: <IconGauge />,
-  sent: <IconChat />,
-  steered: <IconSteerAgent />,
   mission: <IconDeploy />,
   learned: <IconAiBrain />,
   notice: <IconInfo />,
@@ -274,80 +193,10 @@ const kindIcons: Record<TraceKind, ReactNode> = {
   tool: <IconTool />,
 };
 
-const kindNames: Record<TraceKind, string> = {
-  thought: "thinking",
-  narration: "notes",
-  effort: "effort changes",
-  sent: "messages to you",
-  steered: "your steering",
-  mission: "started missions",
-  learned: "things learned",
-  notice: "notes",
-  stopped: "stopped messages",
-  command: "commands",
-  read: "file reads",
-  edit: "file edits",
-  write: "new files",
-  search: "searches",
-  list: "file listings",
-  web: "web requests",
-  plan: "plan updates",
-  skill: "skills",
-  agent: "questions to agents",
-  message: "messages to agents",
-  interface: "interfaces",
-  delegate: "delegations",
-  subagent: "sub-agents",
-  tool: "tool calls",
-};
-
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 const stepIcon = (step: TraceStep) =>
   step.status === "waiting" ? <IconGuardrail /> : kindIcons[kindOf(step)];
-
-const shownKinds = 5;
-
-function TraceKinds({ kinds }: { kinds: ReadonlyArray<TraceKind> }) {
-  const shown = kinds.length > shownKinds ? kinds.slice(0, shownKinds - 1) : kinds;
-  const hidden = kinds.slice(shown.length);
-
-  return kinds.length > 0 ? (
-    <AgentTraceKinds
-      role="img"
-      aria-label={`Actions: ${kinds.map((kind) => kindNames[kind]).join(", ")}`}
-    >
-      {shown.map((kind) => (
-        <span key={kind}>{kindIcons[kind]}</span>
-      ))}
-      {hidden.length > 0 ? (
-        <span
-          title={hidden.map((kind) => kindNames[kind]).join(", ")}
-          className="text-xs tabular-nums"
-        >{`+${hidden.length}`}</span>
-      ) : null}
-    </AgentTraceKinds>
-  ) : null;
-}
-
-const elapsed = (duration: number) =>
-  duration < 60 ? `${(Math.floor(duration * 10) / 10).toFixed(1)}s` : formatDuration(duration);
-
-function LiveElapsed({ startedAt }: { startedAt: number }) {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), 100);
-
-    return () => clearInterval(tick);
-  }, []);
-
-  return (
-    <AgentTraceDetail aria-hidden="true">
-      {elapsed(Math.max(0, (now - startedAt) / 1000))}
-    </AgentTraceDetail>
-  );
-}
 
 function stepMeta(step: TraceStep): ReactNode {
   if (step.kind === "tool") return toolMeta(step);
@@ -447,22 +296,6 @@ function StepDetails({ step }: { step: TraceStep }) {
         </AgentTraceDetails>
       ),
       entry: ({ entry }) => <FoldedEntryDetails entry={entry} />,
-      steered: (steered) => (
-        <AgentTraceDetails>
-          <AgentTraceField label="From">You</AgentTraceField>
-          <AgentTraceField label="Message">
-            <span className="whitespace-pre-wrap">{steered.text}</span>
-          </AgentTraceField>
-        </AgentTraceDetails>
-      ),
-      sent: (sent) => (
-        <AgentTraceDetails>
-          <AgentTraceField label="To">You</AgentTraceField>
-          <AgentTraceField label="Message">
-            <span className="whitespace-pre-wrap">{sent.text}</span>
-          </AgentTraceField>
-        </AgentTraceDetails>
-      ),
       tool: (tool) =>
         tool.tool === "message" ? (
           <AgentTraceDetails>
@@ -532,18 +365,6 @@ function TraceStepItem({ step }: { step: TraceStep }) {
   );
 }
 
-function CurrentStep({ step, live }: { step: TraceStep; live: boolean }) {
-  return (
-    <AgentTraceStep
-      icon={stepIcon(step)}
-      status={live ? (step.status === "complete" ? "active" : step.status) : "complete"}
-      title={step.title}
-      summary={step.kind === "thought" ? undefined : (step.summary ?? undefined)}
-      meta={stepMeta(step)}
-    />
-  );
-}
-
 const cutShort = {
   failed: { tone: "failed", Icon: IconWarning, verb: "Failed" },
   interrupted: { tone: "stopped", Icon: IconWarning, verb: "Interrupted" },
@@ -566,100 +387,163 @@ function FinishedLabel({ view }: { view: AgentTraceView }) {
         >{`${verb} after ${took}`}</AgentTraceOutcome>
       );
     }),
-    Match.orElse(() => <span>{`Worked for ${took}`}</span>),
+    Match.orElse(() => <span>{`Thought for ${took}`}</span>),
   );
 }
 
-function LiveStatus({ view, agent }: { view: AgentTraceView; agent: AgentIdentity }) {
+function LiveLabel({ view }: { view: AgentTraceView }) {
+  return view.outcome === "waiting" ? (
+    <AgentTraceOutcome tone="waiting" icon={<IconGuardrail aria-hidden="true" />}>
+      Waiting for your approval
+    </AgentTraceOutcome>
+  ) : (
+    <span className="inline-flex items-baseline gap-1.5">
+      Thinking
+      <LiveSeconds startedAt={view.startedAt} />
+    </span>
+  );
+}
+
+function LiveSeconds({ startedAt }: { startedAt: number }) {
+  const seconds = Math.floor(useSecondsSince(startedAt));
+
+  return (
+    <span aria-hidden="true" className="tabular-nums">
+      {seconds === 0 ? "0s" : formatDuration(seconds)}
+    </span>
+  );
+}
+
+function ThoughtText({ text, live }: { text: string; live: boolean }) {
+  return <AgentTraceThought>{useRevealedText(text.trim(), live)}</AgentTraceThought>;
+}
+
+const stepRows = (steps: ReadonlyArray<TraceStep>) => (
+  <AgentTraceSteps>
+    {steps.map((step) => (
+      <TraceStepItem key={step.id} step={step} />
+    ))}
+  </AgentTraceSteps>
+);
+
+function ThinkingBlock({ block }: { block: TraceBlock }) {
+  if (block.kind === "tools")
+    return (
+      <AgentTraceGroup
+        icon={block.current ? stepIcon(block.current) : <IconChecklist />}
+        title={block.current?.title ?? block.label}
+        summary={block.current?.summary ?? undefined}
+        failed={block.failed}
+        live={block.current?.status === "active"}
+      >
+        {stepRows(block.steps)}
+      </AgentTraceGroup>
+    );
+
+  const { step } = block;
+
+  if (step.kind === "thought" && step.text.trim())
+    return <ThoughtText text={step.text} live={step.status === "active"} />;
+
+  return step.kind === "narration" ? <StepDetails step={step} /> : stepRows([step]);
+}
+
+const shownBlocks = 4;
+
+function ThinkingSteps({ steps }: { steps: ReadonlyArray<TraceStep> }) {
+  const [all, setAll] = useState(false);
+  const blocks = traceBlocks(steps);
+  const earlier = all ? 0 : Math.max(0, blocks.length - shownBlocks);
+
   return (
     <>
-      <AgentTraceStatus>
-        {view.outcome === "waiting" ? (
-          <AgentTraceOutcome tone="waiting" icon={<IconGuardrail aria-hidden="true" />}>
-            Waiting for your approval
-          </AgentTraceOutcome>
-        ) : (
-          <>
-            <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
-            <span
-              key={view.steps.length}
-              aria-hidden="true"
-              className="inline-flex text-foreground transition duration-200 ease-out-strong starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
-            >
-              {cookingPhrase(view.steps.length)}
-            </span>
-            <span className="sr-only">
-              {`${agent.name} working${view.current ? `: ${view.current.title}` : ""}`}
-            </span>
-          </>
-        )}
-      </AgentTraceStatus>
-      <LiveElapsed startedAt={view.startedAt} />
+      {earlier > 0 && (
+        <Button
+          type="button"
+          variant="link"
+          size="xs"
+          className="-ms-1.5 self-start"
+          onClick={() => setAll(true)}
+        >
+          {plural(earlier, "earlier step", "earlier steps")}
+        </Button>
+      )}
+      {blocks.slice(earlier).map((block) => (
+        <ThinkingBlock key={`${block.kind}:${block.id}`} block={block} />
+      ))}
     </>
   );
 }
 
-export const PrimaryRunTrace = memo(function PrimaryRunTrace({
+export type FollowedThinking = { current: string | null };
+
+export function ThinkingBubble({
   activity,
-  agentLabel,
-  bots,
-  indent,
+  agentName,
+  followed,
+  children,
 }: {
   activity: PrimaryActivity;
-  agentLabel: string;
-  bots: Bots;
-  indent: TranscriptIndent;
+  agentName: string;
+  followed: FollowedThinking;
+  children?: ReactNode;
 }) {
-  const identify = useIdentify(agentLabel, bots);
-  const agent = identify(activity.agent ?? { botId: null, name: agentLabel });
   const view = useMemo(() => agentTrace(activity), [activity]);
   const active = view.outcome === "working" || view.outcome === "waiting";
-  const [open, setOpen] = useState(false);
-  const [held, hold] = useState({ current: view.current, thinking: view.thinking });
+  const [open, setOpen] = useState(() => active && followed.current === activity.turn);
 
-  if (view.current && (view.current !== held.current || view.thinking !== held.thinking))
-    hold({ current: view.current, thinking: view.thinking });
+  const toggle = (next: boolean) => {
+    if (active) followed.current = next ? activity.turn : null;
+    setOpen(next);
+  };
 
-  const steps = active ? view.steps.filter((step) => step.id !== view.current?.id) : view.steps;
+  const steps = <ThinkingSteps steps={view.steps} />;
 
   return (
-    <section
+    <AgentTrace
+      open={open}
+      onOpenChange={toggle}
+      render={<section />}
       data-slot="run-trace"
-      data-indent={indent}
-      aria-label={activity.agent ? `${agent.name} activity` : "Agent activity"}
+      aria-label={activity.agent ? `${agentName} activity` : "Agent activity"}
       aria-busy={active}
-      className={`offscreen-entry min-w-0 ${textInsets[indent]}`}
     >
-      <div data-slot={active ? "agent-trace-live" : undefined} className="min-w-0">
-        <AgentTrace open={open} onOpenChange={setOpen}>
-          <AgentTraceTrigger>
-            <AgentTraceSwap value={view.outcome}>
-              {active ? <LiveStatus view={view} agent={agent} /> : <FinishedLabel view={view} />}
-              <TraceKinds kinds={view.kinds} />
-            </AgentTraceSwap>
-          </AgentTraceTrigger>
-          {steps.length > 0 && (
-            <AgentTraceContent>
-              <AgentTraceSteps>
-                {steps.map((step) => (
-                  <TraceStepItem key={step.id} step={step} />
-                ))}
-              </AgentTraceSteps>
-            </AgentTraceContent>
-          )}
-          {held.current && (
-            <AgentTraceLive open={active} stepKey={held.current.id}>
-              <AgentTraceSteps>
-                <CurrentStep step={held.current} live={active} />
-              </AgentTraceSteps>
-              {held.thinking && <ThinkingPreview text={held.thinking} />}
-            </AgentTraceLive>
-          )}
-        </AgentTrace>
+      <div className="ps-3.5">
+        <AgentTraceTrigger>
+          <AgentTraceSwap value={view.outcome}>
+            {active ? <LiveLabel view={view} /> : <FinishedLabel view={view} />}
+          </AgentTraceSwap>
+        </AgentTraceTrigger>
       </div>
-    </section>
+      {active || children ? (
+        <MessageBubble from="assistant" wide={open}>
+          {view.steps.length > 0 && (
+            <AgentTraceInset divided={Boolean(children)}>{steps}</AgentTraceInset>
+          )}
+          {children ? (
+            <div data-slot="message-content" className="min-w-0 space-y-2">
+              {children}
+            </div>
+          ) : (
+            <AgentTraceTyping still={view.outcome === "waiting"}>
+              {view.outcome === "waiting"
+                ? "Waiting for your approval"
+                : `${agentName} is working${view.current ? `: ${view.current.title}` : ""}`}
+            </AgentTraceTyping>
+          )}
+        </MessageBubble>
+      ) : (
+        <AgentTraceContent>
+          <div className="-mt-2.5">
+            <MessageBubble from="assistant" wide>
+              <div className="flex min-w-0 flex-col gap-2.5">{steps}</div>
+            </MessageBubble>
+          </div>
+        </AgentTraceContent>
+      )}
+    </AgentTrace>
   );
-});
+}
 
 export type HandOffItem =
   | { kind: "delegation"; delegation: Delegation }

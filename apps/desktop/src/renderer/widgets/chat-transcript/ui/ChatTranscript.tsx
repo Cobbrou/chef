@@ -1,7 +1,8 @@
-import { transcriptBlocks } from "@chef/client-runtime/agent-exchange";
+import { transcriptBlocks, type TranscriptBlock } from "@chef/client-runtime/agent-exchange";
 import type { EngineAccount } from "@chef/client-runtime/engine-capabilities";
 import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
 import type {
+  PrimaryActivity,
   ThreadMessage,
   ThreadNotice,
   ThreadProjection,
@@ -36,7 +37,7 @@ import { IconForward } from "@pixilui/icons/react/forward";
 import { IconInfo } from "@pixilui/icons/react/info";
 import { IconWarning } from "@pixilui/icons/react/warning";
 import { Match } from "effect";
-import { Fragment, memo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
@@ -47,9 +48,10 @@ import {
   type AgentIdentity,
   agentIdentity,
   AgentName,
+  type FollowedThinking,
   HandOffs,
   type HandOffItem,
-  PrimaryRunTrace,
+  ThinkingBubble,
 } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { GenerativeUiBlock } from "./GenerativeUiBlock";
@@ -211,8 +213,118 @@ const TranscriptNotice = memo(function TranscriptNotice({
 const sender = (message: ThreadMessage) =>
   message.role === "user" && message.author.type !== "person" ? "assistant" : message.role;
 
+const pauseBeforeTyping = 500;
+
+function useStillThinking(waits: boolean) {
+  const [waited, setWaited] = useState(false);
+
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => setWaited(true), pauseBeforeTyping);
+
+    return () => clearTimeout(timer);
+  }, [waits]);
+
+  return !waits || waited;
+}
+
+type MessageHandlers = {
+  onReply: ((message: ThreadMessage) => void) | undefined;
+  onRewind: ((message: ThreadMessage) => Promise<boolean>) | undefined;
+  onFork: ((message: ThreadMessage) => Promise<void>) | undefined;
+};
+
+function SpokenText({
+  message,
+  missionId,
+  threadId,
+  live,
+  streaming,
+  repositories,
+}: {
+  message: ThreadMessage;
+  missionId: string | null;
+  threadId: string;
+  live: boolean;
+  streaming: boolean;
+  repositories: Project["repositories"];
+}) {
+  return message.role === "assistant" ? (
+    <StreamingResponse
+      status={message.responseError ? "error" : live ? "streaming" : "complete"}
+      announce={false}
+      showActions={false}
+    >
+      <AssistantMarkdown
+        missionId={missionId}
+        threadId={threadId}
+        images={message.images}
+        text={message.text}
+        streaming={streaming}
+      />
+      {!message.text && (
+        <p className="text-muted-foreground">
+          {live ? (
+            <LoadingText>Waiting for the agent…</LoadingText>
+          ) : (
+            "No response text was returned."
+          )}
+        </p>
+      )}
+    </StreamingResponse>
+  ) : (
+    <UserMessageText
+      missionId={missionId}
+      threadId={threadId}
+      attachments={message.context?.attachments ?? []}
+      text={message.text}
+      mentions={message.context?.mentions ?? []}
+      repositories={repositories}
+    />
+  );
+}
+
+function SpokenActions({
+  message,
+  rewindBlocked,
+  forkBlocked,
+  onReply,
+  onRewind,
+  onFork,
+}: MessageHandlers & {
+  message: ThreadMessage;
+  rewindBlocked: string | null;
+  forkBlocked: string | null;
+}) {
+  return (
+    <MessageActions
+      text={message.text}
+      createdAt={message.createdAt}
+      align={sender(message) === "user" ? "end" : "start"}
+      onReply={onReply && message.text.trim() ? () => onReply(message) : undefined}
+      rewind={
+        onRewind
+          ? {
+              role: message.role,
+              disabledReason: rewindBlocked,
+              onRewind: () => onRewind(message),
+            }
+          : undefined
+      }
+      fork={
+        onFork && message.role === "assistant" && !message.agentReply
+          ? { disabledReason: forkBlocked, onFork: () => onFork(message) }
+          : undefined
+      }
+    />
+  );
+}
+
 const TranscriptMessage = memo(function TranscriptMessage({
   message,
+  thinking,
+  followed,
+  afterMessage,
   missionId,
   threadId,
   label,
@@ -228,9 +340,12 @@ const TranscriptMessage = memo(function TranscriptMessage({
   onReply,
   onRewind,
   onFork,
-}: {
+}: MessageHandlers & {
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
-  message: ThreadMessage;
+  message: ThreadMessage | null;
+  thinking: PrimaryActivity | null;
+  followed: FollowedThinking;
+  afterMessage: boolean;
   missionId: string | null;
   threadId: string;
   label: string;
@@ -242,20 +357,21 @@ const TranscriptMessage = memo(function TranscriptMessage({
   repositories: Project["repositories"];
   rewindBlocked: string | null;
   forkBlocked: string | null;
-  onReply: ((message: ThreadMessage) => void) | undefined;
-  onRewind: ((message: ThreadMessage) => Promise<boolean>) | undefined;
-  onFork: ((message: ThreadMessage) => Promise<void>) | undefined;
 }) {
+  const shown = useStillThinking(!message && afterMessage && thinking?.steps.length === 0);
+
+  if (!shown) return null;
+
   return (
     <Message
-      from={sender(message)}
+      from={message ? sender(message) : "assistant"}
       label={label}
       author={
         showAuthor
           ? {
               name: label,
               heading:
-                message.role === "user" && message.author.type === "bot" ? (
+                message?.role === "user" && message.author.type === "bot" ? (
                   <>
                     Message from{" "}
                     <AgentLink
@@ -268,7 +384,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
               avatar: avatar ? (
                 <AgentAvatarBadge
                   avatar={avatar}
-                  mood={live ? "working" : undefined}
+                  mood={live && !continued ? "working" : undefined}
                   className="size-5.5"
                 />
               ) : (
@@ -280,73 +396,43 @@ const TranscriptMessage = memo(function TranscriptMessage({
           : undefined
       }
       context={
-        <>
-          {message.context && (
-            <MessageAttachments
-              missionId={missionId}
-              threadId={threadId}
-              attachments={message.context.attachments}
-            />
-          )}
-        </>
-      }
-      actions={
-        message.role === "assistant" && live ? null : (
-          <>
-            <MessageActions
-              text={message.text}
-              createdAt={message.createdAt}
-              align={sender(message) === "user" ? "end" : "start"}
-              onReply={onReply && message.text.trim() ? () => onReply(message) : undefined}
-              rewind={
-                onRewind
-                  ? {
-                      role: message.role,
-                      disabledReason: rewindBlocked,
-                      onRewind: () => onRewind(message),
-                    }
-                  : undefined
-              }
-              fork={
-                onFork && message.role === "assistant" && !message.agentReply
-                  ? { disabledReason: forkBlocked, onFork: () => onFork(message) }
-                  : undefined
-              }
-            />
-          </>
-        )
-      }
-    >
-      {message.role === "assistant" ? (
-        <StreamingResponse
-          status={message.responseError ? "error" : live ? "streaming" : "complete"}
-          announce={false}
-          showActions={false}
-        >
-          <AssistantMarkdown
+        message?.context ? (
+          <MessageAttachments
             missionId={missionId}
             threadId={threadId}
-            images={message.images}
-            text={message.text}
-            streaming={streaming}
+            attachments={message.context.attachments}
           />
-          {!message.text && (
-            <p className="text-muted-foreground">
-              {live ? (
-                <LoadingText>Waiting for the agent…</LoadingText>
-              ) : (
-                "No response text was returned."
-              )}
-            </p>
-          )}
-        </StreamingResponse>
-      ) : (
-        <UserMessageText
+        ) : null
+      }
+      actions={
+        message && !(message.role === "assistant" && live) ? (
+          <SpokenActions
+            message={message}
+            rewindBlocked={rewindBlocked}
+            forkBlocked={forkBlocked}
+            onReply={onReply}
+            onRewind={onRewind}
+            onFork={onFork}
+          />
+        ) : null
+      }
+      thinking={
+        thinking
+          ? (answer) => (
+              <ThinkingBubble activity={thinking} agentName={label} followed={followed}>
+                {answer}
+              </ThinkingBubble>
+            )
+          : undefined
+      }
+    >
+      {message && (
+        <SpokenText
+          message={message}
           missionId={missionId}
           threadId={threadId}
-          attachments={message.context?.attachments ?? []}
-          text={message.text}
-          mentions={message.context?.mentions ?? []}
+          live={live}
+          streaming={streaming}
           repositories={repositories}
         />
       )}
@@ -418,6 +504,72 @@ export const ChatTranscript = memo(function ChatTranscript({
   };
 
   const latestIndent = transcriptIndent(rootAgent);
+  const followed = useRef<string | null>(null);
+  const blocks = transcriptBlocks(thread.entries, handOffItem);
+  const answers = new Set(
+    blocks.flatMap((_, position) => {
+      const answer = answerTo(blocks, position, active);
+
+      return answer ? [answer.id] : [];
+    }),
+  );
+
+  const turnRow = (
+    thinking: PrimaryActivity | null,
+    message: ThreadMessage | null,
+    index: number,
+  ) => {
+    const live = message ? active && !message.complete : thinking?.settled === false;
+    const agent = thinking?.agent ?? null;
+    const turn = message?.turn ?? thinking?.turn;
+
+    return (
+      <TranscriptMessage
+        message={message}
+        thinking={thinking}
+        followed={followed}
+        afterMessage={thread.entries[index - 1]?.kind === "message"}
+        missionId={missionId}
+        threadId={threadId}
+        label={message ? authorLabel(message) : (agent?.name ?? agentLabel)}
+        showAuthor={
+          message
+            ? message.author.type === "bot" ||
+              (message.author.type === "person" && message.author.name !== null)
+            : agent !== null && agent.botId !== null
+        }
+        continued={
+          message?.role !== "user" && turn !== undefined
+            ? continuesBurst(thread.entries[index - 1], turn, message, agent)
+            : false
+        }
+        avatar={
+          message
+            ? message.author.type === "person" || message.author.type === "chef"
+              ? null
+              : agentAvatarFor(message.author, bots)
+            : agent && agentIdentity(agent, agentLabel, bots).avatar
+        }
+        bots={bots}
+        live={live}
+        streaming={live && !message?.responseError && !thread.loading && !thread.error}
+        repositories={repositories}
+        rewindBlocked={
+          message &&
+          rewindBlocker(
+            account,
+            { entries: thread.entries, active, connected: !connectionLost },
+            message,
+          )
+        }
+        forkBlocked={forkBlocker(account, { active, connected: !connectionLost })}
+        onReply={onReply}
+        onRewind={onRewind}
+        onFork={onFork}
+      />
+    );
+  };
+
   const switches = interlocutorSwitches(thread.entries, agentLabel, bots, answererAt);
 
   const responseIssue = Match.value(thread.status).pipe(
@@ -452,7 +604,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         }}
       >
         {start}
-        {transcriptBlocks(thread.entries, handOffItem).map((block) => {
+        {blocks.map((block, position) => {
           if (block.kind === "hand-offs")
             return (
               <TranscriptRow key={block.id} indent={indentAt(block.index)}>
@@ -473,24 +625,19 @@ export const ChatTranscript = memo(function ChatTranscript({
             );
 
           const { entry, index } = block;
-          const indent = indentAt(index);
 
-          const switched = switches.get(entry.id);
+          if (answers.has(entry.id)) return null;
+
+          const indent = indentAt(index);
+          const answer = entry.kind === "activity" ? answerTo(blocks, position, active) : null;
+          const switched = switches.get(entry.id) ?? (answer ? switches.get(answer.id) : undefined);
+
           const rendered = Match.value(entry).pipe(
             Match.discriminatorsExhaustive("kind")({
               activity: (activity) => {
-                if (activity.steps.length === 0) return null;
-                const answered = activityAnsweredBy(activity, answererAt(index));
+                if (thread.status === "preparing" && thread.statusMessage) return null;
 
-                return (
-                  <PrimaryRunTrace
-                    key={activity.id}
-                    activity={answered}
-                    agentLabel={agentLabel}
-                    bots={bots}
-                    indent={activity.agent ? transcriptIndent(activity.agent) : indent}
-                  />
-                );
+                return turnRow(activityAnsweredBy(activity, answererAt(index)), answer, index);
               },
               delegation: () => null,
               interface: (entry) => (
@@ -540,54 +687,19 @@ export const ChatTranscript = memo(function ChatTranscript({
                     </TranscriptRow>
                   );
 
-                return message.role === "assistant" && !message.text && live ? null : (
-                  <TranscriptMessage
-                    key={message.id}
-                    message={message}
-                    missionId={missionId}
-                    threadId={threadId}
-                    label={authorLabel(message)}
-                    showAuthor={
-                      message.author.type === "bot" ||
-                      (message.author.type === "person" && message.author.name !== null)
-                    }
-                    continued={continuesBurst(thread.entries[index - 1], message)}
-                    avatar={
-                      message.author.type === "person" || message.author.type === "chef"
-                        ? null
-                        : agentAvatarFor(message.author, bots)
-                    }
-                    bots={bots}
-                    live={live}
-                    streaming={live && !message.responseError && !thread.loading && !thread.error}
-                    repositories={repositories}
-                    rewindBlocked={rewindBlocker(
-                      account,
-                      {
-                        entries: thread.entries,
-                        active,
-                        connected: !connectionLost,
-                      },
-                      message,
-                    )}
-                    forkBlocked={forkBlocker(account, { active, connected: !connectionLost })}
-                    onReply={onReply}
-                    onRewind={onRewind}
-                    onFork={onFork}
-                  />
-                );
+                return message.role === "assistant" && !message.text && live
+                  ? null
+                  : turnRow(null, message, index);
               },
             }),
           );
 
-          return switched && rendered ? (
+          return rendered ? (
             <Fragment key={entry.id}>
-              <InterlocutorDivider agent={switched} />
+              {switched && <InterlocutorDivider agent={switched} />}
               {rendered}
             </Fragment>
-          ) : (
-            rendered
-          );
+          ) : null;
         })}
         {thread.loading && (
           <div className="flex items-center justify-center">
@@ -697,15 +809,40 @@ function followsPi(
   );
 }
 
+function answerTo<HandOff>(
+  blocks: ReadonlyArray<TranscriptBlock<HandOff>>,
+  position: number,
+  active: boolean,
+): ThreadMessage | null {
+  const block = blocks[position];
+  const next = blocks[position + 1];
+
+  if (block?.kind !== "entry" || block.entry.kind !== "activity" || !block.entry.settled)
+    return null;
+
+  if (next?.kind !== "entry" || next.entry.kind !== "message") return null;
+  const message = next.entry;
+
+  return message.role === "assistant" &&
+    message.turn === block.entry.turn &&
+    (message.text !== "" || !active || message.complete)
+    ? message
+    : null;
+}
+
 function continuesBurst(
   previous: ThreadProjection["entries"][number] | undefined,
-  message: ThreadMessage,
+  turn: string,
+  message: ThreadMessage | null,
+  agent: AgentReference | null,
 ): boolean {
-  if (message.role !== "assistant" || previous?.kind !== "message") return false;
-  if (previous.role !== "assistant" || !previous.text || previous.turn !== message.turn)
-    return false;
+  if (previous?.kind !== "message" || previous.role !== "assistant") return false;
+  if (!previous.text || previous.turn !== turn) return false;
+  if (message) return sameAuthor(previous.author, message.author);
 
-  return sameAuthor(previous.author, message.author);
+  return previous.author.type === "bot"
+    ? previous.author.botId === agent?.botId
+    : agent === null || agent.botId === null;
 }
 
 function activityAnsweredBy<A extends { agent: AgentReference | null }>(
@@ -722,7 +859,7 @@ function interlocutorOf(
   rootAgent: AgentReference | null,
 ): AgentIdentity | null {
   if (entry.kind === "activity")
-    return entry.steps.length === 0
+    return entry.steps.length === 0 && entry.settled
       ? null
       : agentIdentity(entry.agent ?? rootAgent ?? { botId: null, name: piLabel }, piLabel, bots);
 
