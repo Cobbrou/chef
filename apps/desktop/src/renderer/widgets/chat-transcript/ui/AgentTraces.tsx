@@ -482,12 +482,14 @@ export function ThinkingBubble({
   activity,
   missionId,
   agentName,
+  named,
   followed,
   children,
 }: {
   activity: PrimaryActivity;
   missionId: string | null;
   agentName: string;
+  named: boolean;
   followed: FollowedThinking;
   children?: ReactNode;
 }) {
@@ -508,7 +510,7 @@ export function ThinkingBubble({
       onOpenChange={toggle}
       render={<section />}
       data-slot="run-trace"
-      aria-label={activity.agent ? `${agentName} activity` : "Agent activity"}
+      aria-label={named ? `${agentName} activity` : "Agent activity"}
       aria-busy={active}
     >
       <div className="ps-3.5">

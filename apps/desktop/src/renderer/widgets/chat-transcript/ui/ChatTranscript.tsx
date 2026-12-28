@@ -37,10 +37,20 @@ import { IconForward } from "@pixilui/icons/react/forward";
 import { IconInfo } from "@pixilui/icons/react/info";
 import { IconWarning } from "@pixilui/icons/react/warning";
 import { Match } from "effect";
-import { Fragment, memo, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  Fragment,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
+import { useGradualHistory } from "../model/use-gradual-history";
 import { AgentExchangeBlock } from "./AgentExchangeBlock";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
@@ -323,6 +333,7 @@ function SpokenActions({
 const TranscriptMessage = memo(function TranscriptMessage({
   message,
   thinking,
+  thinkerNamed,
   followed,
   afterMessage,
   missionId,
@@ -344,6 +355,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
   message: ThreadMessage | null;
   thinking: PrimaryActivity | null;
+  thinkerNamed: boolean;
   followed: FollowedThinking;
   afterMessage: boolean;
   missionId: string | null;
@@ -423,6 +435,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 activity={thinking}
                 missionId={missionId}
                 agentName={label}
+                named={thinkerNamed}
                 followed={followed}
               >
                 {answer}
@@ -510,7 +523,8 @@ export const ChatTranscript = memo(function ChatTranscript({
 
   const latestIndent = transcriptIndent(rootAgent);
   const followed = useRef<string | null>(null);
-  const blocks = transcriptBlocks(thread.entries, handOffItem);
+  const blocks = useMemo(() => transcriptBlocks(thread.entries, handOffItem), [thread.entries]);
+  const waiting = useGradualHistory(blocks.length);
   const answers = new Set(
     blocks.flatMap((_, position) => {
       const answer = answerTo(blocks, position, active);
@@ -525,13 +539,14 @@ export const ChatTranscript = memo(function ChatTranscript({
     index: number,
   ) => {
     const live = message ? active && !message.complete : thinking?.settled === false;
-    const agent = thinking?.agent ?? null;
+    const agent = thinking && (thinking.agent ?? answererAt(index));
     const turn = message?.turn ?? thinking?.turn;
 
     return (
       <TranscriptMessage
         message={message}
         thinking={thinking}
+        thinkerNamed={agent !== null}
         followed={followed}
         afterMessage={thread.entries[index - 1]?.kind === "message"}
         missionId={missionId}
@@ -605,11 +620,16 @@ export const ChatTranscript = memo(function ChatTranscript({
           "aria-live": "polite",
           "aria-relevant": "additions text",
           "aria-busy":
-            thread.loading || thread.status === "preparing" || thread.status === "running",
+            waiting > 0 ||
+            thread.loading ||
+            thread.status === "preparing" ||
+            thread.status === "running",
         }}
       >
-        {start}
+        {waiting === 0 && start}
         {blocks.map((block, position) => {
+          if (position < waiting) return null;
+
           if (block.kind === "hand-offs")
             return (
               <TranscriptRow key={block.id} indent={indentAt(block.index)}>
@@ -642,7 +662,7 @@ export const ChatTranscript = memo(function ChatTranscript({
               activity: (activity) => {
                 if (thread.status === "preparing" && thread.statusMessage) return null;
 
-                return turnRow(activityAnsweredBy(activity, answererAt(index)), answer, index);
+                return turnRow(activity, answer, index);
               },
               delegation: () => null,
               interface: (entry) => (
@@ -707,7 +727,7 @@ export const ChatTranscript = memo(function ChatTranscript({
           ) : null;
         })}
         {thread.loading && (
-          <div className="flex items-center justify-center">
+          <div className="flex items-center justify-center transition-opacity delay-300 starting:opacity-0">
             <LoadingText>Restoring conversation…</LoadingText>
           </div>
         )}
@@ -848,13 +868,6 @@ function continuesBurst(
   return previous.author.type === "bot"
     ? previous.author.botId === agent?.botId
     : agent === null || agent.botId === null;
-}
-
-function activityAnsweredBy<A extends { agent: AgentReference | null }>(
-  activity: A,
-  rootAgent: AgentReference | null,
-): A {
-  return activity.agent || !rootAgent ? activity : { ...activity, agent: rootAgent };
 }
 
 function interlocutorOf(
