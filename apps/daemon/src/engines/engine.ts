@@ -132,6 +132,10 @@ export class EngineTurnFailed extends Data.TaggedError("EngineTurnFailed")<{
   readonly cause: unknown;
 }> {}
 
+export class EngineConnectionLost extends Data.TaggedError("EngineConnectionLost")<{
+  readonly message: string;
+}> {}
+
 export type EngineError =
   | EngineUnavailable
   | EngineProtocolError

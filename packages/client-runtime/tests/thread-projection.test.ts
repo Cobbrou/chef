@@ -284,6 +284,53 @@ describe("thread Run outcome projection", () => {
     expect(finished()).toBeNull();
   });
 
+  test("a lost connection lasts through the turn that resumes the work, until the model answers", () => {
+    const { events, append, message } = history();
+    const loss = () => projectThread(events).connectionLoss;
+    const prompt = (runId: string) => {
+      append(runId, { type: "message-start", messageId: `${runId}-user`, role: "user" });
+      append(runId, { type: "run-status", status: "running", message: null });
+    };
+
+    const drop = (runId: string) =>
+      append(runId, {
+        type: "run-status",
+        status: "failed",
+        message: "Request timed out.",
+        reason: "connection",
+      });
+
+    prompt("first");
+    message("first", "partial", "Half of");
+    drop("first");
+
+    expect(loss()).toEqual({ message: "Request timed out.", resuming: false });
+
+    prompt("second");
+
+    expect(loss()).toEqual({ message: "Request timed out.", resuming: true });
+
+    drop("second");
+
+    expect(loss()).toEqual({ message: "Request timed out.", resuming: false });
+
+    prompt("third");
+    message("third", "answer", "Back.");
+
+    expect(loss()).toBeNull();
+
+    drop("third");
+    prompt("fourth");
+    append("fourth", { type: "run-status", status: "cancelled", message: "Stopped." });
+
+    expect(loss()).toBeNull();
+
+    prompt("fifth");
+    append("fifth", { type: "run-status", status: "failed", message: "Signed out." });
+
+    expect(loss()).toBeNull();
+  });
+
   describe("messages an agent sends", () => {
     const sending = () => {
       const { events, append, message } = history();

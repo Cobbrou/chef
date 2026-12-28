@@ -173,6 +173,8 @@ export type ThreadTasks = {
   tasks: ReadonlyArray<AgentTask>;
 };
 
+export type ConnectionLoss = { message: string | null; resuming: boolean };
+
 type ApprovalRequested = Extract<ThreadEvent, { type: "approval-requested" }>;
 
 type Asker = AgentReference | "pi" | "current-owner";
@@ -195,6 +197,7 @@ export type ThreadProjection = {
   approvals: Approval[];
   status: ThreadStatus | "idle";
   statusMessage: string | null;
+  connectionLoss: ConnectionLoss | null;
   workDoneMessageId: string | null;
   usage: MissionUsageSummary;
   contextUsage: ContextUsage | null;
@@ -203,6 +206,11 @@ export type ThreadProjection = {
 
 const terminal = (status: ThreadStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
+
+const answers = (event: ThreadEvent) =>
+  event.type === "tool-activity" ||
+  event.type === "thinking-delta" ||
+  (event.type === "message-start" && event.role === "assistant");
 
 const draftKey = (runId: string, callId: string) => `${runId}:${callId}`;
 
@@ -596,12 +604,15 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
   let status: ThreadProjection["status"] = "idle";
   let statusMessage: string | null = null;
+  let lostConnection: Pick<ConnectionLoss, "message"> | null = null;
   let workDoneMessageId: string | null = null;
 
   for (const event of withoutRewoundRuns(events)) {
     if (consults.has(event.runId)) continue;
     const delegation = delegations.get(event.runId);
     seenRuns.add(event.runId);
+
+    if (answers(event)) lostConnection = null;
 
     switch (event.type) {
       case "tool-activity": {
@@ -888,6 +899,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         settleRun(event.runId, event.status, event.createdAt);
 
         if (terminal(event.status)) {
+          lostConnection = event.reason === "connection" ? { message: event.message } : null;
           approvals.clear();
 
           for (const draft of drafts.values())
@@ -1065,6 +1077,10 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     })),
     status,
     statusMessage,
+    connectionLoss: lostConnection && {
+      ...lostConnection,
+      resuming: status !== "idle" && !terminal(status),
+    },
     workDoneMessageId: status === "completed" ? workDoneMessageId : null,
     usage: projectMissionUsage(events),
     contextUsage: projectContextUsage(events),
