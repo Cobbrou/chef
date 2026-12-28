@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -10,6 +11,8 @@ import { type Part, type PartFiles, partNames, type Project } from "./project";
 
 export interface BuiltPart {
   readonly part: Part;
+  readonly output: string;
+  readonly built: boolean;
   readonly code: string;
   readonly imports: ReadonlyArray<string>;
 }
@@ -97,6 +100,12 @@ export async function build(project: Project): Promise<void> {
     });
 }
 
+const isWritten = (file: string, code: string) =>
+  readFile(file, "utf8").then(
+    (written) => written === code,
+    () => false,
+  );
+
 export function compile(project: Project): Promise<ReadonlyArray<BuiltPart>> {
   const esbuild = loadEsbuild(project.folder);
 
@@ -113,9 +122,13 @@ export function compile(project: Project): Promise<ReadonlyArray<BuiltPart>> {
           throw failed(files.part, cause);
         });
 
+      const code = result.outputFiles.map(({ text }) => text).join("\n");
+
       return {
         part: files.part,
-        code: result.outputFiles.map(({ text }) => text).join("\n"),
+        output: files.output,
+        built: files.source === undefined || (await isWritten(files.output, code)),
+        code,
         imports: Object.values(result.metafile.outputs)
           .flatMap(({ imports }) => imports)
           .filter(({ external }) => external)

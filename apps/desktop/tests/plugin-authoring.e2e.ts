@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -559,6 +559,88 @@ test("the Marketplace lists the Chef plug-ins this version runs, shows what an u
       await row.getByRole("button", { name: "Turn on the new part of Jar", exact: true }).click();
 
       await expect(row).toContainText("Interface · Local service · npm · 2.0.0");
+    }),
+  );
+});
+
+test("a plug-in made with the command installs from Git once it is built, and from its npmjs.com link", async () => {
+  test.setTimeout(200_000);
+  await withDesktop((desktop) =>
+    withNpmRegistry(desktop.directory, async (registry) => {
+      const folder = path.join(desktop.directory, "chef-ladle");
+      const link = "https://git.example.com/ada/chef-ladle.git";
+      const run = promisify(execFile);
+
+      const git = (...args: ReadonlyArray<string>) =>
+        run("git", ["-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], {
+          cwd: folder,
+        });
+
+      const window = await desktop.launch({
+        ...registry.environment,
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: `url.${folder}.insteadOf`,
+        GIT_CONFIG_VALUE_0: link,
+      });
+
+      const command = path.join(await resources(desktop), "plugin-sdk", "bin", "chef-plugin.js");
+
+      const file = path.join(folder, "package.json");
+
+      await run("node", [command, "new", folder]);
+
+      const { devDependencies: _notInTheRegistry, ...manifest } = JSON.parse(
+        await readFile(file, "utf8"),
+      );
+
+      await writeFile(file, JSON.stringify(manifest));
+      await git("init", "--quiet");
+      await git("add", ".");
+      await git("commit", "--quiet", "--message=Start");
+
+      await window.emulateMedia({ reducedMotion: "reduce" });
+      await openInstalled(window, "Plug-ins");
+      await window.getByRole("button", { name: "Add plug-in", exact: true }).click();
+
+      const form = window.getByRole("form", { name: "Add a plug-in", exact: true });
+      const enabled = window.getByRole("switch", { name: "Enable Ladle", exact: true });
+
+      await form.getByLabel("Source", { exact: true }).fill(link);
+      await form.getByRole("button", { name: "Install", exact: true }).click();
+
+      await expect(form.getByText(/published it without its built code/)).toBeVisible({
+        timeout: 60_000,
+      });
+
+      await desktop.screenshot(test.info().outputPath("unbuilt-plugin.png"));
+      await symlink(modules, path.join(folder, "node_modules"), "junction");
+      await run("node", [command, "build", folder]);
+      await rm(path.join(folder, "node_modules"));
+      await git("add", ".");
+      await git("commit", "--quiet", "--message=Build");
+      await form.getByRole("button", { name: "Install", exact: true }).click();
+
+      await expect(enabled).toBeChecked({ timeout: 60_000 });
+
+      await window.getByRole("button", { name: "More actions for Ladle", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Remove…", exact: true }).click();
+      await window.getByRole("button", { name: "Remove", exact: true }).click();
+
+      await expect(enabled).toHaveCount(0);
+
+      await registry.publish(await writeJar(desktop.directory, "1.0.0"));
+      await window.getByRole("button", { name: "Add plug-in", exact: true }).click();
+      await form
+        .getByLabel("Source", { exact: true })
+        .fill("https://www.npmjs.com/package/chef-jar?activeTab=versions");
+
+      await form.getByRole("button", { name: "Install", exact: true }).click();
+
+      await expect(window.getByText("Installed chef-jar", { exact: true })).toBeVisible({
+        timeout: 60_000,
+      });
+
+      await expect(window.getByRole("switch", { name: "Enable Jar", exact: true })).toBeChecked();
     }),
   );
 });

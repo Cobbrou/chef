@@ -1668,6 +1668,17 @@ export const PiPackageSource = Schema.String.check(
 
 export const isPiPackageSource = Schema.is(PiPackageSource);
 
+const npmPage =
+  /^https?:\/\/(?:www\.)?npmjs\.com\/package\/((?:@|%40)[^/?#@]+\/[^/?#@]+|[^/?#@]+)(?:\/v\/([^/?#]+))?\/?(?:[?#].*)?$/i;
+
+export function npmPageSource(link: string): string | undefined {
+  const [, name, version] = npmPage.exec(link) ?? [];
+
+  if (name === undefined) return undefined;
+
+  return `npm:${name.replace(/^%40/, "@")}${version === undefined ? "" : `@${version}`}`;
+}
+
 export const PiExtensionEntry = Schema.Struct({
   name: Schema.String,
   path: Schema.String,

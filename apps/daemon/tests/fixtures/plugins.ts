@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { openDatabase } from "@chef/database";
-import type { PluginManifest } from "@chef/domain";
+import type { PiExtensionCatalog, PluginManifest } from "@chef/domain";
 import { Effect } from "effect";
 
-import { PiExtensions } from "../../src/engines/pi/extensions";
+import { normalizePiSource, PiExtensions } from "../../src/engines/pi/extensions";
 import { Plugins } from "../../src/plugins/plugins";
 import { attempt, runPromise } from "../../src/shared/errors";
+
+const execute = promisify(execFile);
 
 const content = (file: { content: string }) => Buffer.from(file.content, "base64").toString();
 
@@ -83,6 +87,72 @@ await runPromise(
 
             assert.match(all.plugins?.[1]?.problem ?? "", /It needs version \^9\.0\.0/);
             assert.equal(all.plugins?.[1]?.digest, null);
+
+            assert.equal(
+              normalizePiSource(" https://www.npmjs.com/package/@ada/soup/v/1.2.0 "),
+              "npm:@ada/soup@1.2.0",
+            );
+
+            await assert.rejects(
+              extensions.install("https://www.npmjs.com/~ada"),
+              /package's page/,
+            );
+
+            const link = "https://git.example.com/ada/soup.git";
+            const soup = await folder("soup", { chef: { ...chef, id: "soup" } });
+            const git = (...args: string[]) =>
+              execute("git", [
+                "-C",
+                soup,
+                "-c",
+                "user.name=Ada",
+                "-c",
+                "user.email=ada@x",
+                ...args,
+              ]);
+
+            Object.assign(process.env, {
+              GIT_CONFIG_COUNT: "1",
+              GIT_CONFIG_KEY_0: `url.${soup}.insteadOf`,
+              GIT_CONFIG_VALUE_0: link,
+            });
+
+            await git("init", "--quiet", "--initial-branch=main");
+            await git("add", "package.json");
+            await git("commit", "--quiet", "--message=Without its build");
+            await git("tag", "unbuilt");
+
+            const sources = async () =>
+              (await extensions.catalog()).packages.map(({ source }) => source);
+
+            await assert.rejects(
+              extensions.install(link),
+              /without its built code: dist\/app\.js is missing/,
+            );
+
+            assert.deepEqual(await sources(), [kitchen, future]);
+
+            await git("add", ".");
+            await git("commit", "--quiet", "--message=With its build");
+
+            const problemOf = (catalog: PiExtensionCatalog) =>
+              catalog.plugins?.find(({ id }) => id === "soup")?.problem;
+
+            assert.equal(problemOf(await extensions.install(link)), null);
+            await assert.rejects(extensions.install(`${link}@unbuilt`), /without its built code/);
+            assert.deepEqual(await sources(), [kitchen, future, link]);
+            assert.equal(problemOf(await extensions.catalog()), null, "the working copy is back");
+
+            await git("tag", "v1");
+
+            const pinned = await extensions.install(`${link}@v1`);
+
+            assert.equal(problemOf(pinned), null);
+            assert.deepEqual(await sources(), [kitchen, future, `${link}@v1`]);
+
+            await extensions.install(link);
+            assert.deepEqual(await sources(), [kitchen, future, link]);
+            await extensions.remove(link);
 
             await extensions.install(extension);
             await folder("extension", {

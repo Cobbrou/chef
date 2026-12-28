@@ -119,10 +119,22 @@ export default definePlugin((chef) => void chef.request({ type: "nope" }));
 
   expect(await chefPlugin("check", folder)).toEqual({
     code: 0,
-    output: "Soup 0.1.0 with Chef 7.0.0\nIt works, and overrides nothing.\n",
+    output: `Soup 0.1.0 with Chef 7.0.0
+  note    dist/app.js isn't built from this code yet. Run chef-plugin build before you share it.
+  note    dist/daemon.js isn't built from this code yet. Run chef-plugin build before you share it.
+It works, and overrides nothing.
+`.replaceAll("dist/", `dist${path.sep}`),
   });
 
   expect((await chefPlugin("build", folder)).code).toBe(0);
+  expect((await chefPlugin("check", folder)).output).not.toContain("note");
+
+  await run("git", ["init", "--quiet"], { cwd: folder });
+
+  expect((await run("git", ["add", "--dry-run", "."], { cwd: folder })).stdout).toContain(
+    "'dist/app.js'",
+  );
+
   expect(await readFile(path.join(folder, "dist", "app.js"), "utf8")).toContain(
     'from "@chef/plugin-sdk/app"',
   );

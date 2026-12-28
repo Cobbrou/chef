@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 
@@ -147,6 +148,22 @@ async function entryOf(root: string, path: string, part: "interface" | "daemon")
     throw new PluginError(`Its ${part} file, ${path}, is outside the package.`);
 
   return { file, content: await readFile(file) };
+}
+
+export async function assertBuilt(root: string): Promise<void> {
+  const manifest = await readableManifest(root);
+  const missing = manifest
+    ? partsOf(manifest).flatMap((part) => {
+        const file = manifest[part];
+
+        return file === undefined || existsSync(join(root, file)) ? [] : [file];
+      })
+    : [];
+
+  if (missing.length > 0)
+    throw new PluginError(
+      `Its author published it without its built code: ${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} missing. Ask them to build the plug-in and include ${missing.length === 1 ? "that file" : "those files"}.`,
+    );
 }
 
 type PackageContents = {
@@ -392,7 +409,10 @@ export class Plugins {
     };
   }
 
-  async assertInstallable({ source, root }: PluginPackage): Promise<void> {
+  async assertInstallable(
+    { source, root }: PluginPackage,
+    replaced: ReadonlyArray<string> = [],
+  ): Promise<void> {
     const manifest = await manifestOf(root);
 
     if (!manifest) return;
@@ -404,7 +424,7 @@ export class Plugins {
 
     const { id } = manifest.success;
     const taken = (await this.known()).find(
-      (plugin) => plugin.id === id && plugin.source !== source,
+      (plugin) => plugin.id === id && plugin.source !== source && !replaced.includes(plugin.source),
     );
 
     if (taken && isBundled(taken))

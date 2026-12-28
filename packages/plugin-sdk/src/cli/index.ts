@@ -41,7 +41,7 @@ function partsOf(names: ReadonlyArray<string>): ReadonlySet<Part> {
 async function runCheck(folder: string, chef: string | undefined): Promise<void> {
   const project = await readProject(folder);
   const points = await readPoints(chef);
-  const { overrides, problems, unreadable } = await check(project, points);
+  const { overrides, problems, unreadable, unbuilt } = await check(project, points);
   const broken = overrides.filter(({ problem }) => problem !== null);
   const { name = project.manifest.id } = project.manifest;
 
@@ -56,6 +56,11 @@ async function runCheck(folder: string, chef: string | undefined): Promise<void>
 
   for (const target of unreadable)
     console.log(`  unknown ${target}\n          Write the whole address as one text to check it.`);
+
+  for (const file of unbuilt)
+    console.log(
+      `  note    ${file} isn't built from this code yet. Run chef-plugin build before you share it.`,
+    );
 
   if (broken.length + problems.length === 0) {
     console.log(
