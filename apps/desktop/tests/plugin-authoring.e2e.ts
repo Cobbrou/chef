@@ -470,7 +470,7 @@ async function listChefPlugins(dataDirectory: string): Promise<void> {
   };
 
   listing.chefPlugins = [
-    entry,
+    { ...entry, example: true },
     { ...entry, slug: "chef-future", name: "Future jar", source: "npm:chef-future", sdk: "^9.0.0" },
   ];
 
@@ -494,8 +494,11 @@ test("the Marketplace lists the Chef plug-ins this version runs, shows what an u
       await expect(panel.getByRole("link", { name: "Jar", exact: true })).toBeVisible();
       await expect(panel.getByRole("link", { name: "Future jar", exact: true })).toHaveCount(0);
 
+      await expect(panel.getByText("Example", { exact: true })).toHaveCount(1);
+
       await panel.getByRole("link", { name: "Jar", exact: true }).click();
 
+      await expect(panel.getByText("Example", { exact: true })).toBeVisible();
       await expect(panel.getByText("Chef’s interface", { exact: true })).toBeVisible();
 
       await panel.getByRole("button", { name: "Install", exact: true }).click();

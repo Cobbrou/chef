@@ -49,6 +49,8 @@ export function pluginProblem(plugin: InstalledPlugin, allOff: boolean): string 
   return plugin.daemon.problem ?? daemonPartProblem(plugin, { allOff });
 }
 
+export const examplePill: Pill = { label: "Example", tone: "neutral" };
+
 export function pluginPill(
   plugin: InstalledPlugin | null,
   {
