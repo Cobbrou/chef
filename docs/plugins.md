@@ -4,7 +4,7 @@ A Chef plug-in adds to Chef, or changes it: pages, tabs and buttons of its own, 
 
 A plug-in that changes how agents work is a Pi extension instead: see [Pi extensions in Chef](extensions.md). One package can hold both, and the two can talk: see [Add a tool for agents](#add-a-tool-for-agents).
 
-> The plug-in API is new. It is at version 0.1, and can change until 1.0. The SDK isn't on npm yet: [Get the command](#get-the-command) says where to find it. [#308](https://github.com/suiramdev/chef/issues/308) lists what comes next.
+> The plug-in API is new. It is at version 0.1, and can change until 1.0. The SDK isn't on npm yet, where it will be `@usechef/plugin-sdk`: [Get the command](#get-the-command) says where to find it. [#308](https://github.com/suiramdev/chef/issues/308) lists what comes next.
 
 ## Ask Chef to write one
 

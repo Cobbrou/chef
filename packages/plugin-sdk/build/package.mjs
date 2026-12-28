@@ -7,7 +7,7 @@ import { parseArgs, promisify } from "node:util";
 import { build } from "esbuild";
 
 import { overridePoints } from "./override-points.mjs";
-import { importedName, packagedModules } from "./modules.mjs";
+import { importedName, packagedModules, publishedName } from "./modules.mjs";
 import { repository } from "./sources.mjs";
 
 const sdk = path.join(import.meta.dirname, "..");
@@ -125,11 +125,11 @@ export async function stagePluginSdkForAgents(directory, chef) {
 
 if (process.argv[1] === import.meta.filename) {
   const { values } = parseArgs({
-    options: { chef: { type: "string" }, name: { type: "string" } },
+    options: { chef: { type: "string" } },
   });
 
   const directory = path.join(sdk, "out/package");
 
-  await stagePluginSdk(directory, values);
-  console.log(`Prepared ${values.name ?? importedName} in ${directory}`);
+  await stagePluginSdk(directory, { ...values, name: publishedName });
+  console.log(`Prepared ${publishedName} in ${directory}`);
 }

@@ -2,6 +2,8 @@ import path from "node:path";
 
 export const importedName = "@chef/plugin-sdk";
 
+export const publishedName = "@usechef/plugin-sdk";
+
 const sdkModule = (name) => ({
   name: `${importedName}/${name}`,
   file: path.join(import.meta.dirname, "../src", `${name}.ts`),
