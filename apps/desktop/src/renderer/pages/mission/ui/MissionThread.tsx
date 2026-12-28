@@ -305,6 +305,19 @@ export function MissionThread({
     setAttachments([]);
   }, [mission.id, setPrompt, setAttachments]);
 
+  const deliver = (text: string, context: ReturnType<typeof promptContext>) =>
+    desktop.sendMessage({
+      type: "send-message",
+      missionId: mission.id,
+      threadId,
+      prompt: text,
+      context,
+      model: selection.model,
+      effort: selection.traits.effort,
+      effortAuto: selection.traits.auto && catalog.hasClassifier,
+      approvalMode,
+    });
+
   // SAFETY: a button or form in a generated interface sends its message with the composer's current model choice, leaving the composer's draft untouched.
   const sendInterfacePrompt = useRef<(text: string) => void>(() => {});
 
@@ -326,18 +339,7 @@ export function MissionThread({
 
       void Effect.runPromise(
         Effect.tryPromise({
-          try: () =>
-            desktop.sendMessage({
-              type: "send-message",
-              missionId: mission.id,
-              threadId,
-              prompt: text,
-              context: promptContext(emptyComposerValue, []),
-              model: selection.model,
-              effort: selection.traits.effort,
-              effortAuto: selection.traits.auto && catalog.hasClassifier,
-              approvalMode,
-            }),
+          try: () => deliver(text, promptContext(emptyComposerValue, [])),
           catch: (failure) => failure,
         }).pipe(
           Effect.asVoid,
@@ -372,18 +374,7 @@ export function MissionThread({
 
     await Effect.runPromise(
       Effect.tryPromise({
-        try: () =>
-          desktop.sendMessage({
-            type: "send-message",
-            missionId: mission.id,
-            threadId,
-            prompt: prompt.text,
-            context: promptContext(prompt, attachments),
-            model: selection.model,
-            effort: selection.traits.effort,
-            effortAuto: selection.traits.auto && catalog.hasClassifier,
-            approvalMode,
-          }),
+        try: () => deliver(prompt.text, promptContext(prompt, attachments)),
         catch: (failure) => failure,
       }).pipe(
         Effect.map(() => {
@@ -463,7 +454,15 @@ export function MissionThread({
             </Alert>
           )}
           {!archived && (
-            <ConversationToasts threadId={threadId} onDismissed={() => input.current?.focus()}>
+            <ConversationToasts
+              threadId={threadId}
+              connectionLoss={thread.connectionLoss}
+              onContinue={async () => {
+                await deliver("Continue", promptContext(emptyComposerValue, []));
+                input.current?.focus();
+              }}
+              onDismissed={() => input.current?.focus()}
+            >
               {workDone.flatMap((entry) => {
                 const suggestion = workDoneSuggestion(entry);
 

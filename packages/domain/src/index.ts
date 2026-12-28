@@ -2336,6 +2336,7 @@ export const ThreadEvent = Schema.Union([
     type: Schema.Literal("run-status"),
     status: ThreadStatus,
     message: Schema.NullOr(Schema.String),
+    reason: Schema.optional(Schema.Literal("connection")),
   }),
   Schema.Struct({
     ...ThreadIdentity,
