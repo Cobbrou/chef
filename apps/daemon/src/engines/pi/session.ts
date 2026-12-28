@@ -252,8 +252,12 @@ export const openPiSession = (
       return undefined;
     };
 
-    const guidedTurnPrompt = (prompt: string) =>
-      messaging ? `${prompt}\n\n${messagingGuidance}` : prompt;
+    let standingContext = "";
+
+    const promptSections = () => ({
+      talking_to_the_user: messaging ? messagingGuidance : "",
+      chef_context: standingContext,
+    });
 
     const bridge: ChefBridge = {
       cwd: input.workspace.cwd,
@@ -365,7 +369,7 @@ export const openPiSession = (
           tools,
           model,
           thinkingLevel: level,
-          extension: chefExtension(bridge),
+          extension: chefExtension(bridge, promptSections),
           customTools,
           appendSystemPrompt:
             [
@@ -728,7 +732,9 @@ export const openPiSession = (
 
         const command = extensionCommand(turnInput);
 
-        return session.prompt(command ?? guidedTurnPrompt(turnInput.prompt), {
+        standingContext = turnInput.standingContext ?? "";
+
+        return session.prompt(command ?? turnInput.prompt, {
           images: piImages(turnInput),
           expandPromptTemplates: command !== undefined,
           source: "rpc",

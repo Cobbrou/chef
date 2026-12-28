@@ -234,7 +234,9 @@ export async function executeChatRun(
             .filter(Boolean)
             .join("\n\n"),
           interfaces: interfaces?.interfaces,
-          prompt: `${context}\n${embedGuidance}${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`,
+          standingContext: `${context}\n${embedGuidance}`,
+          prompt:
+            `${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`.trimStart(),
           userPrompt: prompt,
           images: attached.images,
         },
