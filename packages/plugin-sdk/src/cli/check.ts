@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { satisfies, validRange } from "semver";
 
 import { callKind, type FoundTarget, scanCode } from "../scan";
@@ -15,6 +17,7 @@ export interface CheckReport {
   readonly overrides: ReadonlyArray<CheckedOverride>;
   readonly problems: ReadonlyArray<string>;
   readonly unreadable: ReadonlyArray<string>;
+  readonly unbuilt: ReadonlyArray<string>;
 }
 
 function elsewhere(address: string, others: Addresses): string {
@@ -81,6 +84,9 @@ export async function check(project: Project, points: OverridePoints): Promise<C
       ...(parts.length === 0 ? ['Its "chef" section names no part: add "app" or "daemon".'] : []),
       ...parts.flatMap((part) => importProblems(part, points)),
     ],
+    unbuilt: parts.flatMap(({ built, output }) =>
+      built ? [] : [path.relative(project.folder, output)],
+    ),
     unreadable: scans.flatMap(({ unreadable }) => unreadable),
   };
 }

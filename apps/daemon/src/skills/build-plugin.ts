@@ -114,7 +114,7 @@ Once they turned it on, Chef loads each new build of that folder by itself, so s
 
 ## Publish
 
-Only when the user asks. Read "Publish it" in the guide, prepare the package, and let the user run \`npm publish\`.
+Only when the user asks. Read "Publish it" in the guide, prepare the package, and let the user run \`npm publish\`. To share it with Git instead, commit \`dist\` too: Chef doesn't build what it installs.
 `,
 };
 

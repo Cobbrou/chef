@@ -137,7 +137,7 @@ export async function create(
       },
     }),
     "tsconfig.json": json(tsconfig(parts)),
-    ".gitignore": "node_modules\ndist\n",
+    ".gitignore": "node_modules\n",
     "src/app.tsx": parts.has("app") ? app(id, name) : undefined,
     "src/daemon.ts": parts.has("daemon") ? daemon : undefined,
   };

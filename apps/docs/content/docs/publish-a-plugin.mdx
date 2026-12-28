@@ -31,7 +31,12 @@ If a new version adds an interface or a daemon part, that part stays off until t
 
 ## Share it with Git
 
-Chef doesn't build what it gets from Git. Remove `dist` from `.gitignore`, commit the built files, and keep the plug-in at the root of the repository.
+Chef doesn't build what it installs, so commit the built files too:
+
+1. Keep the plug-in at the root of the repository.
+2. Run `npm run build`, then commit `dist` with the rest. If your `.gitignore` lists `dist`, remove it.
+
+People install it with **Add plug-in** and the link of the repository. `npm run check` tells you when `dist` isn't built from your latest code.
 
 ## List it in the Marketplace
 

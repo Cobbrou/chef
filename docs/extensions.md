@@ -4,7 +4,7 @@ Chef runs its agents on an embedded [Pi](https://pi.dev). A Pi extension, or a P
 
 ## Installing
 
-- **Marketplace › Plug-ins › Add plug-in** takes an npm source (`npm:name`, `npm:name@1.2.3`), a Git or https URL, or a local folder. Each extension can be turned on or off there.
+- **Marketplace › Plug-ins › Add plug-in** takes an npm source (`npm:name`, `npm:name@1.2.3`), the link of a package on npmjs.com, a Git or https URL, or a local folder. Each extension can be turned on or off there.
 - Files and folders placed in `<data>/pi/agent/extensions` also load. Marketplace › Plug-ins › Installed shows the folder's path.
 - Chef never reads `~/.pi`, a workspace `.pi` folder or Pi's `settings.json`.
 

@@ -4,14 +4,20 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { PiExtensionCatalog, PiExtensionEntry, PiPackage, PluginUpdate } from "@chef/domain";
+import {
+  npmPageSource,
+  type PiExtensionCatalog,
+  type PiExtensionEntry,
+  type PiPackage,
+  type PluginUpdate,
+} from "@chef/domain";
 import type * as PiSdk from "@earendil-works/pi-coding-agent";
 import { Option, Schema } from "effect";
 import { log } from "evlog";
 
 import { PluginError } from "../../plugins/errors";
 import type { PluginChanges } from "../../plugins/plugin-changes";
-import { Plugins, type PluginPackage } from "../../plugins/plugins";
+import { assertBuilt, Plugins, type PluginPackage } from "../../plugins/plugins";
 import { loadPiSdk, openPiDirectory } from "./sdk";
 
 export class PiExtensionError extends Error {
@@ -53,7 +59,14 @@ const posix = (path: string) => (sep === "/" ? path : path.replaceAll(sep, "/"))
 const remote = /^(npm:|git:|https?:\/\/|ssh:\/\/|git@)/;
 
 export const normalizePiSource = (input: string): string => {
-  const source = input.trim();
+  const link = input.trim();
+  const source = npmPageSource(link) ?? link;
+
+  if (/^https?:\/\/(www\.)?npmjs\.com(\/|$)/i.test(source))
+    throw new PiExtensionError(
+      "This npmjs.com link isn't a package's page. Enter npm: followed by the package's name.",
+      "source",
+    );
 
   if (remote.test(source)) return source;
 
@@ -223,7 +236,10 @@ export class PiExtensions {
         throw new PiExtensionError(`Couldn't install ${source}. ${explain(cause)}`, "source");
       });
 
-      await this.assertInstallable(manager, source, !sources.includes(source));
+      await this.assertInstallable(manager, source, {
+        added: !sources.includes(source),
+        replaced,
+      });
 
       await this.options.database.addPiPackage(source, replaced);
       this.changes += 1;
@@ -384,14 +400,31 @@ export class PiExtensions {
   private async assertInstallable(
     manager: PiSdk.DefaultPackageManager,
     source: string,
-    added: boolean,
+    { added, replaced }: { readonly added: boolean; readonly replaced: ReadonlyArray<string> },
   ): Promise<void> {
     const found = this.pluginPackage(manager, source);
 
     if (!found) return;
 
-    await this.plugins.assertInstallable(found).catch(async (cause: unknown) => {
-      if (added) await manager.remove(source);
+    const check = async () => {
+      await this.plugins.assertInstallable(found, replaced);
+
+      if (remote.test(source)) await assertBuilt(found.root);
+    };
+
+    await check().catch(async (cause: unknown) => {
+      if (added) {
+        await manager.remove(source);
+
+        for (const previous of replaced)
+          await manager.install(previous).catch((cause: unknown) => {
+            log.warn({
+              action: "pi_package_restore_failed",
+              source: previous,
+              error: explain(cause),
+            });
+          });
+      }
 
       throw cause instanceof PluginError
         ? new PiExtensionError(`Couldn't install ${source}. ${cause.message}`, "source")

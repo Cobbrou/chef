@@ -64,7 +64,7 @@ function InstallForm({
     if (pending) return;
 
     if (!isPiPackageSource(trimmed)) {
-      setInvalid("Enter npm:name, a Git or https URL, or the full path to a folder.");
+      setInvalid("Enter npm:name, an npmjs.com or Git link, or the full path to a folder.");
 
       return;
     }
@@ -124,8 +124,8 @@ function InstallForm({
             <FieldError>{invalid}</FieldError>
           ) : (
             <FieldDescription>
-              Use npm:name, npm:name@1.2.3, a Git or https URL, or the full path to a folder on this
-              computer.
+              Use npm:name, npm:name@1.2.3, an npmjs.com or Git link, or the full path to a folder
+              on this computer.
             </FieldDescription>
           )}
         </Field>
