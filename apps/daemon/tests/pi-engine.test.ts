@@ -39,7 +39,12 @@ import {
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import { CredentialVault } from "../src/agents/credentials";
-import type { AgentApprovalRequest, AgentManager, AgentRequest } from "../src/agents/request";
+import type {
+  AgentApprovalRequest,
+  AgentManager,
+  AgentMissions,
+  AgentRequest,
+} from "../src/agents/request";
 import { runAgent } from "../src/agents/run";
 import {
   EngineProtocolError,
@@ -95,7 +100,12 @@ const withPi = (
   {
     providers = true,
     stallWindows,
-  }: { readonly providers?: boolean; readonly stallWindows?: StallWindows } = {},
+    addsTools = false,
+  }: {
+    readonly providers?: boolean;
+    readonly stallWindows?: StallWindows;
+    readonly addsTools?: boolean;
+  } = {},
 ) =>
   withTemporaryDirectory("chef-pi-engine-", async (directory) => {
     const cwd = path.join(directory, "workspace");
@@ -113,6 +123,12 @@ const withPi = (
       ],
       tokenSize: { min: 100_000, max: 100_000 },
     });
+
+    if (addsTools)
+      for (const model of faux.models)
+        Object.assign(model, {
+          compat: { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true },
+        });
 
     const runtime = new PiRuntime({
       dataDirectory,
@@ -1943,4 +1959,107 @@ describe("Pi questions and delegation", () => {
       expect(activeTools(pi.calls[5])).not.toContain("list_agents");
       expect(activeTools(pi.calls[5])).not.toContain("create_agent");
     }));
+
+  test("a model that takes new tools mid-conversation loads the management tools on demand: the prompt stays the same, each change still asks and shows, and a resumed session keeps them", () =>
+    withPi(
+      async (pi) => {
+        const created: string[] = [];
+        const reply = async (text: string) => ({ text, isError: false });
+        const agentManager: AgentManager = {
+          list: () => reply("[]"),
+          create: (settings) => {
+            created.push(settings.name);
+
+            return reply(`Created ${settings.name}.`);
+          },
+          update: () => reply("Updated."),
+          remove: () => reply("Deleted."),
+        };
+
+        const missions: AgentMissions = {
+          start: () => reply("Started."),
+          handOff: () => reply("Handed off."),
+          takeOver: () => reply("Taken over."),
+        };
+
+        const managed = [
+          "create_agent",
+          "create_mission",
+          "delete_agent",
+          "hand_off_mission",
+          "list_agents",
+          "take_over_mission",
+          "update_agent",
+        ];
+
+        const sommelier = { name: "Sommelier", title: "Wine pairing" };
+
+        pi.faux.setResponses([
+          answer(pi.calls, calling("load_tools", { names: ["create_agent"] })),
+          answer(pi.calls, calling("create_agent", sommelier)),
+          answer(pi.calls, calling("create_agent", { ...sommelier, name: "Ghost" })),
+          answer(pi.calls, fauxAssistantMessage("Done.")),
+          answer(pi.calls, fauxAssistantMessage("Still here.")),
+        ]);
+
+        const asked: AgentApprovalRequest[] = [];
+        const first = await turn(
+          pi.input({ agentManager, missions }),
+          "Add a sommelier.",
+          (session, event) =>
+            event.type === "approval.requested"
+              ? Effect.andThen(
+                  Effect.sync(() => asked.push(event.request)),
+                  session.respond(
+                    event.requestId,
+                    Effect.succeed(
+                      event.request.input.includes("Ghost")
+                        ? { decision: "deny", message: "No ghosts." }
+                        : { decision: "allow" },
+                    ),
+                  ),
+                )
+              : Effect.void,
+        );
+
+        expect(first.failure).toBeUndefined();
+
+        const upfront = activeTools(pi.calls[0]);
+
+        expect(upfront).toContain("load_tools");
+        expect(upfront.filter((name) => managed.includes(name))).toEqual([]);
+
+        expect(activeTools(pi.calls[1])).toEqual([...upfront, "create_agent"].sort());
+        expect(systemText(pi.calls[1]).trim()).toBe(systemText(pi.calls[0]).trim());
+
+        expect(asked.map((request) => request.toolName)).toEqual(["create_agent", "create_agent"]);
+        expect(created).toEqual(["Sommelier"]);
+        expect(toolResults(pi.calls[3])).toEqual([
+          "Loaded create_agent.",
+          "Created Sommelier.",
+          "No ghosts.",
+        ]);
+
+        expect(
+          first.events.flatMap((event) =>
+            event.type === "tool.updated" && ["completed", "failed"].includes(event.activity.status)
+              ? [[event.activity.toolName, event.activity.status]]
+              : [],
+          ),
+        ).toEqual([
+          ["load_tools", "completed"],
+          ["create_agent", "completed"],
+          ["create_agent", "failed"],
+        ]);
+
+        const resumed = await turn(
+          pi.input({ agentManager, missions, resume: first.resumeToken }),
+          "Anyone else?",
+        );
+
+        expect(resumed.failure).toBeUndefined();
+        expect(activeTools(pi.calls[4])).toEqual(activeTools(pi.calls[1]));
+      },
+      { addsTools: true },
+    ));
 });

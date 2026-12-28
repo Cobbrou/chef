@@ -32,6 +32,7 @@ import type {
 import { runPromise } from "../../shared/errors";
 import { inside } from "../../threads/approvals/path-guards";
 import { listAgentsToolName } from "./agent-tools";
+import { loadToolsName } from "./deferred-tools";
 import type { PiExtension, PiTool } from "./sdk";
 import { text, toolReply } from "./tool-reply";
 
@@ -84,6 +85,7 @@ const answeredTools: ReadonlySet<string> = new Set([
   showUiToolName,
   subagentToolName,
   updateTasksToolName,
+  loadToolsName,
 ]);
 
 const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName, askMentionedAgentToolName]);

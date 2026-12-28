@@ -57,6 +57,7 @@ import {
   isVirtualModel,
 } from "./compaction";
 import { credentialGuidance, credentialTools } from "./credential-tools";
+import { deferTools } from "./deferred-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
 import { interfaceStream } from "./interface-stream";
 import {
@@ -309,6 +310,16 @@ export const openPiSession = (
 
     const isRestrictedRun = input.tools !== undefined;
     const credentials = extensions ? input.credentials : undefined;
+    const managementTools = [
+      ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
+      ...(input.missions && extensions
+        ? [missionTool(input.missions), ...ownerTools(input.missions)]
+        : []),
+    ];
+
+    const loadTools = (names: readonly string[]) =>
+      session.setActiveToolsByName([...session.getActiveToolNames(), ...names]);
+
     const customTools = [
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
       ...(credentials
@@ -325,11 +336,10 @@ export const openPiSession = (
         : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(extensions ? [tasksTool(updateTasks)] : []),
-      ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
+      ...(model && pi.keepsCacheOnToolAdditions(model)
+        ? deferTools(managementTools, loadTools)
+        : managementTools),
       ...(input.rules && extensions ? [ruleTool(input.rules)] : []),
-      ...(input.missions && extensions
-        ? [missionTool(input.missions), ...ownerTools(input.missions)]
-        : []),
       ...(input.messages && extensions
         ? [agentMessageTool(input.messages), missionMessageTool(input.messages)]
         : []),
