@@ -496,6 +496,8 @@ export interface Database {
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
   setThreadSettings(settings: ThreadSettings): Promise<void>;
+  webSearchDeclined(): Promise<boolean>;
+  declineWebSearch(): Promise<void>;
   threadSettings(): Promise<ThreadSettings>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
   setAgentAccountModels(
@@ -1786,6 +1788,10 @@ export async function openDatabase(filename: string): Promise<Database> {
         )`;
 
               yield* sql`CREATE TABLE IF NOT EXISTS marketplace_ready (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1)
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS web_search_declined (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1)
         )`;
 
@@ -3583,6 +3589,23 @@ export async function openDatabase(filename: string): Promise<Database> {
         }),
       ),
     threadSettings: () => runtime.runPromise(readThreadSettings),
+    webSearchDeclined: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`SELECT singleton FROM web_search_declined`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    declineWebSearch: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`INSERT INTO web_search_declined (singleton) VALUES (1) ON CONFLICT DO NOTHING`;
+        }),
+      ),
     setThreadSettings: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
