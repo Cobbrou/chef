@@ -4,7 +4,7 @@ import { runPromise } from "../../shared/errors";
 import type { PiTool } from "./sdk";
 import { text } from "./tool-reply";
 
-export const loadToolsName = "load_tools";
+export const loadToolsName = "load_chef_tools";
 
 const decodeNames = Schema.decodeUnknownEffect(
   Schema.Struct({ names: Schema.Array(Schema.String) }),
@@ -17,7 +17,7 @@ const deferredOutsideSystemPrompt = ({ promptSnippet: _snippet, ...tool }: PiToo
 
 const loadTool = (tools: readonly PiTool[], load: (names: readonly string[]) => void): PiTool => ({
   name: loadToolsName,
-  label: "Load tools",
+  label: "Load Chef tools",
   description: [
     "Load Chef tools that aren't declared yet, by name; you can call them from your next step. Load every one you need at once, before you call any:",
     ...tools.map((tool) => `- ${tool.name}: ${tool.promptSnippet ?? tool.label}`),

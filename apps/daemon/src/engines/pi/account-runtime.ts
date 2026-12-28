@@ -112,15 +112,24 @@ const supportsMidConvoEffort = Schema.is(
   Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
 );
 
-const flagged = (...flags: readonly string[]) =>
-  Schema.Struct(Object.fromEntries(flags.map((flag) => [flag, Schema.Literal(true)])));
+const addsToolsWith = (
+  flag:
+    | "supportsAdditionalTools"
+    | "supportsMidConvoToolAdditions"
+    | "supportsMidConvoToolChanges"
+    | "supportsToolSearch",
+) =>
+  Schema.Struct({
+    supportsMidConvoSystemMessages: Schema.Literal(true),
+    [flag]: Schema.Literal(true),
+  });
 
 const supportsToolAdditions = Schema.is(
   Schema.Union([
-    flagged("supportsToolSearch"),
-    flagged("supportsMidConvoSystemMessages", "supportsMidConvoToolChanges"),
-    flagged("supportsMidConvoSystemMessages", "supportsMidConvoToolAdditions"),
-    flagged("supportsMidConvoSystemMessages", "supportsAdditionalTools"),
+    addsToolsWith("supportsAdditionalTools"),
+    addsToolsWith("supportsMidConvoToolAdditions"),
+    addsToolsWith("supportsMidConvoToolChanges"),
+    addsToolsWith("supportsToolSearch"),
   ]),
 );
 

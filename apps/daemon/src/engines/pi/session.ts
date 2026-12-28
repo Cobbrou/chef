@@ -57,7 +57,7 @@ import {
   isVirtualModel,
 } from "./compaction";
 import { credentialGuidance, credentialTools } from "./credential-tools";
-import { deferTools } from "./deferred-tools";
+import { deferTools, loadToolsName } from "./deferred-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
 import { interfaceStream } from "./interface-stream";
 import {
@@ -317,6 +317,8 @@ export const openPiSession = (
         : []),
     ];
 
+    const defersTools = model !== undefined && pi.keepsCacheOnToolAdditions(model);
+
     const loadTools = (names: readonly string[]) =>
       session.setActiveToolsByName([...session.getActiveToolNames(), ...names]);
 
@@ -336,9 +338,7 @@ export const openPiSession = (
         : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(extensions ? [tasksTool(updateTasks)] : []),
-      ...(model && pi.keepsCacheOnToolAdditions(model)
-        ? deferTools(managementTools, loadTools)
-        : managementTools),
+      ...(defersTools ? deferTools(managementTools, loadTools) : managementTools),
       ...(input.rules && extensions ? [ruleTool(input.rules)] : []),
       ...(input.messages && extensions
         ? [agentMessageTool(input.messages), missionMessageTool(input.messages)]
@@ -421,6 +421,8 @@ export const openPiSession = (
           opened.dispose();
         }),
     );
+
+    if (defersTools) loadTools([loadToolsName]);
 
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {

@@ -100,11 +100,11 @@ const withPi = (
   {
     providers = true,
     stallWindows,
-    addsTools = false,
+    compat = {},
   }: {
     readonly providers?: boolean;
     readonly stallWindows?: StallWindows;
-    readonly addsTools?: boolean;
+    readonly compat?: Readonly<Record<string, Readonly<Record<string, boolean>>>>;
   } = {},
 ) =>
   withTemporaryDirectory("chef-pi-engine-", async (directory) => {
@@ -124,11 +124,7 @@ const withPi = (
       tokenSize: { min: 100_000, max: 100_000 },
     });
 
-    if (addsTools)
-      for (const model of faux.models)
-        Object.assign(model, {
-          compat: { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true },
-        });
+    for (const model of faux.models) Object.assign(model, { compat: compat[model.id] });
 
     const runtime = new PiRuntime({
       dataDirectory,
@@ -1960,51 +1956,63 @@ describe("Pi questions and delegation", () => {
       expect(activeTools(pi.calls[5])).not.toContain("create_agent");
     }));
 
+  const managed = [
+    "create_agent",
+    "create_mission",
+    "delete_agent",
+    "hand_off_mission",
+    "list_agents",
+    "take_over_mission",
+    "update_agent",
+  ];
+
+  const loader = "load_chef_tools";
+  const addsTools = { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true };
+  const reply = async (text: string) => ({ text, isError: false });
+
+  const agentManager: AgentManager = {
+    list: () => reply("[]"),
+    create: ({ name }) => reply(`Created ${name}.`),
+    update: () => reply("Updated."),
+    remove: () => reply("Deleted."),
+  };
+
+  const missions: AgentMissions = {
+    start: () => reply("Started."),
+    handOff: () => reply("Handed off."),
+    takeOver: () => reply("Taken over."),
+  };
+
+  const offeredManagement = (call: ModelCall | undefined) =>
+    activeTools(call).filter((name) => name === loader || managed.includes(name));
+
   test("a model that takes new tools mid-conversation loads the management tools on demand: the prompt stays the same, each change still asks and shows, and a resumed session keeps them", () =>
     withPi(
       async (pi) => {
         const created: string[] = [];
-        const reply = async (text: string) => ({ text, isError: false });
-        const agentManager: AgentManager = {
-          list: () => reply("[]"),
-          create: (settings) => {
-            created.push(settings.name);
+        const manager: AgentManager = {
+          ...agentManager,
+          create: ({ name }) => {
+            created.push(name);
 
-            return reply(`Created ${settings.name}.`);
+            return reply(`Created ${name}.`);
           },
-          update: () => reply("Updated."),
-          remove: () => reply("Deleted."),
         };
-
-        const missions: AgentMissions = {
-          start: () => reply("Started."),
-          handOff: () => reply("Handed off."),
-          takeOver: () => reply("Taken over."),
-        };
-
-        const managed = [
-          "create_agent",
-          "create_mission",
-          "delete_agent",
-          "hand_off_mission",
-          "list_agents",
-          "take_over_mission",
-          "update_agent",
-        ];
 
         const sommelier = { name: "Sommelier", title: "Wine pairing" };
 
         pi.faux.setResponses([
-          answer(pi.calls, calling("load_tools", { names: ["create_agent"] })),
+          answer(pi.calls, calling(loader, { names: managed })),
           answer(pi.calls, calling("create_agent", sommelier)),
           answer(pi.calls, calling("create_agent", { ...sommelier, name: "Ghost" })),
+          answer(pi.calls, calling("create_mission", { prompt: "Pair the wine." })),
           answer(pi.calls, fauxAssistantMessage("Done.")),
           answer(pi.calls, fauxAssistantMessage("Still here.")),
         ]);
 
         const asked: AgentApprovalRequest[] = [];
         const first = await turn(
-          pi.input({ agentManager, missions }),
+          pi.input({ agentManager: manager, missions }),
           "Add a sommelier.",
           (session, event) =>
             event.type === "approval.requested"
@@ -2023,21 +2031,22 @@ describe("Pi questions and delegation", () => {
         );
 
         expect(first.failure).toBeUndefined();
-
-        const upfront = activeTools(pi.calls[0]);
-
-        expect(upfront).toContain("load_tools");
-        expect(upfront.filter((name) => managed.includes(name))).toEqual([]);
-
-        expect(activeTools(pi.calls[1])).toEqual([...upfront, "create_agent"].sort());
+        expect(offeredManagement(pi.calls[0])).toEqual([loader]);
+        expect(activeTools(pi.calls[1])).toEqual([...activeTools(pi.calls[0]), ...managed].sort());
         expect(systemText(pi.calls[1]).trim()).toBe(systemText(pi.calls[0]).trim());
 
-        expect(asked.map((request) => request.toolName)).toEqual(["create_agent", "create_agent"]);
+        expect(asked.map((request) => request.toolName)).toEqual([
+          "create_agent",
+          "create_agent",
+          "create_mission",
+        ]);
+
         expect(created).toEqual(["Sommelier"]);
-        expect(toolResults(pi.calls[3])).toEqual([
-          "Loaded create_agent.",
+        expect(toolResults(pi.calls[4])).toEqual([
+          `Loaded ${managed.join(", ")}.`,
           "Created Sommelier.",
           "No ghosts.",
+          "Started.",
         ]);
 
         expect(
@@ -2047,19 +2056,76 @@ describe("Pi questions and delegation", () => {
               : [],
           ),
         ).toEqual([
-          ["load_tools", "completed"],
+          [loader, "completed"],
           ["create_agent", "completed"],
           ["create_agent", "failed"],
+          ["create_mission", "completed"],
         ]);
 
         const resumed = await turn(
-          pi.input({ agentManager, missions, resume: first.resumeToken }),
+          pi.input({ agentManager: manager, missions, resume: first.resumeToken }),
           "Anyone else?",
         );
 
         expect(resumed.failure).toBeUndefined();
-        expect(activeTools(pi.calls[4])).toEqual(activeTools(pi.calls[1]));
+        expect(activeTools(pi.calls[5])).toEqual(activeTools(pi.calls[1]));
       },
-      { addsTools: true },
+      { compat: { m1: addsTools } },
+    ));
+
+  test.each([
+    [{ supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true }, true],
+    [{ supportsMidConvoSystemMessages: true, supportsMidConvoToolAdditions: true }, true],
+    [{ supportsMidConvoSystemMessages: true, supportsAdditionalTools: true }, true],
+    [{ supportsMidConvoSystemMessages: true, supportsToolSearch: true }, true],
+    [{ supportsMidConvoSystemMessages: true }, false],
+    [{ supportsToolSearch: true }, false],
+  ])("a model with %j holds back the management tools: %p", (compat, held) =>
+    withPi(
+      async (pi) => {
+        pi.faux.setResponses([
+          answer(pi.calls, fauxAssistantMessage("Full.")),
+          answer(pi.calls, fauxAssistantMessage("Restricted.")),
+          answer(pi.calls, fauxAssistantMessage("Unmanaged.")),
+        ]);
+
+        await turn(pi.input({ agentManager, missions }), "Hello.");
+        await turn(pi.input({ agentManager, missions, tools: ["Read"] }), "Hello.");
+        await turn(pi.input(), "Hello.");
+
+        expect(pi.calls.map(offeredManagement)).toEqual([held ? [loader] : managed, [], []]);
+      },
+      { compat: { m1: compat } },
+    ),
+  );
+
+  test("a thread that moves between models keeps a way to every management tool", () =>
+    withPi(
+      async (pi) => {
+        pi.faux.setResponses(
+          Array.from({ length: 3 }, () => answer(pi.calls, fauxAssistantMessage("Hello."))),
+        );
+
+        const onAddsTools = await turn(pi.input({ missions }), "One.");
+        const onPlain = await turn(
+          pi.input({
+            missions,
+            resume: onAddsTools.resumeToken,
+            options: { model: "faux/m2", effort: null },
+          }),
+          "Two.",
+        );
+
+        await turn(pi.input({ agentManager, missions, resume: onPlain.resumeToken }), "Three.");
+
+        const missionTools = ["create_mission", "hand_off_mission", "take_over_mission"];
+
+        expect(pi.calls.map(offeredManagement)).toEqual([
+          [loader],
+          missionTools,
+          [...missionTools, loader].sort(),
+        ]);
+      },
+      { compat: { m1: addsTools } },
     ));
 });
