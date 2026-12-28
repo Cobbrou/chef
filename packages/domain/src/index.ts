@@ -2557,6 +2557,7 @@ export const MarketplacePlugin = Schema.Struct({
   source: PiPackageSource,
   name: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
   parts: Schema.optional(Schema.Array(PackagePart)),
+  example: Schema.optional(Schema.Boolean),
 });
 
 export type MarketplacePlugin = typeof MarketplacePlugin.Type;

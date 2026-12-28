@@ -22,6 +22,7 @@ import { StyleSheet, View } from "react-native";
 
 import { ConnectorSheet, PluginSheet, SkillSheet } from "../../marketplace/add-sheet";
 import {
+  examplePill,
   partNames,
   partsOf,
   pluginOf,
@@ -202,7 +203,9 @@ function Market({ environment, snapshot, editable }: ServerPage) {
           media: icon("artifact"),
           state: installed
             ? pluginPill(own, { allOff, updateAvailable: pkg?.updateAvailable })
-            : null,
+            : plugin.example
+              ? examplePill
+              : null,
           installed,
           category: null,
           found: found(pluginMatches(search, plugin)),

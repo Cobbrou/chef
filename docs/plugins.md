@@ -470,6 +470,8 @@ A new version that adds an interface or a daemon part leaves that part off. The 
 
 The Marketplace lists plug-ins from [chef-catalog](https://github.com/suiramdev/chef-catalog). Open a pull request there to propose yours.
 
+Its [`examples`](https://github.com/suiramdev/chef-catalog/tree/main/examples) folder has three whole plug-ins to try and to copy from: a mission board, house rules, and a decision log. The Marketplace tags such a plug-in **Example**.
+
 ## When several plug-ins change the same part
 
 They apply in order, the first one outermost. If that one doesn't render `Original` or call `next`, the others have no effect there. A new plug-in goes last, so what already works stays.

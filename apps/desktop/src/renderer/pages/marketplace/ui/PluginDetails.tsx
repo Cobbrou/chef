@@ -1,6 +1,7 @@
 import { pluginState } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplacePlugin, PackagePart } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
+import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
 import { IconAdd } from "@pixilui/icons/react/add";
@@ -61,6 +62,7 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
       }
       media={<EntryIcon icon={pluginIcon(plugin.slug)} large />}
       name={name}
+      badges={plugin.example && <Badge variant="outline">Example</Badge>}
       summary={plugin.summary}
       actions={
         plugins && (

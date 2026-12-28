@@ -350,6 +350,7 @@ function InstalledPlugin({
       name={name}
       badges={
         <>
+          {entry?.example && <Badge variant="outline">Example</Badge>}
           {pkg?.local && <Badge variant="outline">Local</Badge>}
           {pkg?.updateAvailable && <Badge variant="secondary">Update available</Badge>}
           {pkg?.pinned && <PinnedBadge pkg={pkg} />}
