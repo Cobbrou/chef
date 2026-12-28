@@ -55,6 +55,23 @@ const policies = [
   },
 ] as const;
 
+const modelChoices = {
+  title: {
+    title: "Title model",
+    standard: "Same as first model",
+    setting: "titleModel",
+    command: "set-agent-account-title-model",
+  },
+  exploration: {
+    title: "Exploration model",
+    standard: "Same as the agent",
+    setting: "explorationModel",
+    command: "set-agent-account-exploration-model",
+  },
+} as const;
+
+type ModelChoice = keyof typeof modelChoices;
+
 const moved = <Item,>(items: ReadonlyArray<Item>, from: number, to: number) => {
   const next = [...items];
   next.splice(to, 0, ...next.splice(from, 1));
@@ -145,7 +162,8 @@ function Models({
     readonly account: string;
   } | null>(null);
 
-  const [picking, setPicking] = useState<"fallback" | "title" | "ceiling" | null>(null);
+  const [picking, setPicking] = useState<"fallback" | ModelChoice | "ceiling" | null>(null);
+  const choice = picking === "title" || picking === "exploration" ? modelChoices[picking] : null;
   const [login, setLogin] = useState<LoginTarget | null>(null);
   const [name, setName] = useState("");
   const providers = remote.value?.providers.providers ?? [];
@@ -321,13 +339,26 @@ function Models({
       <SectionHeader title="More" />
       <Group>
         <Row
-          title="Title model"
+          title={modelChoices.title.title}
           detail="Names new conversations in the background"
           value={
-            settings.titleModel ? modelLabel(catalog, settings.titleModel) : "Same as first model"
+            settings.titleModel
+              ? modelLabel(catalog, settings.titleModel)
+              : modelChoices.title.standard
           }
           trail={editable ? "choose" : undefined}
           onPress={editable ? () => setPicking("title") : undefined}
+        />
+        <Row
+          title={modelChoices.exploration.title}
+          detail="Runs the sub-agents that only read"
+          value={
+            settings.explorationModel
+              ? modelLabel(catalog, settings.explorationModel)
+              : modelChoices.exploration.standard
+          }
+          trail={editable ? "choose" : undefined}
+          onPress={editable ? () => setPicking("exploration") : undefined}
         />
         {catalog.hasClassifier ? (
           <Row
@@ -513,17 +544,16 @@ function Models({
         ) : null}
       </Sheet>
       <PickSheet<string | null>
-        open={picking === "fallback" || picking === "title"}
-        title={picking === "title" ? "Title model" : "Add a model"}
+        open={picking === "fallback" || choice !== null}
+        title={choice?.title ?? "Add a model"}
         search="Search models"
-        value={picking === "title" ? settings.titleModel : undefined}
+        value={choice ? (settings[choice.setting] ?? null) : undefined}
         options={[
-          ...(picking === "title" ? [{ value: null, label: "Same as first model" }] : []),
+          ...(choice ? [{ value: null, label: choice.standard }] : []),
           ...catalog.models
             .filter(
               (model) =>
-                model.enabled &&
-                (picking === "title" || !order.some((entry) => entry.id === model.id)),
+                model.enabled && (choice !== null || !order.some((entry) => entry.id === model.id)),
             )
             .map((model) => ({
               value: model.id,
@@ -535,11 +565,9 @@ function Models({
         empty={catalog.error ?? "No models. Add an account first."}
         onClose={() => setPicking(null)}
         onPick={(id) => {
-          const titles = picking === "title";
           setPicking(null);
 
-          if (titles)
-            void save({ type: "set-agent-account-title-model", agentAccountId, model: id });
+          if (choice) void save({ type: choice.command, agentAccountId, model: id });
           else if (id) void saveOrder([...order, { id, effort: null, auto: false }]);
         }}
       />

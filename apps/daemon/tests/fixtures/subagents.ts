@@ -84,6 +84,7 @@ await runPromise(
             const parents = new Map<string, Step>();
             const subagents = new Map<string, Step>();
             const contexts = new Map<string, Context>();
+            const requests = new Map<string, string>();
 
             const route: Step = (context, options, state, model) => {
               const first = asks(context)[0] ?? "";
@@ -95,6 +96,7 @@ await runPromise(
                 throw new Error(`No scripted step answers: ${first.slice(-200)}`);
 
               contexts.set(key, context);
+              requests.set(key, `${model.id}:${options?.reasoning ?? "default"}`);
 
               return handler(context, options, state, model);
             };
@@ -116,6 +118,11 @@ await runPromise(
                   event.missionId === missionId &&
                   terminal.has(event.status) &&
                   !childIds().has(event.runId),
+              );
+
+            const loadsSkills = (key: string) =>
+              JSON.stringify(system(contexts.get(key) ?? { messages: [] })).includes(
+                "<available_skills>",
               );
 
             const childStatus = (runId: string) =>
@@ -182,6 +189,14 @@ await runPromise(
               toolNames(seen).includes(subagentToolName),
               false,
               "a sub-agent can't start sub-agents of its own",
+            );
+
+            assert.equal(loadsSkills("[single]"), true, "the agent has its skills");
+            assert.equal(loadsSkills("[task:hinge]"), false, "a read-only task loads no skills");
+            assert.equal(
+              requests.get("[task:hinge]"),
+              requests.get("[single]"),
+              "without a choice, a read-only task runs on the agent's model",
             );
 
             assert.ok(
@@ -260,6 +275,66 @@ await runPromise(
             assert.ok(
               toolNames(contexts.get("[parallel]") ?? { messages: [] }).includes(subagentToolName),
               "the agent running the turn has the tool",
+            );
+
+            assert.equal(loadsSkills("[task:right]"), true, "a task with every tool keeps them");
+
+            await accounts.setExplorationModel(agentAccountId, "faux/scout");
+
+            parents.set("[mixed]", (context) =>
+              results(context).length === 0
+                ? act(
+                    spawn("spawn", [
+                      { task: "Find the salt. [task:salt]", readOnly: true },
+                      { task: "Move the salt. [task:move]" },
+                    ]),
+                  )
+                : reply("Salt found and moved."),
+            );
+
+            subagents.set("[task:salt]", () => reply("On the top shelf."));
+            subagents.set("[task:move]", () => reply("Moved."));
+
+            const mixed = await threads.start(
+              projectId,
+              agentAccountId,
+              "ask",
+              "Find and move the salt. [mixed]",
+              { model: "faux/m2", effort: "high" },
+            );
+
+            await threads.completed(mixed);
+
+            assert.deepEqual(
+              ["[mixed]", "[task:salt]", "[task:move]"].map((key) => requests.get(key)),
+              ["m2:high", "scout:medium", "m2:high"],
+              "only the read-only task runs on the chosen model, at that model's own effort",
+            );
+
+            await accounts.setExplorationModel(agentAccountId, "gone/model");
+
+            parents.set("[fallback]", (context) =>
+              results(context).length === 0
+                ? act(spawn("spawn", [{ task: "Find the oil. [task:oil]", readOnly: true }]))
+                : reply("Oil found."),
+            );
+
+            subagents.set("[task:oil]", () => reply("By the stove."));
+
+            const fallback = await threads.start(
+              projectId,
+              agentAccountId,
+              "ask",
+              "Find the oil. [fallback]",
+              { model: "faux/m2", effort: "high" },
+            );
+
+            await threads.completed(fallback);
+
+            assert.equal(
+              requests.get("[task:oil]"),
+              "m2:high",
+              "a chosen model that is no longer available gives way to the agent's",
             );
 
             const hold = held();
