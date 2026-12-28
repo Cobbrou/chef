@@ -208,11 +208,13 @@ test("an area that throws shows the next plug-in's version, then Chef's, and its
     await install(window, folder, "Burnt");
     await goTo(window, "/");
 
+    await expect(window.getByText("Burnt failed", { exact: true })).toBeVisible();
     await expect(window.getByRole("navigation", { name: "Main", exact: true })).toBeVisible();
     await expect(window.getByLabel("Prompt", { exact: true })).toBeVisible();
 
     await goTo(window, `/missions/${mission}`);
 
+    await expect(window.getByText("The header burnt", { exact: true })).toBeVisible();
     await expect(window.getByRole("heading", { name: "Fried rice", level: 1 })).toBeVisible();
 
     await manage(window, desktop);
