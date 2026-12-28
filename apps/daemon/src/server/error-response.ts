@@ -2,6 +2,7 @@ import type { Response } from "@chef/protocol";
 
 import { AgentAccountError } from "../agents/accounts";
 import { BotError } from "../agents/bots";
+import { CredentialError } from "../agents/credentials";
 import { EngineOptionUnsupported } from "../engines/options";
 import { PiExtensionError } from "../engines/pi/extensions";
 import { ToolError } from "../forge/cli-tools";
@@ -25,6 +26,7 @@ export function failureResponse(id: string, cause: unknown): Response {
       cause instanceof EngineOptionUnsupported ||
       cause instanceof AgentAccountError ||
       cause instanceof BotError ||
+      cause instanceof CredentialError ||
       cause instanceof McpServerError ||
       cause instanceof PiExtensionError ||
       cause instanceof PluginError ||
@@ -45,6 +47,7 @@ export function failureResponse(id: string, cause: unknown): Response {
       cause instanceof EngineOptionUnsupported ||
       cause instanceof AgentAccountError ||
       cause instanceof BotError ||
+      cause instanceof CredentialError ||
       cause instanceof McpServerError ||
       cause instanceof PiExtensionError ||
       cause instanceof PluginError ||

@@ -7,6 +7,7 @@ import { type BotSkills, botUsesSkill, type EffortLevel, isClassifierModelApi } 
 import type { ClassifierApi, ClassifierModel } from "@earendil-works/pi-ai";
 import type {
   AgentSession,
+  BashOperations,
   LoadSkillsResult,
   ModelRuntime,
   SettingsManager,
@@ -14,10 +15,12 @@ import type {
 import { Result, Schema } from "effect";
 import { log } from "evlog";
 
+import type { AgentCredentials } from "../../agents/credentials";
 import { activeSkills, discoverSkills } from "../../skills/discovery";
 import { antigravityProvider, antigravityProviderId } from "./antigravity/provider";
 import type { PiCompaction } from "./compaction";
 import { modelsWithAssumedWindow } from "./context-windows";
+import { hideCredentials } from "./credential-tools";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefIdentity, googlePlanProvider, googlePlanProviderId } from "./google-client";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
@@ -86,6 +89,7 @@ export interface PiSessionRequest {
   readonly customTools: readonly PiTool[];
   readonly appendSystemPrompt?: string;
   readonly mcp?: McpScope;
+  readonly credentials?: AgentCredentials;
   readonly skills?: BotSkills;
   readonly agentSkills?: string;
   readonly extensions?: boolean;
@@ -122,6 +126,29 @@ function chefSettingsManager(sdk: PiSdk, extensions: ExtensionSettings): Setting
   if (extensions.packages.length > 0) settings.packages = [...extensions.packages];
 
   return sdk.SettingsManager.inMemory(settings, { projectTrusted: false });
+}
+
+function credentialShell(sdk: PiSdk, credentials: AgentCredentials): BashOperations {
+  const shell = sdk.createLocalBashOperations();
+
+  return {
+    exec: async (command, cwd, options) => {
+      const [environment, redactor] = await Promise.all([
+        credentials.environment(command),
+        credentials.redactor(),
+      ]);
+
+      const output = redactor.stream(options.onData);
+
+      return shell
+        .exec(command, cwd, {
+          ...options,
+          env: { ...options.env, ...environment },
+          onData: output.write,
+        })
+        .finally(output.end);
+    },
+  };
 }
 
 const explain = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -330,7 +357,13 @@ export class PiAccountRuntime {
       cwd: request.cwd,
       agentDir,
       settingsManager,
-      extensionFactories: [{ name: "chef", factory: request.extension }, ...mcpExtensions],
+      extensionFactories: [
+        { name: "chef", factory: request.extension },
+        ...(request.credentials
+          ? [{ name: "chef-credentials", factory: hideCredentials(request.credentials) }]
+          : []),
+        ...mcpExtensions,
+      ],
       additionalExtensionPaths: [anthropicAuthExtensionPath],
       noExtensions: !request.extensions,
       noSkills: true,
@@ -378,6 +411,7 @@ export class PiAccountRuntime {
     // SAFETY: a custom tool named bash replaces Pi's built-in one; this is Pi's own bash tool, given the account environment through its spawn hook.
     const bash = sdk.defineTool(
       sdk.createBashToolDefinition(request.cwd, {
+        operations: request.credentials && credentialShell(sdk, request.credentials),
         spawnHook: (context) => ({
           ...context,
           env: toolEnvironment(request.environment, context.env, binDirectory),

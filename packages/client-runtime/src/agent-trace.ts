@@ -1,4 +1,10 @@
-import { agentMessageStopReason, subagentToolName, type ThreadStatus } from "@chef/domain";
+import {
+  agentMessageStopReason,
+  listCredentialsToolName,
+  requestCredentialToolName,
+  subagentToolName,
+  type ThreadStatus,
+} from "@chef/domain";
 import { Match, Option, Schema } from "effect";
 
 import { effortLabels } from "./agent-models";
@@ -134,6 +140,7 @@ const ToolMessage = Schema.Struct({
   message: Schema.optional(Schema.String),
   ask: Schema.optional(Schema.Boolean),
   title: Schema.optional(Schema.String),
+  credentials: Schema.optional(Schema.Array(Schema.Struct({ label: Schema.String }))),
 });
 
 const decodeToolMessage = Schema.decodeUnknownOption(Schema.fromJsonString(ToolMessage));
@@ -170,7 +177,12 @@ const titles: Record<
       : ["Showing an interface", "Showed an interface"],
   delegate: () => ["Delegating a mission", "Delegated a mission"],
   subagent: () => ["Running sub-agents", "Ran sub-agents"],
-  tool: (_target, toolName) => [`Using ${toolName}`, `Used ${toolName}`],
+  tool: (_target, toolName) =>
+    toolName === requestCredentialToolName
+      ? ["Asking for a credential", "Asked for a credential"]
+      : toolName === listCredentialsToolName
+        ? ["Checking saved credentials", "Checked saved credentials"]
+        : [`Using ${toolName}`, `Used ${toolName}`],
 };
 
 const seconds = (from: string, to: string | null | undefined) =>
@@ -259,7 +271,11 @@ function toolStep(tool: Tool, activity: PrimaryActivity, active: boolean): Trace
       oneLine(path) ??
       oneLine(pattern) ??
       oneLine(kind === "interface" ? sent.title : null) ??
-      oneLine(tool.input),
+      (tool.toolName === requestCredentialToolName
+        ? oneLine(sent.credentials?.map(({ label }) => label).join(", "))
+        : tool.toolName === listCredentialsToolName
+          ? null
+          : oneLine(tool.input)),
     note,
     command: command ?? null,
     path: path ?? null,

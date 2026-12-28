@@ -1,4 +1,5 @@
 import type { ThreadProjection } from "@chef/client-runtime/thread-projection";
+import type { CredentialAudience, CredentialRequest } from "@chef/domain";
 import type { Command } from "@chef/protocol";
 import { Option as Maybe, Schema } from "effect";
 import { type ComponentRef, type ReactNode, useRef, useState } from "react";
@@ -157,6 +158,63 @@ function Question({
   );
 }
 
+const audiences: ReadonlyArray<{ value: CredentialAudience; label: string }> = [
+  { value: "agent", label: "This agent only" },
+  { value: "all", label: "All agents" },
+];
+
+function CredentialFields({
+  request,
+  values,
+  audience,
+  busy,
+  onChange,
+  onAudience,
+}: {
+  readonly request: CredentialRequest;
+  readonly values: Readonly<Record<string, string>>;
+  readonly audience: CredentialAudience;
+  readonly busy: boolean;
+  readonly onChange: (name: string, value: string) => void;
+  readonly onAudience: (audience: CredentialAudience) => void;
+}) {
+  const styles = useStyles();
+
+  return (
+    <View style={styles.credentials}>
+      <View style={styles.request}>
+        <Txt variant="caption" tone="mutedForeground">
+          {request.reason}
+        </Txt>
+        {request.fields.map(({ name, label, saved }) => (
+          <Field
+            key={name}
+            label={label}
+            help={saved ? "Replaces the saved one." : undefined}
+            value={values[name] ?? ""}
+            onChangeText={(value) => onChange(name, value)}
+            editable={!busy}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+          />
+        ))}
+        <Txt variant="label">Available to</Txt>
+      </View>
+      {audiences.map(({ value, label }) => (
+        <Option
+          key={value}
+          label={label}
+          chosen={audience === value}
+          multiple={false}
+          onPress={() => onAudience(value)}
+        />
+      ))}
+    </View>
+  );
+}
+
 export function ApprovalPanel({
   environmentKey,
   missionId,
@@ -179,9 +237,12 @@ export function ApprovalPanel({
   const { pending, busy, send } = useSend(environmentKey);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [answers, setAnswers] = useState<Answers>({});
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const [audience, setAudience] = useState<CredentialAudience>("agent");
   const [step, setStep] = useState(0);
   const [folded, setFolded] = useState(false);
   const [details, setDetails] = useState(false);
+  const { credentials } = approval;
   const questions = approval.questions ?? [];
   const question = questions[step];
   const asks = questions.length > 0;
@@ -196,10 +257,13 @@ export function ApprovalPanel({
     input?.query ??
     input?.task;
 
-  const always = asks ? undefined : approval.alwaysAllow;
-  const title = asks
-    ? `${agent} has ${questions.length > 1 ? `${questions.length} questions` : "a question"}`
-    : (titles[approval.toolName] ?? `Use ${approval.toolName}`);
+  const always = asks || credentials ? undefined : approval.alwaysAllow;
+  const unfilled = credentials?.fields.some(({ name }) => !values[name]?.trim()) ?? false;
+  const title = credentials
+    ? `${agent} needs ${credentials.fields.length > 1 ? "credentials" : "a credential"}`
+    : asks
+      ? `${agent} has ${questions.length > 1 ? `${questions.length} questions` : "a question"}`
+      : (titles[approval.toolName] ?? `Use ${approval.toolName}`);
 
   const progress = [
     questions.length > 1 && !folded ? `${step + 1} of ${questions.length}` : null,
@@ -221,6 +285,7 @@ export function ApprovalPanel({
             Object.entries(answers).map(([asked, values]) => [asked, values.join(", ")]),
           )
         : undefined,
+      credentials: credentials && decision === "allow" ? { values, audience } : undefined,
     };
 
     await send(command, "thread-ack", { tag: decision === "deny" ? "deny" : scope });
@@ -262,7 +327,16 @@ export function ApprovalPanel({
             keyboardShouldPersistTaps="handled"
             alwaysBounceVertical={false}
           >
-            {question ? (
+            {credentials ? (
+              <CredentialFields
+                request={credentials}
+                values={values}
+                audience={audience}
+                busy={busy}
+                onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
+                onAudience={setAudience}
+              />
+            ) : question ? (
               <Question
                 question={question}
                 answers={answers[question.question] ?? []}
@@ -348,17 +422,23 @@ export function ApprovalPanel({
             ) : null}
             <Button
               label={
-                asks
-                  ? last
-                    ? questions.length > 1
-                      ? "Send answers"
-                      : "Send answer"
-                    : "Next"
-                  : "Allow once"
+                credentials
+                  ? "Save"
+                  : asks
+                    ? last
+                      ? questions.length > 1
+                        ? "Send answers"
+                        : "Send answer"
+                      : "Next"
+                    : "Allow once"
               }
               size="compact"
               busy={pending === "once"}
-              disabled={busy || (question !== undefined && !isAnswered(answers[question.question]))}
+              disabled={
+                busy ||
+                unfilled ||
+                (question !== undefined && !isAnswered(answers[question.question]))
+              }
               onPress={() => (last ? void respond("allow") : setStep(step + 1))}
               style={styles.main}
             />
@@ -382,6 +462,7 @@ const useStyles = themed((colors) =>
     },
     content: { paddingBottom: 8 },
     words: { paddingHorizontal: 16, paddingBottom: 6 },
+    credentials: { gap: 8 },
     request: { paddingHorizontal: 16, gap: 8 },
     reason: { flexDirection: "row", gap: 7 },
     target: {

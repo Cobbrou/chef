@@ -11,6 +11,7 @@ import { log } from "evlog";
 import { AgentAccountLogins } from "../agents/account-logins";
 import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/accounts";
 import { Bots } from "../agents/bots";
+import { CredentialVault } from "../agents/credentials";
 import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
 import { PiExtensions } from "../engines/pi/extensions";
@@ -116,6 +117,8 @@ export const serve = (
       backend: secretStoreBackend(process.env.CHEF_SECRET_STORE),
       hasSealedSecrets: () => store.hasSealedSecrets(),
     });
+
+    const credentials = new CredentialVault(store, secrets);
 
     const daemonParts = new DaemonParts({
       dataDirectory: dataDir,
@@ -266,7 +269,7 @@ export const serve = (
         snapshotChanged: () => snapshots.changed(),
         reportError: (cause) => reportError("thread_failed", cause),
       },
-      { sessions },
+      { sessions, credentials },
     );
 
     yield* attempt(() => threads.sweepAttachments());
@@ -296,6 +299,7 @@ export const serve = (
       threads,
       draftAssistant,
       mcpServers,
+      credentials,
       connectors,
       hosted,
       projectsDirectory: displayedProjectsDirectory(projectsDir),
@@ -312,6 +316,7 @@ export const serve = (
       threads,
       terminals,
       mcpServers,
+      credentials,
       piExtensions,
       plugins,
       daemonParts,

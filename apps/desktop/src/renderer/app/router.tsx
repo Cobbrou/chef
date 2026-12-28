@@ -242,6 +242,7 @@ const agentSettingsRoute = createRoute({
 });
 
 const behaviorRoute = settingsPage("behavior");
+const credentialsRoute = settingsPage("credentials");
 const modelsRoute = settingsPage("models");
 const availableModelsRoute = settingsPage("models/available");
 
@@ -352,6 +353,7 @@ const routeTree = rootRoute.addChildren([
     legacyNewAgentRoute,
     agentSettingsRoute,
     behaviorRoute,
+    credentialsRoute,
     modelsRoute,
     availableModelsRoute,
     legacyModelConnectionsRoute,

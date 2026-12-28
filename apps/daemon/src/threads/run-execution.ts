@@ -309,6 +309,7 @@ export async function executeRun(
           signal: run.controller.signal,
           protectedDirectories,
           mcp,
+          credentials: host.credentials?.forAgent(owner?.id ?? null),
           skills: ownerSkills,
           agentManager: agentManagerFor(ownerSkills, host.agentManager, owner?.id ?? null),
           agentSkills: ownerFolder ? agentSkillsFolder(ownerFolder) : undefined,
