@@ -55,6 +55,7 @@ import {
   type AgentMessageStop,
   agentMessageLimits,
   MissionWorkspace,
+  PluginPart,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
 import { SqlClient, SqlError, type Statement } from "effect/sql";
@@ -406,6 +407,16 @@ const StoredCredential = Schema.Struct({
 export type StoredCredential = typeof StoredCredential.Type;
 
 // SAFETY: only explicit user toggles are stored; a discovered extension without a row is enabled.
+export type PluginDataKind = "value" | "secret";
+
+export type StoredPlugin = {
+  readonly id: string;
+  readonly source: string;
+  readonly root: string;
+  readonly enabled: boolean;
+  readonly parts: ReadonlyArray<PluginPart> | null;
+};
+
 export type StoredPiExtension = {
   readonly path: string;
   readonly enabled: boolean;
@@ -544,6 +555,13 @@ export interface Database {
   ): Promise<void>;
   deleteCredential(sharedId: string): Promise<boolean>;
   piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
+  plugins(): Promise<ReadonlyArray<StoredPlugin>>;
+  savePlugins(plugins: ReadonlyArray<StoredPlugin>): Promise<void>;
+  pluginData(plugin: string, kind: PluginDataKind, key: string): Promise<string | undefined>;
+  pluginDataKeys(plugin: string, kind: PluginDataKind): Promise<ReadonlyArray<string>>;
+  savePluginData(plugin: string, kind: PluginDataKind, key: string, value: string): Promise<void>;
+  deletePluginData(plugin: string, entry?: { kind: PluginDataKind; key: string }): Promise<void>;
+  pluginsWithData(): Promise<ReadonlySet<string>>;
   setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
   skillStates(): Promise<ReadonlyMap<string, boolean>>;
   setSkillEnabled(directory: string, enabled: boolean): Promise<void>;
@@ -819,6 +837,8 @@ const StoredBot = Schema.Struct({
 const decodeMarketplaceInstall = Schema.decodeUnknownSync(
   Schema.fromJsonString(StoredMarketplaceInstall),
 );
+
+const decodePluginParts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(PluginPart)));
 
 const decodeStoredBot = Schema.decodeUnknownSync(StoredBot);
 const isAgentAvatarId = Schema.is(AgentAvatarId);
@@ -1713,6 +1733,27 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`CREATE TABLE IF NOT EXISTS pi_packages (
           source TEXT PRIMARY KEY,
           installed_at TEXT NOT NULL
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS plugins (
+          id TEXT PRIMARY KEY,
+          source TEXT NOT NULL,
+          root TEXT NOT NULL,
+          enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+          position INTEGER NOT NULL
+        )`;
+
+              const pluginColumns = yield* sql<{ name: string }>`PRAGMA table_info(plugins)`;
+
+              if (!pluginColumns.some((column) => column.name === "parts_json"))
+                yield* sql`ALTER TABLE plugins ADD COLUMN parts_json TEXT`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS plugin_data (
+          plugin_id TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('value', 'secret')),
+          key TEXT NOT NULL,
+          value TEXT NOT NULL,
+          PRIMARY KEY (plugin_id, kind, key)
         )`;
 
               yield* sql`CREATE TABLE IF NOT EXISTS marketplace_installs (
@@ -3715,6 +3756,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           const [row] = yield* sql`SELECT 1 FROM pi_credentials
             UNION ALL SELECT 1 FROM mcp_servers WHERE secrets_sealed IS NOT NULL
             UNION ALL SELECT 1 FROM mcp_oauth_credentials
+            UNION ALL SELECT 1 FROM plugin_data WHERE kind = 'secret'
             UNION ALL SELECT 1 FROM agent_credentials LIMIT 1`;
 
           return row !== undefined;
@@ -3929,6 +3971,90 @@ export async function openDatabase(filename: string): Promise<Database> {
             VALUES (${path}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
             ON CONFLICT(path) DO UPDATE SET enabled = excluded.enabled,
               updated_at = excluded.updated_at`;
+        }),
+      ),
+    plugins: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{
+            id: string;
+            source: string;
+            root: string;
+            enabled: number;
+            parts_json: string | null;
+          }>`SELECT id, source, root, enabled, parts_json FROM plugins ORDER BY position, id`;
+
+          return rows.map(({ parts_json: parts, ...row }) => ({
+            ...row,
+            enabled: row.enabled !== 0,
+            parts: parts === null ? null : decodePluginParts(parts),
+          }));
+        }),
+      ),
+    savePlugins: (plugins) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`DELETE FROM plugins`;
+
+              for (const [position, { id, source, root, enabled, parts }] of plugins.entries())
+                yield* sql`INSERT INTO plugins (id, source, root, enabled, parts_json, position)
+                  VALUES (${id}, ${source}, ${root}, ${enabled ? 1 : 0},
+                    ${parts === null ? null : JSON.stringify(parts)}, ${position})`;
+            }),
+          );
+        }),
+      ),
+    pluginData: (plugin, kind, key) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{ value: string }>`SELECT value FROM plugin_data
+            WHERE plugin_id = ${plugin} AND kind = ${kind} AND key = ${key}`;
+
+          return row?.value;
+        }),
+      ),
+    pluginDataKeys: (plugin, kind) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ key: string }>`SELECT key FROM plugin_data
+            WHERE plugin_id = ${plugin} AND kind = ${kind} ORDER BY key`;
+
+          return rows.map((row) => row.key);
+        }),
+      ),
+    savePluginData: (plugin, kind, key, value) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO plugin_data (plugin_id, kind, key, value)
+            VALUES (${plugin}, ${kind}, ${key}, ${value})
+            ON CONFLICT(plugin_id, kind, key) DO UPDATE SET value = excluded.value`;
+        }),
+      ),
+    deletePluginData: (plugin, entry) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          if (entry)
+            yield* sql`DELETE FROM plugin_data
+              WHERE plugin_id = ${plugin} AND kind = ${entry.kind} AND key = ${entry.key}`;
+          else yield* sql`DELETE FROM plugin_data WHERE plugin_id = ${plugin}`;
+        }),
+      ),
+    pluginsWithData: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ id: string }>`SELECT DISTINCT plugin_id AS id FROM plugin_data`;
+
+          return new Set(rows.map((row) => row.id));
         }),
       ),
     skillStates: () =>

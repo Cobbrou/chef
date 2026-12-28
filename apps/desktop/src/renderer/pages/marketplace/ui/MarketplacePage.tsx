@@ -21,7 +21,7 @@ import { IconSearch } from "@pixilui/icons/react/search";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
-import { useDesktopState } from "../../../shared/api";
+import { desktop, useDesktopState } from "../../../shared/api";
 import type { SectionSearch } from "../lib/search";
 import { hosted, ready, useMarketplaceStore } from "../model/store";
 import { AgentEntry } from "./AgentEntry";
@@ -49,7 +49,7 @@ const sections: Record<Section, { title: string; description: string }> = {
   plugins: {
     title: "Plug-ins",
     description:
-      "Tools, commands and model providers for every new conversation. They run with your permissions, so only add ones you trust.",
+      "Changes to Chef’s interface, and tools, commands and model providers for every new conversation. They run with your permissions, so only add ones you trust.",
   },
 };
 
@@ -73,6 +73,8 @@ export function useMarketplaceData() {
     if (view.status !== "ready") return;
     useMarketplaceStore.getState().refreshSkills();
     useMarketplaceStore.getState().refreshPlugins();
+
+    return desktop.onPluginsChanged(() => useMarketplaceStore.getState().refreshPlugins());
   }, [view.status]);
 }
 

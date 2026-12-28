@@ -1,0 +1,68 @@
+import { type ChefApp, definePlugin, type MissionStatus } from "@chef/plugin-sdk/app";
+import { Badge } from "@chef/ui/components/badge";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
+
+const columns: ReadonlyArray<{ title: string; status: MissionStatus }> = [
+  { title: "Needs you", status: "waiting" },
+  { title: "Working", status: "working" },
+  { title: "Done", status: "idle" },
+];
+
+const board = (chef: ChefApp) =>
+  function Board() {
+    const missions = chef.useMissions().filter(({ archived }) => !archived);
+
+    if (missions.length === 0)
+      return (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No missions yet</EmptyTitle>
+            <EmptyDescription>Each mission you start shows up here.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      );
+
+    return (
+      <div className="board">
+        {columns.map(({ title, status }) => {
+          const found = missions.filter((mission) => mission.status === status);
+
+          return (
+            <section key={title} aria-label={title}>
+              <h2>
+                {title} <Badge variant="secondary">{found.length}</Badge>
+              </h2>
+              {found.map((mission) => (
+                <a key={mission.id} href={chef.href({ type: "mission", missionId: mission.id })}>
+                  {mission.name}
+                </a>
+              ))}
+            </section>
+          );
+        })}
+      </div>
+    );
+  };
+
+export default definePlugin((chef) => {
+  chef.page({ id: "board", title: "Board", sidebar: true, component: board(chef) });
+
+  chef.styles(`
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+      padding: 24px;
+    }
+    .board section { display: grid; align-content: start; gap: 8px; }
+    .board h2 { font-size: 14px; font-weight: 500; }
+    .board a {
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--card);
+      font-size: 14px;
+    }
+    .board a:hover { background: var(--hover); }
+  `);
+});

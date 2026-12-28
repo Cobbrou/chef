@@ -18,6 +18,8 @@ import type { McpServers } from "../mcp/servers";
 import type { MissionDeletion } from "../missions/deletion";
 import type { PullRequestWatcher } from "../missions/pull-request-watcher";
 import type { MissionRefresher } from "../missions/refresh";
+import type { DaemonParts } from "../plugins/daemon-parts";
+import type { Plugins } from "../plugins/plugins";
 import type { TerminalManager } from "../terminals/terminal-manager";
 import type { ThreadManager } from "../threads/thread-manager";
 import type { RemoteEndpoint } from "./remote-endpoint";
@@ -35,6 +37,8 @@ export interface Services {
   readonly mcpServers: McpServers;
   readonly credentials: CredentialVault;
   readonly piExtensions: PiExtensions;
+  readonly plugins: Plugins;
+  readonly daemonParts: DaemonParts;
   readonly marketplace: Marketplace;
   readonly connectors: ConnectorCatalog;
   // SAFETY: MCP servers, Pi extensions or skills changed; each thread's next run opens a session that loads them anew.

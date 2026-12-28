@@ -1204,6 +1204,13 @@ export const WorkspaceBranch = Schema.Struct({
 
 export type WorkspaceBranch = typeof WorkspaceBranch.Type;
 
+export const CommitAction = Schema.Struct({
+  kind: Schema.Literal("commit"),
+  message: Schema.String.check(Schema.isMaxLength(65_536)),
+  amend: Schema.Boolean,
+  push: Schema.Boolean,
+});
+
 export const WorkspaceGitAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literals(["stage", "unstage", "discard"]),
@@ -1212,12 +1219,7 @@ export const WorkspaceGitAction = Schema.Union([
       Schema.isMaxLength(10_000),
     ),
   }),
-  Schema.Struct({
-    kind: Schema.Literal("commit"),
-    message: Schema.String.check(Schema.isMaxLength(65_536)),
-    amend: Schema.Boolean,
-    push: Schema.Boolean,
-  }),
+  CommitAction,
   Schema.Struct({ kind: Schema.Literals(["push", "pull", "fetch"]) }),
 ]);
 
@@ -1660,9 +1662,11 @@ export const SkillsSource = Schema.String.check(
 );
 
 export const PiPackageSource = Schema.String.check(
-  Schema.isPattern(/^\S+$/),
+  Schema.isPattern(/^(?:\S+|(?:~?[\\/]|[A-Za-z]:[\\/])[^\r\n]+)$/),
   Schema.isMaxLength(2048),
 );
+
+export const isPiPackageSource = Schema.is(PiPackageSource);
 
 export const PiExtensionEntry = Schema.Struct({
   name: Schema.String,
@@ -1683,11 +1687,88 @@ export const PiPackage = Schema.Struct({
 
 export type PiPackage = typeof PiPackage.Type;
 
+export const PluginId = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
+  Schema.isMaxLength(63),
+);
+
+export const PluginManifest = Schema.Struct({
+  id: PluginId,
+  name: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
+  sdk: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  app: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
+  daemon: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
+});
+
+export type PluginManifest = typeof PluginManifest.Type;
+
+export const PluginPart = Schema.Literals(["app", "daemon"]);
+
+export type PluginPart = typeof PluginPart.Type;
+
+export const PluginDaemonPart = Schema.Struct({
+  running: Schema.Boolean,
+  problem: Schema.NullOr(Schema.String),
+  overrides: Schema.Array(
+    Schema.Struct({
+      address: Schema.String,
+      status: Schema.Literals(["on", "missing", "changed"]),
+    }),
+  ),
+});
+
+export type PluginDaemonPart = typeof PluginDaemonPart.Type;
+
+export const DaemonSafeMode = Schema.Struct({
+  reason: Schema.Literals(["requested", "failed-start"]),
+  plugin: Schema.NullOr(Schema.String),
+});
+
+export type DaemonSafeMode = typeof DaemonSafeMode.Type;
+
+export const InstalledPlugin = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  source: Schema.String,
+  root: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  enabled: Schema.Boolean,
+  digest: Schema.NullOr(Schema.String),
+  problem: Schema.NullOr(Schema.String),
+  daemon: Schema.optional(PluginDaemonPart),
+  hasData: Schema.optional(Schema.Boolean),
+  bundled: Schema.optional(Schema.Boolean),
+  newParts: Schema.optional(Schema.Array(PluginPart)),
+});
+
+export type InstalledPlugin = typeof InstalledPlugin.Type;
+
+export const PackagePart = Schema.Literals(["app", "daemon", "pi"]);
+
+export type PackagePart = typeof PackagePart.Type;
+
+export const PluginUpdate = Schema.Struct({
+  source: Schema.String,
+  name: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  nextVersion: Schema.NullOr(Schema.String),
+  problem: Schema.NullOr(Schema.String),
+  addedParts: Schema.Array(PackagePart),
+  removedParts: Schema.Array(PackagePart),
+  addedOverrides: Schema.Array(Schema.String),
+  removedOverrides: Schema.Array(Schema.String),
+});
+
+export type PluginUpdate = typeof PluginUpdate.Type;
+
+export { daemonPartProblem, versionProblem } from "./plugin-parts";
+
 export const PiExtensionCatalog = Schema.Struct({
   directory: Schema.String,
   agentDirectory: Schema.String,
   extensions: Schema.Array(PiExtensionEntry),
   packages: Schema.Array(PiPackage),
+  plugins: Schema.optional(Schema.Array(InstalledPlugin)),
   updatesCheckedAt: Schema.NullOr(Schema.String),
 });
 
@@ -2532,9 +2613,21 @@ export const MarketplacePlugin = Schema.Struct({
   license: Schema.NonEmptyString,
   author: Schema.NonEmptyString,
   source: PiPackageSource,
+  name: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
+  parts: Schema.optional(Schema.Array(PackagePart)),
+  example: Schema.optional(Schema.Boolean),
 });
 
 export type MarketplacePlugin = typeof MarketplacePlugin.Type;
+
+export const ListedChefPlugin = Schema.Struct({
+  ...MarketplacePlugin.fields,
+  name: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  parts: Schema.NonEmptyArray(PackagePart),
+  sdk: PluginManifest.fields.sdk,
+});
+
+export type ListedChefPlugin = typeof ListedChefPlugin.Type;
 
 export const MarketplaceConnector = Schema.Struct({
   slug: MarketplaceSlug,

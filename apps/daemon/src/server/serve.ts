@@ -31,6 +31,12 @@ import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
+import { checkCommand } from "../plugins/check-command";
+import { DaemonParts } from "../plugins/daemon-parts";
+import { FolderWatch } from "../plugins/folder-watch";
+import { connectPi } from "../plugins/pi-host";
+import { PluginChanges } from "../plugins/plugin-changes";
+import { Plugins } from "../plugins/plugins";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
@@ -57,7 +63,7 @@ function watchInterval(value: string | undefined): number | undefined {
 
 export const serve = (
   scope: Scope.Closeable,
-  { dataDir, socketPath, projectsDir, listen: listenAddress }: DaemonConfig,
+  { dataDir, socketPath, projectsDir, listen: listenAddress, safeMode }: DaemonConfig,
 ) =>
   Effect.gen(function* () {
     const remoteAuth = remoteAuthConfig(process.env);
@@ -114,9 +120,42 @@ export const serve = (
 
     const credentials = new CredentialVault(store, secrets);
 
-    const piExtensions = new PiExtensions({
+    const daemonParts = new DaemonParts({
+      dataDirectory: dataDir,
+      safeMode,
+      database: store,
+      secrets,
+      checkArguments: checkCommand,
+      snapshot: () => readSnapshot(),
+      emit: (plugin, event, data) => broadcast({ type: "plugin-event", plugin, event, data }),
+    });
+
+    const pluginChanges = new PluginChanges(() => broadcast({ type: "plugins-changed" }));
+
+    const pluginFolders = new FolderWatch(
+      () =>
+        void piExtensions
+          .catalog()
+          .catch((cause: unknown) => reportError("plugin_reload_failed", cause)),
+    );
+
+    const plugins = new Plugins(
+      store,
+      daemonParts,
+      pluginFolders,
+      join(dirname(fileURLToPath(import.meta.url)), "plugins"),
+      pluginChanges,
+    );
+
+    yield* attempt(() => connectPi(dataDir, plugins)).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("plugin_pi_host_failed", cause))),
+    );
+
+    const piExtensions: PiExtensions = new PiExtensions({
       dataDirectory: dataDir,
       database: store,
+      plugins,
+      pluginChanges,
     });
 
     void piExtensions
@@ -279,6 +318,8 @@ export const serve = (
       mcpServers,
       credentials,
       piExtensions,
+      plugins,
+      daemonParts,
       marketplace,
       connectors,
       refreshSessions,
@@ -355,7 +396,9 @@ export const serve = (
         pullRequestTexts.close();
         cookAssistant.close();
 
-        return draftJobs;
+        pluginFolders.close();
+
+        return Promise.all([draftJobs, daemonParts.close()]);
       }).pipe(
         Effect.flatMap((draftJobs) =>
           closeConnections.pipe(
@@ -366,6 +409,10 @@ export const serve = (
     );
 
     sockets.on("connection", (socket) => serveConnection(services, connections, requests, socket));
+
+    yield* attempt(() => plugins.startDaemonParts()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("plugin_daemon_parts_failed", cause))),
+    );
 
     yield* attempt(() => listen(server, socketPath));
 
@@ -386,6 +433,7 @@ export const serve = (
 
     connectors.start();
     hosted.start();
+    daemonParts.daemonReady();
     log.info({ action: "Chef daemon ready" });
 
     // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.

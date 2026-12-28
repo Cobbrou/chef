@@ -1,0 +1,45 @@
+---
+title: Publish a plug-in
+description: Check your plug-in, share it, and list it in the Marketplace.
+---
+
+## Check it
+
+```bash
+npm run check
+```
+
+This checks the types, then compares the plug-in with the version of Chef your `chef-plugin` came with. It names each change that wouldn't work, for example because Chef no longer has that part.
+
+To compare with another version:
+
+```bash
+npx chef-plugin check --chef latest
+npx chef-plugin check --chef 0.4.0
+```
+
+It can't tell whether a change still does the right thing, so try the plug-in in Chef too. Your plug-in also reaches people's phones, where its pages and buttons don't show: check that your errors and your tools' answers make sense without them.
+
+## Share it on npm
+
+1. In `package.json`, fill in `description`, `license` and `repository`, and raise `version`.
+2. Run `npm publish`. It builds the plug-in first.
+
+People install it with **Add plug-in** and `npm:` followed by its name. Chef offers them each new version you publish.
+
+If a new version adds an interface or a daemon part, that part stays off until they turn it on.
+
+## Share it with Git
+
+Chef doesn't build what it gets from Git. Remove `dist` from `.gitignore`, commit the built files, and keep the plug-in at the root of the repository.
+
+## List it in the Marketplace
+
+The Marketplace gets its plug-ins from [chef-catalog](https://github.com/suiramdev/chef-catalog). Open a pull request there to propose yours.
+
+## Before you share it
+
+A plug-in runs with the permissions of whoever installs it, so help them trust it:
+
+- Say in the README what it changes, what it saves and which services it sends data to.
+- Keep tokens in `chef.secrets`, not in `chef.storage`.
