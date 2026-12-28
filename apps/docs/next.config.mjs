@@ -11,6 +11,7 @@ export default createMDX()({
   basePath,
   trailingSlash: true,
   reactStrictMode: true,
+  agentRules: false,
   turbopack: { root: path.resolve(import.meta.dirname, "../..") },
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath,
