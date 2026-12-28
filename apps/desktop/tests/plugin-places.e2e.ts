@@ -1,12 +1,11 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import type { Command, Reply } from "@chef/protocol";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { type DesktopFixture, openInstalled, withDesktop } from "./desktop-fixture";
-import { createTeam, piAccount, piFixtureModelId, withPiDesktop } from "./pi-fixture";
-import { install, writePlugin } from "./plugin-fixture";
+import { openInstalled, withDesktop } from "./desktop-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
+import { captureThemes, goTo, install, request, startMission, writePlugin } from "./plugin-fixture";
 import { type Server, standaloneServer, startRemoteMission } from "./server-fixture";
 
 const kit = (name: string) => `
@@ -77,48 +76,6 @@ export default definePlugin((chef) => {
 });
 `;
 
-const request = (window: Page, command: Command): Promise<Reply> =>
-  window.evaluate((value) => globalThis.window.chef.request(value), command);
-
-async function startMission(window: Page, name: string): Promise<string> {
-  const { id } = await piAccount(window);
-  const started = await request(window, {
-    type: "start-mission",
-    projectId: null,
-    agentAccountId: id,
-    mode: "worktree",
-    prompt: `Cook: ${name}`,
-    context: { mentions: [], attachmentIds: [] },
-    model: piFixtureModelId,
-    effort: null,
-    approvalMode: "auto",
-  });
-
-  if (started.type !== "mission-started")
-    throw new Error(`Expected a mission: ${JSON.stringify(started)}`);
-
-  await expect
-    .poll(async () => {
-      const reply = await request(window, { type: "snapshot" });
-
-      return (
-        reply.type === "snapshot" &&
-        reply.snapshot.activity.length === 0 &&
-        reply.snapshot.missions.find((mission) => mission.id === started.missionId)?.name
-      );
-    })
-    .toBe("Fixture conversation");
-
-  await request(window, { type: "rename-mission", missionId: started.missionId, name });
-
-  return started.missionId;
-}
-
-const goTo = (window: Page, hash: string) =>
-  window.evaluate((value) => {
-    location.hash = value;
-  }, hash);
-
 const pressed = (window: Page) => window.evaluate(() => sessionStorage.getItem("pressed"));
 
 const menuItem = (window: Page, name: string) =>
@@ -129,28 +86,6 @@ async function pick(window: Page, name: string, expected: string): Promise<void>
 
   await expect.poll(() => pressed(window)).toBe(expected);
   await expect(window.getByRole("menu")).toHaveCount(0);
-}
-
-async function captureThemes(
-  window: Page,
-  desktop: DesktopFixture,
-  name: string,
-  restore?: () => Promise<void>,
-): Promise<void> {
-  for (const colorScheme of ["light", "dark"] as const) {
-    await window.emulateMedia({ reducedMotion: "reduce", colorScheme });
-
-    await expect(window.locator("html")).toHaveClass(
-      colorScheme === "dark" ? /(^|\s)dark(\s|$)/ : /^(?!.*\bdark\b)/,
-    );
-
-    await expect(window.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
-
-    await restore?.();
-    await desktop.screenshot(test.info().outputPath(`${name}-${colorScheme}.png`));
-  }
-
-  await window.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
 }
 
 async function pair(window: Page, server: Server): Promise<string> {

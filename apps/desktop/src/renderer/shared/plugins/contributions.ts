@@ -1,10 +1,12 @@
 import type { InstalledPlugin } from "@chef/domain";
 import type {
+  AreaPlace,
   ButtonPlace,
   ButtonPlaces,
   ChefApp,
   Mission,
   MissionBadge,
+  PluginArea,
   PluginButton,
   PluginMissionTab,
   PluginPage,
@@ -45,6 +47,15 @@ export type AddedMissionBadge = Owned<{ readonly id: string; readonly title: str
   }>;
 };
 
+export type AddedArea<Place extends AreaPlace> = PluginArea<Place> & {
+  readonly key: string;
+  onFailure(cause: unknown): void;
+};
+
+type AddedAreas = { readonly [Place in AreaPlace]: ReadonlyArray<AddedArea<Place>> };
+
+export type Addition = { readonly summary: string; readonly area: AreaPlace | null };
+
 export type Additions = {
   readonly pages: ReadonlyArray<AddedPage>;
   readonly missionTabs: ReadonlyArray<AddedMissionTab>;
@@ -52,6 +63,7 @@ export type Additions = {
   readonly missionBadges: ReadonlyArray<AddedMissionBadge>;
   readonly buttons: AddedButtons;
   readonly sections: AddedSections;
+  readonly areas: AddedAreas;
 };
 
 export const noAdditions: Additions = {
@@ -61,6 +73,7 @@ export const noAdditions: Additions = {
   missionBadges: [],
   buttons: { composer: [], "mission-header": [], "mission-menu": [], "message-menu": [] },
   sections: { sidebar: [], settings: [] },
+  areas: { sidebar: [], home: [], "mission-header": [] },
 };
 
 const buttonSummaries: Record<ButtonPlace, (label: string) => string> = {
@@ -74,6 +87,21 @@ const sectionSummaries: Record<SectionPlace, (title: string) => string> = {
   sidebar: (title) => `Adds the section “${title}” to the sidebar`,
   settings: (title) => `Adds the section “${title}” to its page in Settings`,
 };
+
+const areaSummaries: Record<AreaPlace, string> = {
+  sidebar: "Replaces the sidebar",
+  home: "Replaces the home page",
+  "mission-header": "Replaces the header of missions",
+};
+
+function once(report: (cause: unknown) => void): (cause: unknown) => void {
+  let reported = false;
+
+  return (cause) => {
+    if (!reported) report(cause);
+    reported = true;
+  };
+}
 
 function checkPlace(kind: string, place: string, places: object): void {
   if (!Object.hasOwn(places, place))
@@ -100,7 +128,13 @@ export class Contributions {
   private readonly missionBadges: AddedMissionBadge[] = [];
   private readonly sections: Record<SectionPlace, AddedSection[]> = { sidebar: [], settings: [] };
 
-  private readonly taken = new Map<string, string>();
+  private readonly areas: { [Place in AreaPlace]: AddedArea<Place>[] } = {
+    sidebar: [],
+    home: [],
+    "mission-header": [],
+  };
+
+  private readonly taken = new Map<string, Addition>();
 
   constructor(
     private readonly plugin: InstalledPlugin,
@@ -115,10 +149,11 @@ export class Contributions {
       missionBadges: this.missionBadges,
       buttons: this.buttons,
       sections: this.sections,
+      areas: this.areas,
     };
   }
 
-  get summaries(): ReadonlyArray<string> {
+  get all(): ReadonlyArray<Addition> {
     return [...this.taken.values()];
   }
 
@@ -143,14 +178,14 @@ export class Contributions {
     };
   }
 
-  private take(name: string, summary: string): void {
+  private take(name: string, summary: string, area: AreaPlace | null = null): void {
     if (this.taken.has(name)) throw new Error(`${name} is added twice.`);
-    this.taken.set(name, summary);
+    this.taken.set(name, { summary, area });
   }
 
   readonly api: Pick<
     ChefApp,
-    "page" | "missionTab" | "toolCard" | "button" | "section" | "missionBadge"
+    "page" | "missionTab" | "toolCard" | "button" | "section" | "missionBadge" | "area"
   > = {
     page: (page) => {
       if (page.address !== undefined && !partId.test(page.address))
@@ -198,19 +233,28 @@ export class Contributions {
     missionBadge: (badge) => {
       const { id, title } = badge;
       const added = this.own("mission badge", { id, title }, `Shows “${title}” on missions`);
-      let reported = false;
 
       this.missionBadges.push({
         ...added,
-        onFailure: (cause) => {
-          if (!reported) added.onFailure(cause);
-          reported = true;
-        },
+        onFailure: once(added.onFailure),
         Reading: ({ mission, children }) => {
           const shown = badge.useBadge(mission);
 
           return shown && children(shown);
         },
+      });
+    },
+
+    area: (place, { component }) => {
+      checkPlace("areas", place, areaSummaries);
+      const name = `area "${place}"`;
+      const added: AddedArea<typeof place>[] = this.areas[place];
+
+      this.take(name, areaSummaries[place], place);
+      added.push({
+        component,
+        key: crypto.randomUUID(),
+        onFailure: once((cause) => this.onFailure(name, cause)),
       });
     },
   };
@@ -252,6 +296,11 @@ export const mergeAdditions = (
   sections: {
     sidebar: all.flatMap(({ sections }) => sections.sidebar),
     settings: all.flatMap(({ sections }) => sections.settings),
+  },
+  areas: {
+    sidebar: all.flatMap(({ areas }) => areas.sidebar),
+    home: all.flatMap(({ areas }) => areas.home),
+    "mission-header": all.flatMap(({ areas }) => areas["mission-header"]),
   },
 });
 

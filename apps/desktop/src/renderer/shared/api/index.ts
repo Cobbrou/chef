@@ -207,6 +207,7 @@ declare global {
       ): () => void;
       onPluginsChanged(listener: () => void): () => void;
       setSafeMode(on: boolean): void;
+      onManagePlugins(listener: () => void): () => void;
       onInspect(listener: () => void): () => void;
       chooseDirectory(): Promise<string | null>;
       showInFolder(target: string): Promise<boolean>;
@@ -867,6 +868,7 @@ export const desktop = {
   interfacePlugins: () => window.chef.plugins(),
   pluginsReady: () => window.chef.pluginsReady(),
   setSafeMode: (on: boolean) => window.chef.setSafeMode(on),
+  onManagePlugins: (listener: () => void) => window.chef.onManagePlugins(listener),
   onInspect: (listener: () => void) => window.chef.onInspect(listener),
   onPluginsChanged: (listener: () => void) => window.chef.onPluginsChanged(listener),
   onAnyPluginsChanged: (listener: () => void): (() => void) => {

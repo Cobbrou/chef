@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { createElement } from "react";
+
 import { definePlugin as defineApp, type Mission } from "../src/app";
 import { definePlugin, type OperationName, type PluginApi } from "../src/daemon";
 import { operationNames } from "../src/targets";
@@ -64,6 +66,26 @@ test("a plug-in that adds to menus, rows, the sidebar and Settings still type-ch
     // @ts-expect-error Chef has no such place
     void (() => chef.section("attic", { id: "a", title: "A", component: () => null }));
     chef.onDispose(() => chef.href({ type: "plugin-settings" }));
+  });
+
+  expect(typeof app).toBe("function");
+});
+
+test("a plug-in that replaces areas still type-checks", () => {
+  const app = defineApp((chef) => {
+    chef.area("sidebar", {
+      component: ({ collapsed, Original }) => (collapsed ? null : createElement(Original)),
+    });
+
+    chef.area("home", { component: ({ projectId }) => projectId?.toUpperCase() ?? "Home" });
+
+    chef.area("mission-header", {
+      component: ({ mission, sidebarOpen, setSidebarOpen }) =>
+        createElement("button", { onClick: () => setSidebarOpen(!sidebarOpen) }, mission.name),
+    });
+
+    // @ts-expect-error Chef has no such area
+    void (() => chef.area("attic", { component: () => null }));
   });
 
   expect(typeof app).toBe("function");

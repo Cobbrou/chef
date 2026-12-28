@@ -3,16 +3,8 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { type DesktopFixture, openInstalled, withDesktop } from "./desktop-fixture";
-import { install, writePlugin } from "./plugin-fixture";
-
-const clickAppMenu = (desktop: DesktopFixture, id: string) =>
-  desktop.application().evaluate(({ Menu }, item) => {
-    const found = Menu.getApplicationMenu()?.getMenuItemById(item);
-
-    if (!found?.visible) throw new Error(`The app menu has no ${item}`);
-    found.click();
-  }, id);
+import { openInstalled, withDesktop } from "./desktop-fixture";
+import { clickAppMenu, install, writePlugin } from "./plugin-fixture";
 
 const banner = `
 import { definePlugin } from "@chef/plugin-sdk/app";

@@ -20,6 +20,14 @@ export function PluginRoot({
 
   useEffect(() => startPlugins(chefPaths), [chefPaths]);
 
+  useEffect(
+    () =>
+      desktop.onManagePlugins(() => {
+        window.location.hash = "/marketplace/plugins?view=installed";
+      }),
+    [],
+  );
+
   useEffect(() => {
     if (ready) desktop.pluginsReady();
   }, [ready, syncs]);

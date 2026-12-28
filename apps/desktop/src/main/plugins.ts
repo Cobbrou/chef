@@ -235,6 +235,11 @@ export class PluginHost {
             },
             { type: "separator" },
             {
+              id: "manage-plugins",
+              label: "Manage Plug-ins",
+              click: () => this.options.window()?.webContents.send("chef:manage-plugins"),
+            },
+            {
               id: "enter-safe-mode",
               label: "Restart in Safe Mode",
               click: () => this.setSafeMode(true),

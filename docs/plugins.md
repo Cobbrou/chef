@@ -51,7 +51,7 @@ A plug-in is a folder with a `package.json` and one file per part. This one only
   "chef": {
     "id": "hello",
     "name": "Hello",
-    "sdk": "^0.1.5",
+    "sdk": "^0.1.6",
     "app": "dist/app.js"
   }
 }
@@ -108,16 +108,17 @@ Analytics is a plug-in too, and uses nothing this page doesn't describe: see `pa
 
 The `examples` folder next to `bin` has a short, working plug-in for each common job. A test types, checks and builds every one of them against each version of Chef.
 
-| Example            | What it does                                                                     |
-| ------------------ | -------------------------------------------------------------------------------- |
-| `page.tsx`         | A page that shows missions in columns, and how each one ended                    |
-| `mission-tab.tsx`  | A tab with the mission's branches                                                |
-| `button.tsx`       | Buttons in the message composer, at the top of a mission and in a message's menu |
-| `pins.tsx`         | Pinned missions: a menu item, a mark on the row, a sidebar section and settings  |
-| `confirmation.tsx` | A question before **Stop agent** stops the agent                                 |
-| `look.tsx`         | Warm colors in the light and dark themes                                         |
-| `mission-rule.ts`  | A rule in the daemon that refuses or changes missions before they start          |
-| `agent-tool`       | A tool and a skill for agents, saved data, and a page that shows it              |
+| Example            | What it does                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| `page.tsx`         | A page that shows missions in columns, and how each one ended                                |
+| `mission-tab.tsx`  | A tab with the mission's branches                                                            |
+| `button.tsx`       | Buttons in the message composer, at the top of a mission and in a message's menu             |
+| `pins.tsx`         | Pinned missions: a menu item, a mark on the row, a sidebar section and settings              |
+| `areas.tsx`        | A sidebar with only active missions, a line above the home page and a smaller mission header |
+| `confirmation.tsx` | A question before **Stop agent** stops the agent                                             |
+| `look.tsx`         | Warm colors in the light and dark themes                                                     |
+| `mission-rule.ts`  | A rule in the daemon that refuses or changes missions before they start                      |
+| `agent-tool`       | A tool and a skill for agents, saved data, and a page that shows it                          |
 
 Copy a `.tsx` file to `src/app.tsx`, or a `.ts` file to `src/daemon.ts`. `agent-tool` is a whole plug-in: create one with both parts, then copy its files over and merge the two `package.json`.
 
@@ -169,6 +170,37 @@ chef.missionBadge({
 - The row has room for the icon only. Chef shows `title` and `label` when the pointer is on it, in the mission's details, and to screen readers: "Review: Approved".
 - It runs for every row, so read what you need once and share it, as `pins.tsx` does. Don't send a request per mission.
 - A conversation that names a mission shows no badge.
+
+## Replace the sidebar, the home page or the mission header
+
+`chef.area(place, { component })` draws your component instead. It stays the same within a major version of the SDK, and needs version 0.1.6 of it.
+
+```jsx
+chef.area("home", {
+  component: ({ Original }) => (
+    <>
+      <Summary />
+      <Original />
+    </>
+  ),
+});
+```
+
+| Place              | What your component gets, next to `Original`                                                | What stays Chef's                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `"sidebar"`        | `collapsed`: whether only the narrow strip shows                                            | The logo, the button that hides the sidebar, and the sidebars of Marketplace and Settings |
+| `"home"`           | `projectId`: the project the user chose, or `null`                                          | The tab around it                                                                         |
+| `"mission-header"` | `mission`, `sidebarOpen` and `setSidebarOpen(open)`, for the mission's sidebar on the right | The conversation and the sidebar below it                                                 |
+
+- **`Original` draws Chef's own version**, with its data and what other plug-ins add to it. It takes no props. Render it to add around it, show it only sometimes, or leave it out to replace it.
+- **When several plug-ins replace the same area**, the first one in [the order](#when-several-plug-ins-change-the-same-part) is outermost, and its `Original` is the next one's version. If it leaves `Original` out, the others don't show.
+- **If your component throws**, Chef shows what `Original` would, and the error is on your plug-in's row in the Marketplace.
+- `"home"` is also where **New mission** leads. Without `Original`, give the user another way to start one, such as `chef.startMission`.
+- Without `Original`, what plug-ins add there goes too: links, sections and badges in the sidebar, or buttons in the header.
+- The sidebar and the home page are columns. Give what can grow `flex: 1`, `min-height: 0` and `overflow-y: auto`.
+- For the keyboard and screen readers, put the sidebar's links in a `<nav>` with an `aria-label`, and the mission's name in an `<h1>`.
+
+The user can always turn your plug-in off: **Help › Manage Plug-ins** opens the list, whatever the sidebar shows.
 
 ## Read Chef's data and act on it
 
@@ -499,7 +531,7 @@ A phone can turn a plug-in on or off if its access includes `admin`. With less, 
 
 ## Check it
 
-Named operations, everything in [Add pages, tabs, buttons and sections](#add-pages-tabs-buttons-and-sections), and the [data and actions](#read-chefs-data-and-act-on-it) stay the same within a major version of the SDK. Every other address can change in any release of Chef. Each release publishes the list of its override points, as `override-points.json`, and `chef-plugin check` compares a plug-in with it:
+Named operations, everything in [Add pages, tabs, buttons and sections](#add-pages-tabs-buttons-and-sections), the [areas you can replace](#replace-the-sidebar-the-home-page-or-the-mission-header), and the [data and actions](#read-chefs-data-and-act-on-it) stay the same within a major version of the SDK. Every other address can change in any release of Chef. Each release publishes the list of its override points, as `override-points.json`, and `chef-plugin check` compares a plug-in with it:
 
 ```sh
 chef-plugin check                  # the Chef the command came with, or the latest release
@@ -543,17 +575,17 @@ To add one, put it in `packages`, give it a `chef` section, and list it in `apps
 
 ## When something fails
 
-- **A component that throws** is replaced by Chef's own. A page, tab or section that throws says so, a badge that throws goes away, and the rest of Chef keeps working.
+- **A component that throws** is replaced by Chef's own, also one that replaces an area. A page, tab or section that throws says so, a badge that throws goes away, and the rest of Chef keeps working.
 - **A button, menu item or function that throws** stops there. Chef doesn't run the original, which may already have done part of the work.
 - **A daemon override that throws** stops the operation, and the error names the plug-in. If it throws before calling `next`, nothing was saved. If it throws after, Chef had already done its part, which stays, and the error says so. Chef never tries again with the original.
 - **A daemon part that doesn't let the daemon start** twice in a row is left out of the next start, with every other daemon part. They stay off until you choose **Turn plug-ins back on** in Marketplace › Plug-ins.
 - **A plug-in that doesn't let Chef start** within 15 seconds puts Chef in safe mode, where no plug-in interface loads. The next start tries again.
 
-Safe mode is also in **Help › Restart in Safe Mode**, and starting Chef with `--safe-mode` turns it on. It turns daemon parts off too. For a daemon without the desktop app, start it with `CHEF_SAFE_MODE=1`.
+**Help › Manage Plug-ins** opens the list of plug-ins to turn one off, even when a plug-in hides the links to it. If that doesn't work either, use safe mode: **Help › Restart in Safe Mode**, or start Chef with `--safe-mode`. It turns daemon parts off too. For a daemon without the desktop app, start it with `CHEF_SAFE_MODE=1`.
 
 When a plug-in is off, its open pages say that they are gone and can be closed, and a mission that showed its tab goes back to Activity.
 
-Turning on or off a plug-in that changes existing parts redraws the interface. Open tabs and unsent messages stay. Chef asks you to save open files first, also when another device made the change. A plug-in that only adds pages, tabs, buttons, sections, badges or styles comes and goes without a redraw.
+Turning on or off a plug-in that changes existing parts redraws the interface. Open tabs and unsent messages stay. Chef asks you to save open files first, also when another device made the change. A plug-in that only adds pages, tabs, buttons, sections, badges or styles, or replaces areas, comes and goes without a redraw.
 
 ### What Chef can't contain
 

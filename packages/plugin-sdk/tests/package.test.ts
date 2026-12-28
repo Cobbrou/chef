@@ -201,6 +201,7 @@ const examples = await readdir(path.resolve(import.meta.dirname, "../examples"))
 test("there is an example for each common job", () => {
   expect(examples.toSorted()).toEqual([
     "agent-tool",
+    "areas.tsx",
     "button.tsx",
     "confirmation.tsx",
     "look.tsx",
