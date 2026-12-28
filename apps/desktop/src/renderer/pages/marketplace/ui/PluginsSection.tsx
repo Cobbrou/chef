@@ -29,12 +29,13 @@ import { IconInspect } from "@pixilui/icons/react/inspect";
 import { IconMore } from "@pixilui/icons/react/more";
 import { IconReorder } from "@pixilui/icons/react/reorder";
 import { IconSearchCode } from "@pixilui/icons/react/search-code";
+import { IconSettings } from "@pixilui/icons/react/settings";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { syncPlugins, useInspector } from "../../../shared/plugins";
+import { syncPlugins, useInspector, usePluginHost } from "../../../shared/plugins";
 import { pluginIcon } from "../config/icons";
 import type { SectionSearch } from "../lib/search";
 import { toggleInterfacePlugin, togglePlugin } from "../model/actions";
@@ -528,6 +529,9 @@ export function PluginMenu({
   const [showing, setShowing] = useState(false);
   const update = usePluginUpdate();
   const catalog = ready(useMarketplaceStore((state) => state.plugins));
+  const hasSettings = usePluginHost((state) =>
+    state.additions.sections.settings.some(({ pluginId }) => pluginId === plugin?.id),
+  );
 
   return (
     <>
@@ -556,6 +560,14 @@ export function PluginMenu({
               </DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
+          )}
+          {plugin && hasSettings && (
+            <DropdownMenuItem
+              render={<Link to="/settings/plugins/$pluginId" params={{ pluginId: plugin.id }} />}
+            >
+              <IconSettings aria-hidden="true" />
+              Settings
+            </DropdownMenuItem>
           )}
           {plugin && (
             <DropdownMenuItem onClick={() => setShowing(true)}>

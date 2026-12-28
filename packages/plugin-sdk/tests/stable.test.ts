@@ -4,7 +4,7 @@ import { Bot, Mission, MissionActivity, Project, Thread } from "@chef/domain";
 import { Schema } from "effect";
 
 import type { Mission as PluginMission } from "../src/data";
-import { pluginData } from "../src/stable";
+import { pluginData, pluginMessage } from "../src/stable";
 
 const project = "00000000-0000-4000-8000-000000000001";
 const repository = "00000000-0000-4000-8000-000000000002";
@@ -159,4 +159,32 @@ test("what Chef stores becomes the data plug-ins are promised", () => {
       },
     ],
   });
+});
+
+test("a message keeps who wrote it and which server has it", () => {
+  const sentBy = (author: Parameters<typeof pluginMessage>[1]["author"]) =>
+    pluginMessage("a1b2c3d4", {
+      messageId: waiting,
+      author,
+      text: "Rinse it first",
+      createdAt: "2026-10-12T10:00:00.000Z",
+    }).sentBy;
+
+  expect(
+    pluginMessage("a1b2c3d4", {
+      messageId: waiting,
+      author: { type: "person", personId: null, name: null },
+      text: "Rinse it first",
+      createdAt: "2026-10-12T10:00:00.000Z",
+    }),
+  ).toEqual({
+    id: waiting,
+    serverId: "a1b2c3d4",
+    sentBy: { type: "user" },
+    text: "Rinse it first",
+    sentAt: "2026-10-12T10:00:00.000Z",
+  });
+
+  expect(sentBy({ type: "pi" })).toEqual({ type: "agent", agentId: null });
+  expect(sentBy({ type: "chef" })).toEqual({ type: "chef" });
 });

@@ -10,11 +10,13 @@ import type {
   MethodOutput,
   PluginApi,
 } from "./calls";
-import type { Agent, Mission, NewMission, Project, Server } from "./data";
+import type { Agent, Message, Mission, NewMission, Project, Server } from "./data";
 
 export type { Json, PluginApi } from "./calls";
 export type {
   Agent,
+  Message,
+  MessageSender,
   Mission,
   MissionStatus,
   MissionWorkspace,
@@ -77,6 +79,12 @@ export interface ButtonPlaces {
     readonly agentId: string | null;
   };
   readonly "mission-header": { readonly mission: Mission };
+  readonly "mission-menu": { readonly mission: Mission };
+  readonly "message-menu": {
+    readonly message: Message;
+    readonly missionId: string | null;
+    readonly agentId: string | null;
+  };
 }
 
 export type ButtonPlace = keyof ButtonPlaces;
@@ -88,10 +96,33 @@ export interface PluginButton<Context> {
   onPress(context: Context): void | Promise<void>;
 }
 
+export type SectionPlace = "sidebar" | "settings";
+
+export interface PluginSection {
+  readonly id: string;
+  readonly title: string;
+  readonly component: ComponentType;
+}
+
+export type BadgeTone = "neutral" | "success" | "warning" | "danger";
+
+export interface MissionBadge {
+  readonly label: string;
+  readonly icon: PluginIcon;
+  readonly tone?: BadgeTone;
+}
+
+export interface PluginMissionBadge {
+  readonly id: string;
+  readonly title: string;
+  useBadge(mission: Mission): MissionBadge | null;
+}
+
 export type ChefDestination =
   | { readonly type: "mission"; readonly missionId: string }
   | { readonly type: "new-mission" }
-  | { readonly type: "page"; readonly id: string; readonly path?: string };
+  | { readonly type: "page"; readonly id: string; readonly path?: string }
+  | { readonly type: "plugin-settings" };
 
 export interface PluginServer<Api extends PluginApi = AnyPluginApi> {
   call<Name extends MethodName<Api>>(
@@ -126,6 +157,8 @@ export interface ChefApp<Api extends PluginApi = AnyPluginApi> {
   missionTab(tab: PluginMissionTab): void;
   toolCard(card: PluginToolCard): void;
   button<Place extends ButtonPlace>(place: Place, button: PluginButton<ButtonPlaces[Place]>): void;
+  section(place: SectionPlace, section: PluginSection): void;
+  missionBadge(badge: PluginMissionBadge): void;
   styles(css: string): void;
   globalStyles(css: string): void;
   useMissions(): ReadonlyArray<Mission>;

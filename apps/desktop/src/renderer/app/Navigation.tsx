@@ -103,6 +103,7 @@ import { AgentAvatarBadge, type AgentMood } from "../shared/ui/agent-avatar";
 import { addAgent } from "../widgets/agent-form";
 import { ArchivedMissions } from "./ArchivedMissions";
 import { MissionNavigationItem } from "./MissionNavigationItem";
+import { PluginSections } from "./PluginSections";
 import { InServer, listedServers } from "./ServerScope";
 import { useSidebarSelection } from "./sidebar-selection";
 import { SelectionMenuItems, SidebarSelection } from "./SidebarSelection";
@@ -1193,6 +1194,7 @@ function MainNavigation({
           </SidebarMenu>
         </SidebarGroup>
         <AgentsGroup view={view} />
+        <PluginSections />
         <MissionsSection
           view={view}
           activity={activity}

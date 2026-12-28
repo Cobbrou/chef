@@ -10,7 +10,7 @@ const command = `node ${JSON.stringify(`${sdk}/bin/chef-plugin.js`)}`;
 const buildPlugin: BuiltinSkill = {
   name: "build-plugin",
   description:
-    "Build or change a Chef plug-in: change any button, component or behavior of the Chef app itself, add a page, tab, button or theme to it, or change how its daemon starts missions. Use when the user asks to change, extend or restyle Chef, or to fix or publish a Chef plug-in. Not for the user's own projects.",
+    "Build or change a Chef plug-in: change any button, component or behavior of the Chef app itself, add a page, tab, button, menu item, sidebar section, mission status, settings or theme to it, or change how its daemon starts missions. Use when the user asks to change, extend or restyle Chef, or to fix or publish a Chef plug-in. Not for the user's own projects.",
   content: `# Build a Chef plug-in
 
 A plug-in changes Chef itself. It is a folder on this computer with an interface part, a daemon part, or both. The user turns it on, never you.
@@ -39,7 +39,8 @@ Each one is short, complete, and checked with this version of Chef. They are in 
 | ---------------------------------------------- | -------------------- | -------------------------------------------- |
 | Add a page                                     | \`page.tsx\`         | \`chef.page\`, live data, links to missions  |
 | Add a tab to missions                          | \`mission-tab.tsx\`  | \`chef.missionTab\`                          |
-| Add a button to the composer or a mission      | \`button.tsx\`       | \`chef.button\`                              |
+| Add a button to the composer or a mission, or an item to a message's menu | \`button.tsx\` | \`chef.button\` |
+| Add to a mission's menu or row, to the sidebar, or a page in Settings | \`pins.tsx\` | \`chef.button\`, \`chef.missionBadge\`, \`chef.section\` |
 | Ask before something Chef already does         | \`confirmation.tsx\` | \`chef.press\`, a dialog                     |
 | Change how Chef looks                          | \`look.tsx\`         | \`chef.globalStyles\`, \`chef.element\`      |
 | Refuse or change missions before they start    | \`mission-rule.ts\`  | \`chef.operation\` in the daemon part        |

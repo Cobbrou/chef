@@ -1,7 +1,12 @@
-import { isMissionUnread, type MissionActivity, missionActivityStatuses } from "@chef/domain";
+import {
+  type Author,
+  isMissionUnread,
+  type MissionActivity,
+  missionActivityStatuses,
+} from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 
-import type { Agent, Mission, MissionStatus, Project } from "./data";
+import type { Agent, Message, MessageSender, Mission, MissionStatus, Project } from "./data";
 
 export interface PluginData {
   readonly missions: ReadonlyArray<Mission>;
@@ -73,4 +78,33 @@ export const pluginData = (
     description: bot.description,
     archived: bot.archivedAt !== null,
   })),
+});
+
+function senderOf(author: Author): MessageSender {
+  switch (author.type) {
+    case "person":
+      return { type: "user" };
+    case "pi":
+      return { type: "agent", agentId: null };
+    case "bot":
+      return { type: "agent", agentId: author.botId };
+    case "chef":
+      return { type: "chef" };
+  }
+}
+
+export const pluginMessage = (
+  serverId: string,
+  message: {
+    readonly messageId: string;
+    readonly author: Author;
+    readonly text: string;
+    readonly createdAt: string;
+  },
+): Message => ({
+  id: message.messageId,
+  serverId,
+  sentBy: senderOf(message.author),
+  text: message.text,
+  sentAt: message.createdAt,
 });

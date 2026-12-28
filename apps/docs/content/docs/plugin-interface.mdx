@@ -1,11 +1,11 @@
 ---
 title: Change the interface
-description: Add pages, tabs and buttons to Chef, or change the ones it has.
+description: Add pages, tabs, buttons and sections to Chef, or change the ones it has.
 ---
 
 The interface part of a plug-in is `src/app.tsx`. It exports one function, which gets `chef` and runs when the plug-in starts.
 
-## Add a page, a tab or a button
+## Add a page, a tab, a button or a section
 
 ```tsx title="src/app.tsx"
 import { definePlugin, type Mission } from "@chef/plugin-sdk/app";
@@ -42,7 +42,40 @@ export default definePlugin((chef) => {
 | `chef.missionTab(…)`               | A tab next to **Activity**, **Changes** and **Files** in a mission                      |
 | `chef.button("composer", …)`       | A button where you write messages                                                       |
 | `chef.button("mission-header", …)` | A button at the top of a mission                                                        |
+| `chef.button("mission-menu", …)`   | An item in every menu of a mission                                                      |
+| `chef.button("message-menu", …)`   | An item in the **⋯** menu of a message                                                  |
+| `chef.section("sidebar", …)`       | A section in the sidebar                                                                |
+| `chef.section("settings", …)`      | A section on your plug-in's own page in **Settings**                                    |
+| `chef.missionBadge(…)`             | A small status on the rows of missions                                                  |
 | `chef.toolCard(…)`                 | A card that shows what a tool did. See [Give agents tools](./plugin-agents.mdx)         |
+
+The menus, `chef.section` and `chef.missionBadge` need version 0.1.4 of the SDK.
+
+## Show a status on missions
+
+`useBadge` runs for every mission. It can use hooks. Return `null` to show nothing:
+
+```tsx
+import type { ChefApp } from "@chef/plugin-sdk/app";
+
+const Dot = ({ className }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 16 16" fill="currentColor">
+    <circle cx="8" cy="8" r="4" />
+  </svg>
+);
+
+const markBranches = (chef: ChefApp) =>
+  chef.missionBadge({
+    id: "branch",
+    title: "Branch",
+    useBadge: ({ workspaces }) =>
+      workspaces.some(({ branch }) => branch)
+        ? { label: "Has one", icon: Dot, tone: "success" }
+        : null,
+  });
+```
+
+The row shows the icon. The mission's details and screen readers get the text too: "Branch: Has one".
 
 ## Read Chef's data
 
@@ -108,4 +141,4 @@ export default definePlugin((chef) => {
 
 ## Go further
 
-The [reference](https://github.com/suiramdev/chef/blob/main/docs/plugins.md#add-pages-tabs-and-buttons) lists every option and field.
+The [reference](https://github.com/suiramdev/chef/blob/main/docs/plugins.md#add-pages-tabs-buttons-and-sections) lists every option and field.

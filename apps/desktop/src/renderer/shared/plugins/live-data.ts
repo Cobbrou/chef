@@ -82,11 +82,31 @@ function useServers() {
 
 const nothingActive = { activity: [], threads: [] };
 
-export function usePluginMission(mission: Mission): PluginMission {
-  const { view } = useDesktopState();
-  const snapshot = view.status === "ready" ? view.snapshot : nothingActive;
+const missionsById = new WeakMap<PluginData, ReadonlyMap<string, PluginMission>>();
 
-  return useMemo(() => pluginMission(serverOf(mission.id), mission, snapshot), [mission, snapshot]);
+function listedMissions(serverId: string, snapshot: Snapshot): ReadonlyMap<string, PluginMission> {
+  const data = dataOf(serverId, snapshot);
+  const missions = missionsById.get(data) ?? new Map(data.missions.map((item) => [item.id, item]));
+
+  missionsById.set(data, missions);
+
+  return missions;
+}
+
+export function usePluginMission(mission: Mission): PluginMission {
+  const { view, server } = useDesktopState();
+  const snapshot = view.status === "ready" ? view.snapshot : undefined;
+  const shownServerId = server?.id ?? localServerId;
+
+  return useMemo(() => {
+    const serverId = serverOf(mission.id);
+    const listed =
+      snapshot && serverId === shownServerId
+        ? listedMissions(serverId, snapshot).get(mission.id)
+        : undefined;
+
+    return listed ?? pluginMission(serverId, mission, snapshot ?? nothingActive);
+  }, [mission, snapshot, shownServerId]);
 }
 
 export const liveData = {

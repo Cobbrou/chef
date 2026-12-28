@@ -10,6 +10,7 @@ export { GeneralSettings } from "./ui/GeneralSettings";
 export { KeybindsSettings } from "./ui/KeybindsSettings";
 export { AvailableModelsSettings, ModelsSettings } from "./ui/ModelsSettings";
 export { NotificationsSettings } from "./ui/NotificationsSettings";
+export { PluginSettings } from "./ui/PluginSettings";
 export { ProjectSettings } from "./ui/ProjectSettings";
 export { ProjectsSettings } from "./ui/ProjectsSettings";
 export { RephraseSettings } from "./ui/RephraseSettings";

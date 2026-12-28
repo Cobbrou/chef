@@ -34,6 +34,7 @@ import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
 import {
   type AddedMissionTab,
+  MissionBadges,
   PluginPart,
   PluginServerNotice,
   usePluginHost,
@@ -417,6 +418,7 @@ function Activity({
                             <MissionStatusIcon status={status} />
                             {status}
                           </span>
+                          <MissionBadges mission={started} />
                         </span>
                         <IconArrowUpRight
                           aria-hidden="true"

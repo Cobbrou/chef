@@ -11,10 +11,12 @@ import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { Link } from "@tanstack/react-router";
+import { useId } from "react";
 
 import { MissionStatusIcon } from "../../../entities/mission";
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
+import { MissionBadges, useHasMissionBadges } from "../../../shared/plugins";
 import { AgentAvatarBadge, type AgentMood } from "../../../shared/ui/agent-avatar";
 import { ActivityOverview } from "../../../widgets/activity-overview";
 import { AgentDetails } from "./AgentDetails";
@@ -38,6 +40,8 @@ function MissionGroup({
 }) {
   const { view } = useDesktopState();
   const now = useMinuteClock();
+  const id = useId();
+  const hasBadges = useHasMissionBadges();
 
   if (missions.length === 0) return null;
   const projects = view.status === "ready" ? view.snapshot.projects : [];
@@ -58,6 +62,7 @@ function MissionGroup({
               <Item
                 size="sm"
                 aria-label={mission.name}
+                aria-describedby={hasBadges ? `${id}-${mission.id}` : undefined}
                 render={<Link to="/missions/$missionId" params={{ missionId: mission.id }} />}
               >
                 <span className="min-w-0 flex-1">
@@ -71,6 +76,7 @@ function MissionGroup({
                       </span>
                     )}
                   </span>
+                  <MissionBadges mission={mission} id={`${id}-${mission.id}`} />
                 </span>
                 <IconArrowUpRight
                   aria-hidden="true"

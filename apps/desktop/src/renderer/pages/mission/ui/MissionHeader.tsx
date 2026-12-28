@@ -7,6 +7,7 @@ import { Button } from "@chef/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/components/popover";
@@ -31,8 +32,11 @@ import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
 import {
+  MissionBadgeEntries,
+  PluginMissionMenuItems,
   PluginPartIcon,
   pressPluginButton,
+  useHasPluginMenuItems,
   usePluginHost,
   usePluginMission,
 } from "../../../shared/plugins";
@@ -162,6 +166,7 @@ function MissionDetails({
   const cost = useRef<HTMLButtonElement>(null);
   const returning = useRef(false);
   const tokens = missionTokens(total.usage);
+  const extended = useHasPluginMenuItems("mission-menu");
 
   useEffect(() => {
     if (page === "details" && returning.current) cost.current?.focus();
@@ -189,7 +194,7 @@ function MissionDetails({
       <div className="flex flex-col gap-2 p-3">
         <div className="flex items-start gap-2">
           <PopoverTitle className="my-1 min-w-0 flex-1 wrap-anywhere">{mission.name}</PopoverTitle>
-          {mission.archivedAt === null && (
+          {(mission.archivedAt === null || extended) && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -199,7 +204,15 @@ function MissionDetails({
                 <IconMore aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
-                <MissionDropdownMenuItems mission={mission} menu={menu} />
+                {mission.archivedAt === null ? (
+                  <MissionDropdownMenuItems mission={mission} menu={menu} />
+                ) : (
+                  <PluginMissionMenuItems
+                    mission={mission}
+                    Item={DropdownMenuItem}
+                    onPress={menu.leave}
+                  />
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -209,6 +222,13 @@ function MissionDetails({
           <ModelRow mission={mission} />
           <ParentRow mission={mission} />
           <CreatedRow mission={mission} />
+          <MissionBadgeEntries mission={mission}>
+            {({ label, icon }, { title }) => (
+              <DetailRow Icon={icon} label={title}>
+                {label}
+              </DetailRow>
+            )}
+          </MissionBadgeEntries>
           {mission.harnessId && (
             <DetailRow Icon={IconDollar} label="Cost">
               <MissionCostButton ref={cost} {...total} onClick={() => setPage("usage")} />

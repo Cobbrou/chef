@@ -99,11 +99,11 @@ Save it. Chef loads the new version within a second or two, and the page lists t
 
 A plug-in has one or more of these parts:
 
-| Part                                | What it's for                                                | File            |
-| ----------------------------------- | ------------------------------------------------------------ | --------------- |
-| [Interface](./plugin-interface.mdx) | Pages, tabs, buttons, colors, and changes to what Chef shows | `src/app.tsx`   |
-| [Daemon](./plugin-daemon.mdx)       | Rules, background work and saved data                        | `src/daemon.ts` |
-| [Pi extension](./plugin-agents.mdx) | Tools, commands, models and skills for agents                | `src/pi.ts`     |
+| Part                                | What it's for                                                          | File            |
+| ----------------------------------- | ---------------------------------------------------------------------- | --------------- |
+| [Interface](./plugin-interface.mdx) | Pages, tabs, buttons, sections, colors, and changes to what Chef shows | `src/app.tsx`   |
+| [Daemon](./plugin-daemon.mdx)       | Rules, background work and saved data                                  | `src/daemon.ts` |
+| [Pi extension](./plugin-agents.mdx) | Tools, commands, models and skills for agents                          | `src/pi.ts`     |
 
 The daemon is the background program that runs your missions. `chef-plugin new hello --part app --part daemon` creates the first two parts.
 
@@ -114,7 +114,7 @@ The `chef` section of `package.json` describes the plug-in:
   "chef": {
     "id": "hello",
     "name": "Hello",
-    "sdk": "^0.1.3",
+    "sdk": "^0.1.4",
     "app": "dist/app.js"
   }
 }
@@ -127,5 +127,5 @@ The `chef` section of `package.json` describes the plug-in:
 
 ## Learn from an example
 
-- **Short ones**, one file each: a page, a mission tab, a button, a confirmation, a theme and a rule. They are in the `examples` folder of `plugin-sdk`, and [on GitHub](https://github.com/suiramdev/chef/tree/main/packages/plugin-sdk/examples).
+- **Short ones**, one file each: a page, a mission tab, buttons, pinned missions, a confirmation, a theme and a rule. They are in the `examples` folder of `plugin-sdk`, and [on GitHub](https://github.com/suiramdev/chef/tree/main/packages/plugin-sdk/examples).
 - **Whole plug-ins**: a [mission board](https://github.com/suiramdev/chef-catalog/tree/main/examples/chef-mission-board), [house rules](https://github.com/suiramdev/chef-catalog/tree/main/examples/chef-house-rules) and a [decision log](https://github.com/suiramdev/chef-catalog/tree/main/examples/chef-decision-log).

@@ -301,6 +301,7 @@ const forgeRoute = createRoute({
 });
 
 const archiveRoute = settingsPage("archive");
+const pluginSettingsRoute = settingsPage("plugins/$pluginId");
 
 const missionRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -363,6 +364,7 @@ const routeTree = rootRoute.addChildren([
     sourceControlRoute,
     forgeRoute,
     archiveRoute,
+    pluginSettingsRoute,
     legacyAccountsRoute,
     legacyForgesRoute,
     legacyArchivedRoute,

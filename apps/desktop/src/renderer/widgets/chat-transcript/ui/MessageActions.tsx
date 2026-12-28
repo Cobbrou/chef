@@ -1,4 +1,5 @@
 import { formatFullDate } from "@chef/client-runtime/relative-time";
+import type { ButtonPlaces } from "@chef/plugin-sdk/app";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,6 +16,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Spinner } from "@chef/ui/components/spinner";
@@ -25,6 +27,8 @@ import { IconMore } from "@pixilui/icons/react/more";
 import { IconReply } from "@pixilui/icons/react/reply";
 import { IconUndo } from "@pixilui/icons/react/undo";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+
+import { PluginMenuItems, useHasPluginMenuItems } from "../../../shared/plugins";
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -130,6 +134,7 @@ export type MessageFork = {
 };
 
 export function MessageActions({
+  shared,
   text,
   createdAt,
   align,
@@ -137,6 +142,7 @@ export function MessageActions({
   fork,
   onReply,
 }: {
+  shared: ButtonPlaces["message-menu"];
   text: string;
   createdAt: string;
   align: "start" | "end";
@@ -151,6 +157,7 @@ export function MessageActions({
   const [menuOpen, setMenuOpen] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
   const time = sentTime(createdAt);
+  const extended = useHasPluginMenuItems("message-menu");
 
   useEffect(
     () => () => {
@@ -207,7 +214,7 @@ export function MessageActions({
           <IconReply aria-hidden="true" />
         </Action>
       )}
-      {(rewind || fork) && (
+      {(rewind || fork || extended) && (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <Tooltip>
             <TooltipTrigger
@@ -248,6 +255,8 @@ export function MessageActions({
                 <IconGitFork aria-hidden="true" />
               </MenuAction>
             )}
+            {extended && (rewind || fork) && <DropdownMenuSeparator />}
+            <PluginMenuItems place="message-menu" context={shared} Item={DropdownMenuItem} />
           </DropdownMenuContent>
         </DropdownMenu>
       )}

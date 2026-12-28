@@ -18,6 +18,7 @@ import {
   type MessageImage,
   type Project,
 } from "@chef/domain";
+import { pluginMessage } from "@chef/plugin-sdk/stable";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
@@ -48,6 +49,7 @@ import {
   type RefObject,
 } from "react";
 
+import { serverOf } from "../../../shared/api";
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { useGradualHistory } from "../model/use-gradual-history";
@@ -296,6 +298,9 @@ function SpokenText({
 
 function SpokenActions({
   message,
+  missionId,
+  threadId,
+  chatAgentId,
   rewindBlocked,
   forkBlocked,
   onReply,
@@ -303,11 +308,19 @@ function SpokenActions({
   onFork,
 }: MessageHandlers & {
   message: ThreadMessage;
+  missionId: string | null;
+  threadId: string;
+  chatAgentId: string | null;
   rewindBlocked: string | null;
   forkBlocked: string | null;
 }) {
   return (
     <MessageActions
+      shared={{
+        message: pluginMessage(serverOf(missionId ?? threadId), message),
+        missionId,
+        agentId: chatAgentId,
+      }}
       text={message.text}
       createdAt={message.createdAt}
       align={sender(message) === "user" ? "end" : "start"}
@@ -338,6 +351,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   afterMessage,
   missionId,
   threadId,
+  chatAgentId,
   label,
   showAuthor,
   continued,
@@ -360,6 +374,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   afterMessage: boolean;
   missionId: string | null;
   threadId: string;
+  chatAgentId: string | null;
   label: string;
   showAuthor: boolean;
   continued: boolean;
@@ -420,6 +435,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
         message && !(message.role === "assistant" && live) ? (
           <SpokenActions
             message={message}
+            missionId={missionId}
+            threadId={threadId}
+            chatAgentId={chatAgentId}
             rewindBlocked={rewindBlocked}
             forkBlocked={forkBlocked}
             onReply={onReply}
@@ -551,6 +569,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         afterMessage={thread.entries[index - 1]?.kind === "message"}
         missionId={missionId}
         threadId={threadId}
+        chatAgentId={missionId === null ? (rootAgent?.botId ?? null) : null}
         label={message ? authorLabel(message) : (agent?.name ?? agentLabel)}
         showAuthor={
           message

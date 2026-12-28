@@ -8,8 +8,6 @@ import {
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
@@ -25,11 +23,16 @@ import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { IconUndo } from "@pixilui/icons/react/undo";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useUnarchiveMission } from "../features/archive-mission";
 import { DeleteMissionDialog } from "../features/delete-mission";
 import { busyMissionIds, type DesktopView, useDesktopState } from "../shared/api";
+import { MissionBadges, useHasMissionBadges, useHasPluginMenuItems } from "../shared/plugins";
+import {
+  ArchivedMissionContextMenuItems,
+  ArchivedMissionMoreActions,
+} from "../widgets/mission-actions";
 import { PruneAllArchived } from "./PruneAllArchived";
 import { InServer, listedServers } from "./ServerScope";
 import { useSidebarSelection } from "./sidebar-selection";
@@ -141,6 +144,19 @@ function ArchivedMissionItem({
   const { unarchive, pending } = useUnarchiveMission(mission);
   const [deleting, setDeleting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const descriptionId = useId();
+  const badgesId = useId();
+  const hasBadges = useHasMissionBadges();
+  const hasMore = useHasPluginMenuItems("mission-menu");
+  const menu = {
+    mission,
+    restoreLabel: "Unarchive",
+    disabled: pending,
+    onRestore: () => void unarchive(),
+    onDelete: () => setDeleting(true),
+  } as const;
+
+  const description = [selected && descriptionId, hasBadges && badgesId].filter(Boolean).join(" ");
 
   return (
     <SidebarMenuItem className="group/archived-row" data-menu-open={menuOpen ? "" : undefined}>
@@ -159,7 +175,7 @@ function ArchivedMissionItem({
                   aria-current={current ? "page" : undefined}
                   data-selection-key={`archived:${mission.id}`}
                   aria-label={mission.name}
-                  aria-description={selected ? "Selected" : undefined}
+                  aria-describedby={description || undefined}
                   onClick={() => setOpenMobile(false)}
                 />
               }
@@ -167,33 +183,25 @@ function ArchivedMissionItem({
           }
         >
           <span className="min-w-0 flex-1 truncate">{mission.name}</span>
+          <span aria-hidden="true" className="flex shrink-0">
+            <MissionBadges mission={mission} id={badgesId} icons />
+          </span>
           <span
             aria-hidden="true"
-            className="shrink-0 group-focus-within/archived-row:w-12 group-hover/archived-row:w-12 group-data-menu-open/archived-row:w-12"
+            className={
+              hasMore
+                ? "shrink-0 group-focus-within/archived-row:w-18 group-hover/archived-row:w-18 group-data-menu-open/archived-row:w-18"
+                : "shrink-0 group-focus-within/archived-row:w-12 group-hover/archived-row:w-12 group-data-menu-open/archived-row:w-12"
+            }
           />
         </SidebarMenuButton>
         <ContextMenuContent>
-          {bulk ? (
-            <SelectionMenuItems />
-          ) : (
-            <>
-              <ContextMenuItem disabled={pending} onClick={() => void unarchive()}>
-                <IconUndo aria-hidden="true" />
-                Unarchive
-              </ContextMenuItem>
-              <ContextMenuSeparator />
-              <ContextMenuItem
-                variant="destructive"
-                disabled={pending}
-                onClick={() => setDeleting(true)}
-              >
-                <IconDelete aria-hidden="true" />
-                Delete permanently
-              </ContextMenuItem>
-            </>
-          )}
+          {bulk ? <SelectionMenuItems /> : <ArchivedMissionContextMenuItems {...menu} />}
         </ContextMenuContent>
       </ContextMenu>
+      <span id={descriptionId} hidden>
+        Selected
+      </span>
       <div className="absolute top-0.5 right-1 flex items-center gap-0.5 opacity-0 group-focus-within/archived-row:opacity-100 group-hover/archived-row:opacity-100 group-data-menu-open/archived-row:opacity-100">
         <Tooltip>
           <TooltipTrigger
@@ -229,6 +237,7 @@ function ArchivedMissionItem({
           </TooltipTrigger>
           <TooltipContent>Delete permanently</TooltipContent>
         </Tooltip>
+        <ArchivedMissionMoreActions {...menu} size="icon-xs" onOpenChange={setMenuOpen} />
       </div>
       <DeleteMissionDialog mission={mission} open={deleting} onOpenChange={setDeleting} />
     </SidebarMenuItem>

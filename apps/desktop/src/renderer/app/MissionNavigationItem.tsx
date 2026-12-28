@@ -25,6 +25,7 @@ import { useEffect, useId, useState } from "react";
 import { missionStatus } from "../entities/mission";
 import { useDesktopState } from "../shared/api";
 import { usePullRequestStore, workspacesKey } from "../shared/model";
+import { MissionBadges, useHasMissionBadges } from "../shared/plugins";
 import {
   MissionContextMenuItems,
   MissionDropdownMenuItems,
@@ -83,6 +84,8 @@ export function MissionNavigationItem({
   const { setOpenMobile } = useSidebar();
   const { selected, bulk } = useSidebarSelection(`mission:${mission.id}`);
   const descriptionId = useId();
+  const badgesId = useId();
+  const hasBadges = useHasMissionBadges();
   const workspacePullRequests = useMissionPullRequests(mission);
   const pullRequests = foundPullRequests(workspacePullRequests);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -139,7 +142,7 @@ export function MissionNavigationItem({
             size="sm"
             isActive={current}
             isSelected={selected}
-            aria-describedby={descriptionId}
+            aria-describedby={hasBadges ? `${descriptionId} ${badgesId}` : descriptionId}
             render={
               <HoverCardTrigger
                 delay={1000}
@@ -196,6 +199,7 @@ export function MissionNavigationItem({
               aria-hidden="true"
               className="flex shrink-0 items-center justify-end gap-1.5 group-focus-within/mission-row:invisible group-focus-within/mission-row:w-10 group-hover/mission-row:invisible group-hover/mission-row:w-10 group-data-menu-open/mission-row:invisible group-data-menu-open/mission-row:w-10"
             >
+              <MissionBadges mission={mission} id={badgesId} icons />
               <PullRequestIcon pullRequest={pullRequest} />
             </span>
           </SidebarMenuButton>

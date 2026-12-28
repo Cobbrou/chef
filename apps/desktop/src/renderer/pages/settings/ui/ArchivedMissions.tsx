@@ -5,8 +5,6 @@ import { Checkbox } from "@chef/ui/components/checkbox";
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
 import {
@@ -18,13 +16,16 @@ import {
 } from "@chef/ui/components/empty";
 import { Spinner } from "@chef/ui/components/spinner";
 import { IconArchive } from "@pixilui/icons/react/archive";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconUndo } from "@pixilui/icons/react/undo";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { DeleteMissionDialog } from "../../../features/delete-mission";
 import { desktop, useBusyMissionIds, useDesktopState, userMessage } from "../../../shared/api";
+import { MissionBadges } from "../../../shared/plugins";
+import {
+  ArchivedMissionContextMenuItems,
+  ArchivedMissionMoreActions,
+} from "../../../widgets/mission-actions";
 import { DeleteArchivedMissions } from "./DeleteArchivedMissions";
 import { PruneArchivedMissions } from "./PruneArchivedMissions";
 import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
@@ -261,6 +262,15 @@ function ArchivedMissionRow({
     }
   }
 
+  const menu = {
+    mission,
+    restoreLabel: "Restore",
+    disabled: pending || disabled,
+    deletable: !running,
+    onRestore: () => void restore(),
+    onDelete: () => setDeleting(true),
+  } as const;
+
   return (
     <>
       <ContextMenu>
@@ -285,6 +295,7 @@ function ArchivedMissionRow({
                   {running && (
                     <span id={statusId}> · Still running. Stop it to delete it permanently.</span>
                   )}
+                  <MissionBadges mission={mission} />
                 </>
               }
             >
@@ -309,23 +320,12 @@ function ArchivedMissionRow({
               >
                 Delete
               </Button>
+              <ArchivedMissionMoreActions {...menu} size="icon-sm" />
             </SettingsRow>
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent>
-          <ContextMenuItem disabled={pending || disabled} onClick={() => void restore()}>
-            <IconUndo aria-hidden="true" />
-            Restore
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            variant="destructive"
-            disabled={pending || disabled || running}
-            onClick={() => setDeleting(true)}
-          >
-            <IconDelete aria-hidden="true" />
-            Delete permanently
-          </ContextMenuItem>
+          <ArchivedMissionContextMenuItems {...menu} />
         </ContextMenuContent>
       </ContextMenu>
       <DeleteMissionDialog mission={mission} open={deleting} onOpenChange={setDeleting} />

@@ -54,3 +54,16 @@ export interface NewMission {
   readonly agentId?: string | null | undefined;
   readonly serverId?: string | undefined;
 }
+
+export type MessageSender =
+  | { readonly type: "user" }
+  | { readonly type: "agent"; readonly agentId: string | null }
+  | { readonly type: "chef" };
+
+export interface Message {
+  readonly id: string;
+  readonly serverId: string;
+  readonly sentBy: MessageSender;
+  readonly text: string;
+  readonly sentAt: string;
+}

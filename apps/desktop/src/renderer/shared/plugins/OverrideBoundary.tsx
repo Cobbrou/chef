@@ -23,6 +23,11 @@ export class OverrideBoundary extends Component<
     if (this.props.contained || !isChefError(cause)) this.props.onFailure(cause);
   }
 
+  override componentDidUpdate(previous: { onFailure(cause: unknown): void }) {
+    if (this.props.contained && this.state.failure && previous.onFailure !== this.props.onFailure)
+      this.setState({ failure: null });
+  }
+
   override render() {
     const { failure } = this.state;
 
