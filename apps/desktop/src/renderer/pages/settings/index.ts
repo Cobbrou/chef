@@ -4,6 +4,7 @@ export { AppearanceSettings } from "./ui/AppearanceSettings";
 export { ArchiveSettings } from "./ui/ArchiveSettings";
 export { BehaviorSettings } from "./ui/BehaviorSettings";
 export { ConnectionsSettings } from "./ui/ConnectionsSettings";
+export { CredentialsSettings } from "./ui/CredentialsSettings";
 export { ForgeSettings, SourceControlSettings } from "./ui/ForgesSettings";
 export { GeneralSettings } from "./ui/GeneralSettings";
 export { KeybindsSettings } from "./ui/KeybindsSettings";

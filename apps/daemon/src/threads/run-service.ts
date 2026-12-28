@@ -32,6 +32,7 @@ import { Effect } from "effect";
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import { botManager } from "../agents/agent-manager";
 import { Bots } from "../agents/bots";
+import type { CredentialAnswer, CredentialVault } from "../agents/credentials";
 import { agentRules } from "../agents/learning";
 import { LiveSessions } from "../agents/live-sessions";
 import {
@@ -88,6 +89,7 @@ export interface RunServiceDependencies {
   readonly prompts: PromptAssembler;
   readonly runTurn: typeof runEngineTurn;
   readonly sessions?: LiveSessions;
+  readonly credentials?: CredentialVault;
   readonly coalescing?: Coalescing;
   readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
   readonly waiting?: {
@@ -119,6 +121,7 @@ export class RunService {
   private readonly prompts: PromptAssembler;
   private readonly runTurn: typeof runEngineTurn;
   private readonly sessions: LiveSessions;
+  private readonly credentials?: CredentialVault;
   private readonly coalescing?: Coalescing;
   private readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
   private readonly startMission: RunServiceDependencies["startMission"];
@@ -139,6 +142,7 @@ export class RunService {
     this.prompts = dependencies.prompts;
     this.runTurn = dependencies.runTurn;
     this.sessions = dependencies.sessions ?? new LiveSessions();
+    this.credentials = dependencies.credentials;
     this.coalescing = dependencies.coalescing;
     this.settled = dependencies.settled;
     this.startMission = dependencies.startMission;
@@ -152,6 +156,12 @@ export class RunService {
       emit: (run, events) => this.emit(run, events),
       lease: (run) => this.lease(run),
       mode: (run) => this.currentApprovalMode(run),
+      saveCredentials: async (run, request, answer) => {
+        if (!this.credentials) throw new ThreadError("This service can't save credentials.");
+
+        await this.credentials.save(agentRun(run).agent?.botId ?? null, request, answer);
+        await this.callbacks.snapshotChanged();
+      },
       waitingAfter: dependencies.waiting?.after,
       waiting: (run, approvalId, ask) => {
         if (run.mission) dependencies.waiting?.report(run, approvalId, ask);
@@ -166,6 +176,7 @@ export class RunService {
       database: this.database,
       sessions: this.sessions,
       coalescing: this.coalescing,
+      credentials: this.credentials,
       runTurn: this.runTurn,
       closing: () => this.stopping,
       permission: (run, policy) => this.approvals.permission(run, policy),
@@ -189,6 +200,7 @@ export class RunService {
       prompts: this.prompts,
       runTurn: this.runTurn,
       sessions: this.sessions,
+      credentials: this.credentials,
       coalescing: this.coalescing,
       approvals: this.approvals,
       agents: this.agents,
@@ -330,8 +342,9 @@ export class RunService {
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
     scope: "once" | "always" = "once",
+    credentials?: CredentialAnswer,
   ): Promise<void> {
-    return this.approvals.respond(threadId, approvalId, decision, answers, scope);
+    return this.approvals.respond(threadId, approvalId, decision, answers, scope, credentials);
   }
 
   async close(): Promise<void> {

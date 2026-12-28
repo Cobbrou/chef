@@ -7,6 +7,7 @@ import type {
   ThreadStatus,
 } from "@chef/domain";
 
+import type { CredentialVault } from "../agents/credentials";
 import type { LiveSessions } from "../agents/live-sessions";
 import type { AgentManager, AgentMessages, AgentMissions, AgentRules } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
@@ -50,6 +51,7 @@ export interface RunHost {
   readonly prompts: PromptAssembler;
   readonly runTurn: typeof runEngineTurn;
   readonly sessions: LiveSessions;
+  readonly credentials?: CredentialVault;
   readonly coalescing?: Coalescing;
   readonly approvals: ApprovalBroker<LiveRun>;
   readonly agents: AgentService;

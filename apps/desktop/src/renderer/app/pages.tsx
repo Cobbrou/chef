@@ -36,6 +36,7 @@ import {
   AvailableModelsSettings,
   BehaviorSettings,
   ConnectionsSettings,
+  CredentialsSettings,
   ForgeSettings,
   GeneralSettings,
   KeybindsSettings,
@@ -121,6 +122,8 @@ export function renderPage(match: PageMatch) {
       return <AgentSettings agentId={match.paramsError ? "" : match.params.agentId} />;
     case "/settings/behavior":
       return <BehaviorSettings />;
+    case "/settings/credentials":
+      return <CredentialsSettings />;
     case "/settings/models":
       return <ModelsSettings />;
     case "/settings/models/available":

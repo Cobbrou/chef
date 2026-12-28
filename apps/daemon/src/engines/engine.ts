@@ -13,6 +13,7 @@ import type {
 } from "@chef/domain";
 import { Data, type Effect, type Option, type Scope, type Stream } from "effect";
 
+import type { AgentCredentials } from "../agents/credentials";
 import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
@@ -155,6 +156,7 @@ export interface OpenSessionInput {
   readonly missions?: AgentMissions;
   readonly messages?: AgentMessages;
   readonly subagents?: AgentSubagents;
+  readonly credentials?: AgentCredentials;
   readonly rules?: AgentRules;
   readonly agentSkills?: string;
   readonly systemPrompt?: string;

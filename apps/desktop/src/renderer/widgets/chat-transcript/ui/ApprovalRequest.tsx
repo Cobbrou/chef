@@ -24,10 +24,11 @@ import { Effect, Option, Schema } from "effect";
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { CredentialForm } from "./CredentialForm";
 
 export type ApprovalAsk = Pick<
   Extract<ThreadEvent, { type: "approval-requested" }>,
-  "approvalId" | "toolName" | "input" | "questions" | "alwaysAllow" | "reason"
+  "approvalId" | "toolName" | "input" | "questions" | "credentials" | "alwaysAllow" | "reason"
 >;
 
 const DelegationInput = Schema.fromJsonString(
@@ -136,15 +137,28 @@ function QuestionOptions({
   );
 }
 
-export function ApprovalRequest({
-  missionId,
-  threadId,
-  approval,
-}: {
+type ApprovalRequestProps = {
   missionId: string | null;
   threadId: string;
   approval: ApprovalAsk;
-}) {
+};
+
+export function ApprovalRequest(props: ApprovalRequestProps) {
+  const { credentials, approvalId } = props.approval;
+
+  return credentials ? (
+    <CredentialForm
+      missionId={props.missionId}
+      threadId={props.threadId}
+      approvalId={approvalId}
+      request={credentials}
+    />
+  ) : (
+    <ActionRequest {...props} />
+  );
+}
+
+function ActionRequest({ missionId, threadId, approval }: ApprovalRequestProps) {
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [pending, setPending] = useState<"deny" | "once" | "always">();
   const [error, setError] = useState<string>();

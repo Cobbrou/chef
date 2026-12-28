@@ -1,4 +1,10 @@
-import { agentMessageStopReason, subagentToolName, type ThreadStatus } from "@chef/domain";
+import {
+  agentMessageStopReason,
+  listCredentialsToolName,
+  requestCredentialToolName,
+  subagentToolName,
+  type ThreadStatus,
+} from "@chef/domain";
 import { Match, Option, Schema } from "effect";
 
 import { effortLabels } from "./agent-models";
@@ -170,7 +176,12 @@ const titles: Record<
       : ["Showing an interface", "Showed an interface"],
   delegate: () => ["Delegating a mission", "Delegated a mission"],
   subagent: () => ["Running sub-agents", "Ran sub-agents"],
-  tool: (_target, toolName) => [`Using ${toolName}`, `Used ${toolName}`],
+  tool: (_target, toolName) =>
+    toolName === requestCredentialToolName
+      ? ["Asking for a credential", "Asked for a credential"]
+      : toolName === listCredentialsToolName
+        ? ["Checking saved credentials", "Checked saved credentials"]
+        : [`Using ${toolName}`, `Used ${toolName}`],
 };
 
 const seconds = (from: string, to: string | null | undefined) =>

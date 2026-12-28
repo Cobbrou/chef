@@ -20,6 +20,7 @@ import {
 import { Effect, Match, Stream } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
+import type { CredentialVault } from "../agents/credentials";
 import type { LiveSessions } from "../agents/live-sessions";
 import {
   type AgentImage,
@@ -60,6 +61,7 @@ export interface AgentStage {
 export interface AgentHost {
   readonly database: Pick<Database, "beginChildRun" | "agentSession" | "setAgentSession">;
   readonly sessions: LiveSessions;
+  readonly credentials?: CredentialVault;
   readonly coalescing?: Coalescing;
   readonly runTurn: typeof runEngineTurn;
   readonly agentManager?: AgentManager;
@@ -404,6 +406,7 @@ export class AgentService {
           signal: child.run.controller.signal,
           tools,
           mcp: readOnly ? undefined : setup.mcp,
+          credentials: this.host.credentials?.forAgent(delegator.agent?.botId ?? null),
           skills: setup.skills,
           instructions: subagentInstructions(readOnly),
           prompt: `${setup.context}\n\nYour task, from the agent that started you:\n${task.task}`,
@@ -446,6 +449,7 @@ export class AgentService {
       skills,
       agentManager: agentManagerFor(skills, this.host.agentManager, bot.id),
       missions: this.host.missions(run),
+      credentials: this.host.credentials?.forAgent(bot.id),
     };
   }
 

@@ -5,6 +5,7 @@ import type { Snapshot } from "@chef/protocol";
 
 import { snapshotAgentAccount } from "../agents/accounts";
 import { resolveDefaultBotId } from "../agents/bots";
+import type { CredentialVault } from "../agents/credentials";
 import type { DraftAssistant } from "../generation/draft-assistant";
 import type { ConnectorCatalog } from "../marketplace/connectors";
 import type { HostedMarketplace } from "../marketplace/hosted";
@@ -29,6 +30,7 @@ export interface SnapshotSources {
   >;
   readonly draftAssistant: Pick<DraftAssistant, "assists">;
   readonly mcpServers: Pick<McpServers, "list">;
+  readonly credentials: Pick<CredentialVault, "list">;
   readonly connectors: Pick<ConnectorCatalog, "state">;
   readonly hosted: Pick<HostedMarketplace, "revision">;
   readonly projectsDirectory: string;
@@ -40,6 +42,7 @@ export function snapshotReader({
   threads,
   draftAssistant,
   mcpServers,
+  credentials,
   connectors,
   hosted,
   projectsDirectory,
@@ -68,6 +71,7 @@ export function snapshotReader({
       projectsDirectory,
       defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
       mcpServers: await mcpServers.list(),
+      credentials: await credentials.list(),
       connectorUpdates: connectors.state(),
       marketplaceRevision: hosted.revision(),
     };
