@@ -8,6 +8,7 @@ const root = path.resolve(import.meta.dirname, "..");
 const workspaces = [
   "apps/desktop",
   "apps/daemon",
+  "apps/docs",
   "apps/e2e",
   "apps/mobile",
   "apps/website",
@@ -63,6 +64,7 @@ const allowed = {
     "@chef/plugin-sdk/targets",
     "@chef/plugin-sdk/version",
   ],
+  "apps/docs": [],
   "apps/e2e": [],
   "apps/mobile": [
     "@chef/avatars",

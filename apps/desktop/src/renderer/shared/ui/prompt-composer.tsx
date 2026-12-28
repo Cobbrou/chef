@@ -659,11 +659,14 @@ export function PromptComposer({
       : [];
 
   const projects = view.status === "ready" ? view.snapshot.projects : noProjects;
-  const mentionableProjects = projects.filter(
-    (project) => project.archivedAt === null && project.id !== projectId,
-  );
-
   const bots = view.status === "ready" ? view.snapshot.bots : noBots;
+  const chatBot = bots.find((bot) => bot.id === chatBotId);
+  const attached = (project: Project) =>
+    chatBot !== undefined && botAvailableIn(chatBot, project.id);
+
+  const mentionableProjects = projects
+    .filter((project) => project.archivedAt === null && project.id !== projectId)
+    .toSorted((a, b) => Number(attached(b)) - Number(attached(a)));
 
   const answererId =
     chatBotId ??
