@@ -90,6 +90,7 @@ export type PrimaryActivity = {
   status: ThreadStatus;
   settled: boolean;
   agent: AgentReference | null;
+  agentReply: boolean;
   tools: Array<
     {
       -readonly [Key in Exclude<keyof ToolActivity, "input" | "output">]: ToolActivity[Key];
@@ -275,7 +276,10 @@ function foldWorkIntoThinking(entries: ThreadProjection["entries"]): ThreadProje
   const placed = new Map<PrimaryActivity, number>();
   const shown: ThreadProjection["entries"] = [];
 
-  const think = (turn: string, from: Pick<PrimaryActivity, "runId" | "agent" | "status">) => {
+  const think = (
+    turn: string,
+    from: Pick<PrimaryActivity, "runId" | "agent" | "agentReply" | "status">,
+  ) => {
     const working = open.get(turn);
 
     if (working) return working;
@@ -291,6 +295,7 @@ function foldWorkIntoThinking(entries: ThreadProjection["entries"]): ThreadProje
       status: from.status,
       settled: true,
       agent: from.agent,
+      agentReply: from.agentReply,
       tools: [],
       steps: unplaced.get(turn) ?? [],
       startedAt: since ?? "",
@@ -360,6 +365,7 @@ function foldWorkIntoThinking(entries: ThreadProjection["entries"]): ThreadProje
           entry.author.type === "bot"
             ? { botId: entry.author.botId, name: entry.author.name }
             : null,
+        agentReply: entry.agentReply,
       });
 
       activity.startedAt ||= entry.createdAt;
@@ -426,9 +432,21 @@ function foldWorkIntoThinking(entries: ThreadProjection["entries"]): ThreadProje
 
   const before = Map.groupBy(placed.keys(), (activity) => placed.get(activity) ?? 0);
 
+  const thinkingBefore = (index: number) => {
+    const next = shown[index];
+    const rank = (activity: PrimaryActivity) =>
+      next?.kind === "message" && next.role === "assistant" && next.turn === activity.turn
+        ? 2
+        : activity.agentReply
+          ? 0
+          : 1;
+
+    return (before.get(index) ?? []).toSorted((left, right) => rank(left) - rank(right));
+  };
+
   return [
-    ...shown.flatMap((entry, index) => [...(before.get(index) ?? []), entry]),
-    ...(before.get(shown.length) ?? []),
+    ...shown.flatMap((entry, index) => [...thinkingBefore(index), entry]),
+    ...thinkingBefore(shown.length),
   ];
 }
 
@@ -540,6 +558,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       status: groups.at(-1)?.status ?? "running",
       settled: false,
       agent: replies.get(runId)?.agent ?? null,
+      agentReply: replies.has(runId),
       tools: [],
       steps: [],
       startedAt: at,

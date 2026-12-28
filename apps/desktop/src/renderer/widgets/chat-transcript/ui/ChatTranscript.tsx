@@ -876,6 +876,8 @@ function interlocutorOf(
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
   rootAgent: AgentReference | null,
 ): AgentIdentity | null {
+  if ((entry.kind === "activity" || entry.kind === "message") && entry.agentReply) return null;
+
   if (entry.kind === "activity")
     return entry.steps.length === 0 && entry.settled
       ? null

@@ -440,6 +440,8 @@ export const updateTasksToolName = "update_tasks";
 
 export const subagentToolName = "run_subagents";
 
+export const askMentionedAgentToolName = "ask_mentioned_agent";
+
 export const requestCredentialToolName = "request_credential";
 
 export const listCredentialsToolName = "list_credentials";
