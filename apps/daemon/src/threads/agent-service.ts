@@ -228,9 +228,15 @@ function subagentInstructions(readOnly: boolean): string {
 
 type SubagentOutcome = { readonly status: ThreadStatus; readonly message: string | null };
 
-function subagentReport(
-  results: ReadonlyArray<SubagentOutcome & { readonly answer: string }>,
-): string {
+type SubagentAnswer = SubagentOutcome & { readonly answer: string };
+
+interface StartedSubagent {
+  readonly task: AgentSubagentTask;
+  readonly controller: AbortController;
+  readonly outcome: Promise<SubagentAnswer>;
+}
+
+function subagentReport(results: ReadonlyArray<SubagentAnswer>): string {
   return results
     .map(({ status, message, answer }, index) => {
       const ended = Match.value(status).pipe(
@@ -324,20 +330,90 @@ export class AgentService {
   }
 
   subagents(delegator: LiveRun, setup: SubagentSetup): AgentSubagents {
+    const root = delegator.parent ?? delegator;
+    const running = new Set<StartedSubagent>();
+    const early = new Map<string, Map<number, StartedSubagent>>();
+    const stopping = new Set<StartedSubagent>();
+
+    const start = (task: AgentSubagentTask, callId: string): StartedSubagent => {
+      const controller = new AbortController();
+      const started: StartedSubagent = {
+        task,
+        controller,
+        outcome: this.subagent(root, delegator, setup, task, callId, controller.signal).finally(
+          () => {
+            running.delete(started);
+            stopping.delete(started);
+          },
+        ),
+      };
+
+      running.add(started);
+
+      return started;
+    };
+
+    const take = (callId: string) => {
+      const started = early.get(callId) ?? new Map<number, StartedSubagent>();
+      early.delete(callId);
+
+      return started;
+    };
+
+    const discard = (discarded: Iterable<StartedSubagent>) => {
+      for (const started of discarded) {
+        if (running.has(started)) stopping.add(started);
+        started.controller.abort();
+      }
+    };
+
+    const stopped = () => Promise.all([...stopping].map(({ outcome }) => outcome));
+
     return {
+      begin: (callId, index, task) => {
+        if (running.size >= subagentParallelLimit) return;
+
+        const started = early.get(callId) ?? new Map<number, StartedSubagent>();
+
+        started.set(index, start(task, callId));
+        early.set(callId, started);
+      },
+      release: (callId) => {
+        discard(take(callId).values());
+      },
       run: async (tasks, callId, signal) => {
-        const root = delegator.parent ?? delegator;
-        const running = [...root.children.values()].filter(
-          (child) => child.delegator === delegator && !child.ended,
-        ).length;
+        const started = take(callId);
+        const stale = [...started].filter(
+          ([index, { task }]) =>
+            task.task !== tasks[index]?.task || task.readOnly !== tasks[index].readOnly,
+        );
 
-        if (running + tasks.length > subagentParallelLimit)
+        for (const [index] of stale) started.delete(index);
+        discard(stale.map(([, subagent]) => subagent));
+        await stopped();
+
+        const busy =
+          running.size - [...started.values()].filter((item) => running.has(item)).length;
+
+        if (busy + tasks.length > subagentParallelLimit) {
+          discard(started.values());
+          await stopped();
+
           return refuse(
-            `At most ${subagentParallelLimit} of your sub-agents run at once, and ${running} already ${running === 1 ? "runs" : "run"}. Wait for their answers, or pass fewer tasks.`,
+            `At most ${subagentParallelLimit} of your sub-agents run at once, and ${busy} already ${busy === 1 ? "runs" : "run"}. Wait for their answers, or pass fewer tasks.`,
           );
+        }
 
-        const results = await Promise.all(
-          tasks.map((task) => this.subagent(root, delegator, setup, task, callId, signal)),
+        const subagents = tasks.map((task, index) => started.get(index) ?? start(task, callId));
+        const stop = () => {
+          for (const { controller } of subagents) controller.abort();
+        };
+
+        if (signal?.aborted) stop();
+        else signal?.addEventListener("abort", stop, { once: true });
+
+        const results = await Promise.all(subagents.map(({ outcome }) => outcome)).finally(() =>
+          signal?.removeEventListener("abort", stop),
         );
 
         return {
@@ -354,8 +430,8 @@ export class AgentService {
     setup: SubagentSetup,
     task: AgentSubagentTask,
     callId: string,
-    signal: AbortSignal | undefined,
-  ): Promise<SubagentOutcome & { readonly answer: string }> {
+    signal: AbortSignal,
+  ): Promise<SubagentAnswer> {
     const readOnly = task.readOnly || delegator.readOnly === true || root.readOnly === true;
     const tools = readOnly ? readTools : allTools;
     const child = await this.open(root, {
@@ -383,8 +459,8 @@ export class AgentService {
 
     const stop = () => child.run.controller.abort(new ThreadError(`${subagentName} was stopped.`));
 
-    if (signal?.aborted) stop();
-    else signal?.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
 
     let answer = "";
     const projector = makeEventProjector({
@@ -429,7 +505,7 @@ export class AgentService {
             ),
           }),
       ),
-    ).finally(() => signal?.removeEventListener("abort", stop));
+    ).finally(() => signal.removeEventListener("abort", stop));
 
     return { ...outcome, answer };
   }

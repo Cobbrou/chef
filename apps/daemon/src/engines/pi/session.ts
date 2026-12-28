@@ -80,6 +80,7 @@ import {
 } from "./mission-tools";
 import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
+import { subagentStream } from "./subagent-stream";
 import { subagentTool } from "./subagent-tool";
 
 type Envelope = Data.TaggedEnum<{
@@ -269,6 +270,9 @@ export const openPiSession = (
 
     // SAFETY: extensions run in full conversation sessions only; a child restricted to named tools or a structured generation never executes user extension code.
     const extensions = input.tools === undefined && input.schema === undefined;
+
+    const streamedSubagents =
+      input.subagents && extensions ? subagentStream(input.subagents) : undefined;
 
     // SAFETY: an extension's dialogs become Chef questions, which always wait for the user even in auto approval mode; a confirm is a Yes/No question for that reason, and a free-text prompt is a question without options. A denial or a closed session answers the way Pi's headless modes do: cancelled.
     const dialog: PiDialogHandler = async (request) => {
@@ -654,6 +658,7 @@ export const openPiSession = (
 
     const unsubscribe = session.subscribe((event) => {
       streamedInterfaces.observe(event);
+      streamedSubagents?.(event);
 
       if (event.type === "compaction_start") input.onCompacting?.(true);
       else if (event.type === "compaction_end") input.onCompacting?.(false);

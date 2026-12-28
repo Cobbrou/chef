@@ -131,6 +131,8 @@ export interface AgentSubagents {
     callId: string,
     signal: AbortSignal | undefined,
   ): Promise<AgentToolReply>;
+  begin(callId: string, index: number, task: AgentSubagentTask): void;
+  release(callId: string): void;
 }
 
 export interface AgentInterfaces {
