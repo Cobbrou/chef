@@ -16,6 +16,7 @@ import { Result, Schema } from "effect";
 import { log } from "evlog";
 
 import type { AgentCredentials } from "../../agents/credentials";
+import type { WebSearch } from "../../mcp/web-search";
 import { activeSkills, discoverSkills } from "../../skills/discovery";
 import { antigravityProvider, antigravityProviderId } from "./antigravity/provider";
 import type { PiCompaction } from "./compaction";
@@ -37,6 +38,7 @@ import {
   loadPiSdk,
 } from "./sdk";
 import { type StallWatch, watchStalls } from "./stream-watchdog";
+import { isWebTool, offerWebTools } from "./web-tools";
 
 // SAFETY: pi-anthropic-auth ships only TypeScript source (pi.extensions -> "src/index.ts", no compiled main), so importing its factory would drag third-party TS into Chef's typecheck and bundle; Chef instead hands the SDK the package's on-disk entry and the SDK's own loader transpiles it, so its import("@earendil-works/pi-ai/compat") reaches the same node_modules copy the SDK uses. As an additionalExtensionPath it bypasses noExtensions, so its OAuth shaping also reaches restricted sessions; it is Chef-vendored, not user code.
 const anthropicAuthExtensionPath = createRequire(import.meta.url).resolve(
@@ -71,6 +73,7 @@ export interface PiSessionOpen {
   readonly session: AgentSession;
   // SAFETY: bindExtensions is what emits session_start, and an extension dialog or a slow MCP connection during it must not block opening the session, or the event stream that carries the dialog to the user would never start; callers await `bound` before the first prompt instead. It never rejects: failures arrive through notify.
   readonly bound: Promise<void>;
+  readonly offersWebTools: boolean;
   // SAFETY: whether the context files (AGENTS.md and the like) Pi put in the system prompt are still what is on disk; a session kept across messages reopens once they change, as a fresh session would read them anew.
   readonly contextCurrent: () => boolean;
 }
@@ -87,6 +90,7 @@ export interface PiSessionRequest {
   readonly thinkingLevel: PiThinkingLevel | undefined;
   readonly extension: PiExtension;
   readonly customTools: readonly PiTool[];
+  readonly webTools?: readonly PiTool[];
   readonly appendSystemPrompt?: string;
   readonly mcp?: McpScope;
   readonly credentials?: AgentCredentials;
@@ -211,6 +215,10 @@ export class PiAccountRuntime {
     readonly agentAccountId: string,
   ) {
     this.providerAccounts = runtime.providerAccounts(agentAccountId);
+  }
+
+  webSearch(scope: McpScope): Promise<WebSearch | undefined> {
+    return this.runtime.mcp?.webSearch(scope) ?? Promise.resolve(undefined);
   }
 
   attachRun(sessionId: string, host: RunHost): () => void {
@@ -353,6 +361,7 @@ export class PiAccountRuntime {
 
     const settingsManager = chefSettingsManager(sdk, extensionSettings);
 
+    let offersWeb = false;
     const resourceLoader = new sdk.DefaultResourceLoader({
       cwd: request.cwd,
       agentDir,
@@ -363,6 +372,9 @@ export class PiAccountRuntime {
           ? [{ name: "chef-credentials", factory: hideCredentials(request.credentials) }]
           : []),
         ...mcpExtensions,
+        ...(request.webTools
+          ? [{ name: "chef-web", factory: offerWebTools(() => offersWeb) }]
+          : []),
       ],
       additionalExtensionPaths: [anthropicAuthExtensionPath],
       noExtensions: !request.extensions,
@@ -381,6 +393,14 @@ export class PiAccountRuntime {
     });
 
     await resourceLoader.reload();
+
+    const theirs = resourceLoader
+      .getExtensions()
+      .extensions.some((extension) => [...extension.tools.keys()].some(isWebTool));
+
+    const customTools = [...request.customTools, ...(theirs ? [] : (request.webTools ?? []))];
+
+    offersWeb = !theirs && request.webTools !== undefined;
 
     for (const failed of resourceLoader.getExtensions().errors)
       request.notify?.(
@@ -428,14 +448,14 @@ export class PiAccountRuntime {
       resourceLoader,
       settingsManager,
       sessionManager,
-      customTools: [...request.customTools, bash],
+      customTools: [...customTools, bash],
       // SAFETY: an explicit allowlist also filters custom tools, so Chef's own tools are named alongside the built-ins it keeps; bash stays only when the allowlist names it. A restricted run keeps the MCP tools of its scope, whose every call still passes Chef's approval gate, plus codemode and tool_search, the only way to reach a server whose exposure is not direct; they reach no built-in the allowlist drops, since Pi never registers those.
       tools:
         request.tools === undefined
           ? undefined
           : [
               ...request.tools,
-              ...request.customTools.map((tool) => tool.name),
+              ...customTools.map((tool) => tool.name),
               ...(mcpExtensions.length > 0 ? mcpRunTools : []),
             ],
     });
@@ -475,7 +495,7 @@ export class PiAccountRuntime {
     const contextCurrent = () =>
       isDeepStrictEqual(sdk.loadProjectContextFiles({ cwd: request.cwd, agentDir }), loaded);
 
-    return { session, bound, contextCurrent };
+    return { session, bound, offersWebTools: offersWeb, contextCurrent };
   }
 
   private async createModelRuntime(): Promise<ModelRuntime> {

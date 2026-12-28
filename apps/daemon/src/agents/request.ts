@@ -4,6 +4,7 @@ import type {
   Bot,
   BotSkills,
   CredentialRequest,
+  WebSearchConsent,
   EffortDirection,
   EffortLevel,
   HarnessId,
@@ -28,6 +29,8 @@ export interface AgentApprovalRequest {
   callId?: string;
   questions?: readonly ApprovalQuestion[];
   credentials?: CredentialRequest;
+  webSearch?: WebSearchConsent;
+  reason?: string;
   action?: AgentApprovalAction;
   signal: AbortSignal;
 }

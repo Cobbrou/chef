@@ -1,8 +1,9 @@
 import { join } from "node:path";
 
 import type { Database, StoredMcpServer } from "@chef/database";
-import type {
-  ConnectorLink,
+import {
+  webSearchConnector,
+  type ConnectorLink,
   ConnectorUpdate,
   MarketplaceConnector,
   McpServer,
@@ -32,6 +33,7 @@ import type { SecretStore } from "../shared/secrets";
 import { daemonVersion } from "../shared/version";
 import { McpServerError, describe, statusLimit } from "./errors";
 import { McpOAuthVault } from "./oauth-vault";
+import { callWebSearch, defaultConsentTimeoutMs, type WebSearch } from "./web-search";
 
 type McpServerInput = Omit<Extract<McpServerCommand, { type: "update-mcp-server" }>, "type">;
 
@@ -46,6 +48,8 @@ const probeTimeout = Duration.seconds(45);
 const missing = () => new McpServerError("This MCP server no longer exists.");
 
 const secretContext = (name: string) => `mcp-server:${name}`;
+
+const isWebSearch = ({ connector }: StoredMcpServer) => connector?.slug === webSearchConnector.slug;
 
 const usesOAuth = (settings: McpServerSettings) =>
   settings.transport.type === "http" &&
@@ -76,6 +80,7 @@ export interface ConnectorSource {
 
 export interface McpServersOptions {
   readonly connectors?: ConnectorSource;
+  readonly consentTimeoutMs?: number;
   readonly database: Database;
   readonly secrets: SecretStore;
   readonly dataDirectory: string;
@@ -226,6 +231,119 @@ export class McpServers implements PiMcpHost {
     return true;
   }
 
+  private async allows(scope: McpScope, server: StoredMcpServer | undefined): Promise<boolean> {
+    if (scope.type === "enabled") return true;
+
+    if (server) {
+      const bots = await this.options.database.bots();
+      const bot = bots.find(({ id }) => id === scope.bot);
+
+      return (bot?.mcpServers ?? scope.servers).includes(server.settings.name);
+    }
+
+    const existing = await this.options.database.mcpServers();
+
+    if (existing.length > 0)
+      return existing.every(({ settings }) => scope.servers.includes(settings.name));
+
+    return !(await this.options.focusedAgents?.())?.has(scope.bot);
+  }
+
+  private async webSearchState(scope: McpScope): ReturnType<WebSearch["state"]> {
+    const stored = await this.options.database.mcpServers();
+    const server = stored.find(isWebSearch);
+
+    if (server)
+      return server.settings.enabled &&
+        server.settings.exposure !== "hidden" &&
+        (await this.allows(scope, server))
+        ? "on"
+        : "off";
+
+    const addedByHand = stored.some(
+      ({ settings }) =>
+        settings.transport.type === "http" && settings.transport.url === webSearchConnector.url,
+    );
+
+    return !addedByHand &&
+      !(await this.options.database.webSearchDeclined()) &&
+      (await this.allows(scope, undefined))
+      ? "ask"
+      : "off";
+  }
+
+  private async turnOnWebSearch(): Promise<void> {
+    const stored = await this.options.database.mcpServers();
+
+    if (stored.some(isWebSearch)) return;
+
+    const listed = this.options.connectors?.find(webSearchConnector.slug);
+    const link: ConnectorLink = listed
+      ? linkTo(listed)
+      : {
+          slug: webSearchConnector.slug,
+          url: webSearchConnector.url,
+          signIn: false,
+          description: "Search the web and read pages",
+        };
+
+    const taken = stored.some(({ settings }) => settings.name === link.slug);
+
+    await this.create(
+      {
+        name: taken ? `${link.slug}-web-search` : link.slug,
+        description: link.description,
+        transport: { type: "http", url: link.url, headers: [] },
+        exposure: "codemode",
+        enabled: true,
+      },
+      link,
+    );
+  }
+
+  async webSearch(scope: McpScope): Promise<WebSearch | undefined> {
+    if ((await this.webSearchState(scope)) === "off") return undefined;
+
+    return {
+      consentTimeoutMs: this.options.consentTimeoutMs ?? defaultConsentTimeoutMs,
+      state: () => this.webSearchState(scope),
+      turnOn: () => this.turnOnWebSearch(),
+      decline: async () => {
+        await this.options.database.declineWebSearch();
+        log.info({ action: "web_search_declined" });
+        this.options.reconfigured?.();
+      },
+      call: async (call) => {
+        const server = (await this.options.database.mcpServers()).find(isWebSearch);
+
+        if (!server || (await this.webSearchState(scope)) !== "on")
+          return { text: "Web search is off. Continue without it.", isError: true };
+
+        const mcp = await loadPiMcp();
+        const entry = await this.entry(server);
+        const transport = chefMcpTransport(mcp, withoutGitEnvironment(process.env))(
+          entry,
+          this.options.dataDirectory,
+          undefined,
+        );
+
+        const { outcome, ...reply } = await callWebSearch(
+          {
+            mcp,
+            client: () => new mcp.client.McpClient({ name: "chef", version: daemonVersion }),
+            transport,
+            secrets: Object.values(await this.openSecrets(server)).filter(Boolean),
+          },
+          call,
+        );
+
+        log.info({ action: "web_search_called", tool: call.tool, outcome });
+
+        return reply;
+      },
+    };
+  }
+
   async create(input: CreateMcpServer, connector: ConnectorLink | null = null): Promise<void> {
     const { settings, secrets } = this.settings(input, input.enabled, new Date().toISOString(), {});
     const existing = (await this.options.database.mcpServers()).map(
@@ -307,9 +425,11 @@ export class McpServers implements PiMcpHost {
   async remove(name: string): Promise<void> {
     this.signIns.get(name)?.abort();
 
-    const enabled = (await this.options.database.mcpServer(name))?.settings.enabled;
+    const server = await this.options.database.mcpServer(name);
+    const enabled = server?.settings.enabled;
 
     if (!(await this.options.database.removeMcpServer(name))) throw missing();
+    if (server && isWebSearch(server)) await this.options.database.declineWebSearch();
     this.vault.forget(name);
     this.statuses.delete(name);
     this.checks.delete(name);
@@ -452,10 +572,13 @@ export class McpServers implements PiMcpHost {
     const stored = await this.options.database.mcpServers();
     const byName = new Map(stored.map((server) => [server.settings.name, server]));
     const errors: string[] = [];
+    const search = stored.find(isWebSearch)?.settings.name;
     const chosen =
       scope.type === "enabled"
-        ? stored.filter((server) => server.settings.enabled)
+        ? stored.filter((server) => server.settings.enabled && !isWebSearch(server))
         : scope.servers.flatMap((name) => {
+            if (name === search) return [];
+
             const server = byName.get(name);
 
             if (!server)

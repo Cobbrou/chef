@@ -17,6 +17,7 @@ import {
 import { log } from "evlog";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../../agents/request";
+import type { WebSearch } from "../../mcp/web-search";
 import { attempt, runPromise } from "../../shared/errors";
 import {
   EngineProtocolError,
@@ -81,6 +82,7 @@ import {
 import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
 import { subagentTool } from "./subagent-tool";
+import { isWebTool, webTools } from "./web-tools";
 
 type Envelope = Data.TaggedEnum<{
   Event: { readonly event: EngineEvent };
@@ -198,7 +200,10 @@ export const openPiSession = (
 
     const ask = (request: AgentApprovalRequest) => {
       const requestId = String(++requests);
-      const question = request.questions !== undefined || request.credentials !== undefined;
+      const question =
+        request.questions !== undefined ||
+        request.credentials !== undefined ||
+        request.webSearch !== undefined;
 
       return Effect.gen(function* () {
         if (question) openQuestions += 1;
@@ -253,10 +258,15 @@ export const openPiSession = (
     const guidedTurnPrompt = (prompt: string) =>
       messaging ? `${prompt}\n\n${messagingGuidance}` : prompt;
 
+    let web: WebSearch | undefined;
+    let offersWeb = false;
+
     const bridge: ChefBridge = {
       cwd: input.workspace.cwd,
       protectedDirectories: input.workspace.protectedDirectories ?? [],
       ask: (request) => runPromise(ask(request)),
+      ungated: async (toolName) =>
+        offersWeb && isWebTool(toolName) && (await web?.state()) !== "on",
       // SAFETY: a caller's own stop reason wins over the denial its abort produced.
       stop: (reason) => {
         const owner = turn;
@@ -305,6 +315,20 @@ export const openPiSession = (
 
     const isRestrictedRun = input.tools !== undefined;
     const credentials = extensions ? input.credentials : undefined;
+    const mcpScope = input.schema === undefined ? input.mcp : undefined;
+    web = mcpScope
+      ? yield* attempt(() => pi.webSearch(mcpScope)).pipe(Effect.orElseSucceed(() => undefined))
+      : undefined;
+
+    const webSearchTools = web
+      ? webTools(web, {
+          ask: bridge.ask,
+          interrupted: (decision, abort) => {
+            verdict(bridge, decision, abort);
+          },
+        })
+      : undefined;
+
     const customTools = [
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
       ...(credentials
@@ -340,7 +364,7 @@ export const openPiSession = (
         : []),
     ];
 
-    const { session, bound, contextCurrent } = yield* Effect.acquireRelease(
+    const { session, bound, offersWebTools, contextCurrent } = yield* Effect.acquireRelease(
       attempt(() =>
         pi.createSession({
           cwd: input.workspace.cwd,
@@ -353,6 +377,7 @@ export const openPiSession = (
           thinkingLevel: level,
           extension: chefExtension(bridge),
           customTools,
+          webTools: webSearchTools,
           appendSystemPrompt:
             [
               messaging ? steeringGuidance : undefined,
@@ -407,6 +432,8 @@ export const openPiSession = (
           opened.dispose();
         }),
     );
+
+    offersWeb = offersWebTools;
 
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
