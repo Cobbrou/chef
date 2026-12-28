@@ -430,10 +430,13 @@ test("each example the skill offers does its job in Chef", async () => {
     await expect(active).toContainText("Nothing is running.");
     await expect(main).toHaveCount(0);
 
-    await details.click();
-
     await expect(details).toHaveAttribute("aria-expanded", "true");
     await expect(missionSidebar(window)).toBeVisible();
+
+    await details.click();
+
+    await expect(details).toHaveAttribute("aria-expanded", "false");
+    await expect(missionSidebar(window)).toHaveCount(0);
 
     await captureThemes(window, desktop, "example-areas");
     await window.getByRole("button", { name: "Show everything", exact: true }).click();
