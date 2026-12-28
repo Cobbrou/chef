@@ -380,11 +380,13 @@ test("each example the skill offers does its job in Chef", async () => {
 
     await expect(pinned).toContainText("Pin a mission from its menu to keep it here.");
 
-    await main.locator('a[href^="#/missions/"]').click({ button: "right" });
+    await main.locator('[data-selection-key^="mission:"]').click({ button: "right" });
     await window.getByRole("menuitem", { name: "Pin or unpin", exact: true }).click();
 
     await expect(pinned.getByRole("link")).toHaveCount(1);
-    await expect(main.locator("[data-selection-key]")).toHaveAccessibleDescription(/Pin: Pinned$/);
+    await expect(main.locator('[data-selection-key^="mission:"]')).toHaveAccessibleDescription(
+      /Pin: Pinned$/,
+    );
 
     await desktop.screenshot(test.info().outputPath("example-pins.png"));
 
