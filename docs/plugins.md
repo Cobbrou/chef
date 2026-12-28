@@ -554,6 +554,8 @@ A new version that adds an interface or a daemon part leaves that part off. The 
 2. Run `chef-plugin check --chef latest`.
 3. Run `npm publish`. It builds `dist` first. People install it with `npm:` and its name, or with the link of its npmjs.com page.
 
+The license is your choice, open source or not. Chef's own license doesn't apply to your plug-in, even with code from the SDK or its examples in it: see the [plug-in exception](../PLUGIN-EXCEPTION.md). Other code you copy from Chef stays under the AGPL.
+
 To share it with Git instead, keep the plug-in at the root of the repository, run `chef-plugin build` and commit `dist` with the rest. Chef doesn't build what it installs, and refuses a plug-in whose built files are missing. `chef-plugin check` says when `dist` isn't built from your latest code.
 
 The Marketplace lists plug-ins from [chef-catalog](https://github.com/suiramdev/chef-catalog). Open a pull request there to propose yours.

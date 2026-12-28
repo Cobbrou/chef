@@ -484,7 +484,15 @@ export function AgentChat({
           )}
           <WaitingOnYou agent={agent} />
           {threadId && !archived && (
-            <ConversationToasts threadId={threadId} onDismissed={() => input.current?.focus()} />
+            <ConversationToasts
+              threadId={threadId}
+              connectionLoss={chat.connectionLoss}
+              onContinue={async () => {
+                await deliver("Continue", promptContext(emptyComposerValue, []));
+                input.current?.focus();
+              }}
+              onDismissed={() => input.current?.focus()}
+            />
           )}
           {threadId && (
             <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />

@@ -95,11 +95,12 @@ The newest stable release gets the image tags `X.Y.Z`, `X.Y`, `X` and `latest`. 
 
 ## Publish the plug-in SDK
 
-`@usechef/plugin-sdk` isn't on npm yet. No workflow publishes it: a maintainer does, from the commit of a Chef release. Three things come first:
+`@usechef/plugin-sdk` isn't on npm yet: the `@chef` scope belongs to someone else, so ours is `@usechef`. No workflow publishes it: a maintainer does, from the commit of a Chef release. Two things come first:
 
-1. **Decide the licence for plug-ins**, the open question in [#529](https://github.com/suiramdev/chef/issues/529). The prepared package keeps this repository's licence and `"private": true`, so `npm publish` refuses it.
-2. **Create the `usechef` organization** on npmjs.com, with the free plan: the `@chef` scope belongs to someone else. Reserve the package name `chef-plugin` too: without the SDK installed, `npx chef-plugin` runs whatever package has that name.
-3. In `packages/plugin-sdk/build/package.mjs`, set `license` to that decision and remove `private: true`. Replace the `LICENSE` file it copies if the licence differs.
+1. **Reserve the package name `chef-plugin`** on npm. Without the SDK installed, `npx chef-plugin` runs whatever package has that name.
+2. In `packages/plugin-sdk/build/package.mjs`, remove `private: true`, which makes `npm publish` refuse the package.
+
+Plug-in authors choose their own license: the package carries the [plug-in exception](../PLUGIN-EXCEPTION.md) next to Chef's `LICENSE`.
 
 Then, for each version of the SDK:
 
