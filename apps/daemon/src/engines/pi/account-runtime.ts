@@ -113,6 +113,24 @@ const supportsMidConvoEffort = Schema.is(
   Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
 );
 
+const toolAdditionFlags = [
+  "supportsAdditionalTools",
+  "supportsMidConvoToolAdditions",
+  "supportsMidConvoToolChanges",
+  "supportsToolSearch",
+] as const;
+
+const supportsToolAdditions = Schema.is(
+  Schema.Union(
+    toolAdditionFlags.map((flag) =>
+      Schema.Struct({
+        supportsMidConvoSystemMessages: Schema.Literal(true),
+        [flag]: Schema.Literal(true),
+      }),
+    ),
+  ),
+);
+
 type PiSdk = Awaited<ReturnType<typeof loadPiSdk>>;
 
 type ExtensionSettings = Awaited<ReturnType<PiExtensionsHost["sessionSettings"]>>;
@@ -322,6 +340,10 @@ export class PiAccountRuntime {
       supportsMidConvoEffort(model.compat) &&
       !(await this.rejectsConfigurationUpdates(model))
     );
+  }
+
+  keepsCacheOnToolAdditions(model: PiModel): boolean {
+    return supportsToolAdditions(model.compat);
   }
 
   private async rejectsConfigurationUpdates(model: PiModel): Promise<boolean> {
