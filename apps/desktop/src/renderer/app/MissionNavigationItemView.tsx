@@ -13,7 +13,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@chef/ui/componen
 import { Kbd } from "@chef/ui/components/kbd";
 import { SidebarMenuButton, SidebarMenuItem } from "@chef/ui/components/sidebar";
 import { Speck, type SpeckState } from "@chef/ui/components/speck";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
 import { IconArchive } from "@pixilui/icons/react/archive";
 import { IconMore } from "@pixilui/icons/react/more";
 import { Link } from "@tanstack/react-router";
@@ -128,7 +128,7 @@ export function MissionNavigationItemView({
                 offline
                   ? "min-w-0 flex-1 truncate text-sidebar-foreground/40"
                   : attention
-                    ? "min-w-0 flex-1 truncate font-medium"
+                    ? "min-w-0 flex-1 truncate weight-semibold"
                     : current || selected
                       ? "min-w-0 flex-1 truncate"
                       : "min-w-0 flex-1 truncate text-sidebar-foreground/60"
@@ -141,8 +141,8 @@ export function MissionNavigationItemView({
                 aria-hidden="true"
                 className={
                   offline
-                    ? "max-w-20 shrink-0 truncate text-xs text-sidebar-foreground/40"
-                    : "max-w-20 shrink-0 truncate text-xs text-sidebar-foreground/60"
+                    ? "max-w-20 shrink-0 truncate text-caption text-sidebar-foreground/40"
+                    : "max-w-20 shrink-0 truncate text-caption text-sidebar-foreground/60"
                 }
               >
                 {serverName}
@@ -186,18 +186,20 @@ export function MissionNavigationItemView({
           </TooltipContent>
         </Tooltip>
         <DropdownMenu onOpenChange={setDropdownOpen}>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`More actions for ${name}`}
-              />
-            }
-          >
-            <IconMore aria-hidden="true" />
-          </DropdownMenuTrigger>
+          <WithTooltip label="More actions">
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`More actions for ${name}`}
+                />
+              }
+            >
+              <IconMore aria-hidden="true" />
+            </DropdownMenuTrigger>
+          </WithTooltip>
           <DropdownMenuContent className="w-44">{dropdownMenu}</DropdownMenuContent>
         </DropdownMenu>
       </div>

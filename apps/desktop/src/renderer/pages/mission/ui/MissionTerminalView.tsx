@@ -26,12 +26,10 @@ export function TerminalRegionView({
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       {waiting && (
-        <div className="flex min-h-0 flex-1 flex-col items-start gap-1 bg-background px-2 py-1 font-mono text-sm text-foreground">
-          {opening && (
-            <p role="status" className="sr-only">
-              Opening terminal…
-            </p>
-          )}
+        <div className="flex min-h-0 flex-1 flex-col items-start gap-1 bg-background px-2 py-1 font-mono text-body text-foreground">
+          <p role="status" className="sr-only">
+            {opening && "Opening terminal…"}
+          </p>
           {!opening && error && (
             <>
               <p role="alert" className="text-destructive">
@@ -93,7 +91,7 @@ export function TerminalScreenView({
       {!restored && (
         <p
           aria-hidden="true"
-          className="pointer-events-none absolute top-1 left-2 font-mono text-sm transition-opacity delay-300 duration-150 starting:opacity-0 motion-reduce:transition-none"
+          className="pointer-events-none absolute top-1 left-2 font-mono text-body transition-opacity delay-300 duration-150 starting:opacity-0 motion-reduce:transition-none"
         >
           <LoadingText>Restoring terminal…</LoadingText>
         </p>

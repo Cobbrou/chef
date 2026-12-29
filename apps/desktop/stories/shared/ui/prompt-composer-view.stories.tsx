@@ -148,7 +148,7 @@ export const Working: Story = {
 };
 
 export const WithHeader: Story = {
-  args: { header: <p className="px-4 pt-3 text-sm text-muted-foreground">Replying to Dev</p> },
+  args: { header: <p className="px-4 pt-3 text-body text-muted-foreground">Replying to Dev</p> },
 };
 
 export const Finding: Story = {

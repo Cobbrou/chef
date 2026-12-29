@@ -247,7 +247,7 @@ export function MissionsSectionView({
       </div>
       <SidebarGroupContent>
         {emptyLabel !== undefined ? (
-          <p className="px-2 py-1 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
+          <p className="px-2 py-1 text-caption text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
             {emptyLabel}
           </p>
         ) : (

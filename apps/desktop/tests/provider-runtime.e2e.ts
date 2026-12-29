@@ -750,7 +750,11 @@ test("The composer picks model and effort, then locks the provider for follow-up
           Promise.all(
             document
               .getAnimations()
-              .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+              .filter(
+                (animation) =>
+                  animation.timeline instanceof DocumentTimeline &&
+                  animation.effect?.getTiming().iterations !== Infinity,
+              )
               // SAFETY: a resize can cancel an in-flight transition; a cancelled animation has settled for the screenshot.
               .map((animation) => animation.finished.catch(() => undefined)),
           ),

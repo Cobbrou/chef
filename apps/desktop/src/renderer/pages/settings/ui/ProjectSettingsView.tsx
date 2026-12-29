@@ -1,5 +1,6 @@
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconBack } from "@pixilui/icons/react/back";
 import { IconEdit } from "@pixilui/icons/react/edit";
@@ -25,7 +26,7 @@ const back = (
 export function ProjectNotFound() {
   return (
     <SettingsPage back={back} title="Project not found">
-      <p role="alert" className="text-sm text-muted-foreground">
+      <p role="alert" className="text-body text-muted-foreground">
         This project isn’t available. Find your projects in the list.
       </p>
     </SettingsPage>
@@ -80,13 +81,13 @@ export function RepositoryRow({
         title={name}
         description={
           <>
-            <span className="block truncate" title={path}>
-              {path}
-            </span>
+            <WithTooltip label={<span className="break-all">{path}</span>}>
+              <span className="block truncate">{path}</span>
+            </WithTooltip>
             {remoteUrl && (
-              <span className="block truncate" title={remoteUrl}>
-                {remote}
-              </span>
+              <WithTooltip label={<span className="break-all">{remoteUrl}</span>}>
+                <span className="block truncate">{remote}</span>
+              </WithTooltip>
             )}
           </>
         }
@@ -138,7 +139,7 @@ export function ProjectSettingsView({
       icon={
         <span
           aria-hidden="true"
-          className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
+          className="grid size-10 shrink-0 place-items-center rounded-control border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
         >
           {icon}
         </span>

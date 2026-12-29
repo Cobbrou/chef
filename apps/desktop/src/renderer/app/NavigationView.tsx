@@ -44,7 +44,7 @@ export function ChefHeaderView({ onNavigate }: { onNavigate(): void }) {
         to="/"
         aria-label="Chef home"
         onClick={onNavigate}
-        className="flex h-6 items-center gap-2 rounded-md px-1 text-base font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex h-6 items-center gap-2 rounded-control px-1 text-title weight-semibold focus-visible:outline-2 focus-visible:outline-ring"
       >
         <img src={chefLogo} alt="" className="size-6 shrink-0 dark:invert" />
         <span className="group-data-[collapsible=icon]:hidden">chef.</span>

@@ -14,7 +14,7 @@ const meta = {
   component: TranscriptRow,
   args: {
     indent: "bubble",
-    children: <p className="text-sm">Chef read the release notes.</p>,
+    children: <p className="text-body">Chef read the release notes.</p>,
   },
 } satisfies Meta<typeof TranscriptRow>;
 

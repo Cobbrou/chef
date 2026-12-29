@@ -1,7 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
-import { Spinner } from "@chef/ui/components/spinner";
 import type { ReactNode, Ref } from "react";
 
 export function EarlierMessagesView({
@@ -15,16 +14,8 @@ export function EarlierMessagesView({
 }) {
   return (
     <div ref={ref} data-history-edge className="flex justify-center">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-busy={loading}
-        disabled={loading}
-        onClick={onLoad}
-      >
-        {loading && <Spinner aria-hidden="true" role={undefined} />}
-        {loading ? "Loading earlier messages…" : "Load earlier messages"}
+      <Button type="button" variant="ghost" size="sm" loading={loading} onClick={onLoad}>
+        Load earlier messages
       </Button>
     </div>
   );

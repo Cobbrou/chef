@@ -18,7 +18,7 @@ const meta = {
   subcomponents: { WorkspaceRowView, PullRequestStateView },
   decorators: [
     (Story) => (
-      <div className="w-72 text-sm">
+      <div className="w-72 text-body">
         <Story />
       </div>
     ),

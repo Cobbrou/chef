@@ -60,7 +60,7 @@ export function MissionPullRequestWatchView({
         <IconForward aria-hidden="true" />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="mx-3 mt-1 mb-2 space-y-2">
+        <div className="mx-3 mt-1 mb-2 flex flex-col gap-2">
           <Select
             items={items}
             value={choice}
@@ -82,7 +82,7 @@ export function MissionPullRequestWatchView({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {watching
               ? `Chef checks this mission's GitHub pull requests every 2 minutes and wakes ${answerer} when a check fails, a reviewer comments or the branch conflicts.`
               : !archived
@@ -90,12 +90,12 @@ export function MissionPullRequestWatchView({
                 : "Chef doesn't watch the pull requests of archived missions."}
           </p>
           {watching && children && (
-            <ul aria-label="Pull request watch status" className="space-y-1 text-xs">
+            <ul aria-label="Pull request watch status" className="flex flex-col gap-1 text-caption">
               {children}
             </ul>
           )}
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-body text-destructive">
               {error}
             </p>
           )}

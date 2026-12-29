@@ -3,7 +3,6 @@ import { Button } from "@chef/ui/components/button";
 import { Label } from "@chef/ui/components/label";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/components/popover";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Textarea } from "@chef/ui/components/textarea";
 import { useId } from "react";
 
@@ -94,7 +93,10 @@ export function FinishReviewView({
                 />
                 <span className="flex flex-col gap-1">
                   <Label htmlFor={`${id}-${item.value}`}>{item.label}</Label>
-                  <span id={`${id}-${item.value}-help`} className="text-xs text-muted-foreground">
+                  <span
+                    id={`${id}-${item.value}-help`}
+                    className="text-caption text-muted-foreground"
+                  >
                     {item.description}
                   </span>
                 </span>
@@ -102,17 +104,17 @@ export function FinishReviewView({
             ))}
           </RadioGroup>
           {outdated && (
-            <p className="text-xs text-pretty text-diff-modified-foreground">
+            <p className="text-caption text-pretty text-diff-modified-foreground">
               New commits arrived since you wrote some of these comments. Check their lines first.
             </p>
           )}
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-body text-destructive">
               {error}
             </p>
           )}
           <div className="flex items-center gap-2">
-            <span className="flex-1 text-xs text-muted-foreground">
+            <span className="flex-1 text-caption text-muted-foreground">
               {comments > 0
                 ? `${plural(comments, "comment")} will be sent`
                 : empty
@@ -122,9 +124,8 @@ export function FinishReviewView({
             <Button type="button" variant="ghost" size="sm" disabled={sending} onClick={onCancel}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={sending || empty}>
-              {sending && <Spinner data-icon="inline-start" aria-hidden />}
-              {sending ? "Sending…" : error ? "Try again" : "Send review"}
+            <Button type="submit" size="sm" disabled={empty} loading={sending}>
+              {error ? "Try again" : "Send review"}
             </Button>
           </div>
         </form>

@@ -131,7 +131,10 @@ export const Capabilities: Story = {
 export const Adding: Story = {
   args: { step: 2, busy: true, children: null },
   play: async () => {
-    await expect(await screen.findByRole("button", { name: "Adding…" })).toBeDisabled();
+    const add = await screen.findByRole("button", { name: "Add agent" });
+
+    await expect(add).toBeDisabled();
+    await expect(add).toHaveAttribute("aria-busy", "true");
   },
 };
 

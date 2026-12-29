@@ -90,7 +90,9 @@ export function MessageRecipientView({ ask, children }: { ask: boolean; children
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
       {children}
-      {ask ? <span className="text-xs text-muted-foreground">Asked for an answer.</span> : null}
+      {ask ? (
+        <span className="text-caption text-muted-foreground">Asked for an answer.</span>
+      ) : null}
     </span>
   );
 }
@@ -103,9 +105,15 @@ export function DelegationDetailsView({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="flex flex-col gap-2">
       {children}
-      <Button type="button" variant="link" size="xs" onClick={onOpenActivity}>
+      <Button
+        type="button"
+        variant="link"
+        size="xs"
+        className="self-start"
+        onClick={onOpenActivity}
+      >
         Open in Activity
         <IconArrowRight aria-hidden="true" data-icon="inline-end" />
       </Button>
@@ -194,7 +202,7 @@ export function ToolDetailsView({
   return (
     <AgentTraceDetails>
       <AgentTraceField label="Tool">
-        <span className="font-mono text-xs">{toolName}</span>
+        <span className="font-mono text-caption">{toolName}</span>
       </AgentTraceField>
       <AgentTraceField label="Input">
         <AgentTraceOutput>{input}</AgentTraceOutput>
@@ -367,7 +375,7 @@ export function ThinkingBubbleView({
         <MessageBubble from="assistant" wide={open}>
           {hasSteps && <AgentTraceInset divided={Boolean(children)}>{steps}</AgentTraceInset>}
           {children ? (
-            <div data-slot="message-content" className="min-w-0 space-y-2">
+            <div data-slot="message-content" className="min-w-0 flex flex-col gap-2">
               {children}
             </div>
           ) : (

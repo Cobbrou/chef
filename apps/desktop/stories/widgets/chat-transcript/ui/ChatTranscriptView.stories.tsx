@@ -51,10 +51,10 @@ const meta = {
           label="Ada"
           author={{ name: "Ada", avatar: <AuthorInitialView name="Ada" /> }}
         >
-          <p className="text-sm">Keep the sidebar where it was.</p>
+          <p className="text-body">Keep the sidebar where it was.</p>
         </Message>
         <Message from="assistant" label="Chef">
-          <p className="text-sm">The sidebar keeps its scroll position now.</p>
+          <p className="text-body">The sidebar keeps its scroll position now.</p>
         </Message>
         <InterlocutorDividerView name="Dev">
           <AgentNameView name="Dev" avatar="triangle-ff8a00-round" />
@@ -67,7 +67,7 @@ const meta = {
             avatar: <AgentAvatar avatar="triangle-ff8a00-round" className="size-5.5" />,
           }}
         >
-          <p className="text-sm">The tests pass.</p>
+          <p className="text-body">The tests pass.</p>
         </Message>
       </>
     ),
@@ -122,7 +122,7 @@ export const Interface: Story = {
     children: (
       <>
         <InterfaceView title="Test results" continued={false} expandable>
-          <p className="h-160 text-sm">Two suites ran.</p>
+          <p className="h-160 text-body">Two suites ran.</p>
         </InterfaceView>
         <WithdrawnInterfaceView title="Release plan" />
       </>

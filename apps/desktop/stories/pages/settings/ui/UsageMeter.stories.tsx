@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
+import { expect, screen, userEvent, waitFor } from "storybook/test";
 
 import { UsageMeter } from "../../../../src/renderer/pages/settings/ui/UsageMeter";
 
@@ -30,6 +30,8 @@ export const UsedUp: Story = {
     const meter = canvas.getByRole("meter", { name: "Week quota" });
 
     await expect(meter).toHaveAttribute("aria-valuenow", "100");
-    await expect(meter).toHaveAttribute("title", expect.stringContaining("Resets"));
+    await expect(meter).toHaveAttribute("aria-valuetext", expect.stringContaining("resets"));
+    await userEvent.hover(meter);
+    await waitFor(() => expect(screen.getByText(/^Resets /)).toBeVisible());
   },
 };

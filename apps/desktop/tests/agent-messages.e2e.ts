@@ -129,7 +129,12 @@ test("an agent messages another agent's chat and asks for an answer: the message
     await expect(sent).toContainText("Asked for an answer.");
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("agent-messages-sender.png"));
@@ -159,7 +164,12 @@ test("an agent messages another agent's chat and asks for an answer: the message
     ).toContainText("The hinge is safe: both screws are tight.");
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("agent-messages-receiver.png"));
@@ -275,7 +285,12 @@ test("an agent the user mentions in a mission it doesn't own, asked by the missi
     ).toBeNull();
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("agent-messages-collaborator.png"));

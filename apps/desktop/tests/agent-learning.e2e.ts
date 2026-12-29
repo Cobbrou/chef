@@ -23,7 +23,12 @@ function request(window: Page, command: Command): Promise<Reply> {
 
 const settled = (window: Page) =>
   window.waitForFunction(() =>
-    document.getAnimations().every((animation) => animation.playState !== "running"),
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+      ),
   );
 
 test("an agent saves a rule and a memory from a correction: each shows in its chat with its diff and Undo, and its settings list, edit and delete the memory", async () => {

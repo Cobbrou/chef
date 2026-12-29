@@ -5,6 +5,7 @@ import {
   AgentExchangeMessage,
   AgentExchangeTrigger,
 } from "@chef/ui/components/agent-exchange";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -67,9 +68,9 @@ export function AgentExchangeMessageView({
       recipient={recipient}
       time={
         time === null ? undefined : (
-          <time dateTime={sentAt} title={formatFullDate(sentAt)}>
-            {time}
-          </time>
+          <WithTooltip label={formatFullDate(sentAt)}>
+            <time dateTime={sentAt}>{time}</time>
+          </WithTooltip>
         )
       }
     >

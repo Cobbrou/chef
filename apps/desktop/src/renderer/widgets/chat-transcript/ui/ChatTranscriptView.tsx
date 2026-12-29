@@ -10,7 +10,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/compo
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { IconInfo } from "@pixilui/icons/react/info";
@@ -19,7 +20,7 @@ import { useState, type ReactNode, type RefObject } from "react";
 
 export function WithdrawnInterfaceView({ title }: { title: string }) {
   return (
-    <p className="offscreen-entry text-sm text-muted-foreground">
+    <p className="offscreen-entry text-body text-muted-foreground">
       {title ? `“${title}” couldn't be shown.` : "This interface couldn't be shown."}
     </p>
   );
@@ -42,9 +43,13 @@ export function InterfaceView({
     <div className="offscreen-entry flex w-full min-w-0 items-start gap-2.5">
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
         {continued ? null : (
-          <p className="text-xs font-normal text-muted-foreground">{title || "Interface"}</p>
+          <p className="text-caption font-normal text-muted-foreground">{title || "Interface"}</p>
         )}
-        <Elevated offset={2} shadowLevel={2} className="relative w-full min-w-0 rounded-2xl p-3">
+        <Elevated
+          offset={2}
+          shadowLevel={2}
+          className="relative w-full min-w-0 rounded-container p-3"
+        >
           <div className={expanded ? "" : "max-h-112 overflow-y-auto"}>{children}</div>
         </Elevated>
         {expandable && (
@@ -70,7 +75,7 @@ export function ErrorNoticeView({ text }: { text: string }) {
 
 export function ChefNoticeView({ text }: { text: string }) {
   return (
-    <p className="flex items-start gap-2 text-sm text-muted-foreground">
+    <p className="flex items-start gap-2 text-body text-muted-foreground">
       <IconInfo aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <span className="min-w-0 break-words">{text}</span>
     </p>
@@ -120,7 +125,7 @@ export function NoAnswerTextView({ live }: { live: boolean }) {
 export function AuthorInitialView({ name }: { name: string }) {
   return (
     <span className="grid size-5.5 place-items-center rounded-full bg-muted text-muted-foreground">
-      <span className="text-xs font-semibold">{name.slice(0, 1).toUpperCase()}</span>
+      <span className="text-caption weight-semibold">{name.slice(0, 1).toUpperCase()}</span>
     </span>
   );
 }
@@ -148,12 +153,12 @@ export function EmptyTranscriptView() {
 
 export function StatusMessageView({ text, preparing }: { text: string; preparing: boolean }) {
   return preparing ? (
-    <p className="flex min-h-7 items-center gap-1.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
-      <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+    <p className="flex min-h-7 items-center gap-1.5 text-body break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
+      <Speck state="busy" />
       <span className="min-w-0">{text}</span>
     </p>
   ) : (
-    <p className="text-sm break-words">{text}</p>
+    <p className="text-body break-words">{text}</p>
   );
 }
 
@@ -232,8 +237,8 @@ export function InterlocutorDividerView({ name, children }: { name: string; chil
       className="flex items-center gap-3"
     >
       <Separator className="flex-1" aria-hidden="true" />
-      <span className="shrink-0 text-xs text-muted-foreground">
-        Now talking with <span className="font-medium text-foreground">{children}</span>
+      <span className="shrink-0 text-caption text-muted-foreground">
+        Now talking with <span className="weight-semibold text-foreground">{children}</span>
       </span>
       <Separator className="flex-1" aria-hidden="true" />
     </div>

@@ -26,7 +26,7 @@ import {
   type ComposerEditorHandle,
   type ComposerEditorValue,
 } from "@chef/ui/components/composer-editor";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
@@ -57,7 +57,7 @@ function ComposerDemo({ disabled = false }: { disabled?: boolean }) {
 
   return (
     <div className="flex w-full max-w-2xl flex-col gap-3">
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {running ? `Running: ${lastPrompt}` : lastPrompt ? "Idle" : "No message sent"}
       </p>
       <Composer
@@ -278,11 +278,7 @@ function ToastsDemo() {
     <div className="flex w-full max-w-2xl flex-col">
       <ComposerToasts className="mx-6">
         {working && (
-          <ComposerToast
-            key="working"
-            icon={<Spinner role={undefined} aria-label={undefined} />}
-            title="Working on it…"
-          />
+          <ComposerToast key="working" icon={<Speck state="busy" />} title="Working on it…" />
         )}
         {notice && (
           <ComposerToast
@@ -421,7 +417,7 @@ export const Suggestion: Story = {
 
 export const Mentions: Story = {
   render: () => (
-    <p className="max-w-md text-sm leading-7">
+    <p className="max-w-md text-body leading-7">
       Ask <ComposerMentionView kind="agent" prefix="@" label="Reviewer" title="Code reviewer" /> to
       run <ComposerMentionView kind="skill" label="code-review" /> on{" "}
       <ComposerMentionView
@@ -460,7 +456,7 @@ const openPullRequest = fn();
 
 export const OpenableMention: Story = {
   render: () => (
-    <p className="max-w-md text-sm leading-7">
+    <p className="max-w-md text-body leading-7">
       Compare{" "}
       <ComposerMentionView
         kind="pull-request"
@@ -541,7 +537,7 @@ function AnchoredMenu() {
 
   return (
     <div className="flex max-w-md flex-col gap-3 pt-40">
-      <p className="text-sm">
+      <p className="text-body">
         Open <span ref={anchor}>!dark</span>
       </p>
       <Button variant="outline" onClick={() => setOpen((current) => !current)}>

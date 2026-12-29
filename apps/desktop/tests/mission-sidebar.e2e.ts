@@ -18,7 +18,12 @@ const request = async (window: Page, command: Parameters<Window["chef"]["request
 
 const settled = (window: Page) =>
   window.waitForFunction(() =>
-    document.getAnimations().every((animation) => animation.playState !== "running"),
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+      ),
   );
 
 test("a mission shows its name and number, opens its details from the name, and keeps its changes and terminal in one sidebar that starts closed", async () => {
