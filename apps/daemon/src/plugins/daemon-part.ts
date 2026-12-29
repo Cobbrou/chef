@@ -1,8 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { Database } from "@chef/database";
-import type { ChefDaemon, PluginAccess } from "@chef/plugin-sdk/daemon";
-import { type PluginData, pluginData } from "@chef/plugin-sdk/stable";
+import type { ChefDaemon, PluginAccess } from "@usechef/plugin-sdk/daemon";
+import { type PluginData, pluginData } from "@usechef/plugin-sdk/stable";
 import { log } from "evlog";
 
 import type { SecretStore } from "../shared/secrets";

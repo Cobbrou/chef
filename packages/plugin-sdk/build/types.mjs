@@ -4,7 +4,7 @@ import path from "node:path";
 import { rollup } from "rollup";
 import { dts } from "rollup-plugin-dts";
 
-import { importedName, packagedModules } from "./modules.mjs";
+import { sdkName, packagedModules } from "./modules.mjs";
 import { repository, uiModules } from "./sources.mjs";
 
 const ui = path.join(repository, "packages/ui");
@@ -12,7 +12,7 @@ const ui = path.join(repository, "packages/ui");
 async function bundleTypes(directory) {
   const uiEntries = (await uiModules()).map((module) => ({
     ...module,
-    entry: module.name.replace("@chef/", ""),
+    entry: module.name.replace("@usechef/", ""),
   }));
 
   const bundle = await rollup({
@@ -56,7 +56,7 @@ async function bundleTypes(directory) {
     uiEntries
       .map(
         ({ name, entry }) =>
-          `declare module "${name}" {\n  export * from "${importedName}/${entry}";\n}\n`,
+          `declare module "${name}" {\n  export * from "${sdkName}/${entry}";\n}\n`,
       )
       .join("\n"),
   );

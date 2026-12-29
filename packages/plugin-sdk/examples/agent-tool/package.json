@@ -18,7 +18,7 @@
   "chef": {
     "id": "decisions",
     "name": "Decisions",
-    "sdk": "^0.1.2",
+    "sdk": "^0.1.7",
     "app": "dist/app.js",
     "daemon": "dist/daemon.js"
   },

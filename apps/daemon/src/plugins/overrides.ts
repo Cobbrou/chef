@@ -1,7 +1,7 @@
 import type { PluginDaemonPart } from "@chef/domain";
-import type { ChefDaemon, OperationName } from "@chef/plugin-sdk/daemon";
-import { seam } from "@chef/plugin-sdk/seams";
-import { splitTarget, targetStatus } from "@chef/plugin-sdk/targets";
+import type { ChefDaemon, OperationName } from "@usechef/plugin-sdk/daemon";
+import { seam } from "@usechef/plugin-sdk/seams";
+import { splitTarget, targetStatus } from "@usechef/plugin-sdk/targets";
 import { log } from "evlog";
 
 import { addresses } from "./addresses";

@@ -14,9 +14,9 @@ import {
   type PluginUpdate,
   versionProblem,
 } from "@chef/domain";
-import type { PluginAccess } from "@chef/plugin-sdk/daemon";
-import { scanCode } from "@chef/plugin-sdk/scan";
-import { splitTarget } from "@chef/plugin-sdk/targets";
+import type { PluginAccess } from "@usechef/plugin-sdk/daemon";
+import { scanCode } from "@usechef/plugin-sdk/scan";
+import { splitTarget } from "@usechef/plugin-sdk/targets";
 import { Option, Result, Schema } from "effect";
 import { log } from "evlog";
 

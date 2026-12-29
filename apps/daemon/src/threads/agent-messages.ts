@@ -18,8 +18,8 @@ import {
   type Mission,
   nameList,
 } from "@chef/domain";
-import type { MessageSend } from "@chef/plugin-sdk/daemon";
 import type { SendAgentMessageCommand, SendMessageCommand } from "@chef/protocol";
+import type { MessageSend } from "@usechef/plugin-sdk/daemon";
 import { Match } from "effect";
 
 import { sameName } from "../agents/agent-manager";

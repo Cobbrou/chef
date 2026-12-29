@@ -1,6 +1,6 @@
 import { CommitAction, MissionId } from "@chef/domain";
-import type { ChefOperations, OperationName } from "@chef/plugin-sdk/daemon";
 import { OpenPullRequestCommand, SendMessageCommand, StartMissionCommand } from "@chef/protocol";
+import type { ChefOperations, OperationName } from "@usechef/plugin-sdk/daemon";
 import { Result, Schema, Struct } from "effect";
 
 type Input<Name extends OperationName> = ChefOperations[Name]["input"];

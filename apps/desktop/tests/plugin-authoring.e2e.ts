@@ -30,7 +30,7 @@ import { captureThemes, goTo, install } from "./plugin-fixture";
 const modules = path.resolve(__dirname, "../../../node_modules");
 
 const relabel = (target: string, label: string) => `
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 
 export default definePlugin((chef) => {
   chef.element(${JSON.stringify(target)}, () => ({ children: ${JSON.stringify(label)} }));
@@ -453,7 +453,7 @@ test("each example the skill offers does its job in Chef", async () => {
 });
 
 const jar = (more = "") => `
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 
 export default definePlugin((chef) => {
   chef.press("desktop:app/Navigation#MainNavigation/Link[/drafts]", (next) => next());

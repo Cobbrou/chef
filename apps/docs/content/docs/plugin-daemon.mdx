@@ -12,7 +12,7 @@ Use it for a rule. A button you change in the interface stops nobody on the phon
 `chef.operation` puts your code around something Chef does:
 
 ```ts title="src/daemon.ts"
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   chef.operation("mission.start", (next, mission) => {
@@ -51,7 +51,7 @@ Both survive restarts and updates. When someone removes the plug-in, Chef asks w
 ## Run work in the background
 
 ```ts title="src/daemon.ts"
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   chef.background(
@@ -74,7 +74,7 @@ Your code shares the daemon's process with every mission. An endless loop blocks
 Describe the methods and events once, in a file both parts import:
 
 ```ts title="src/api.ts"
-import type { PluginApi } from "@chef/plugin-sdk/daemon";
+import type { PluginApi } from "@usechef/plugin-sdk/daemon";
 
 export interface CounterApi extends PluginApi {
   methods: { add: (by: number) => number };
@@ -85,7 +85,7 @@ export interface CounterApi extends PluginApi {
 The daemon part answers the method and sends the event:
 
 ```ts title="src/daemon.ts"
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 import type { CounterApi } from "./api";
 
@@ -108,7 +108,7 @@ export default definePlugin<CounterApi>((chef) => {
 The interface part calls it, and listens:
 
 ```tsx title="src/app.tsx"
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 import { useEffect, useState } from "react";
 
 import type { CounterApi } from "./api";

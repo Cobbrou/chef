@@ -1,5 +1,5 @@
 import type { DaemonSafeMode, PluginDaemonPart } from "@chef/domain";
-import type { PluginAccess } from "@chef/plugin-sdk/daemon";
+import type { PluginAccess } from "@usechef/plugin-sdk/daemon";
 import { log } from "evlog";
 
 import { DaemonPart, type DaemonPartFile, type DaemonPartServices } from "./daemon-part";

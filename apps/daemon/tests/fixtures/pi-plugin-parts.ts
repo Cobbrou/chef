@@ -37,7 +37,7 @@ const [, , helper] = process.argv;
 
 assert.ok(helper, "the path of the SDK's Pi helper");
 
-const imported = `import { connectToChef } from "@chef/plugin-sdk/pi";`;
+const imported = `import { connectToChef } from "@usechef/plugin-sdk/pi";`;
 
 const daemon = `
 export default (chef) => {

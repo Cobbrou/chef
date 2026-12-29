@@ -1,5 +1,5 @@
 import type { Mission } from "@chef/domain";
-import type { BadgeTone, MissionBadge } from "@chef/plugin-sdk/app";
+import type { BadgeTone, MissionBadge } from "@usechef/plugin-sdk/app";
 import type { ReactNode } from "react";
 
 import type { AddedMissionBadge } from "./contributions";

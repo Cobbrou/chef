@@ -55,7 +55,7 @@ const importProblems = ({ part, imports }: BuiltPart, { modules }: OverridePoint
     .filter((name) =>
       part === "app"
         ? !modules.includes(name)
-        : name.startsWith("@chef/") && name !== "@chef/plugin-sdk/daemon",
+        : /^@(?:use)?chef\//.test(name) && name !== "@usechef/plugin-sdk/daemon",
     )
     .map((name) => `Its ${partNames[part]} imports ${name}, which this Chef doesn't provide.`);
 

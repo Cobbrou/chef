@@ -4,9 +4,9 @@ import {
   type Mission,
   type MissionStatus,
   type RunResult,
-} from "@chef/plugin-sdk/app";
-import { Badge } from "@chef/ui/components/badge";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
+} from "@usechef/plugin-sdk/app";
+import { Badge } from "@usechef/ui/components/badge";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@usechef/ui/components/empty";
 
 const columns: ReadonlyArray<{ title: string; status: MissionStatus }> = [
   { title: "Needs you", status: "waiting" },

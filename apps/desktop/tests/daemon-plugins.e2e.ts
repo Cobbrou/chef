@@ -7,8 +7,8 @@ import { openInstalled } from "./desktop-fixture";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
 const app = `
-import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { useEffect, useState } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 
@@ -42,7 +42,7 @@ export default definePlugin((chef) => {
 `;
 
 const daemon = `
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   chef.operation("mission.start", (next, mission) => {

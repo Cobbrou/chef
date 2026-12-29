@@ -57,14 +57,14 @@ This plug-in adds a page that counts your missions. Create a folder with these t
   "name": "chef-hello",
   "version": "1.0.0",
   "type": "module",
-  "chef": { "id": "hello", "name": "Hello", "sdk": "^0.1.4", "app": "dist/app.js" }
+  "chef": { "id": "hello", "name": "Hello", "sdk": "^0.1.7", "app": "dist/app.js" }
 }
 ```
 
 `dist/app.js`:
 
 ```js
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 import { createElement as h } from "react";
 
 export default definePlugin((chef) => {

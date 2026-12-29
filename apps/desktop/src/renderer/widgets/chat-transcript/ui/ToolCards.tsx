@@ -1,5 +1,5 @@
 import type { TraceStatus, TraceStep } from "@chef/client-runtime/agent-trace";
-import type { ToolCall } from "@chef/plugin-sdk/app";
+import type { ToolCall } from "@usechef/plugin-sdk/app";
 import { useMemo } from "react";
 
 import { type AddedToolCard, PluginPart, usePluginHost } from "../../../shared/plugins";

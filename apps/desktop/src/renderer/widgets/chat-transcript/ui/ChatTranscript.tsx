@@ -18,7 +18,6 @@ import {
   type MessageImage,
   type Project,
 } from "@chef/domain";
-import { pluginMessage } from "@chef/plugin-sdk/stable";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
@@ -37,6 +36,7 @@ import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { IconInfo } from "@pixilui/icons/react/info";
 import { IconWarning } from "@pixilui/icons/react/warning";
+import { pluginMessage } from "@usechef/plugin-sdk/stable";
 import { Match } from "effect";
 import {
   Fragment,

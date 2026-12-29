@@ -95,9 +95,9 @@ The newest stable release gets the image tags `X.Y.Z`, `X.Y`, `X` and `latest`. 
 
 ## Publish the plug-in SDK
 
-`@chef/plugin-sdk` isn't on npm yet. No workflow publishes it: a maintainer does, from the commit of a Chef release. Two things come first:
+`@usechef/plugin-sdk` isn't on npm yet: the `@chef` scope belongs to someone else, so ours is `@usechef`. No workflow publishes it: a maintainer does, from the commit of a Chef release. Two things come first:
 
-1. **Choose the npm name.** Someone already holds the `@chef` scope on npm. If it isn't ours, publish under another name with `--name`: plug-ins keep importing `@chef/plugin-sdk`, and `chef-plugin new` writes the alias (`"@chef/plugin-sdk": "npm:<name>@^0.1.1"`).
+1. **Reserve the package name `chef-plugin`** on npm. Without the SDK installed, `npx chef-plugin` runs whatever package has that name.
 2. In `packages/plugin-sdk/build/package.mjs`, remove `private: true`, which makes `npm publish` refuse the package.
 
 Plug-in authors choose their own license: the package carries the [plug-in exception](../PLUGIN-EXCEPTION.md) next to Chef's `LICENSE`.
@@ -107,7 +107,7 @@ Then, for each version of the SDK:
 ```bash
 git switch --detach v0.4.0
 bun install --frozen-lockfile
-bun run --cwd packages/plugin-sdk package           # or: package --name <name>
+bun run --cwd packages/plugin-sdk package
 cd packages/plugin-sdk/out/package
 npm pack --dry-run                                  # read the list of files
 npm publish --access public

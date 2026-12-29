@@ -8,7 +8,7 @@ The interface part of a plug-in is `src/app.tsx`. It exports one function, which
 ## Add a page, a tab, a button or a section
 
 ```tsx title="src/app.tsx"
-import { definePlugin, type Mission } from "@chef/plugin-sdk/app";
+import { definePlugin, type Mission } from "@usechef/plugin-sdk/app";
 
 const Icon = ({ className }: { className?: string }) => (
   <svg className={className} viewBox="0 0 16 16" fill="none" stroke="currentColor">
@@ -49,14 +49,12 @@ export default definePlugin((chef) => {
 | `chef.missionBadge(…)`             | A small status on the rows of missions                                                  |
 | `chef.toolCard(…)`                 | A card that shows what a tool did. See [Give agents tools](./plugin-agents.mdx)         |
 
-The menus, `chef.section` and `chef.missionBadge` need version 0.1.5 of the SDK.
-
 ## Show a status on missions
 
 `useBadge` runs for every mission. It can use hooks. Return `null` to show nothing:
 
 ```tsx
-import type { ChefApp } from "@chef/plugin-sdk/app";
+import type { ChefApp } from "@usechef/plugin-sdk/app";
 
 const Dot = ({ className }: { className?: string }) => (
   <svg className={className} viewBox="0 0 16 16" fill="currentColor">
@@ -79,10 +77,10 @@ The row shows the icon. The mission's details and screen readers get the text to
 
 ## Replace the sidebar, the home page or the mission header
 
-`chef.area` draws your component instead of Chef's. It needs version 0.1.6 of the SDK. Render the `Original` it gets to keep Chef's version:
+`chef.area` draws your component instead of Chef's. Render the `Original` it gets to keep Chef's version:
 
 ```tsx title="src/app.tsx"
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 
 export default definePlugin((chef) => {
   chef.area("home", {
@@ -114,7 +112,7 @@ Users can always open **Help > Manage Plug-ins** to turn a plug-in off, even if 
 
 These hooks update your component when the data changes: `chef.useMissions()`, `chef.useProjects()`, `chef.useAgents()` and `chef.useServers()`. They cover this computer and every connected server.
 
-A mission's `status` is `working`, `waiting` when it needs the user, or `idle`. Two more fields need version 0.1.4 of the SDK:
+A mission's `status` is `working`, `waiting` when it needs the user, or `idle`. Two more fields:
 
 - `preparing` is `true` while Chef gets the mission ready, such as its worktree. Its `status` is `working` then.
 - `lastRun` says how the last run ended, as `{ result, endedAt }`.
@@ -129,7 +127,7 @@ A mission's `status` is `working`, `waiting` when it needs the user, or `idle`. 
 `lastRun` is `null` until a first run ends, and `undefined` when a connected server has an older Chef. While a new run is going, it keeps the result of the one before, so look at `status` first:
 
 ```tsx
-import type { Mission } from "@chef/plugin-sdk/app";
+import type { Mission } from "@usechef/plugin-sdk/app";
 
 const hasFailed = ({ status, lastRun }: Mission) =>
   status === "idle" && lastRun?.result === "failed";
@@ -138,7 +136,7 @@ const hasFailed = ({ status, lastRun }: Mission) =>
 ## Act on missions
 
 ```tsx
-import type { ChefApp } from "@chef/plugin-sdk/app";
+import type { ChefApp } from "@usechef/plugin-sdk/app";
 
 async function review(chef: ChefApp, projectId: string) {
   const mission = await chef.startMission({ prompt: "Review the last commit", projectId });
@@ -151,7 +149,7 @@ There is also `chef.sendMessage`, `chef.archiveMission` and `chef.unarchiveMissi
 
 ## Match Chef's look
 
-- Import Chef's own components, such as `import { Button } from "@chef/ui/components/button"`.
+- Import Chef's own components, such as `import { Button } from "@usechef/ui/components/button"`.
 - `chef.styles(css)` styles only what your plug-in draws. `chef.globalStyles(css)` styles all of Chef, for a theme.
 - Use Chef's colors, such as `var(--foreground)`, `var(--muted-foreground)` and `var(--border)`. They follow the light and dark themes.
 
@@ -166,7 +164,7 @@ Every component, button and function in Chef's interface has an address.
 `chef-plugin find reconnect` searches addresses by word instead. This plug-in asks before the **Stop agent** button stops an agent:
 
 ```tsx title="src/app.tsx"
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 
 export default definePlugin((chef) => {
   chef.press(

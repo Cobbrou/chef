@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { stagePluginSdkForAgents } from "@chef/plugin-sdk/package";
+import { stagePluginSdkForAgents } from "@usechef/plugin-sdk/package";
 
 import { copyPackageClosure } from "./package-closure.mjs";
 

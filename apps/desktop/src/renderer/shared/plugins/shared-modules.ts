@@ -1,4 +1,4 @@
-import * as sdk from "@chef/plugin-sdk/app";
+import * as sdk from "@usechef/plugin-sdk/app";
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as jsxDevRuntime from "react/jsx-dev-runtime";
@@ -19,7 +19,7 @@ const always = new Map<string, object>([
   ["react-dom", ReactDOM],
   ["react/jsx-runtime", jsxRuntime],
   ["react/jsx-dev-runtime", jsxDevRuntime],
-  ["@chef/plugin-sdk/app", sdk],
+  ["@usechef/plugin-sdk/app", sdk],
 ]);
 
 type CreateElement = (type: unknown, props: unknown, ...rest: ReadonlyArray<unknown>) => unknown;

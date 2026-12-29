@@ -3,12 +3,12 @@ import nodeModule from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { connectToChef, type PiHost, piHostKey } from "@chef/plugin-sdk/pi";
+import { connectToChef, type PiHost, piHostKey } from "@usechef/plugin-sdk/pi";
 
 import { PluginError } from "./errors";
 import type { Plugins } from "./plugins";
 
-const sdk = "@chef/plugin-sdk/pi";
+const sdk = "@usechef/plugin-sdk/pi";
 
 const source = `const { connectToChef } = globalThis[Symbol.for(${JSON.stringify(Symbol.keyFor(piHostKey))})];
 

@@ -10,7 +10,7 @@ const alwaysProvided = [
   "react-dom",
   "react/jsx-runtime",
   "react/jsx-dev-runtime",
-  "@chef/plugin-sdk/app",
+  "@usechef/plugin-sdk/app",
 ];
 
 export async function overridePoints(chef) {
