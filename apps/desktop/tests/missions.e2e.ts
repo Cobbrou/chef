@@ -47,6 +47,7 @@ import {
   lastToolResult,
   messageText,
   stepOf,
+  systemText,
   type PiMatch,
   type PiModelRequest,
   type PiModelServer,
@@ -2090,7 +2091,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
             expect(lastToolResult(turn)).toBe("The user denied this request.");
 
           expect(lastToolResult(probe.requests[4]!)).toContain("Committed content");
-          expect(firstUserText(turns[0]!)).toContain(
+          expect(systemText(turns[0]!)).toContain(
             `"workingDirectory":{"path":${JSON.stringify(first)}`,
           );
 

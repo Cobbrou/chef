@@ -563,6 +563,11 @@ export const messagingGuidance = `${messageToolName} is your only way to talk to
 - Send your last message with final set to true: the run ends right after it, so nothing you write afterwards is read. Add workDone when you consider the work you were assigned finished.
 - To ask the user for a decision, use ${questionToolName} instead.`;
 
+export const messagingGuidanceInMessage = `<system_reminder>
+## Talking to the user
+${messagingGuidance}
+</system_reminder>`;
+
 export const messagingReminder = `<system_reminder>Reply to the user only by calling ${messageToolName}, with final set to true on your last message.</system_reminder>`;
 
 export const steeringGuidance = `## Messages while you work

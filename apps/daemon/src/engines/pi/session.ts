@@ -38,6 +38,7 @@ import {
   messageTool,
   messageToolName,
   messagingGuidance,
+  messagingGuidanceInMessage,
   messagingReminder,
   steeringGuidance,
   questionTool,
@@ -104,6 +105,8 @@ export interface PiSession extends EngineSession {
   readonly setOptions: (options: PiRunOptions) => Effect.Effect<void, EngineError>;
   readonly turnEffort: TurnEffortControl;
 }
+
+const providersDroppingPromptSections: ReadonlySet<string> = new Set(["antigravity-bridge"]);
 
 // SAFETY: Stop stays bounded; an abort that hasn't settled by then still ends the turn, and closing the session disposes Pi, which kills its tool processes.
 const abortGrace = Duration.seconds(3);
@@ -253,15 +256,22 @@ export const openPiSession = (
       return undefined;
     };
 
-    let standingContext = "";
+    let promptSections = { talking_to_the_user: "", chef_context: "" };
 
-    const remindedPrompt = (prompt: string) =>
-      messaging ? `${prompt}\n\n${messagingReminder}` : prompt;
+    const composedPrompt = ({ prompt, standingContext = "" }: TurnInput, provider?: string) => {
+      const forwardsSections = !providersDroppingPromptSections.has(provider ?? "");
 
-    const promptSections = () => ({
-      talking_to_the_user: messaging ? messagingGuidance : "",
-      chef_context: standingContext,
-    });
+      promptSections = {
+        talking_to_the_user: messaging && forwardsSections ? messagingGuidance : "",
+        chef_context: forwardsSections ? standingContext : "",
+      };
+
+      const reminder = forwardsSections ? messagingReminder : messagingGuidanceInMessage;
+
+      return [forwardsSections ? "" : standingContext, prompt, messaging ? reminder : ""]
+        .filter(Boolean)
+        .join("\n\n");
+    };
 
     const bridge: ChefBridge = {
       cwd: input.workspace.cwd,
@@ -373,7 +383,7 @@ export const openPiSession = (
           tools,
           model,
           thinkingLevel: level,
-          extension: chefExtension(bridge, promptSections),
+          extension: chefExtension(bridge, () => promptSections),
           customTools,
           appendSystemPrompt:
             [
@@ -735,10 +745,9 @@ export const openPiSession = (
         if (closed || turn !== owner || owner.interrupted) return;
 
         const command = extensionCommand(turnInput);
+        const composed = composedPrompt(turnInput, session.model?.provider);
 
-        standingContext = turnInput.standingContext ?? "";
-
-        return session.prompt(command ?? remindedPrompt(turnInput.prompt), {
+        return session.prompt(command ?? composed, {
           images: piImages(turnInput),
           expandPromptTemplates: command !== undefined,
           source: "rpc",

@@ -192,10 +192,12 @@ const thread = (call: ModelCall | undefined) =>
     return text === undefined ? [] : [`${message.role}: ${text}`];
   });
 
-const systemText = (call: ModelCall | undefined) =>
-  (call?.messages ?? [])
-    .flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : []))
-    .join("\n");
+const systemMessages = (call: ModelCall | undefined) =>
+  (call?.messages ?? []).flatMap((message) =>
+    message.role === "system" ? [getSystemMessageText(message)] : [],
+  );
+
+const systemText = (call: ModelCall | undefined) => systemMessages(call).join("\n");
 
 function activeTools(call: ModelCall | undefined): string[] {
   const tools = new Set<string>();
@@ -1667,11 +1669,6 @@ describe("Pi questions and delegation", () => {
 
   test("the messaging rules and the context reach the model once, again only when the context changed, and survive a resume, a compaction and a rewind", () =>
     withPi(async (pi) => {
-      const systemMessages = (call: ModelCall | undefined) =>
-        (call?.messages ?? []).flatMap((message) =>
-          message.role === "system" ? [getSystemMessageText(message)] : [],
-        );
-
       const carrying = (call: ModelCall | undefined, text: string) =>
         systemMessages(call).filter((message) => message.includes(text)).length;
 
@@ -2089,7 +2086,7 @@ describe("Pi questions and delegation", () => {
 
         const asked: AgentApprovalRequest[] = [];
         const first = await turn(
-          pi.input({ agentManager: manager, missions }),
+          pi.input({ agentManager: manager, missions, messaging: true }),
           "Add a sommelier.",
           (session, event) =>
             event.type === "approval.requested"
@@ -2105,11 +2102,13 @@ describe("Pi questions and delegation", () => {
                   ),
                 )
               : Effect.void,
+          "The pantry is /pantry.",
         );
 
         expect(first.failure).toBeUndefined();
         expect(offeredManagement(pi.calls[0])).toEqual([loader]);
         expect(activeTools(pi.calls[1])).toEqual([...activeTools(pi.calls[0]), ...managed].sort());
+        expect(systemText(pi.calls[0])).toContain("The pantry is /pantry.");
         expect(systemText(pi.calls[1]).trim()).toBe(systemText(pi.calls[0]).trim());
 
         expect(asked.map((request) => request.toolName)).toEqual([
@@ -2140,7 +2139,12 @@ describe("Pi questions and delegation", () => {
         ]);
 
         const resumed = await turn(
-          pi.input({ agentManager: manager, missions, resume: first.resumeToken }),
+          pi.input({
+            agentManager: manager,
+            missions,
+            messaging: true,
+            resume: first.resumeToken,
+          }),
           "Anyone else?",
         );
 
