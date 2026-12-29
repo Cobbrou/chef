@@ -19,6 +19,7 @@ import { useSend } from "../../../../../model/remote";
 import { useAgentChat } from "../../../../../model/use-agent-chat";
 import { allows, useEnvironment } from "../../../../../model/use-environments";
 import { openMission } from "../../../../../model/use-mission-actions";
+import { usePromptSuggestion } from "../../../../../model/use-prompt-suggestion";
 import { AboveKeyboard } from "../../../../../ui/above-keyboard";
 import { ApprovalPanel } from "../../../../../ui/approval-panel";
 import { AvatarImage, BotAvatar } from "../../../../../ui/avatar";
@@ -57,6 +58,13 @@ export default function AgentChatScreen() {
   const key = environment?.key;
   const threadId = chat.threadId;
   const readAt = known?.lastActivityAt;
+
+  const suggestion = usePromptSuggestion(
+    environment,
+    bot?.archivedAt === null ? threadId : null,
+    chat,
+    prompt.text === "",
+  );
 
   useEffect(() => {
     if (!key || !threadId || !connected || !operates) return;
@@ -101,6 +109,7 @@ export default function AgentChatScreen() {
     const written = trimmed(prompt);
 
     if (!(await deliver(written.text, attachments.contextOf(written.mentions)))) return;
+    suggestion.dismiss();
     setPrompt(emptyPrompt);
     attachments.clear();
     chat.retry();
@@ -205,6 +214,7 @@ export default function AgentChatScreen() {
                 onPrompt={setPrompt}
                 attachments={attachments}
                 placeholder={connected ? `Message ${bot.name}` : "Waiting to reconnect"}
+                suggestion={suggestion.prompt}
                 model={[
                   modelLabel(catalog, bot.model),
                   effortText(bot.effort ?? catalog.standard.effort),

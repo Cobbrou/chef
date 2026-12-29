@@ -1537,7 +1537,7 @@ export const Rephrasing: Story = {
   },
 };
 
-function SuggestionDemo() {
+function SuggestionDemo({ suggestionKey }: { suggestionKey?: "Tab" | "Space" }) {
   const [value, setValue] = useState(emptyValue);
 
   return (
@@ -1549,6 +1549,7 @@ function SuggestionDemo() {
           onChange={setValue}
           placeholder="Write a message…"
           suggestion="Run the full test suite, then open a pull request with a summary of the changes"
+          suggestionKey={suggestionKey}
         />
         <ComposerFooter>
           <ComposerFooterEnd>
@@ -1593,5 +1594,51 @@ export const Suggestion: Story = {
 
     await userEvent.tab();
     await expect(send).toHaveFocus();
+  },
+};
+
+export const SuggestionWithSpace: Story = {
+  render: () => <SuggestionDemo suggestionKey="Space" />,
+  play: async ({ canvas }) => {
+    const suggestion =
+      "Run the full test suite, then open a pull request with a summary of the changes";
+
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const clear = async () => {
+      await userEvent.keyboard("{Control>}a{/Control}{Backspace}");
+      await waitFor(() => expect(canvas.getByText("Space")).toBeVisible());
+    };
+
+    await expect(input).toHaveAttribute("aria-placeholder", suggestion);
+    await userEvent.click(input);
+
+    await userEvent.keyboard("Hi there");
+    await waitFor(() => expect(input.textContent).toBe("Hi there"));
+    await clear();
+
+    await userEvent.paste(" ");
+    await waitFor(() => expect(input.textContent).toBe(" "));
+    await clear();
+
+    input.dispatchEvent(
+      new InputEvent("beforeinput", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: "Hello ",
+      }),
+    );
+
+    await waitFor(() => expect(input.textContent).toBe("Hello "));
+    await clear();
+
+    await userEvent.keyboard(" ");
+    await waitFor(() => expect(input.textContent).toBe(suggestion));
+    await userEvent.keyboard(" now");
+    await waitFor(() => expect(input.textContent).toBe(`${suggestion} now`));
+    await clear();
+
+    await userEvent.keyboard("Other");
+    await waitFor(() => expect(input.textContent).toBe("Other"));
   },
 };

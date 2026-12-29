@@ -23,6 +23,7 @@ import { emptyPrompt, type Prompt, trimmed, withMention } from "../model/prompt"
 import { useSend } from "../model/remote";
 import { allows, environmentParam } from "../model/use-environments";
 import { openMission, setArchived } from "../model/use-mission-actions";
+import { usePromptSuggestion } from "../model/use-prompt-suggestion";
 import type { ThreadState } from "../model/use-thread";
 import { AboveKeyboard } from "../ui/above-keyboard";
 import { ApprovalPanel } from "../ui/approval-panel";
@@ -89,6 +90,13 @@ export function MissionChat({
   const asker = asking === "current-owner" ? owner : asking === "pi" ? null : asking;
   const askingBot = snapshot?.bots.find((entry) => entry.id === asker?.botId);
 
+  const suggestion = usePromptSuggestion(
+    environment,
+    archived ? null : mission.id,
+    thread,
+    prompt.text === "",
+  );
+
   const setPrompt = useCallback(
     (next: Prompt) => {
       drafts.set(mission.id, next);
@@ -126,6 +134,7 @@ export function MissionChat({
 
   const submit = async () => {
     if (!(await deliver(trimmed(prompt), "send"))) return;
+    suggestion.dismiss();
     setPrompt(emptyPrompt);
     attachments.clear();
     list.current?.scrollToOffset({ offset: 0, animated: true });
@@ -294,6 +303,7 @@ export function MissionChat({
             placeholder={
               connected ? (active ? `Steer ${name}` : `Message ${name}`) : "Waiting to reconnect"
             }
+            suggestion={suggestion.prompt}
             model={[modelLabel(catalog, choice.model), traitsText(choice.traits)]
               .filter(Boolean)
               .join(" · ")}
