@@ -30,6 +30,7 @@ const meta = {
     children: <li className="px-2 text-xs">Fix the sidebar scroll</li>,
     onOpenChange: fn(),
     onNavigate: fn(),
+    onHide: fn(),
   },
 } satisfies Meta<typeof ProjectEntryView>;
 
@@ -51,9 +52,30 @@ export const Open: Story = {
   },
 };
 
+export const Hide: Story = {
+  play: async ({ args, canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /^Chef/ }));
+    await userEvent.click(canvas.getByRole("button", { name: "More actions for Chef" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Hide" }));
+    await expect(args.onHide).toHaveBeenCalledOnce();
+
+    await userEvent.pointer({
+      keys: "[MouseRight]",
+      target: canvas.getByRole("button", { name: /^Chef/ }),
+    });
+
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Hide" }));
+    await expect(args.onHide).toHaveBeenCalledTimes(2);
+  },
+};
+
 export const Closed: Story = { args: { open: false } };
 
 export const NoMissions: Story = { args: { missions: 0, children: null } };
+
+export const MissionsHidden: Story = {
+  args: { missions: 0, emptyLabel: "Agent missions are hidden", children: null },
+};
 
 export const NoProject: Story = {
   args: { projectId: null, name: "No project", selectionKey: undefined },

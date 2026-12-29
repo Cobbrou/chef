@@ -5,15 +5,21 @@ import { expect, fn, screen, userEvent } from "storybook/test";
 import {
   MissionSectionEntryView,
   MissionsSectionView,
+  ProjectVisibilityItemView,
   StartedMissionsView,
 } from "../../src/renderer/app/MissionsSectionView";
+import { RepositoryIconView } from "../../src/renderer/entities/repository";
 
 const toggle = fn();
+
+const showChef = fn();
+
+const showWebsite = fn();
 
 const meta = {
   title: "App/Missions section",
   component: MissionsSectionView,
-  subcomponents: { MissionSectionEntryView, StartedMissionsView },
+  subcomponents: { MissionSectionEntryView, ProjectVisibilityItemView, StartedMissionsView },
   decorators: [
     (Story) => (
       <SidebarProvider className="min-h-0 w-64">
@@ -26,7 +32,24 @@ const meta = {
   args: {
     sort: "mission-status",
     disabled: false,
-    empty: false,
+    showAgentMissions: true,
+    projectItems: (
+      <>
+        <ProjectVisibilityItemView
+          name="Chef"
+          icon={<RepositoryIconView provider="github" />}
+          shown
+          onShownChange={showChef}
+        />
+        <ProjectVisibilityItemView
+          name="Website"
+          serverName="Studio"
+          icon={<RepositoryIconView />}
+          shown={false}
+          onShownChange={showWebsite}
+        />
+      </>
+    ),
     children: (
       <>
         <MissionSectionEntryView label="In progress" missions={2} open onOpenChange={toggle}>
@@ -41,6 +64,7 @@ const meta = {
       </>
     ),
     onSortChange: fn(),
+    onShowAgentMissionsChange: fn(),
     onNavigate: fn(),
     onAddProject: fn(),
     renderProjectDrawer: (trigger) => trigger,
@@ -67,7 +91,55 @@ export const Sections: Story = {
   },
 };
 
-export const Empty: Story = { args: { sort: "project", empty: true, children: null } };
+export const Visibility: Story = {
+  play: async ({ args, canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "More actions for Missions" }));
+    const agentMissions = await screen.findByRole("menuitemcheckbox", { name: "Agent missions" });
+
+    await expect(agentMissions).toBeChecked();
+
+    await userEvent.click(agentMissions);
+    await expect(args.onShowAgentMissionsChange).toHaveBeenCalledWith(false, expect.anything());
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Projects" }));
+    const chef = await screen.findByRole("menuitemcheckbox", { name: "Chef" });
+    const website = screen.getByRole("menuitemcheckbox", { name: "Website on Studio" });
+
+    await expect(chef).toBeChecked();
+    await expect(website).not.toBeChecked();
+
+    await userEvent.click(chef);
+    await expect(showChef).toHaveBeenCalledWith(false);
+
+    await userEvent.click(website);
+    await expect(showWebsite).toHaveBeenCalledWith(true);
+  },
+};
+
+export const Empty: Story = {
+  args: {
+    sort: "project",
+    projectItems: undefined,
+    emptyLabel: "No missions yet",
+    children: null,
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "More actions for Missions" }));
+    await expect(await screen.findByRole("menuitem", { name: "Projects" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  },
+};
+
+export const EverythingHidden: Story = {
+  args: {
+    sort: "project",
+    showAgentMissions: false,
+    emptyLabel: "Everything is hidden",
+    children: null,
+  },
+};
 
 export const Connecting: Story = {
   args: { sort: "project", disabled: true, children: null },
