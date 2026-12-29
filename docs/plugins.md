@@ -4,7 +4,7 @@ A Chef plug-in adds to Chef, or changes it: pages, tabs and buttons of its own, 
 
 A plug-in that changes how agents work is a Pi extension instead: see [Pi extensions in Chef](extensions.md). One package can hold both, and the two can talk: see [Add a tool for agents](#add-a-tool-for-agents).
 
-> The plug-in API is new. It is at version 0.1, and can change until 1.0. The SDK isn't on npm yet: [Get the command](#get-the-command) says where to find it. [#308](https://github.com/suiramdev/chef/issues/308) lists what comes next.
+> The plug-in API is new. It is at version 0.1, and can change until 1.0. [#308](https://github.com/suiramdev/chef/issues/308) lists what comes next.
 
 ## Ask Chef to write one
 
@@ -12,11 +12,16 @@ Choose **Marketplace › Plug-ins › Create a plug-in**, and pick an idea or de
 
 ## Get the command
 
-`chef-plugin` creates, builds and checks plug-ins. It needs Node.js 22.15 or later. Until the SDK is on npm, it comes with the desktop app and the daemon, in their `plugin-sdk` folder. On macOS:
+`chef-plugin` creates, builds and checks plug-ins. It needs Node.js 22.15 or later, and comes with the SDK, [`@usechef/plugin-sdk`](https://www.npmjs.com/package/@usechef/plugin-sdk) on npm:
 
 ```sh
-alias chef-plugin='node /Applications/Chef.app/Contents/Resources/plugin-sdk/bin/chef-plugin.js'
+npx @usechef/plugin-sdk new my-plugin
+cd my-plugin
+npm install
+npm run dev
 ```
+
+The folder's name becomes the plug-in's `id`. Once the SDK is installed there, run the commands below with `npx`, such as `npx chef-plugin find reconnect`. Outside a plug-in's folder, use `npx @usechef/plugin-sdk` instead of `npx chef-plugin`: the package named `chef-plugin` on npm isn't the SDK.
 
 | Command                      | Effect                                                                                                           |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -26,16 +31,9 @@ alias chef-plugin='node /Applications/Chef.app/Contents/Resources/plugin-sdk/bin
 | `chef-plugin check [folder]` | Names each override that doesn't work in a version of Chef, and fails if there is one. See [Check it](#check-it) |
 | `chef-plugin find <words>`   | Finds [addresses](#find-the-address-of-a-part) in the interface and the daemon                                   |
 
-`new` copies the SDK into the plug-in's `vendor` folder, so `npm install` finds it. The folder's name becomes the plug-in's `id`.
+Chef's `plugin-sdk` folder has the same command, for this version of Chef. Its `new` copies the SDK into the plug-in's `vendor` folder, so it needs nothing from npm.
 
-```sh
-chef-plugin new my-plugin
-cd my-plugin
-npm install
-npm run dev
-```
-
-Then open **Marketplace › Plug-ins › Add plug-in** and enter the folder's full path. From then on, Chef loads each build by itself, while the plug-in is on. If a build doesn't start, the previous one keeps running and Chef says why.
+Open **Marketplace › Plug-ins › Add plug-in** and enter the folder's full path. From then on, Chef loads each build by itself, while the plug-in is on. If a build doesn't start, the previous one keeps running and Chef says why.
 
 ## What is in the folder
 
