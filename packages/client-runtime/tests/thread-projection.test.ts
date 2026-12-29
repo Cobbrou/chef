@@ -1318,4 +1318,51 @@ describe("streamed thread history", () => {
       compacted.filter((event) => event.type === "message-delta" && event.messageId === "answer"),
     ).toHaveLength(2);
   });
+
+  test("a tool call's updates keep only the latest input and output, and project the same thread", () => {
+    const { events, append } = history();
+    const update = (
+      runId: string,
+      callId: string,
+      status: "running" | "completed",
+      output?: string,
+    ) =>
+      append(runId, {
+        type: "tool-activity",
+        callId,
+        toolName: "bash",
+        status,
+        operation: { command: callId },
+        input: `{"command":"${callId}"}`,
+        output,
+      });
+
+    append("run", { type: "run-status", status: "running", message: null });
+    update("run", "stir", "running");
+    update("run", "taste", "running");
+    update("run", "stir", "running", "one lap");
+    update("other", "stir", "running", "another pot");
+    update("run", "stir", "completed", "one lap, two laps");
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    const compacted: ThreadEvent[] = [];
+
+    for (const [index, event] of events.entries()) {
+      appendThreadEvent(compacted, event);
+
+      expect(projectThread(compacted)).toEqual(projectThread(events.slice(0, index + 1)));
+    }
+
+    expect(
+      compacted.flatMap((event) =>
+        event.type === "tool-activity" && event.input !== undefined
+          ? [[event.runId, event.callId, event.output]]
+          : [],
+      ),
+    ).toEqual([
+      ["run", "taste", undefined],
+      ["other", "stir", "another pot"],
+      ["run", "stir", "one lap, two laps"],
+    ]);
+  });
 });

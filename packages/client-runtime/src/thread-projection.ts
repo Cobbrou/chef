@@ -479,8 +479,33 @@ const sameStream = (left: StreamedDelta | undefined, right: StreamedDelta) =>
   (left.type !== "interface-delta" ||
     (right.type === "interface-delta" && left.callId === right.callId));
 
+type ToolEvent = Extract<ThreadEvent, { type: "tool-activity" }>;
+
+const toolUpdateSearch = 256;
+
+function dropSupersededPayload(log: ThreadEvent[], event: ToolEvent) {
+  const oldest = Math.max(0, log.length - toolUpdateSearch);
+
+  for (let index = log.length - 1; index >= oldest; index--) {
+    const earlier = log[index];
+
+    if (
+      earlier?.type !== "tool-activity" ||
+      earlier.callId !== event.callId ||
+      earlier.runId !== event.runId
+    )
+      continue;
+
+    log[index] = { ...earlier, input: undefined, output: undefined };
+
+    return;
+  }
+}
+
 // SAFETY: a run of consecutive deltas of one stream is kept as its first delta plus one delta holding the rest, carrying the last delta's time and sequence; `projectThread` folds that pair exactly as it folds every delta one by one, so the projection costs grow with the structure of the thread, not with how many chunks it streamed. Merged deltas are new objects; recorded events are never mutated.
 export function appendThreadEvent(log: ThreadEvent[], event: ThreadEvent) {
+  if (event.type === "tool-activity") dropSupersededPayload(log, event);
+
   const delta = streamedDelta(event);
   const last = streamedDelta(log.at(-1));
 

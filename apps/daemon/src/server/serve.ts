@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { openDatabase } from "@chef/database";
 import type { Snapshot } from "@chef/protocol";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Option, Scope } from "effect";
 import { log } from "evlog";
 
 import { AgentAccountLogins } from "../agents/account-logins";
@@ -47,6 +47,7 @@ import { daemonHome } from "../skills/context";
 import { TerminalManager } from "../terminals/terminal-manager";
 import { ThreadManager } from "../threads/thread-manager";
 import { openConnections } from "./connections";
+import { lstatIfPresent } from "./daemon-lock";
 import { openRemoteEndpoint } from "./remote-endpoint";
 import { reportError } from "./report-error";
 import { serveConnection } from "./request";
@@ -60,6 +61,8 @@ function watchInterval(value: string | undefined): number | undefined {
 
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
+
+const lockCheckIntervalMs = 10_000;
 
 export const serve = (
   scope: Scope.Closeable,
@@ -464,6 +467,22 @@ export const serve = (
         });
       });
     }
+
+    const lockWatch = setInterval(() => {
+      if (stopping || sockets.clients.size > 0 || threads.activity().length > 0) return;
+
+      void Effect.runPromise(lstatIfPresent(join(dataDir, "daemon.lock"))).then(
+        (lock) => {
+          if (Option.isSome(lock) || stopping || sockets.clients.size > 0) return;
+
+          log.info({ action: "Chef daemon stopping: its data directory was cleaned up" });
+          void shutdown().catch((cause: unknown) => reportError("daemon_shutdown_failed", cause));
+        },
+        (cause: unknown) => reportError("daemon_lock_check_failed", cause),
+      );
+    }, lockCheckIntervalMs);
+
+    lockWatch.unref();
 
     server.on("error", (error) => {
       reportError("daemon_socket_failed", error);
