@@ -14,7 +14,7 @@
     "showcase": "bun run package && playwright test --config playwright.showcase.config.ts",
     "bench:memory": "bun run package && playwright test --config playwright.bench.config.ts",
     "storybook": "storybook dev --port 6007 --no-open --disable-telemetry",
-    "build:storybook": "storybook build --disable-telemetry",
+    "build:storybook": "NODE_OPTIONS=--max-old-space-size=4096 storybook build --disable-telemetry",
     "test:storybook": "vitest run --project=storybook"
   },
   "dependencies": {

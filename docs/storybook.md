@@ -19,6 +19,8 @@ bun run --cwd apps/desktop test:storybook stories/pages/settings
 
 The tests need Chromium once: `bunx playwright install chromium` in `packages/ui`.
 
+The Website workflow publishes them from `main`, at `https://usechef.dev/storybook/` followed by `ui`, `desktop`, `phone`, `website` or `docs`.
+
 ## A story never mocks
 
 A story renders a component from plain props: strings, numbers, booleans, callbacks and children. It never mocks a module, a request, a hook or a store, and never writes out data that Chef would load, such as a mission, a list of files or a snapshot.
@@ -59,6 +61,8 @@ A mobile route can't have its view beside it, because Expo Router turns every fi
 2. Title it after where the component lives: `Settings/Device row`, `Shared/Detail row`.
 3. Add one story for each state that looks different. Use `fn()`, with no arguments, for callbacks.
 4. Add a `play` function where there is behavior to check: what opens, what gets focus, what a callback receives.
+
+In a story that starts open, such as a dialog, set `argTypes: { open: { control: false } }`. The Doop import renders every value of a boolean control, and a closed dialog has nothing to capture.
 
 A check that needs data, or a browser feature that fails, is a test and not a story. For the shared primitives, put it in `packages/ui/tests`, which `bun run test:components` runs in Chromium.
 

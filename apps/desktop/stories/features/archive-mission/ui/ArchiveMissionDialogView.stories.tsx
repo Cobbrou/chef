@@ -6,6 +6,7 @@ import { ArchiveMissionDialogView } from "../../../../src/renderer/features/arch
 const meta = {
   title: "Missions/Archive dialog",
   component: ArchiveMissionDialogView,
+  argTypes: { open: { control: false } },
   args: {
     name: "Fix the sidebar scroll",
     worktrees: "none",

@@ -6,6 +6,7 @@ import { DeleteMissionDialogView } from "../../../../src/renderer/features/delet
 const meta = {
   title: "Missions/Delete dialog",
   component: DeleteMissionDialogView,
+  argTypes: { open: { control: false } },
   args: {
     name: "Fix the sidebar scroll",
     worktrees: 0,

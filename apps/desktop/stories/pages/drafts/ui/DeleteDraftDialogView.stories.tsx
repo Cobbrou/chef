@@ -6,6 +6,7 @@ import { DeleteDraftDialogView } from "../../../../src/renderer/pages/drafts/ui/
 const meta = {
   title: "Drafts/Delete draft dialog",
   component: DeleteDraftDialogView,
+  argTypes: { open: { control: false } },
   args: {
     title: "Search in settings",
     open: true,

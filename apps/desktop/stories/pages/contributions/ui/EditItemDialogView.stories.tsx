@@ -7,6 +7,7 @@ import { TitleDescriptionForm } from "../../../../src/renderer/shared/ui/title-d
 const meta = {
   title: "Contributions/Edit item dialog",
   component: EditItemDialogView,
+  argTypes: { open: { control: false } },
   args: {
     open: true,
     noun: "pull request",

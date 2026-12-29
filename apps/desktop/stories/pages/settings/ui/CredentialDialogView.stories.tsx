@@ -15,6 +15,7 @@ const submit = fn();
 const meta = {
   title: "Settings/Credential",
   component: CredentialDialogView,
+  argTypes: { open: { control: false } },
   args: {
     open: true,
     onOpenChange: fn(),

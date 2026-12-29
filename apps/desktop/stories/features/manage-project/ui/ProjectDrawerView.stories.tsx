@@ -23,6 +23,7 @@ const meta = {
       </div>
     ),
   ],
+  argTypes: { open: { control: false } },
   args: {
     open: true,
     onOpenChange: fn(),

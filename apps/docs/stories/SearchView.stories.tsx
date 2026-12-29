@@ -8,6 +8,7 @@ const meta = {
   title: "Docs/Search",
   component: SearchView,
   args: { open: true, onOpenChange: fn(), search: "", onSearchChange: fn() },
+  argTypes: { open: { control: false } },
   render: function Render(args) {
     const [search, setSearch] = useState(args.search);
 

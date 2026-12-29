@@ -6,6 +6,7 @@ import { ConfirmDialog } from "../../../../src/renderer/pages/settings/ui/Confir
 const meta = {
   title: "Settings/Confirm dialog",
   component: ConfirmDialog,
+  argTypes: { open: { control: false } },
   args: {
     open: true,
     onOpenChange: fn(),

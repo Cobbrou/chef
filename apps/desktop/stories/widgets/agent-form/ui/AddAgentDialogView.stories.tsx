@@ -28,6 +28,7 @@ const meta = {
       </div>
     ),
   ],
+  argTypes: { open: { control: false } },
   args: {
     open: true,
     step: 0,
