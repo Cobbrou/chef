@@ -11,11 +11,13 @@ You can now make Chef your own. Plug-ins can add to almost any part of the app, 
 - **Exploration model.** Choose a faster model for the sub-agents that only read your code, in Settings > Models > More.
 - **Continue after a lost connection.** When Chef loses the model provider, click Continue above the message field to resume the work.
 - **Archive finished missions.** When a mission's pull request is merged, the desktop app suggests archiving or deleting the mission.
+- **Choose what the sidebar shows.** Hide projects or the missions your agents start from the **⋯** menu beside Missions, and show them again from the same place.
 - **Open what you mention.** In the desktop app, click a file, an image, an issue or another mention in the message field to open it.
 
 ## Changed
 
 - Long conversations open faster and no longer jump while you scroll up.
+- Chef uses less memory when many conversations are open.
 - An agent's thinking now appears in the chat bubble of the message it leads to.
 - When you mention another agent in a mission, the mission's agent keeps answering. It asks the other agent or gives it work when needed.
 - Analytics is now a plug-in that comes with Chef. You can turn it off in Marketplace > Plug-ins.
