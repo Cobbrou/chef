@@ -18,24 +18,8 @@ import {
   type MessageImage,
   type Project,
 } from "@chef/domain";
-import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Button } from "@chef/ui/components/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@chef/ui/components/collapsible";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
-import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Separator } from "@chef/ui/components/separator";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
-import { Elevated } from "@chef/ui/fluid/elevated";
-import { IconForward } from "@pixilui/icons/react/forward";
-import { IconInfo } from "@pixilui/icons/react/info";
-import { IconWarning } from "@pixilui/icons/react/warning";
+import { DropdownMenuItem } from "@chef/ui/components/dropdown-menu";
 import { pluginMessage } from "@usechef/plugin-sdk/stable";
 import { Match } from "effect";
 import {
@@ -50,6 +34,7 @@ import {
 } from "react";
 
 import { serverOf } from "../../../shared/api";
+import { PluginMenuItems, useHasPluginMenuItems } from "../../../shared/plugins";
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { useGradualHistory } from "../model/use-gradual-history";
@@ -66,6 +51,21 @@ import {
   ThinkingBubble,
 } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
+import {
+  AuthorInitialView,
+  ChatTranscriptView,
+  ChefNoticeView,
+  EmptyTranscriptView,
+  ErrorNoticeView,
+  ExtensionNoticeView,
+  InterfaceView,
+  InterlocutorDividerView,
+  NoAnswerTextView,
+  ResponseIssueView,
+  RestoringView,
+  StatusMessageView,
+  WithdrawnInterfaceView,
+} from "./ChatTranscriptView";
 import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseEmbeds } from "./MessageAttachments";
@@ -114,45 +114,27 @@ const TranscriptInterface = memo(function TranscriptInterface({
   continued: boolean;
   onPrompt(prompt: string): void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-
   if (entry.status === "withdrawn")
     return (
       <TranscriptRow indent={indent}>
-        <p className="offscreen-entry text-sm text-muted-foreground">
-          {entry.title
-            ? `“${entry.title}” couldn't be shown.`
-            : "This interface couldn't be shown."}
-        </p>
+        <WithdrawnInterfaceView title={entry.title} />
       </TranscriptRow>
     );
 
   return (
     <TranscriptRow indent={indent} align="edge">
-      <div className="offscreen-entry flex w-full min-w-0 items-start gap-2.5">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-          {continued ? null : (
-            <p className="text-xs font-normal text-muted-foreground">
-              {entry.title || "Interface"}
-            </p>
-          )}
-          <Elevated offset={2} shadowLevel={2} className="relative w-full min-w-0 rounded-2xl p-3">
-            <div className={expanded ? "" : "max-h-112 overflow-y-auto"}>
-              <GenerativeUiBlock
-                title={entry.title}
-                program={entry.program}
-                streaming={entry.status === "streaming"}
-                onPrompt={onPrompt}
-              />
-            </div>
-          </Elevated>
-          {entry.status === "shown" && (
-            <Button variant="ghost" size="sm" onClick={() => setExpanded((open) => !open)}>
-              {expanded ? "Collapse" : "Expand"}
-            </Button>
-          )}
-        </div>
-      </div>
+      <InterfaceView
+        title={entry.title}
+        continued={continued}
+        expandable={entry.status === "shown"}
+      >
+        <GenerativeUiBlock
+          title={entry.title}
+          program={entry.program}
+          streaming={entry.status === "streaming"}
+          onPrompt={onPrompt}
+        />
+      </InterfaceView>
     </TranscriptRow>
   );
 });
@@ -172,52 +154,29 @@ const TranscriptNotice = memo(function TranscriptNotice({
   notice: ThreadNotice;
   indent: TranscriptIndent;
 }) {
-  const [open, setOpen] = useState(false);
-
   if (notice.level === "error")
     return (
       <TranscriptRow indent={indent} align="edge">
-        <Alert variant="destructive">
-          <IconWarning aria-hidden="true" />
-          <AlertDescription>
-            <p className="whitespace-pre-wrap break-words">{notice.text}</p>
-          </AlertDescription>
-        </Alert>
+        <ErrorNoticeView text={notice.text} />
       </TranscriptRow>
     );
 
   if (notice.fromChef)
     return (
       <TranscriptRow indent={indent}>
-        <p className="flex items-start gap-2 text-sm text-muted-foreground">
-          <IconInfo aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span className="min-w-0 break-words">{notice.text}</span>
-        </p>
+        <ChefNoticeView text={notice.text} />
       </TranscriptRow>
     );
 
   const { source, body } = noticeParts(notice.text);
-  const kind = notice.level === "warning" ? "a warning" : "a note";
 
   return (
     <TranscriptRow indent={indent}>
-      <Collapsible open={open} onOpenChange={setOpen} role="status">
-        <Marker render={<CollapsibleTrigger />}>
-          <MarkerIcon>{notice.level === "warning" ? <IconWarning /> : <IconInfo />}</MarkerIcon>
-          <MarkerContent>
-            {source ?? "An extension"} reported {kind}
-          </MarkerContent>
-          <MarkerIcon>
-            <IconForward />
-          </MarkerIcon>
-        </Marker>
-        <CollapsibleContent>
-          <Marker>
-            <MarkerIcon />
-            <MarkerContent className="whitespace-pre-wrap">{body}</MarkerContent>
-          </Marker>
-        </CollapsibleContent>
-      </Collapsible>
+      <ExtensionNoticeView
+        source={source}
+        level={notice.level === "warning" ? "warning" : "note"}
+        text={body}
+      />
     </TranscriptRow>
   );
 });
@@ -274,15 +233,7 @@ function SpokenText({
         text={message.text}
         streaming={streaming}
       />
-      {!message.text && (
-        <p className="text-muted-foreground">
-          {live ? (
-            <LoadingText>Waiting for the agent…</LoadingText>
-          ) : (
-            "No response text was returned."
-          )}
-        </p>
-      )}
+      {!message.text && <NoAnswerTextView live={live} />}
     </StreamingResponse>
   ) : (
     <UserMessageText
@@ -314,13 +265,23 @@ function SpokenActions({
   rewindBlocked: string | null;
   forkBlocked: string | null;
 }) {
+  const extended = useHasPluginMenuItems("message-menu");
+
   return (
     <MessageActions
-      shared={{
-        message: pluginMessage(serverOf(missionId ?? threadId), message),
-        missionId,
-        agentId: chatAgentId,
-      }}
+      pluginItems={
+        extended ? (
+          <PluginMenuItems
+            place="message-menu"
+            context={{
+              message: pluginMessage(serverOf(missionId ?? threadId), message),
+              missionId,
+              agentId: chatAgentId,
+            }}
+            Item={DropdownMenuItem}
+          />
+        ) : undefined
+      }
       text={message.text}
       createdAt={message.createdAt}
       align={sender(message) === "user" ? "end" : "start"}
@@ -415,9 +376,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                   className="size-5.5"
                 />
               ) : (
-                <span className="grid size-5.5 place-items-center rounded-full bg-muted text-muted-foreground">
-                  <span className="text-xs font-semibold">{label.slice(0, 1).toUpperCase()}</span>
-                </span>
+                <AuthorInitialView name={label} />
               ),
             }
           : undefined
@@ -611,230 +570,162 @@ export const ChatTranscript = memo(function ChatTranscript({
 
   const switches = interlocutorSwitches(thread.entries, agentLabel, bots, answererAt);
 
-  const responseIssue = Match.value(thread.status).pipe(
-    Match.when("failed", () => "Response failed"),
-    Match.when("interrupted", () => "Response interrupted"),
-    Match.orElse(() => undefined),
-  );
+  const responseIssue = thread.status === "failed" || thread.status === "interrupted";
 
   return (
-    <div className="relative h-full">
-      <TranscriptFind key={threadId} viewportRef={viewportRef} leaveLiveEdge={leaveLiveEdge} />
-      <MessageScroller
-        className="h-full"
-        navigation="rail"
-        contentClassName="mx-auto flex w-full max-w-3xl flex-col gap-6 pt-1 pb-10"
-        smooth={false}
-        onFollowChange={onFollowChange}
-        viewportRef={viewportRef}
-        leaveLiveEdgeRef={leaveLiveEdge}
-        viewportProps={{
-          role: "region",
-          "aria-label": "Conversation transcript",
-          tabIndex: 0,
-        }}
-        contentProps={{
-          role: "log",
-          "aria-label": "Messages",
-          "aria-live": "polite",
-          "aria-relevant": "additions text",
-          "aria-busy":
-            waiting > 0 ||
-            thread.loading ||
-            thread.status === "preparing" ||
-            thread.status === "running",
-        }}
-      >
-        {waiting === 0 && start}
-        {blocks.map((block, position) => {
-          if (position < waiting) return null;
+    <ChatTranscriptView
+      find={
+        <TranscriptFind key={threadId} viewportRef={viewportRef} leaveLiveEdge={leaveLiveEdge} />
+      }
+      busy={
+        waiting > 0 ||
+        thread.loading ||
+        thread.status === "preparing" ||
+        thread.status === "running"
+      }
+      viewportRef={viewportRef}
+      leaveLiveEdgeRef={leaveLiveEdge}
+      onFollowChange={onFollowChange}
+    >
+      {waiting === 0 && start}
+      {blocks.map((block, position) => {
+        if (position < waiting) return null;
 
-          if (block.kind === "hand-offs")
-            return (
-              <TranscriptRow key={block.id} indent={indentAt(block.index)}>
-                <HandOffs items={block.items} />
-              </TranscriptRow>
-            );
-
-          if (block.kind === "exchange")
-            return (
-              <TranscriptRow key={block.exchange.id} indent={indentAt(block.index)}>
-                <AgentExchangeBlock
-                  exchange={block.exchange}
-                  recipient={answererAt(block.index)}
-                  missionId={missionId}
-                  bots={bots}
-                />
-              </TranscriptRow>
-            );
-
-          const { entry, index } = block;
-
-          if (answers.has(entry.id)) return null;
-
-          const indent = indentAt(index);
-          const answer = entry.kind === "activity" ? answerTo(blocks, position, active) : null;
-          const switched = switches.get(entry.id) ?? (answer ? switches.get(answer.id) : undefined);
-
-          const rendered = Match.value(entry).pipe(
-            Match.discriminatorsExhaustive("kind")({
-              activity: (activity) => {
-                if (thread.status === "preparing" && thread.statusMessage) return null;
-
-                return turnRow(activity, answer, index);
-              },
-              delegation: () => null,
-              interface: (entry) => (
-                <TranscriptInterface
-                  key={entry.id}
-                  entry={entry}
-                  indent={indent}
-                  continued={followsPi(thread.entries[index - 1], entry)}
-                  onPrompt={onPrompt}
-                />
-              ),
-              notice: (notice) => (
-                <TranscriptNotice key={notice.id} notice={notice} indent={indent} />
-              ),
-              "owner-changed": (change) => (
-                <TranscriptRow key={change.id} indent={indent}>
-                  <OwnerChangeRow change={change} inMission={change.missionId === missionId} />
-                </TranscriptRow>
-              ),
-              "started-mission": () => null,
-              "agent-message": (entry) => (
-                <TranscriptRow key={entry.id} indent={indent}>
-                  <AgentMessageRow entry={entry} bots={bots} />
-                </TranscriptRow>
-              ),
-              "agent-learned": (learned) => (
-                <TranscriptRow key={learned.id} indent={indent}>
-                  <AgentLearnedRow entry={learned} />
-                </TranscriptRow>
-              ),
-              tasks: (tasks) => (
-                <TranscriptRow key={tasks.id} indent={indent}>
-                  <TaskList entry={tasks} />
-                </TranscriptRow>
-              ),
-              message: (message) => {
-                const live = active && !message.complete;
-
-                if (message.author.type === "chef" && message.context?.pullRequests?.length)
-                  return (
-                    <TranscriptRow key={message.id} indent={indent}>
-                      <PullRequestWakeUpRow
-                        wakeUps={message.context.pullRequests}
-                        answerer={answererAt(index)?.name ?? agentLabel}
-                        text={message.text}
-                      />
-                    </TranscriptRow>
-                  );
-
-                return message.role === "assistant" && !message.text && live
-                  ? null
-                  : turnRow(null, message, index);
-              },
-            }),
+        if (block.kind === "hand-offs")
+          return (
+            <TranscriptRow key={block.id} indent={indentAt(block.index)}>
+              <HandOffs items={block.items} />
+            </TranscriptRow>
           );
 
-          return rendered ? (
-            <Fragment key={entry.id}>
-              {switched && <InterlocutorDivider agent={switched} />}
-              {rendered}
-            </Fragment>
-          ) : null;
-        })}
-        {thread.loading && (
-          <div className="flex items-center justify-center transition-opacity delay-300 starting:opacity-0">
-            <LoadingText>Restoring conversation…</LoadingText>
-          </div>
-        )}
-        {!thread.loading &&
-          !thread.error &&
-          !active &&
-          thread.entries.length === 0 &&
-          (empty ?? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>
-                  <h2>No messages yet</h2>
-                </EmptyTitle>
-                <EmptyDescription>Send a message to continue this conversation.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ))}
-        {thread.statusMessage &&
-          thread.status !== "awaiting-approval" &&
-          !responseIssue &&
-          !thread.error && (
-            <TranscriptRow indent={latestIndent}>
-              {thread.status === "preparing" ? (
-                <p className="flex min-h-7 items-center gap-1.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
-                  <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
-                  <span className="min-w-0">{thread.statusMessage}</span>
-                </p>
-              ) : (
-                <p className="text-sm break-words">{thread.statusMessage}</p>
-              )}
+        if (block.kind === "exchange")
+          return (
+            <TranscriptRow key={block.exchange.id} indent={indentAt(block.index)}>
+              <AgentExchangeBlock
+                exchange={block.exchange}
+                recipient={answererAt(block.index)}
+                missionId={missionId}
+                bots={bots}
+              />
             </TranscriptRow>
-          )}
-        {!connectionLost && !thread.loading && (responseIssue || thread.error) && (
-          <TranscriptRow indent={latestIndent} align="edge">
-            <Alert variant="destructive">
-              <IconWarning aria-hidden="true" />
-              <AlertTitle>
-                <h2>{thread.error ? "Conversation history unavailable" : responseIssue}</h2>
-              </AlertTitle>
-              <AlertDescription>
-                <p>
-                  {thread.error
-                    ? "Retry loading the transcript before sending another message."
-                    : thread.status === "interrupted"
-                      ? "The response was interrupted. Send a message to continue."
-                      : "Review the error details, then send a message when ready."}
-                </p>
-                {(thread.statusMessage || thread.error) && (
-                  <details>
-                    <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
-                      Error details
-                    </summary>
-                    <ScrollArea
-                      className="mt-2 flex max-h-40 flex-col break-words"
-                      viewportProps={{
-                        role: "region",
-                        "aria-label": "Technical error details",
-                      }}
-                    >
-                      {thread.statusMessage && (
-                        <pre className="font-mono whitespace-pre-wrap break-words">
-                          {thread.statusMessage}
-                        </pre>
-                      )}
-                      {thread.error && thread.error !== thread.statusMessage && (
-                        <pre className="font-mono whitespace-pre-wrap break-words">
-                          {thread.error}
-                        </pre>
-                      )}
-                    </ScrollArea>
-                  </details>
-                )}
-                {thread.error && (
-                  <Button type="button" variant="outline" size="sm" onClick={thread.retry}>
-                    Retry thread
-                  </Button>
-                )}
-              </AlertDescription>
-            </Alert>
+          );
+
+        const { entry, index } = block;
+
+        if (answers.has(entry.id)) return null;
+
+        const indent = indentAt(index);
+        const answer = entry.kind === "activity" ? answerTo(blocks, position, active) : null;
+        const switched = switches.get(entry.id) ?? (answer ? switches.get(answer.id) : undefined);
+
+        const rendered = Match.value(entry).pipe(
+          Match.discriminatorsExhaustive("kind")({
+            activity: (activity) => {
+              if (thread.status === "preparing" && thread.statusMessage) return null;
+
+              return turnRow(activity, answer, index);
+            },
+            delegation: () => null,
+            interface: (entry) => (
+              <TranscriptInterface
+                key={entry.id}
+                entry={entry}
+                indent={indent}
+                continued={followsPi(thread.entries[index - 1], entry)}
+                onPrompt={onPrompt}
+              />
+            ),
+            notice: (notice) => (
+              <TranscriptNotice key={notice.id} notice={notice} indent={indent} />
+            ),
+            "owner-changed": (change) => (
+              <TranscriptRow key={change.id} indent={indent}>
+                <OwnerChangeRow change={change} inMission={change.missionId === missionId} />
+              </TranscriptRow>
+            ),
+            "started-mission": () => null,
+            "agent-message": (entry) => (
+              <TranscriptRow key={entry.id} indent={indent}>
+                <AgentMessageRow entry={entry} bots={bots} />
+              </TranscriptRow>
+            ),
+            "agent-learned": (learned) => (
+              <TranscriptRow key={learned.id} indent={indent}>
+                <AgentLearnedRow entry={learned} />
+              </TranscriptRow>
+            ),
+            tasks: (tasks) => (
+              <TranscriptRow key={tasks.id} indent={indent}>
+                <TaskList entry={tasks} />
+              </TranscriptRow>
+            ),
+            message: (message) => {
+              const live = active && !message.complete;
+
+              if (message.author.type === "chef" && message.context?.pullRequests?.length)
+                return (
+                  <TranscriptRow key={message.id} indent={indent}>
+                    <PullRequestWakeUpRow
+                      wakeUps={message.context.pullRequests}
+                      answerer={answererAt(index)?.name ?? agentLabel}
+                      text={message.text}
+                    />
+                  </TranscriptRow>
+                );
+
+              return message.role === "assistant" && !message.text && live
+                ? null
+                : turnRow(null, message, index);
+            },
+          }),
+        );
+
+        return rendered ? (
+          <Fragment key={entry.id}>
+            {switched && <InterlocutorDivider agent={switched} />}
+            {rendered}
+          </Fragment>
+        ) : null;
+      })}
+      {thread.loading && <RestoringView />}
+      {!thread.loading &&
+        !thread.error &&
+        !active &&
+        thread.entries.length === 0 &&
+        (empty ?? <EmptyTranscriptView />)}
+      {thread.statusMessage &&
+        thread.status !== "awaiting-approval" &&
+        !responseIssue &&
+        !thread.error && (
+          <TranscriptRow indent={latestIndent}>
+            <StatusMessageView
+              text={thread.statusMessage}
+              preparing={thread.status === "preparing"}
+            />
           </TranscriptRow>
         )}
-        {thread.approvals.map((approval) => (
-          <TranscriptRow key={approval.approvalId} indent={latestIndent} align="edge">
-            <ApprovalRequest missionId={missionId} threadId={threadId} approval={approval} />
-          </TranscriptRow>
-        ))}
-      </MessageScroller>
-    </div>
+      {!connectionLost && !thread.loading && (responseIssue || thread.error) && (
+        <TranscriptRow indent={latestIndent} align="edge">
+          <ResponseIssueView
+            issue={
+              thread.error
+                ? "unavailable"
+                : thread.status === "interrupted"
+                  ? "interrupted"
+                  : "failed"
+            }
+            message={thread.statusMessage}
+            error={thread.error}
+            onRetry={thread.error ? thread.retry : undefined}
+          />
+        </TranscriptRow>
+      )}
+      {thread.approvals.map((approval) => (
+        <TranscriptRow key={approval.approvalId} indent={latestIndent} align="edge">
+          <ApprovalRequest missionId={missionId} threadId={threadId} approval={approval} />
+        </TranscriptRow>
+      ))}
+    </ChatTranscriptView>
   );
 });
 
@@ -938,23 +829,10 @@ function interlocutorSwitches(
 }
 
 function InterlocutorDivider({ agent }: { agent: AgentIdentity }) {
-  const { name } = agent;
-
   return (
-    <div
-      role="separator"
-      aria-label={`Now talking with ${name}`}
-      className="flex items-center gap-3"
-    >
-      <Separator className="flex-1" aria-hidden="true" />
-      <span className="shrink-0 text-xs text-muted-foreground">
-        Now talking with{" "}
-        <span className="font-medium text-foreground">
-          <AgentName agent={agent} />
-        </span>
-      </span>
-      <Separator className="flex-1" aria-hidden="true" />
-    </div>
+    <InterlocutorDividerView name={agent.name}>
+      <AgentName agent={agent} />
+    </InterlocutorDividerView>
   );
 }
 

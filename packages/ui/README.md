@@ -24,12 +24,17 @@ bun run --cwd packages/ui test:storybook src/stories/toggle.stories.tsx
 # Toutes les stories, sans mode watch, depuis le monorepo
 bun run test:storybook
 
+# Les tests de composants qui ont besoin de données de test
+bun run test:components
+
 # Construire puis ouvrir le catalogue statique
 bun run build:storybook
 bun run --cwd packages/ui preview:storybook
 ```
 
 Les mêmes scripts existent directement dans le workspace UI. Arrêter le serveur de développement avant d'utiliser le preview statique sur le même port. Le script `test:storybook:watch` est disponible pour itérer. Les fonctions `play` s'exécutent aussi dans l'interface Storybook ; les exécutions non interactives utilisent Vitest avec le fournisseur Playwright et un vrai Chromium. Le runner est limité à ce workspace.
+
+Une story ne contient aucune donnée simulée ([règles](../../docs/storybook.md)). Un test qui a besoin d'enregistrements, comme des modèles ou des mentions, ou d'une API du navigateur espionnée va dans `tests/<nom>.test.tsx` : le projet Vitest `components` l'exécute dans le même Chromium.
 
 Un test doit observer une intention et son résultat (valeur, état pressé, désactivation, focus), jamais les wrappers ou classes CSS internes. Avant livraison, ouvrir aussi le catalogue construit et inspecter les thèmes, Allo, les icônes et le focus clavier : un test vert n'est pas une preuve visuelle.
 
@@ -84,7 +89,7 @@ Un message envoyé n'utilise pas `ComposerMention` : mentions et pièces jointes
 
 `@chef/ui/components/sortable-list` exporte `SortableList` : une liste (`ul`) dont chaque ligne reçoit une poignée « Move <libellé> » à placer. Glisser la poignée ou presser les flèches haut/bas déplace la ligne, annonce sa nouvelle position et appelle `onReorder` avec l'ordre complet ; l'ordre affiché revient à `ids` une fois la promesse terminée. Une liste d'un seul élément n'a pas de poignée.
 
-Les stories **Composer** (Overview, Send And Stop, Toggle Control, Disabled, Context Usage, Inline Mentions, Mention Menu, Mention Keyboard, Pick Skill, Atomic Chips, Multiline Offsets, Paste Plain Text, Ime Composition, Attachment Tray, Drop Overlay, Drop Files) et **Model Picker** (Overview, Keyboard Selection, Search Across Providers, Reorder Favorites, Shortcuts, Add Models, No Favorites, Locked Provider, Loading) vérifient croissance de la saisie, envoi par bouton et par Entrée, saut de ligne par Maj+Entrée, désactivation, menu de mentions ancré au déclencheur, mentions et compétences au clavier et au pointeur, puces atomiques (flèches et Retour arrière), positions sérialisées autour des puces et à travers les lignes, collage en texte brut et de fichiers, validation d'IME sans envoi, retrait d'une pièce jointe, dépôt de fichiers (envoi puis refus au-delà de 20 Mo), sélection clavier avec retour du focus, filtrage, ordre des favoris, raccourcis et fournisseur verrouillé.
+Les stories **Composer** et **Composer Editor** vérifient croissance de la saisie, envoi par bouton et par Entrée, saut de ligne par Maj+Entrée, désactivation, puces, menu et retrait d'une pièce jointe ; **Model Picker** montre les vues de `src/components/ui/model-picker-view.tsx` (lignes, panneau, états vides, déclencheur). `tests/composer.test.tsx` vérifie le menu de mentions ancré au déclencheur, mentions et compétences au clavier et au pointeur, puces atomiques (flèches et Retour arrière), positions sérialisées autour des puces et à travers les lignes, collage en texte brut et de fichiers, validation d'IME sans envoi et dépôt de fichiers (envoi puis refus au-delà de 20 Mo). `tests/model-picker.test.tsx` vérifie sélection clavier avec retour du focus, filtrage, ordre des favoris, raccourcis et fournisseur verrouillé.
 
 Chaque composant de `src/components/ui` est exporté sous `@chef/ui/components/<nom>` (par exemple `@chef/ui/components/select`, `@chef/ui/components/dropdown-menu`). Les composants de surface (Dialog, Alert Dialog, Drawer, Popover, Hover Card, Tooltip, menus, Select, Combobox, Toast) rendent leur contenu dans un portail : les tests l'interrogent depuis `canvasElement.ownerDocument.body`, et attendent que le focus soit entré dans la surface avant d'y envoyer des touches. `Toast` (Base UI) et `Sonner` coexistent : Sonner reste le canal de notification du desktop, `Toast` est disponible pour une file gérée par `createToastManager`.
 
@@ -96,7 +101,7 @@ Les sources générées et `components.json` appartiennent au package. Storybook
 
 ### Input Copy
 
-`@chef/ui/components/input-copy` exporte `InputCopy` (porté de Fluid Functionalism) : une valeur en lecture seule dont toute la ligne est un bouton qui la copie. `label` la nomme (« Copy <label> »), `variant` choisit l'icône avec info-bulle ou l'icône avec libellé, et le résultat (« Copied » ou « Copy failed ») reste 2 s sur place et dans le nom accessible. Les stories **Input Copy** vérifient la copie au clavier et l'échec.
+`@chef/ui/components/input-copy` exporte `InputCopy` (porté de Fluid Functionalism) : une valeur en lecture seule dont toute la ligne est un bouton qui la copie. `label` la nomme (« Copy <label> »), `variant` choisit l'icône avec info-bulle ou l'icône avec libellé, et le résultat (« Copied » ou « Copy failed ») reste 2 s sur place et dans le nom accessible. `tests/input-copy.test.tsx` vérifie la copie au clavier et l'échec.
 
 ### Inline Select
 

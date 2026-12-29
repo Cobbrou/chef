@@ -1,7 +1,8 @@
 import { piAvatar } from "@chef/domain";
 
-import { AgentAvatar, botAvatarById } from "../ui/agent-avatar";
+import { botAvatarById } from "../ui/agent-avatar";
 import { liveData } from "./live-data";
+import { PluginAgentAvatarView } from "./PluginAgentAvatarView";
 
 export function PluginAgentAvatar({
   agentId,
@@ -14,11 +15,10 @@ export function PluginAgentAvatar({
   const agents = liveData.useSnapshots().flatMap(({ bots }) => bots);
 
   return (
-    <span {...props} className={className}>
-      <AgentAvatar
-        avatar={agentId === null ? piAvatar : botAvatarById(agents, agentId)}
-        className="size-full"
-      />
-    </span>
+    <PluginAgentAvatarView
+      {...props}
+      avatar={agentId === null ? piAvatar : botAvatarById(agents, agentId)}
+      className={className}
+    />
   );
 }

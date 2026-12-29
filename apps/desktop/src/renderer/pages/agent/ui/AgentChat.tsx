@@ -2,11 +2,7 @@ import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention, sentValue } from "@chef/client-runtime/mentions";
 import { type ThreadMessage } from "@chef/client-runtime/thread-projection";
 import { type Bot, isThreadUnread, replyExcerptLimit } from "@chef/domain";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useLocation } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -28,6 +24,13 @@ import { ChatTranscript, HeldMessages } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
 import { useAgentChat } from "../model/use-agent-chat";
+import {
+  AgentChatView,
+  AgentIntroView,
+  ChatUnavailable,
+  EarlierMessagesView,
+  StopFailed,
+} from "./AgentChatView";
 import { WaitingOnYou } from "./WaitingOnYou";
 
 const statusLabels = {
@@ -104,21 +107,7 @@ function EarlierMessages({
 
   if (!more) return null;
 
-  return (
-    <div ref={sentinel} data-history-edge className="flex justify-center">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-busy={loading}
-        disabled={loading}
-        onClick={onLoad}
-      >
-        {loading && <Spinner aria-hidden="true" role={undefined} />}
-        {loading ? "Loading earlier messages…" : "Load earlier messages"}
-      </Button>
-    </div>
-  );
+  return <EarlierMessagesView ref={sentinel} loading={loading} onLoad={onLoad} />;
 }
 
 export function AgentChat({
@@ -411,19 +400,17 @@ export function AgentChat({
   }
 
   return (
-    <section
-      aria-label={`Chat with ${agent.name}`}
-      className="flex min-h-0 w-full min-w-0 flex-1 flex-col px-4"
-    >
-      <span role="status" className="sr-only">
-        {chat.loading
+    <AgentChatView
+      name={agent.name}
+      status={
+        chat.loading
           ? "Restoring chat…"
           : chat.approvals.length > 0
             ? statusLabels["awaiting-approval"]
-            : statusLabels[chat.status]}
-      </span>
-      <div className="relative min-h-0 flex-1">
-        {threadId ? (
+            : statusLabels[chat.status]
+      }
+      transcript={
+        threadId ? (
           <ChatTranscript
             missionId={null}
             threadId={threadId}
@@ -442,128 +429,87 @@ export function AgentChat({
             empty={intro}
           />
         ) : chat.loading ? null : chat.error ? (
-          <Alert variant="destructive" className="mx-auto mt-6 max-w-3xl">
-            <AlertTitle>
-              <h2>Chat unavailable</h2>
-            </AlertTitle>
-            <AlertDescription>
-              <p>{chat.error}</p>
-              <Button type="button" variant="outline" size="sm" onClick={chat.retry}>
-                Retry
-              </Button>
-            </AlertDescription>
-          </Alert>
+          <ChatUnavailable message={chat.error} onRetry={chat.retry} />
         ) : (
           <AgentIntro agent={agent} />
-        )}
-        {!following && threadId && (
-          <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                const node = viewport.current;
-                node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
-              }}
-            >
-              Jump to latest
-            </Button>
-          </div>
-        )}
-      </div>
-      <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
-        <div className="mx-auto w-full max-w-3xl">
-          {stopError && !connectionLost && (
-            <Alert variant="destructive" className="mb-2">
-              <AlertTitle>Unable to stop {agent.name}</AlertTitle>
-              <AlertDescription>
-                {stopError} Reconnect if needed, then try Stop agent again.
-              </AlertDescription>
-            </Alert>
-          )}
-          <WaitingOnYou agent={agent} />
-          {threadId && !archived && (
-            <ConversationToasts
-              threadId={threadId}
-              connectionLoss={chat.connectionLoss}
-              onContinue={async () => {
-                await deliver("Continue", promptContext(emptyComposerValue, []));
-                input.current?.focus();
-              }}
-              onDismissed={() => input.current?.focus()}
+        )
+      }
+      scrolledUp={!following && threadId !== null}
+      onJump={() => {
+        const node = viewport.current;
+        node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
+      }}
+    >
+      {stopError && !connectionLost && <StopFailed name={agent.name} message={stopError} />}
+      <WaitingOnYou agent={agent} />
+      {threadId && !archived && (
+        <ConversationToasts
+          threadId={threadId}
+          connectionLoss={chat.connectionLoss}
+          onContinue={async () => {
+            await deliver("Continue", promptContext(emptyComposerValue, []));
+            input.current?.focus();
+          }}
+          onDismissed={() => input.current?.focus()}
+        />
+      )}
+      {threadId && (
+        <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />
+      )}
+      <PromptComposer
+        ref={input}
+        value={prompt}
+        onValueChange={setPrompt}
+        attachments={attachments}
+        onAttachmentsChange={setAttachments}
+        projectId={null}
+        missionId={null}
+        chatBotId={agent.id}
+        agentAccountId={agent.agentAccountId ?? account?.id ?? null}
+        repositories={noRepositories}
+        onSubmit={() => void send()}
+        formLabel={`Message ${agent.name}`}
+        label="Message"
+        placeholder={
+          archived
+            ? `${agent.name} is archived, so this chat is read-only.`
+            : active
+              ? `${agent.name} is working. Your messages reach it as it works.`
+              : `Message ${agent.name}…`
+        }
+        suggestion={suggestion.prompt}
+        autoFocus
+        disabled={sending || archived}
+        blocked={chat.loading}
+        error={error}
+        contextUsage={chat.contextUsage}
+        submit={
+          active || stopping ? (
+            <>
+              {prompt.text.trim() && (
+                <PromptSubmit label="Send message" busy={sending} disabled={sending} />
+              )}
+              <PromptSubmit
+                mode="stop"
+                label="Stop agent"
+                busy={stopping}
+                disabled={connectionLost || stopping}
+                onStop={() => void stop()}
+              />
+            </>
+          ) : (
+            <PromptSubmit
+              label="Send message"
+              busy={sending || chat.loading}
+              disabled={sending || chat.loading || archived}
             />
-          )}
-          {threadId && (
-            <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />
-          )}
-          <PromptComposer
-            ref={input}
-            value={prompt}
-            onValueChange={setPrompt}
-            attachments={attachments}
-            onAttachmentsChange={setAttachments}
-            projectId={null}
-            missionId={null}
-            chatBotId={agent.id}
-            agentAccountId={agent.agentAccountId ?? account?.id ?? null}
-            repositories={noRepositories}
-            onSubmit={() => void send()}
-            formLabel={`Message ${agent.name}`}
-            label="Message"
-            placeholder={
-              archived
-                ? `${agent.name} is archived, so this chat is read-only.`
-                : active
-                  ? `${agent.name} is working. Your messages reach it as it works.`
-                  : `Message ${agent.name}…`
-            }
-            suggestion={suggestion.prompt}
-            autoFocus
-            disabled={sending || archived}
-            blocked={chat.loading}
-            error={error}
-            contextUsage={chat.contextUsage}
-            submit={
-              active || stopping ? (
-                <>
-                  {prompt.text.trim() && (
-                    <PromptSubmit label="Send message" busy={sending} disabled={sending} />
-                  )}
-                  <PromptSubmit
-                    mode="stop"
-                    label="Stop agent"
-                    busy={stopping}
-                    disabled={connectionLost || stopping}
-                    onStop={() => void stop()}
-                  />
-                </>
-              ) : (
-                <PromptSubmit
-                  label="Send message"
-                  busy={sending || chat.loading}
-                  disabled={sending || chat.loading || archived}
-                />
-              )
-            }
-          />
-        </div>
-      </div>
-    </section>
+          )
+        }
+      />
+    </AgentChatView>
   );
 }
 
 function AgentIntro({ agent }: { agent: Bot }) {
-  return (
-    <Empty className="h-full">
-      <EmptyHeader>
-        <EmptyTitle>
-          <h2>Start a chat with {agent.name}</h2>
-        </EmptyTitle>
-        <EmptyDescription>
-          {agent.description || `${agent.name}, ${agent.title}. Ask anything to get started.`}
-        </EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
+  return <AgentIntroView name={agent.name} title={agent.title} description={agent.description} />;
 }

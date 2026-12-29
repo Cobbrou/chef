@@ -1,9 +1,9 @@
-import { LoadingText } from "@chef/ui/components/spinner";
 import { Fragment, type ReactNode, useEffect } from "react";
 import { toast } from "sonner";
 
 import { desktop } from "../api";
 import { startPlugins, usePluginHost } from "./host";
+import { PluginRootView } from "./PluginRootView";
 
 export function PluginRoot({
   chefPaths,
@@ -52,12 +52,7 @@ export function PluginRoot({
       });
   }, [safeMode]);
 
-  if (!ready)
-    return (
-      <div role="status" className="flex h-svh items-center justify-center p-8">
-        <LoadingText>Connecting to your local workspace…</LoadingText>
-      </div>
-    );
+  if (!ready) return <PluginRootView />;
 
   return <Fragment key={drawing}>{children}</Fragment>;
 }

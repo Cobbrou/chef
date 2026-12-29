@@ -7,21 +7,20 @@ import {
   exchangeSummary,
   type ExchangeItem,
 } from "@chef/client-runtime/agent-exchange";
-import { formatFullDate } from "@chef/client-runtime/relative-time";
 import { type AgentReference, type Bot, piAvatar } from "@chef/domain";
-import {
-  AgentExchange,
-  AgentExchangeContent,
-  AgentExchangeMessage,
-  AgentExchangeTrigger,
-} from "@chef/ui/components/agent-exchange";
-import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
 import { memo, useState, type ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
+import {
+  AgentExchangeBlockView,
+  AgentExchangeMessageView,
+  AgentExchangeNameView,
+  AgentExchangeSentView,
+} from "./AgentExchangeBlockView";
+import { MissionLinkView } from "./AgentMessageRowView";
 import { sentTime } from "./MessageActions";
 import { MissionReports } from "./MissionReports";
 import { ownerChangeParts, OwnerChangeRow } from "./OwnerChangeRow";
@@ -34,22 +33,11 @@ const avatarOf = (agent: AgentReference, bots: Bots) =>
 function AgentName({ agent, bots }: { agent: AgentReference; bots: Bots }) {
   const { botId } = agent;
 
-  return botId !== null && bots.some((bot) => bot.id === botId) ? (
-    <Link to="/agents/$agentId" params={{ agentId: botId }}>
-      {agent.name}
-    </Link>
-  ) : (
-    agent.name
-  );
-}
-
-function MissionName({ missionId, name }: { missionId: string; name: string | null }) {
-  return name === null ? (
-    <span>a deleted mission</span>
-  ) : (
-    <Link to="/missions/$missionId" params={{ missionId }}>
-      {name}
-    </Link>
+  return (
+    <AgentExchangeNameView
+      name={agent.name}
+      agentId={botId !== null && bots.some((bot) => bot.id === botId) ? botId : undefined}
+    />
   );
 }
 
@@ -65,23 +53,19 @@ function ItemBody({
   return Match.value(item).pipe(
     Match.discriminatorsExhaustive("kind")({
       sent: ({ entry }) => (
-        <>
-          {entry.target.type === "mission" && (
-            <p className="text-muted-foreground">
-              Posted in{" "}
-              <MissionName
-                missionId={entry.target.missionId}
+        <AgentExchangeSentView
+          mission={
+            entry.target.type === "mission" ? (
+              <MissionLinkView
                 name={missionName(entry.target.missionId)}
+                missionId={entry.target.missionId}
+                deletedLabel="a deleted mission"
               />
-            </p>
-          )}
-          {entry.text ? (
-            <ResponseMarkdown text={entry.text} animated={false} />
-          ) : (
-            <p className="text-muted-foreground">The message text wasn't saved.</p>
-          )}
-          {entry.ask && <p className="text-muted-foreground">Asked for an answer.</p>}
-        </>
+            ) : undefined
+          }
+          text={entry.text}
+          ask={entry.ask}
+        />
       ),
       received: ({ entry }) => <ResponseMarkdown text={entry.text} animated={false} />,
       "hand-off": ({ entry }) => (
@@ -136,41 +120,33 @@ export const AgentExchangeBlock = memo(
     const participants = exchangeParticipants(exchange.items, recipient);
 
     return (
-      <AgentExchange open={open} onOpenChange={setOpen}>
-        <AgentExchangeTrigger
-          avatars={participants.slice(0, 3).map((agent) => (
-            <AgentAvatar key={agent.botId ?? agent.name} avatar={avatarOf(agent, bots)} />
-          ))}
-        >
-          {summary}
-        </AgentExchangeTrigger>
-        <AgentExchangeContent aria-label={summary}>
-          {exchange.items.map((item) => {
-            const sender = exchangeSender(item);
-            const to = exchangeRecipient(item, recipient);
-            const time = sentTime(itemTime(item));
+      <AgentExchangeBlockView
+        open={open}
+        summary={summary}
+        avatars={participants.slice(0, 3).map((agent) => (
+          <AgentAvatar key={agent.botId ?? agent.name} avatar={avatarOf(agent, bots)} />
+        ))}
+        onOpenChange={setOpen}
+      >
+        {exchange.items.map((item) => {
+          const sender = exchangeSender(item);
+          const to = exchangeRecipient(item, recipient);
 
-            return (
-              <AgentExchangeMessage
-                key={exchangeItemId(item)}
-                data-kind={item.kind}
-                avatar={<AgentAvatar avatar={avatarOf(sender, bots)} />}
-                sender={<AgentName agent={sender} bots={bots} />}
-                recipient={to === null ? undefined : <AgentName agent={to} bots={bots} />}
-                time={
-                  time === null ? undefined : (
-                    <time dateTime={itemTime(item)} title={formatFullDate(itemTime(item))}>
-                      {time}
-                    </time>
-                  )
-                }
-              >
-                <ItemBody item={item} missionId={missionId} missionName={missionName} />
-              </AgentExchangeMessage>
-            );
-          })}
-        </AgentExchangeContent>
-      </AgentExchange>
+          return (
+            <AgentExchangeMessageView
+              key={exchangeItemId(item)}
+              kind={item.kind}
+              avatar={<AgentAvatar avatar={avatarOf(sender, bots)} />}
+              sender={<AgentName agent={sender} bots={bots} />}
+              recipient={to === null ? undefined : <AgentName agent={to} bots={bots} />}
+              sentAt={itemTime(item)}
+              time={sentTime(itemTime(item))}
+            >
+              <ItemBody item={item} missionId={missionId} missionName={missionName} />
+            </AgentExchangeMessageView>
+          );
+        })}
+      </AgentExchangeBlockView>
     );
   },
   (previous, next) =>

@@ -1,12 +1,10 @@
 import { pluginState } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplacePlugin, PiExtensionCatalog } from "@chef/domain";
-import { Badge } from "@chef/ui/components/badge";
-import { Link } from "@tanstack/react-router";
 
-import { pluginIcon } from "../config/icons";
 import { entryKey, installPlugin } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
-import { EntryAction, EntryIcon, EntryRow } from "./MarketplaceLayout";
+import { EntryAction } from "./MarketplaceLayout";
+import { PluginEntryView } from "./PluginEntryView";
 import { usePluginUpdate } from "./UpdatePluginsDialog";
 
 export function PluginEntry({
@@ -27,16 +25,11 @@ export function PluginEntry({
   );
 
   return (
-    <EntryRow
-      media={<EntryIcon icon={pluginIcon(plugin.slug)} />}
+    <PluginEntryView
+      slug={plugin.slug}
       name={name}
-      badges={plugin.example && <Badge variant="outline">Example</Badge>}
-      description={plugin.summary}
-      link={(children, className) => (
-        <Link to="/marketplace/plugins/$slug" params={{ slug: plugin.slug }} className={className}>
-          {children}
-        </Link>
-      )}
+      example={plugin.example === true}
+      summary={plugin.summary}
     >
       {plugins && (
         <EntryAction
@@ -49,6 +42,6 @@ export function PluginEntry({
         />
       )}
       {updating.dialog}
-    </EntryRow>
+    </PluginEntryView>
   );
 }

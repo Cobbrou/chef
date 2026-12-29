@@ -1,9 +1,7 @@
 import { daemonPartProblem, type InstalledPlugin } from "@chef/domain";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Button } from "@chef/ui/components/button";
-import { IconWarning } from "@pixilui/icons/react/warning";
 
 import { localServerId, useDesktopState } from "../api";
+import { PluginServerNoticeView } from "./PluginServerNoticeView";
 import { useServerPlugins } from "./use-server-plugins";
 
 export function PluginServerNotice({ plugin }: { plugin: InstalledPlugin }) {
@@ -25,19 +23,11 @@ export function PluginServerNotice({ plugin }: { plugin: InstalledPlugin }) {
   if (problem === null) return null;
 
   return (
-    <div className="shrink-0 p-3">
-      <Alert role="status">
-        <IconWarning aria-hidden="true" />
-        <AlertTitle>
-          {plugin.name} isn’t available on {server?.name ?? "this computer"}
-        </AlertTitle>
-        <AlertDescription>
-          <p>{problem} What needs that server won’t work until this is fixed.</p>
-          <Button type="button" variant="outline" size="sm" onClick={refresh}>
-            Check again
-          </Button>
-        </AlertDescription>
-      </Alert>
-    </div>
+    <PluginServerNoticeView
+      pluginName={plugin.name}
+      serverName={server?.name ?? "this computer"}
+      problem={problem}
+      onCheck={refresh}
+    />
   );
 }

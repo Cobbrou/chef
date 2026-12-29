@@ -10,8 +10,6 @@ import {
   type Project,
   type Mission,
 } from "@chef/domain";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { useNavigate } from "@tanstack/react-router";
 import { Effect } from "effect";
@@ -43,6 +41,7 @@ import { useMissionPrompt } from "../model/use-mission-prompt";
 import { useWorkDonePullRequests } from "../model/use-work-done-pull-requests";
 import { ArchivedNotice } from "./ArchivedNotice";
 import { MergedToast } from "./MergedToast";
+import { MissionThreadView, ThreadComposerView, RunningSubmitView } from "./MissionThreadView";
 import { WorkDoneToast } from "./WorkDoneToast";
 
 const isActive = (status: Delegation["status"] | "idle") =>
@@ -404,11 +403,8 @@ export function MissionThread({
   }
 
   return (
-    <section
-      className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4"
-      aria-label="Mission conversation"
-    >
-      <div className="relative min-h-0 flex-1">
+    <MissionThreadView
+      transcript={
         <ChatTranscript
           missionId={mission.id}
           threadId={threadId}
@@ -426,179 +422,166 @@ export function MissionThread({
           onFollowChange={setFollowing}
           viewportRef={viewport}
         />
-        {!following && (
-          <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                const node = viewport.current;
-                node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
-              }}
-            >
-              Jump to latest
-            </Button>
-          </div>
-        )}
-      </div>
-      <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
-        <div className="mx-auto w-full max-w-3xl">
-          <ServerOffline description="The mission keeps running there. Its latest state appears once Chef reconnects." />
-          {stopError && !connectionLost && (
-            <Alert variant="destructive" className="mb-2">
-              <AlertTitle>Unable to stop the agent</AlertTitle>
-              <AlertDescription>
-                {stopError} Reconnect if needed, then try Stop agent again.
-              </AlertDescription>
-            </Alert>
-          )}
-          {!archived && (
-            <ConversationToasts
-              threadId={threadId}
-              connectionLoss={thread.connectionLoss}
-              onContinue={async () => {
-                await deliver("Continue", promptContext(emptyComposerValue, []));
-                input.current?.focus();
-              }}
-              onDismissed={() => input.current?.focus()}
-            >
-              {workDone.flatMap((entry) => {
-                const suggestion = workDoneSuggestion(entry);
+      }
+      following={following}
+      onJump={() => {
+        const node = viewport.current;
+        node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
+      }}
+      serverNotice={
+        <ServerOffline description="The mission keeps running there. Its latest state appears once Chef reconnects." />
+      }
+      stopError={connectionLost ? undefined : stopError}
+      toasts={
+        !archived && (
+          <ConversationToasts
+            threadId={threadId}
+            connectionLoss={thread.connectionLoss}
+            onContinue={async () => {
+              await deliver("Continue", promptContext(emptyComposerValue, []));
+              input.current?.focus();
+            }}
+            onDismissed={() => input.current?.focus()}
+          >
+            {workDone.flatMap((entry) => {
+              const suggestion = workDoneSuggestion(entry);
 
-                if (!suggestion) return [];
-                const step = workDoneStep(entry, suggestion);
+              if (!suggestion) return [];
+              const step = workDoneStep(entry, suggestion);
 
-                return dismissed.has(step)
-                  ? []
-                  : [
-                      <WorkDoneToast
-                        key={entry.repositoryId}
-                        mission={mission}
-                        entry={entry}
-                        suggestion={suggestion}
-                        repository={repositories.find((item) => item.id === entry.repositoryId)}
-                        prompt={missionPrompt}
-                        onDismiss={() => {
-                          dismiss(step);
-                          input.current?.focus();
-                        }}
-                      />,
-                    ];
-              })}
-              {merged.length > 0 && (
-                <MergedToast
-                  key="merged"
-                  mission={mission}
-                  merged={merged}
-                  onDismiss={() => {
-                    dismissMerged();
-                    input.current?.focus();
-                  }}
-                />
-              )}
-            </ConversationToasts>
-          )}
-          <div className="relative">
-            <HeldMessages
-              threadId={threadId}
-              messages={held}
-              repositories={project?.repositories ?? noRepositories}
-            />
-            <TeaserFruit active={active} threadId={threadId} />
-          </div>
-          {archived ? (
-            <ArchivedNotice
-              mission={mission}
-              active={active || stopping}
-              stopping={stopping}
-              stopReason={stopReason}
-              onStop={stop}
-            />
-          ) : (
-            <div className="relative">
-              <PromptComposer
-                ref={input}
-                value={prompt}
-                onValueChange={setPrompt}
-                attachments={attachments}
-                onAttachmentsChange={setAttachments}
-                projectId={project?.id ?? null}
-                missionId={mission.id}
-                agentAccountId={mission.agentAccountId}
-                repositories={project?.repositories ?? noRepositories}
-                fileOpener={fileOpener}
-                onSubmit={() => void send()}
-                formLabel="Send message"
-                label="Message"
-                placeholder={
-                  active
-                    ? `${answerer?.name ?? "The agent"} is working. Your messages reach it as it works.`
-                    : answerer
-                      ? `Message ${answerer.name}…`
-                      : "Write a message…"
-                }
-                suggestion={suggestion.prompt}
-                disabled={sending || !!thread.error}
-                blocked={thread.loading}
-                error={error}
-                contextUsage={thread.contextUsage}
-                controls={
-                  <ModelSelector
-                    value={
-                      mission.agentAccountId
-                        ? {
-                            agentAccountId: mission.agentAccountId,
-                            model: selection.model,
-                          }
-                        : null
-                    }
-                    traits={selection.traits}
-                    onValueChange={(choice, _entry, traits) =>
-                      setSelection({ model: choice.model, traits })
-                    }
-                    lockedAccountId={mission.agentAccountId}
-                    placeholder="Account unavailable"
-                    disabled={sending || !mission.agentAccountId}
-                  />
-                }
-                submit={
-                  active || stopping ? (
-                    <>
-                      {prompt.text.trim() && (
-                        <PromptSubmit
-                          label="Send message"
-                          busy={sending}
-                          disabled={sending || !!thread.error}
-                        />
-                      )}
-                      <PromptSubmit
-                        mode="stop"
-                        label="Stop agent"
-                        busy={stopping}
-                        disabled={Boolean(stopReason)}
-                        aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
-                        onStop={() => void stop()}
-                      />
-                      {stopReason && (
-                        <span id={`stop-reason-${threadId}`} className="sr-only">
-                          {stopReason}
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <PromptSubmit
-                      label="Send message"
-                      busy={sending || thread.loading}
-                      disabled={sending || thread.loading || !!thread.error}
-                    />
-                  )
-                }
+              return dismissed.has(step)
+                ? []
+                : [
+                    <WorkDoneToast
+                      key={entry.repositoryId}
+                      mission={mission}
+                      entry={entry}
+                      suggestion={suggestion}
+                      repository={repositories.find((item) => item.id === entry.repositoryId)}
+                      prompt={missionPrompt}
+                      onDismiss={() => {
+                        dismiss(step);
+                        input.current?.focus();
+                      }}
+                    />,
+                  ];
+            })}
+            {merged.length > 0 && (
+              <MergedToast
+                key="merged"
+                mission={mission}
+                merged={merged}
+                onDismiss={() => {
+                  dismissMerged();
+                  input.current?.focus();
+                }}
               />
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
+            )}
+          </ConversationToasts>
+        )
+      }
+      held={
+        <>
+          <HeldMessages
+            threadId={threadId}
+            messages={held}
+            repositories={project?.repositories ?? noRepositories}
+          />
+          <TeaserFruit active={active} threadId={threadId} />
+        </>
+      }
+    >
+      {archived ? (
+        <ArchivedNotice
+          mission={mission}
+          active={active || stopping}
+          stopping={stopping}
+          stopReason={stopReason}
+          onStop={stop}
+        />
+      ) : (
+        <ThreadComposerView>
+          <PromptComposer
+            ref={input}
+            value={prompt}
+            onValueChange={setPrompt}
+            attachments={attachments}
+            onAttachmentsChange={setAttachments}
+            projectId={project?.id ?? null}
+            missionId={mission.id}
+            agentAccountId={mission.agentAccountId}
+            repositories={project?.repositories ?? noRepositories}
+            fileOpener={fileOpener}
+            onSubmit={() => void send()}
+            formLabel="Send message"
+            label="Message"
+            placeholder={
+              active
+                ? `${answerer?.name ?? "The agent"} is working. Your messages reach it as it works.`
+                : answerer
+                  ? `Message ${answerer.name}…`
+                  : "Write a message…"
+            }
+            suggestion={suggestion.prompt}
+            disabled={sending || !!thread.error}
+            blocked={thread.loading}
+            error={error}
+            contextUsage={thread.contextUsage}
+            controls={
+              <ModelSelector
+                value={
+                  mission.agentAccountId
+                    ? {
+                        agentAccountId: mission.agentAccountId,
+                        model: selection.model,
+                      }
+                    : null
+                }
+                traits={selection.traits}
+                onValueChange={(choice, _entry, traits) =>
+                  setSelection({ model: choice.model, traits })
+                }
+                lockedAccountId={mission.agentAccountId}
+                placeholder="Account unavailable"
+                disabled={sending || !mission.agentAccountId}
+              />
+            }
+            submit={
+              active || stopping ? (
+                <RunningSubmitView
+                  send={
+                    prompt.text.trim() && (
+                      <PromptSubmit
+                        label="Send message"
+                        busy={sending}
+                        disabled={sending || !!thread.error}
+                      />
+                    )
+                  }
+                  stop={
+                    <PromptSubmit
+                      mode="stop"
+                      label="Stop agent"
+                      busy={stopping}
+                      disabled={Boolean(stopReason)}
+                      aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
+                      onStop={() => void stop()}
+                    />
+                  }
+                  stopReason={stopReason}
+                  stopReasonId={`stop-reason-${threadId}`}
+                />
+              ) : (
+                <PromptSubmit
+                  label="Send message"
+                  busy={sending || thread.loading}
+                  disabled={sending || thread.loading || !!thread.error}
+                />
+              )
+            }
+          />
+        </ThreadComposerView>
+      )}
+    </MissionThreadView>
   );
 }

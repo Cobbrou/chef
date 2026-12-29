@@ -1,27 +1,18 @@
 import { pluginState } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplacePlugin, PackagePart } from "@chef/domain";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconAdd } from "@pixilui/icons/react/add";
-import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
-import { IconGuardrail } from "@pixilui/icons/react/guardrail";
-import { Link } from "@tanstack/react-router";
 
-import { pluginIcon } from "../config/icons";
 import { entryKey, installPlugin } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
-import {
-  BackLabel,
-  DetailPage,
-  DetailSection,
-  EntryIcon,
-  EntryRow,
-  EntrySection,
-} from "./MarketplaceLayout";
+import { InstallEntryButton } from "./MarketplaceLayout";
 import { MissingEntry } from "./MissingEntry";
 import { PluginStatus } from "./PluginChanges";
+import {
+  PluginDetailsView,
+  PluginExtensionRow,
+  PluginExtensions,
+  PluginInChef,
+  UpdatePluginButton,
+} from "./PluginDetailsView";
 import { InterfacePluginSwitch, NewPartsButton, PluginMenu, PluginSwitch } from "./PluginsSection";
 import { usePluginUpdate } from "./UpdatePluginsDialog";
 
@@ -54,42 +45,31 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
   const installing = running.has(entryKey("plugin", plugin.slug));
 
   return (
-    <DetailPage
-      back={
-        <Link to="/marketplace/plugins">
-          <BackLabel>Plug-ins</BackLabel>
-        </Link>
-      }
-      media={<EntryIcon icon={pluginIcon(plugin.slug)} large />}
+    <PluginDetailsView
+      slug={plugin.slug}
       name={name}
-      badges={plugin.example && <Badge variant="outline">Example</Badge>}
+      example={plugin.example === true}
       summary={plugin.summary}
+      description={plugin.description}
+      version={pkg?.version ?? undefined}
+      changes={plugin.parts?.map((part) => partLabels[part]).join(", ")}
+      author={plugin.author}
+      license={plugin.license}
+      source={plugin.source}
       actions={
         plugins && (
           <>
             {!installed && (
-              <Button
-                type="button"
-                disabled={installing}
-                onClick={() => void installPlugin(plugin)}
-              >
-                {installing ? (
-                  <Spinner data-icon="inline-start" aria-hidden />
-                ) : (
-                  <IconAdd data-icon="inline-start" aria-hidden="true" />
-                )}
-                {installing ? "Installing…" : "Install"}
-              </Button>
+              <InstallEntryButton
+                installing={installing}
+                onInstall={() => void installPlugin(plugin)}
+              />
             )}
             {pkg?.updateAvailable && (
-              <Button
-                type="button"
-                disabled={updating}
-                onClick={() => update.start([pkg.source], name)}
-              >
-                <IconArrowUpCircle data-icon="inline-start" aria-hidden="true" />
-                {updating ? "Updating…" : "Update"}
-              </Button>
+              <UpdatePluginButton
+                updating={updating}
+                onUpdate={() => update.start([pkg.source], name)}
+              />
             )}
             {pkg && (
               <PluginMenu
@@ -104,61 +84,30 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
           </>
         )
       }
-      facts={[
-        ...(pkg?.version ? ([["Installed", pkg.version]] as const) : []),
-        ...(plugin.parts
-          ? ([["Changes", plugin.parts.map((part) => partLabels[part]).join(", ")]] as const)
-          : []),
-        ["Made by", plugin.author],
-        ["License", plugin.license],
-        ["Source", plugin.source],
-      ]}
     >
-      <DetailSection title="What it does">
-        <p className="text-sm">{plugin.description}</p>
-      </DetailSection>
       {chefPlugin && (
-        <EntrySection title="In Chef" layout="list">
-          <EntryRow
-            layout="list"
-            media={<EntryIcon icon={pluginIcon(plugin.slug)} />}
-            name={chefPlugin.name}
-            description={
-              <PluginStatus plugin={chefPlugin} summary={chefPlugin.enabled ? "On" : "Off"} />
-            }
-          >
-            <NewPartsButton plugin={chefPlugin} />
-            <InterfacePluginSwitch plugin={chefPlugin} />
-          </EntryRow>
-        </EntrySection>
+        <PluginInChef
+          slug={plugin.slug}
+          name={chefPlugin.name}
+          status={<PluginStatus plugin={chefPlugin} summary={chefPlugin.enabled ? "On" : "Off"} />}
+        >
+          <NewPartsButton plugin={chefPlugin} />
+          <InterfacePluginSwitch plugin={chefPlugin} />
+        </PluginInChef>
       )}
       {extensions.length > 0 && (
-        <EntrySection title="Extensions in this plug-in" layout="list">
+        <PluginExtensions>
           {extensions.map((extension) => (
-            <EntryRow
+            <PluginExtensionRow
               key={extension.path}
-              layout="list"
-              media={<EntryIcon icon={pluginIcon()} />}
               name={extension.name}
-              description={
-                extension.enabled
-                  ? "Loads in every new conversation"
-                  : "Off: conversations don’t load it"
-              }
+              enabled={extension.enabled}
             >
               <PluginSwitch extension={extension} />
-            </EntryRow>
+            </PluginExtensionRow>
           ))}
-        </EntrySection>
+        </PluginExtensions>
       )}
-      <Alert role="note">
-        <IconGuardrail aria-hidden="true" />
-        <AlertTitle>Runs with your permissions</AlertTitle>
-        <AlertDescription>
-          A plug-in can read your files, run commands on this computer and change anything in Chef,
-          including approvals.
-        </AlertDescription>
-      </Alert>
-    </DetailPage>
+    </PluginDetailsView>
   );
 }

@@ -1,21 +1,15 @@
 import type { PackagePart, PiExtensionCatalog, PluginUpdate } from "@chef/domain";
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@chef/ui/components/dialog";
-import { LoadingText } from "@chef/ui/components/spinner";
 import { useEffect, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { CommandError } from "../../../shared/ui/command-error";
 import { updatePlugins } from "../model/actions";
 import { ready, type Resource, useMarketplaceStore } from "../model/store";
+import {
+  OverrideChange,
+  PartChange,
+  PluginUpdateChanges,
+  UpdatePluginsDialogView,
+} from "./UpdatePluginsDialogView";
 
 type PendingUpdate = { readonly sources: ReadonlyArray<string>; readonly label: string };
 
@@ -40,45 +34,23 @@ function UpdateChanges({ update }: { update: PluginUpdate }) {
   ];
 
   const overrides = [
-    ...update.addedOverrides.map((address) => ({ address, label: "New" })),
-    ...update.removedOverrides.map((address) => ({ address, label: "Removed" })),
+    ...update.addedOverrides.map((address) => ({ address, change: "New" as const })),
+    ...update.removedOverrides.map((address) => ({ address, change: "Removed" as const })),
   ];
 
   return (
-    <section aria-label={name} className="grid min-w-0 gap-2">
-      <h3 className="text-sm font-medium">
-        {name}{" "}
-        <span className="font-normal text-muted-foreground tabular-nums">
-          {[version, nextVersion].filter(Boolean).join(" → ")}
-        </span>
-      </h3>
-      {problem && <CommandError message={`This version doesn’t work in your Chef. ${problem}`} />}
-      {parts.length > 0 && (
-        <ul className="grid gap-1 text-sm">
-          {parts.map((text) => (
-            <li key={text}>{text}</li>
-          ))}
-        </ul>
-      )}
-      {overrides.length > 0 && (
-        <ul
-          aria-label={`Parts of Chef ${name} changes`}
-          className="divide-y rounded-lg border text-xs"
-        >
-          {overrides.map(({ address, label }) => (
-            <li key={address} className="flex items-center gap-3 px-3 py-2">
-              <span className="min-w-0 flex-1 break-all">{address}</span>
-              <Badge variant={label === "New" ? "secondary" : "outline"}>{label}</Badge>
-            </li>
-          ))}
-        </ul>
-      )}
-      {parts.length + overrides.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          Changes the same parts of Chef as the version you have.
-        </p>
-      )}
-    </section>
+    <PluginUpdateChanges
+      name={name}
+      versions={[version, nextVersion].filter(Boolean).join(" → ")}
+      problem={problem}
+      parts={parts.length > 0 && parts.map((text) => <PartChange key={text}>{text}</PartChange>)}
+      overrides={
+        overrides.length > 0 &&
+        overrides.map(({ address, change }) => (
+          <OverrideChange key={address} address={address} change={change} />
+        ))
+      }
+    />
   );
 }
 
@@ -115,40 +87,20 @@ function UpdatePluginsDialog({
   const accepted = sources.filter((source) => !broken.has(source));
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-full overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Update {label}?</DialogTitle>
-          <DialogDescription>
-            What the new version changes in Chef, read from its files. Its code can also do more
-            than this list shows.
-          </DialogDescription>
-        </DialogHeader>
-        {updates.status === "loading" && (
-          <p role="status" className="text-sm">
-            <LoadingText>Looking at the new version…</LoadingText>
-          </p>
-        )}
-        {updates.status === "error" && <CommandError message={updates.message} />}
-        {updates.status === "ready" &&
-          updates.value.map((update) => <UpdateChanges key={update.source} update={update} />)}
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={updates.status !== "ready" || accepted.length === 0}
-            onClick={() => {
-              void updatePlugins(accepted, label);
-              onClose();
-            }}
-          >
-            Update
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <UpdatePluginsDialogView
+      label={label}
+      loading={updates.status === "loading"}
+      error={updates.status === "error" ? updates.message : undefined}
+      updatable={updates.status === "ready" && accepted.length > 0}
+      onClose={onClose}
+      onUpdate={() => {
+        void updatePlugins(accepted, label);
+        onClose();
+      }}
+    >
+      {updates.status === "ready" &&
+        updates.value.map((update) => <UpdateChanges key={update.source} update={update} />)}
+    </UpdatePluginsDialogView>
   );
 }
 

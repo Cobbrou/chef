@@ -25,10 +25,7 @@ import { IconGitFork } from "@pixilui/icons/react/git-fork";
 import { IconMore } from "@pixilui/icons/react/more";
 import { IconReply } from "@pixilui/icons/react/reply";
 import { IconUndo } from "@pixilui/icons/react/undo";
-import type { ButtonPlaces } from "@usechef/plugin-sdk/app";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-
-import { PluginMenuItems, useHasPluginMenuItems } from "../../../shared/plugins";
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -134,20 +131,20 @@ export type MessageFork = {
 };
 
 export function MessageActions({
-  shared,
   text,
   createdAt,
   align,
   rewind,
   fork,
+  pluginItems,
   onReply,
 }: {
-  shared: ButtonPlaces["message-menu"];
   text: string;
   createdAt: string;
   align: "start" | "end";
   rewind?: MessageRewind;
   fork?: MessageFork;
+  pluginItems?: ReactNode;
   onReply?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -157,7 +154,6 @@ export function MessageActions({
   const [menuOpen, setMenuOpen] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
   const time = sentTime(createdAt);
-  const extended = useHasPluginMenuItems("message-menu");
 
   useEffect(
     () => () => {
@@ -214,7 +210,7 @@ export function MessageActions({
           <IconReply aria-hidden="true" />
         </Action>
       )}
-      {(rewind || fork || extended) && (
+      {(rewind || fork || pluginItems) && (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <Tooltip>
             <TooltipTrigger
@@ -255,8 +251,8 @@ export function MessageActions({
                 <IconGitFork aria-hidden="true" />
               </MenuAction>
             )}
-            {extended && (rewind || fork) && <DropdownMenuSeparator />}
-            <PluginMenuItems place="message-menu" context={shared} Item={DropdownMenuItem} />
+            {pluginItems && (rewind || fork) && <DropdownMenuSeparator />}
+            {pluginItems}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

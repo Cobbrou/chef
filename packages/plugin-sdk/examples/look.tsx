@@ -37,7 +37,7 @@ export default definePlugin((chef) => {
     }
   `);
 
-  chef.element("desktop:app/Navigation#MainNavigation/Link[/drafts]@6d703e", () => ({
+  chef.element("desktop:app/NavigationView#MainNavigationView/Link[/drafts]@6d703e", () => ({
     title: "Ideas you haven't started",
   }));
 });
