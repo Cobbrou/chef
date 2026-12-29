@@ -188,7 +188,9 @@ test("one package's Pi tool updates its open page through its daemon part, and d
     await openInstalled(window, "Plug-ins");
     await install(window, folder, "Pot");
 
-    await expect(window.getByRole("switch", { name: "Enable stir", exact: true })).toBeChecked();
+    await expect(
+      window.getByRole("switch", { name: "Enable Pot (Pi extension)", exact: true }),
+    ).toBeChecked();
 
     await goTo(window, "/");
     const form = window.getByRole("form", { name: "New mission", exact: true });

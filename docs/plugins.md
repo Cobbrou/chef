@@ -468,7 +468,7 @@ export default function (pi) {
 - `connectToChef(id)` takes the `id` of the `chef` section. In TypeScript, `connectToChef<PotApi>("pot")` checks the calls. It can call every method, whatever its `access`. So the tool decides what agents may do with the plug-in, including in missions started from a paired device or by a member.
 - When the method calls `chef.emit`, every open page that listens is updated.
 - In Chef, the import works as it is, in JavaScript and TypeScript. For your extension to load in plain Pi too, bundle the helper into it, as you do for `dist/app.js` but without leaving it out. There, `chef.inChef` is `false` and a call fails with an explanation. Check `inChef` to leave a tool out instead.
-- The Pi extension has its own switch in Marketplace › Plug-ins. If only the daemon part is off, a call fails with an error that tells the agent why, and to tell the user instead of trying again. If only the Pi extension is off, agents don't have the tool, and the rest works.
+- The Pi extension has its own switch in Marketplace › Plug-ins, named after the plug-in, such as **Pot (Pi extension)**. If a package has several, each one shows its file instead. If only the daemon part is off, a call fails with an error that tells the agent why, and to tell the user instead of trying again. If only the Pi extension is off, agents don't have the tool, and the rest works.
 
 ### Draw its calls
 
