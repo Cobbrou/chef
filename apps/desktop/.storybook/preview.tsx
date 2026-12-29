@@ -12,6 +12,13 @@ import "../src/renderer/app/styles.css";
 configure({ asyncUtilTimeout: 5000 });
 
 const preview: Preview = {
+  globalTypes: {
+    theme: {
+      description: "Theme",
+      toolbar: { dynamicTitle: true, icon: "mirror", items: ["light", "dark"] },
+    },
+  },
+  initialGlobals: { theme: "light" },
   decorators: [
     (Story) => (
       <FluidProvider>

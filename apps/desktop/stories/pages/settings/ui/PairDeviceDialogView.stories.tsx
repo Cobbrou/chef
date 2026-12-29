@@ -7,6 +7,7 @@ import { PairedDevice } from "../../../../src/renderer/pages/settings/ui/PairedD
 const meta = {
   title: "Settings/Pair a device dialog",
   component: PairDeviceDialogView,
+  argTypes: { open: { control: false } },
   args: {
     open: true,
     onOpenChange: fn(),

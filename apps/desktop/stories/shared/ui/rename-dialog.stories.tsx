@@ -6,6 +6,7 @@ import { RenameDialog } from "../../../src/renderer/shared/ui/rename-dialog";
 const meta = {
   title: "Shared/Rename dialog",
   component: RenameDialog,
+  argTypes: { open: { control: false } },
   args: {
     subject: "mission",
     name: "Fix the sidebar scroll",

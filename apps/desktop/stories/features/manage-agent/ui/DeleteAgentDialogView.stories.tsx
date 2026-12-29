@@ -6,6 +6,7 @@ import { DeleteAgentDialogView } from "../../../../src/renderer/features/manage-
 const meta = {
   title: "Agents/Delete dialog",
   component: DeleteAgentDialogView,
+  argTypes: { open: { control: false } },
   args: { name: "Dev", open: true, onOpenChange: fn(), onDelete: fn() },
 } satisfies Meta<typeof DeleteAgentDialogView>;
 

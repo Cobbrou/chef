@@ -6,6 +6,7 @@ import { RemoveSkillDialogView } from "../../../../src/renderer/pages/marketplac
 const meta = {
   title: "Marketplace/Remove skill",
   component: RemoveSkillDialogView,
+  argTypes: { open: { control: false } },
   args: {
     name: "review-pr",
     directory: "~/.chef/skills/review-pr",

@@ -16,6 +16,7 @@ const add = fn();
 const meta = {
   title: "Settings/Add server",
   component: AddServerDialogView,
+  argTypes: { open: { control: false } },
   args: {
     open: true,
     onOpenChange: fn(),
