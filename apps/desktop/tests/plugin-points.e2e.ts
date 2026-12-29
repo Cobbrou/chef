@@ -237,7 +237,7 @@ test("a plug-in adds composer buttons, pages, mission tabs and styles, and turni
 
 const taker = (name: string, more = "") => `
 export default (chef) => {
-  chef.press("desktop:app/Navigation#MainNavigation/Link[/drafts]", () => { sessionStorage.setItem("taken", "${name}"); });
+  chef.press("desktop:app/NavigationView#MainNavigationView/Link[/drafts]", () => { sessionStorage.setItem("taken", "${name}"); });
   ${more}
 };
 `;

@@ -32,7 +32,7 @@ function Sidebar({ Original, props }) {
 
 export default definePlugin((chef) => {
   chef.component("desktop:app/Navigation#Navigation", Sidebar);
-  chef.press("desktop:app/Navigation#MainNavigation/Link[/drafts]", (next) => {
+  chef.press("desktop:app/NavigationView#MainNavigationView/Link[/drafts]", (next) => {
     sessionStorage.setItem("pressed", String(Number(sessionStorage.getItem("pressed")) + 1));
     if (sessionStorage.getItem("letThrough")) next();
   });
@@ -261,7 +261,7 @@ test("Inspect interface gives the address of any part, by mouse or keyboard", as
     const parts = window.getByRole("dialog", { name: "Parts you can override", exact: true });
 
     await expect(parts).toContainText(
-      "desktop:pages/marketplace/ui/PluginsSection#MarketplacePlugins/Button[Add plug-in]",
+      "desktop:pages/marketplace/ui/PluginsSectionView#AddPluginButtons/Button[Add plug-in]",
     );
 
     await expect(window.getByRole("dialog", { name: "Add a plug-in", exact: true })).toHaveCount(0);

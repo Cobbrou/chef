@@ -1,42 +1,18 @@
 import { listNames } from "@chef/client-runtime/names";
 import type { InstalledPlugin, PluginPart } from "@chef/domain";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@chef/ui/components/dialog";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@chef/ui/components/item";
-import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 
 import { desktop } from "../../../shared/api";
 import { type OverrideStatus, type RunningPlugin, usePluginHost } from "../../../shared/plugins";
-import { CommandError } from "../../../shared/ui/command-error";
 import { startDaemonParts } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
-
-const statusLabels: Record<OverrideStatus, string> = {
-  on: "On",
-  missing: "Not in this Chef",
-  changed: "Changed in Chef",
-};
-
-const statusHelp: Record<OverrideStatus, string | null> = {
-  on: null,
-  missing: "This version of Chef has nothing at this address, so the change is off.",
-  changed:
-    "Chef changed this part, or several parts share the address. Copy the address again with Inspect interface.",
-};
+import {
+  AddedPart,
+  DaemonSafeModeNoticeView,
+  OverriddenPart,
+  PluginChangesView,
+  PluginProblem,
+  SafeModeNoticeView,
+} from "./PluginChangesView";
 
 const newPartNames: Record<PluginPart, string> = {
   app: "Chef’s interface",
@@ -106,7 +82,7 @@ export function PluginStatus({ plugin, summary }: { plugin: InstalledPlugin; sum
         (off > 0 ? `${off} of its changes ${off === 1 ? "is" : "are"} off in this Chef` : null))
       : null);
 
-  if (problem) return <span className="text-destructive">{problem}</span>;
+  if (problem) return <PluginProblem>{problem}</PluginProblem>;
 
   if (plugin.newParts)
     return `New and off: its part in ${listNames(plugin.newParts.map((part) => newPartNames[part]))}`;
@@ -130,60 +106,34 @@ export function PluginChangesDialog({
   const others = sharedParts(useEverywhere(), plugin.id);
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-full overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>What {plugin.name} changes</DialogTitle>
-          <DialogDescription>
-            {overrides.length + adds.length > 0
-              ? "What it adds to Chef, and the parts it replaces or overrides. Its code can also do more than this list shows."
-              : "It changes no part of Chef right now."}
-          </DialogDescription>
-        </DialogHeader>
-        {problem && <CommandError message={problem} />}
-        <ul className="grid gap-2">
-          {adds.map(({ summary, area }) => {
-            const shared = area ? (others.get(areaAddress(area)) ?? []) : [];
+    <PluginChangesView
+      name={plugin.name}
+      changes={overrides.length + adds.length > 0}
+      problem={problem ?? undefined}
+      onClose={onClose}
+    >
+      {adds.map(({ summary, area }) => {
+        const shared = area ? (others.get(areaAddress(area)) ?? []) : [];
 
-            return (
-              <li key={summary}>
-                <Item variant="outline" size="sm">
-                  <ItemContent className="min-w-0">
-                    <ItemTitle>{summary}</ItemTitle>
-                    {shared.length > 0 && (
-                      <ItemDescription>Also replaced by {listNames(shared)}.</ItemDescription>
-                    )}
-                  </ItemContent>
-                </Item>
-              </li>
-            );
-          })}
-          {overrides.map(({ address, status }, index) => {
-            const shared = others.get(address) ?? [];
+        return (
+          <AddedPart key={summary} sharedWith={shared.length > 0 ? listNames(shared) : undefined}>
+            {summary}
+          </AddedPart>
+        );
+      })}
+      {overrides.map(({ address, status }, index) => {
+        const shared = others.get(address) ?? [];
 
-            return (
-              <li key={index}>
-                <Item variant="outline" size="sm">
-                  <ItemContent className="min-w-0">
-                    <ItemTitle className="break-all">{address}</ItemTitle>
-                    {(statusHelp[status] || shared.length > 0) && (
-                      <ItemDescription>
-                        {statusHelp[status] ?? `Also changed by ${listNames(shared)}.`}
-                      </ItemDescription>
-                    )}
-                  </ItemContent>
-                  <ItemActions>
-                    <Badge variant={status === "on" ? "secondary" : "destructive"}>
-                      {statusLabels[status]}
-                    </Badge>
-                  </ItemActions>
-                </Item>
-              </li>
-            );
-          })}
-        </ul>
-      </DialogContent>
-    </Dialog>
+        return (
+          <OverriddenPart
+            key={index}
+            address={address}
+            status={status}
+            sharedWith={shared.length > 0 ? listNames(shared) : undefined}
+          />
+        );
+      })}
+    </PluginChangesView>
   );
 }
 
@@ -194,27 +144,11 @@ export function SafeModeNotice() {
   if (!safeMode) return null;
 
   return (
-    <Alert role="status">
-      <IconGuardrail aria-hidden="true" />
-      <AlertTitle>Chef is in safe mode</AlertTitle>
-      <AlertDescription>
-        {safeMode === "failed-start"
-          ? "Chef didn’t finish starting with your plug-ins, so their interfaces are off. Turn off the one you suspect, then leave safe mode."
-          : !daemonOff
-            ? "Plug-ins are off in the interface. Another device turned them back on in Chef’s local service."
-            : "Plug-ins are off, in the interface and in Chef’s local service. Pi extensions still load in conversations."}
-        <div className="mt-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => desktop.setSafeMode(false)}
-          >
-            Leave safe mode
-          </Button>
-        </div>
-      </AlertDescription>
-    </Alert>
+    <SafeModeNoticeView
+      reason={safeMode}
+      daemonOff={daemonOff}
+      onLeave={() => desktop.setSafeMode(false)}
+    />
   );
 }
 
@@ -226,25 +160,11 @@ export function DaemonSafeModeNotice() {
   if (!safeMode || (safeMode.reason === "requested" && chosenHere)) return null;
 
   return (
-    <Alert role="status">
-      <IconGuardrail aria-hidden="true" />
-      <AlertTitle>Plug-ins are off in Chef’s local service</AlertTitle>
-      <AlertDescription>
-        {safeMode.reason === "requested"
-          ? "Another device turned them off. Agents keep working without them."
-          : `It didn’t finish starting twice in a row${safeMode.plugin ? `, the last time while starting “${safeMode.plugin}”` : ""}. Turn off the plug-in you suspect, then turn the others back on.`}
-        <div className="mt-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={starting}
-            onClick={() => void startDaemonParts()}
-          >
-            Turn plug-ins back on
-          </Button>
-        </div>
-      </AlertDescription>
-    </Alert>
+    <DaemonSafeModeNoticeView
+      reason={safeMode.reason}
+      plugin={safeMode.plugin}
+      starting={starting}
+      onStart={() => void startDaemonParts()}
+    />
   );
 }

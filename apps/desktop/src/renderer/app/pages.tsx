@@ -1,15 +1,6 @@
 import { forgeCopy, forgeKindOf } from "@chef/client-runtime/forge-copy";
 import { forgeItemTab, onForgeItemRenamed } from "@chef/client-runtime/forge-item-summaries";
 import { botAvatar } from "@chef/domain";
-import { IconAgent } from "@pixilui/icons/react/agent";
-import { IconChat } from "@pixilui/icons/react/chat";
-import { IconCompass } from "@pixilui/icons/react/compass";
-import { IconEdit } from "@pixilui/icons/react/edit";
-import { IconIssue } from "@pixilui/icons/react/issue";
-import { IconNote } from "@pixilui/icons/react/note";
-import { IconPullRequest } from "@pixilui/icons/react/pull-request";
-import { IconSettings } from "@pixilui/icons/react/settings";
-import { IconStore } from "@pixilui/icons/react/store";
 
 import { AgentPage } from "../pages/agent";
 import { ContributionsPage, ItemPage, NewPullRequestPage } from "../pages/contributions";
@@ -48,8 +39,8 @@ import {
 } from "../pages/settings";
 import { serverOf, useDesktopState, type DesktopView, type ServerView } from "../shared/api";
 import { PluginPartIcon, ReplaceableArea } from "../shared/plugins";
-import { AgentAvatar } from "../shared/ui/agent-avatar";
 import { usePageTabsStore } from "./page-tabs";
+import { PageIconView } from "./pages-view";
 import { PluginPage, usePluginPages } from "./PluginPage";
 import { RemoteMissionPage } from "./RemoteMissionPage";
 import type { PageMatch } from "./router";
@@ -219,11 +210,7 @@ function AgentPageIcon({ agentId }: { agentId: string }) {
   const agent =
     view.status === "ready" ? view.snapshot.bots.find((bot) => bot.id === agentId) : undefined;
 
-  return agent ? (
-    <AgentAvatar avatar={botAvatar(agent)} className="size-3.5 shrink-0" />
-  ) : (
-    <IconAgent aria-hidden="true" className="size-3.5 shrink-0" />
-  );
+  return <PageIconView page="agent" avatar={agent && botAvatar(agent)} />;
 }
 
 export function PageIcon({ match }: { match: PageMatch }) {
@@ -248,23 +235,23 @@ export function PageIcon({ match }: { match: PageMatch }) {
 
   if (addressed) return <PluginPartIcon part={addressed} className="size-3.5 shrink-0" />;
 
-  const Icon =
+  const page =
     match.routeId === "/"
-      ? IconEdit
+      ? "home"
       : match.routeId === "/missions/$missionId"
-        ? IconChat
+        ? "mission"
         : match.routeId.startsWith("/contributions")
           ? match.routeId === "/contributions/$itemId" &&
             forgeItemTab(match.params.itemId).kind === "issue"
-            ? IconIssue
-            : IconPullRequest
+            ? "issue"
+            : "pull-request"
           : match.routeId === "/drafts"
-            ? IconNote
+            ? "drafts"
             : match.routeId.startsWith("/marketplace")
-              ? IconStore
+              ? "marketplace"
               : match.routeId.startsWith("/settings")
-                ? IconSettings
-                : IconCompass;
+                ? "settings"
+                : "unknown";
 
-  return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
+  return <PageIconView page={page} />;
 }

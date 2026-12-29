@@ -11,6 +11,7 @@ export default defineConfig({
   jsPlugins: [
     "@shadcn/lint",
     { name: "chef-safety", specifier: "./tooling/lint/safety-comments.mjs" },
+    { name: "chef-stories", specifier: "./tooling/lint/story-mocks.mjs" },
   ],
   extends: [oxslop({ rules: { "no-comments": ["error", { allowJsdoc: false }] } })],
   rules: {
@@ -44,6 +45,10 @@ export default defineConfig({
     "apps/desktop/src/renderer/shared/lib/sound/patches/**",
   ],
   overrides: [
+    {
+      files: ["**/*.stories.{ts,tsx,js,jsx}", "**/stories/**", "**/.storybook/**"],
+      rules: { "chef-stories/no-mocks": "error" },
+    },
     {
       files: [
         "packages/plugin-sdk/**",

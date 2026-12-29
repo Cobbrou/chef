@@ -456,7 +456,7 @@ const jar = (more = "") => `
 import { definePlugin } from "@usechef/plugin-sdk/app";
 
 export default definePlugin((chef) => {
-  chef.press("desktop:app/Navigation#MainNavigation/Link[/drafts]", (next) => next());
+  chef.press("desktop:app/NavigationView#MainNavigationView/Link[/drafts]", (next) => next());
   ${more}
 });
 `;

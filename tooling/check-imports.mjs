@@ -157,10 +157,12 @@ async function check(file) {
 }
 
 for (const workspace of workspaces) {
-  try {
-    await walk(path.join(root, workspace, "src"));
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+  for (const folder of ["src", "stories", ".storybook"]) {
+    try {
+      await walk(path.join(root, workspace, folder));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
   }
 }
 

@@ -287,7 +287,7 @@ When these aren't enough, a plug-in can read and send what Chef itself does. It 
 
 ## Find the address of a part
 
-Everything in the interface has an address, such as `desktop:app/Layout#Layout/Button[Reconnect]`. It gives the file, the component, and for an element its tag and label.
+Everything in the interface has an address, such as `desktop:app/LayoutView#LayoutView/Button[Reconnect]`. It gives the file, the component, and for an element its tag and label.
 
 `chef-plugin find reconnect` lists every address with that word, its fingerprint and its source file. To pick a part on the screen instead, choose **Inspect interface** in Marketplace › Plug-ins › Installed › **⋯**, or **Help › Inspect Interface** (`Cmd/Ctrl+Shift+E`), which also works while a menu is open. Point at a part and click it. Chef lists every part around it, and copies its address or a starter override.
 

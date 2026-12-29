@@ -1,26 +1,19 @@
 import type { AgentCredential } from "@chef/domain";
 import { defaultAgentName } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
-import { Button } from "@chef/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { IconAdd } from "@pixilui/icons/react/add";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconEdit } from "@pixilui/icons/react/edit";
-import { IconKey } from "@pixilui/icons/react/key";
 import { useState } from "react";
 
 import { desktop, localServerId, useDesktopState } from "../../../shared/api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CredentialDialog } from "./CredentialDialog";
-import { SettingsCard, SettingsPage, SettingsRow, SettingsSection } from "./SettingsLayout";
+import {
+  CredentialHoldersView,
+  CredentialListView,
+  CredentialRow,
+  CredentialsSettingsView,
+  NoCredentials,
+} from "./CredentialsSettingsView";
+import { SettingsSection } from "./SettingsLayout";
 
 function CredentialHolders({
   credential: { holderIds },
@@ -41,24 +34,11 @@ function CredentialHolders({
       ? `Only ${only}`
       : `Shared with ${names.length} agents`;
 
-  if (names.length === 1 && !holderIds.includes("all"))
-    return <span className="shrink-0 text-xs text-muted-foreground">{text}</span>;
-
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            tabIndex={0}
-            className="shrink-0 rounded-md text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          />
-        }
-      >
-        {text}
-        <span className="sr-only">: {names.join(", ")}</span>
-      </TooltipTrigger>
-      <TooltipContent>{names.join(", ")}</TooltipContent>
-    </Tooltip>
+    <CredentialHoldersView
+      text={text}
+      names={names.length === 1 && !holderIds.includes("all") ? null : names.join(", ")}
+    />
   );
 }
 
@@ -74,37 +54,18 @@ function CredentialList({
   onDelete(credential: AgentCredential): void;
 }) {
   return (
-    <SettingsCard render={<ul aria-label={label} />}>
+    <CredentialListView label={label}>
       {(snapshot.credentials ?? []).map((credential) => (
-        <li key={credential.id}>
-          <SettingsRow
-            icon={<IconKey />}
-            title={credential.label}
-            description={<code className="font-mono">{credential.name}</code>}
-          >
-            <CredentialHolders credential={credential} snapshot={snapshot} />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Edit ${credential.label}`}
-              onClick={() => onEdit(credential)}
-            >
-              <IconEdit aria-hidden="true" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Delete ${credential.label}`}
-              onClick={() => onDelete(credential)}
-            >
-              <IconDelete aria-hidden="true" />
-            </Button>
-          </SettingsRow>
-        </li>
+        <CredentialRow
+          key={credential.id}
+          label={credential.label}
+          name={credential.name}
+          holders={<CredentialHolders credential={credential} snapshot={snapshot} />}
+          onEdit={() => onEdit(credential)}
+          onDelete={() => onDelete(credential)}
+        />
       ))}
-    </SettingsCard>
+    </CredentialListView>
   );
 }
 
@@ -138,39 +99,39 @@ export function CredentialsSettings() {
     setFormOpen(true);
   };
 
-  const addButton = (
-    <Button type="button" size="sm" onClick={() => edit(null)}>
-      <IconAdd aria-hidden="true" />
-      Add credential
-    </Button>
-  );
-
   const remove = (credential: AgentCredential) => {
     setDeleting(credential);
     setConfirming(true);
   };
 
   return (
-    <SettingsPage
-      title="Credentials"
-      description="Keys and passwords your agents can use. Encrypted, and never shown again."
-      actions={places.length > 0 && addButton}
+    <CredentialsSettingsView
+      onAdd={places.length > 0 ? () => edit(null) : undefined}
+      dialogs={
+        <>
+          <CredentialDialog
+            open={formOpen}
+            onOpenChange={setFormOpen}
+            credential={editing}
+            machines={machines}
+          />
+          <ConfirmDialog
+            open={confirming}
+            onOpenChange={setConfirming}
+            title={`Delete ${deleting?.label ?? "this credential"}?`}
+            description="Agents can’t use it from now on. To cut off access everywhere, also revoke it at the service it belongs to."
+            action="Delete"
+            destructive
+            confirm={async () => {
+              if (deleting)
+                await desktop.request({ type: "delete-credential", credentialId: deleting.id });
+            }}
+          />
+        </>
+      }
     >
       {places.length === 0 ? (
-        <div className="rounded-lg border border-dashed">
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <IconKey />
-              </EmptyMedia>
-              <EmptyTitle>No credentials yet</EmptyTitle>
-              <EmptyDescription>
-                Add a key or a password for your agents, or wait: they ask you when they need one.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>{addButton}</EmptyContent>
-          </Empty>
-        </div>
+        <NoCredentials onAdd={() => edit(null)} />
       ) : places.length === 1 && places[0]?.id === localServerId ? (
         <CredentialList
           label="Credentials"
@@ -190,24 +151,6 @@ export function CredentialsSettings() {
           </SettingsSection>
         ))
       )}
-      <CredentialDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        credential={editing}
-        machines={machines}
-      />
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        title={`Delete ${deleting?.label ?? "this credential"}?`}
-        description="Agents can’t use it from now on. To cut off access everywhere, also revoke it at the service it belongs to."
-        action="Delete"
-        destructive
-        confirm={async () => {
-          if (deleting)
-            await desktop.request({ type: "delete-credential", credentialId: deleting.id });
-        }}
-      />
-    </SettingsPage>
+    </CredentialsSettingsView>
   );
 }
