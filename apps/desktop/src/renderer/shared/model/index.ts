@@ -38,6 +38,7 @@ export {
   type KeybindAction,
   type Keybinds,
 } from "./keybinds";
+export { useKeepsTab, useKeptTabsStore } from "./kept-tabs";
 export { PageTabContext, usePageTab } from "./page-tab";
 export {
   builtInUpdateSounds,

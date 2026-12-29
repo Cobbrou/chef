@@ -4,7 +4,7 @@ import { useCallback, useId, useState } from "react";
 
 import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
-import { usePageTab } from "../../../shared/model";
+import { usePageTab, useUnsent } from "../../../shared/model";
 import type { AgentMood } from "../../../shared/ui/agent-avatar";
 import { ActivityLinkContext } from "../../../widgets/chat-transcript";
 import { AgentChat } from "./AgentChat";
@@ -49,14 +49,14 @@ export function AgentPage({ agentId }: { agentId: string }) {
   const navigate = useNavigate();
   const pageTab = usePageTab();
   const sidebarId = useId();
-  const [tab, setTab] = useState<AgentSidebarTab>("missions");
-  const [sidebar, setSidebar] = useState(false);
+  const [tab, setTab] = useUnsent<AgentSidebarTab>(`agent-sidebar-tab:${agentId}`, "missions");
+  const [sidebar, setSidebar] = useUnsent(`agent-sidebar:${agentId}`, false);
   const [deleting, setDeleting] = useState(false);
   const [mood, setMood] = useState<AgentMood>();
   const openMissions = useCallback(() => {
     setTab("missions");
     setSidebar(true);
-  }, []);
+  }, [setTab, setSidebar]);
 
   if (view.status !== "ready") return null;
   const agent = view.snapshot.bots.find((bot) => bot.id === agentId && bot.archivedAt === null);

@@ -2,6 +2,7 @@ import type { Bot, Mission, WaitingApproval } from "@chef/domain";
 import { useMemo, useState } from "react";
 
 import { useDesktopState } from "../../../shared/api";
+import { useKeepsTab } from "../../../shared/model";
 import { ApprovalRequest } from "../../../widgets/chat-transcript";
 import { WaitingMissionView, WaitingOnYouView } from "./WaitingOnYouView";
 
@@ -36,6 +37,8 @@ export function WaitingOnYou({ agent }: { agent: Bot }) {
       return approvals.length ? [{ mission, approvals }] : [];
     });
   }, [view, agent.id]);
+
+  useKeepsTab("waiting", waiting.length > 0);
 
   if (waiting.length === 0) return null;
   const count = `${waiting.length} ${waiting.length === 1 ? "mission" : "missions"}`;

@@ -10,7 +10,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { useUnsent } from "../../../shared/model";
+import { useKeepsTab, useUnsent } from "../../../shared/model";
 import type { FileOpener } from "../../../shared/ui/mention-opener";
 import { ActivityLinkContext, useThread, type ThreadState } from "../../../widgets/chat-transcript";
 import { useFileExplorer } from "../model/file-explorer";
@@ -113,6 +113,9 @@ function MissionScreen({
   const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
   const explorer = useFileExplorer(mission, revision);
   const openFile = explorer.open;
+
+  useKeepsTab("workspace", explorer.opened !== null || terminal || (sidebar && tab !== "activity"));
+
   const fileOpener = useCallback<FileOpener>(
     ({ repositoryId, path }) =>
       mission.workspaces.some((workspace) => workspace.repositoryId === repositoryId)

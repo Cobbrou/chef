@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { rememberedHistories } from "../../../shared/lib/remembered-histories";
 
 const emptyProjection = projectThread([]);
 
@@ -28,18 +29,7 @@ const emptyHistory: History = {
   more: false,
 };
 
-const rememberedChatLimit = 12;
-const rememberedChats = new Map<string, RememberedChat>();
-
-function rememberChat(botId: string, chat: RememberedChat) {
-  rememberedChats.delete(botId);
-  rememberedChats.set(botId, chat);
-
-  for (const oldest of rememberedChats.keys()) {
-    if (rememberedChats.size <= rememberedChatLimit) break;
-    rememberedChats.delete(oldest);
-  }
-}
+const rememberedChats = rememberedHistories<RememberedChat>((chat) => chat.history.events);
 
 function append(events: ThreadEvent[], added: ReadonlyArray<ThreadEvent>) {
   for (const event of added) appendThreadEvent(events, event);
@@ -106,7 +96,7 @@ export function useAgentChat(botId: string, knownThreadId: string | null): Agent
       const next = { threadId, events: [...events], projection, first, more };
 
       setHistory(next);
-      rememberChat(botId, { history: next, last });
+      rememberedChats.remember(botId, { history: next, last });
     }
 
     function schedulePublish() {

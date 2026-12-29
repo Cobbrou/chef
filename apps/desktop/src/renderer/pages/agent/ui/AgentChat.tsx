@@ -10,7 +10,7 @@ import { toast } from "sonner";
 
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { useUnsent } from "../../../shared/model";
+import { useKeepsTab, useUnsent } from "../../../shared/model";
 import type { AgentMood } from "../../../shared/ui/agent-avatar";
 import {
   emptyComposerValue,
@@ -179,6 +179,9 @@ export function AgentChat({
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string>();
   const [following, setFollowing] = useState(true);
+
+  useKeepsTab("conversation", !following || sending || chat.approvals.length > 0);
+
   const [viewportNode, setViewportNode] = useState<HTMLElement | null>(null);
   const viewport = useRef<HTMLElement | null>(null);
   const input = useRef<PromptComposerHandle>(null);
