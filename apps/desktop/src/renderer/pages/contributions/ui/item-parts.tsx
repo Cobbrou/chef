@@ -4,7 +4,7 @@ import { formatCompactRelativeTime, formatFullDate } from "@chef/client-runtime/
 import type { ForgeItem, ForgeItemTarget } from "@chef/domain";
 import { Avatar, AvatarFallback } from "@chef/ui/components/avatar";
 import { Badge } from "@chef/ui/components/badge";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
 import { IconGitBranch } from "@pixilui/icons/react/git-branch";
 import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { IconIssue } from "@pixilui/icons/react/issue";
@@ -140,7 +140,7 @@ export function Person({
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <PersonAvatar name={shown} />
-      <span className="truncate font-medium text-foreground">
+      <span className="truncate weight-semibold text-foreground">
         {you && name !== null && name === viewer ? `${shown} (you)` : shown}
       </span>
     </span>
@@ -155,9 +155,11 @@ export function ago(timestamp: string, now: number): string {
 
 export function Ago({ timestamp, now, verb }: { timestamp: string; now: number; verb?: string }) {
   return (
-    <time dateTime={timestamp} title={formatFullDate(timestamp)} className="whitespace-nowrap">
-      {verb ? `${verb} ${ago(timestamp, now)}` : ago(timestamp, now)}
-    </time>
+    <WithTooltip label={formatFullDate(timestamp)}>
+      <time dateTime={timestamp} className="whitespace-nowrap">
+        {verb ? `${verb} ${ago(timestamp, now)}` : ago(timestamp, now)}
+      </time>
+    </WithTooltip>
   );
 }
 
@@ -176,7 +178,7 @@ export function BranchName({ name }: { name: string }) {
           <button
             type="button"
             aria-label={`Copy the branch name ${name}`}
-            className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground outline-none hover:bg-active focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption text-foreground hover:bg-active focus-visible:outline-2 focus-visible:outline-ring"
             onClick={() => copyText(name, `Copied ${name}`)}
           />
         }
@@ -191,7 +193,7 @@ export function BranchName({ name }: { name: string }) {
 
 export function LineCounts({ additions, deletions }: { additions: number; deletions: number }) {
   return (
-    <span className="shrink-0 text-xs tabular-nums">
+    <span className="shrink-0 text-caption tabular-nums">
       <span className="text-diff-added-foreground">
         <span className="sr-only">{`${additions} added lines`}</span>
         <span aria-hidden="true">{`+${additions}`}</span>

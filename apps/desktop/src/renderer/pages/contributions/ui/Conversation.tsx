@@ -119,7 +119,6 @@ export function Conversation() {
             label="Comment"
             placeholder="Leave a comment"
             sendLabel="Comment"
-            busyLabel="Sending…"
             failure="Your comment wasn’t posted."
             onSend={async (body) => {
               await act({ type: "comment", body });

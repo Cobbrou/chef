@@ -208,7 +208,7 @@ export function ThreadSettingsView({
         </SettingsCard>
       </SettingsSection>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {error}
         </p>
       )}

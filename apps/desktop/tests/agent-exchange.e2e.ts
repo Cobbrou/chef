@@ -101,7 +101,12 @@ test("messages an agent sends to another agent fold into its chain of thought, e
     await expect(second).toHaveAttribute("aria-expanded", "false");
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("agent-exchange-expanded.png"));

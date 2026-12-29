@@ -54,7 +54,7 @@ const meta = {
         <MissionDetailsView
           name="Fix the sidebar scroll"
           menu={<DropdownMenuItem>Rename</DropdownMenuItem>}
-          workspaces={<p className="text-sm">chef</p>}
+          workspaces={<p className="text-body">chef</p>}
         >
           <OwnerRowView
             agentId="dev"

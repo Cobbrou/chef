@@ -1,6 +1,5 @@
 import { Button } from "@chef/ui/components/button";
 import { ComposerToast } from "@chef/ui/components/composer";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import type { ReactNode } from "react";
 
@@ -29,8 +28,7 @@ export function MergedToastView({
           <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={onDelete}>
             Delete…
           </Button>
-          <Button type="button" size="sm" disabled={pending} onClick={onArchive}>
-            {pending && <Spinner data-icon="inline-start" aria-hidden />}
+          <Button type="button" size="sm" loading={pending} onClick={onArchive}>
             Archive
           </Button>
           {children}

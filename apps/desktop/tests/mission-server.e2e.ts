@@ -239,7 +239,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
 
       expect(localMissions).toHaveLength(1);
       expect((await serverSnapshot(kitchen)).missions).toHaveLength(0);
-      await expect(window.getByTitle("This mission runs on", { exact: false })).toHaveCount(0);
+      await expect(window.getByText("This mission runs on", { exact: false })).toHaveCount(0);
 
       await attic.stop();
       await home.open();
@@ -307,7 +307,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
       );
 
       await expect(window).toHaveURL(new RegExp(`${kitchenId}~${remoteMission?.id}$`));
-      await expect(window.getByTitle("This mission runs on Kitchen")).toHaveText("Kitchen");
+      await expect(window.getByText("This mission runs on Kitchen", { exact: true })).toBeVisible();
 
       await capture("mission-on-kitchen");
 

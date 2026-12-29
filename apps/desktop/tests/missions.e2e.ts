@@ -5028,7 +5028,7 @@ test("Git panel stages, discards, commits, publishes and pulls a Mission workspa
     await window.getByRole("menuitem", { name: "Commit all and push", exact: true }).click();
 
     await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
-    await expect(changes.getByTitle(`origin/${branch}`, { exact: true })).toHaveText("origin");
+    await expect(changes.getByText("origin", { exact: true })).toBeVisible();
     expect(git(remote, "rev-parse", `refs/heads/${branch}`)).toBe(head());
     expect(git(workspace.workspacePath, "log", "-2", "--format=%s").split("\n")).toEqual([
       "Add notes",

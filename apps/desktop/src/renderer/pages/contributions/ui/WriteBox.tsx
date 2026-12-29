@@ -8,7 +8,6 @@ export function WriteBox({
   placeholder,
   initialBody = "",
   sendLabel,
-  busyLabel,
   failure,
   autoFocus = false,
   children,
@@ -19,7 +18,6 @@ export function WriteBox({
   placeholder: string;
   initialBody?: string;
   sendLabel: string;
-  busyLabel: string;
   failure: string;
   autoFocus?: boolean;
   children?: ReactNode;
@@ -51,7 +49,6 @@ export function WriteBox({
       placeholder={placeholder}
       body={body}
       sendLabel={sendLabel}
-      busyLabel={busyLabel}
       busy={busy}
       error={error}
       autoFocus={autoFocus}

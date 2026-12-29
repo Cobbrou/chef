@@ -101,7 +101,13 @@ test("a mission an agent starts with create_mission on another model and effort 
       ]);
 
       await window.waitForFunction(() =>
-        document.getAnimations().every((animation) => animation.playState !== "running"),
+        document
+          .getAnimations()
+          .every(
+            (animation) =>
+              !(animation.timeline instanceof DocumentTimeline) ||
+              animation.playState !== "running",
+          ),
       );
 
       await desktop.screenshot(test.info().outputPath("mission-header-model-effort.png"));

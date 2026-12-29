@@ -1340,7 +1340,13 @@ test("Analytics totals mission replies, titles and rephrases, and links the pric
       await expect(page.getByText("A typical mission", { exact: true })).toBeVisible();
 
       await window.waitForFunction(() =>
-        document.getAnimations().every((animation) => animation.playState === "finished"),
+        document
+          .getAnimations()
+          .every(
+            (animation) =>
+              !(animation.timeline instanceof DocumentTimeline) ||
+              animation.playState === "finished",
+          ),
       );
 
       await desktop.screenshot(test.info().outputPath("analytics.png"));

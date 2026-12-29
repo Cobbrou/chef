@@ -1,6 +1,7 @@
 import { avatarOf, colorName, lookOf, palette, shapeName } from "@chef/avatars";
 import { type AgentAvatarId, avatarEyes, avatarShapes } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconDice } from "@pixilui/icons/react/dice";
 import { IconTheming } from "@pixilui/icons/react/theming";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -85,31 +86,31 @@ function Choices<T extends string>({
   };
 
   return (
-    <div className="space-y-1">
-      <span id={labelId} className="block text-xs text-muted-foreground">
+    <div className="flex flex-col gap-1">
+      <span id={labelId} className="block text-caption text-muted-foreground">
         {label}
       </span>
       <div data-choice-grid className={`grid gap-2 p-1 ${className}`}>
         <div role="radiogroup" aria-labelledby={labelId} className="contents">
           {options.map((option, index) => (
-            <button
-              key={option.value}
-              ref={(element) => {
-                buttons.current[index] = element;
-              }}
-              type="button"
-              role="radio"
-              aria-checked={index === chosen}
-              aria-label={option.name}
-              title={option.name}
-              tabIndex={index === Math.max(0, chosen) ? 0 : -1}
-              disabled={disabled}
-              onClick={() => onValueChange(option.value)}
-              onKeyDown={(event) => move(event, index)}
-              className={`grid aspect-square cursor-pointer place-items-center rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 aria-checked:ring-2 aria-checked:ring-primary ${optionRing}`}
-            >
-              {option.face}
-            </button>
+            <WithTooltip key={option.value} label={option.name}>
+              <button
+                ref={(element) => {
+                  buttons.current[index] = element;
+                }}
+                type="button"
+                role="radio"
+                aria-checked={index === chosen}
+                aria-label={option.name}
+                tabIndex={index === Math.max(0, chosen) ? 0 : -1}
+                disabled={disabled}
+                onClick={() => onValueChange(option.value)}
+                onKeyDown={(event) => move(event, index)}
+                className={`grid aspect-square cursor-pointer place-items-center rounded-container focus-visible:ring-3 focus-visible:ring-ring/50 aria-checked:ring-2 aria-checked:ring-primary ${optionRing}`}
+              >
+                {option.face}
+              </button>
+            </WithTooltip>
           ))}
         </div>
         {children}
@@ -156,25 +157,26 @@ function CustomColor({
   }, [picking]);
 
   return (
-    <label
-      title="Custom color"
-      data-chosen={chosen || undefined}
-      className={`relative grid aspect-square cursor-pointer place-items-center rounded-xl has-focus-visible:ring-3 has-focus-visible:ring-ring/50 data-chosen:ring-2 data-chosen:ring-primary ${optionRing}`}
-    >
-      {chosen || picking ? (
-        <Swatch color={picking ?? color} />
-      ) : (
-        <IconTheming aria-hidden="true" className="size-5 text-muted-foreground" />
-      )}
-      <input
-        type="color"
-        aria-label="Custom color"
-        value={picking ?? color}
-        disabled={disabled}
-        onChange={(event) => setPicking(event.target.value)}
-        className="absolute inset-0 size-full cursor-pointer opacity-0"
-      />
-    </label>
+    <WithTooltip label="Custom color">
+      <label
+        data-chosen={chosen || undefined}
+        className={`relative grid aspect-square cursor-pointer place-items-center rounded-container has-focus-visible:ring-3 has-focus-visible:ring-ring/50 data-chosen:ring-2 data-chosen:ring-primary ${optionRing}`}
+      >
+        {chosen || picking ? (
+          <Swatch color={picking ?? color} />
+        ) : (
+          <IconTheming aria-hidden="true" className="size-5 text-muted-foreground" />
+        )}
+        <input
+          type="color"
+          aria-label="Custom color"
+          value={picking ?? color}
+          disabled={disabled}
+          onChange={(event) => setPicking(event.target.value)}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+      </label>
+    </WithTooltip>
   );
 }
 
@@ -209,7 +211,7 @@ export function AvatarOptions({ value, disabled = false, onValueChange }: Avatar
   const named = palette.some(({ color }) => color === look.color);
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       <Choices
         label="Shape"
         value={look.shape}
@@ -255,15 +257,15 @@ export function AvatarPicker({
   const { shape, color } = lookOf(value);
 
   return (
-    <div role="group" aria-labelledby={labelId} className="max-w-md space-y-3">
+    <div role="group" aria-labelledby={labelId} className="max-w-md flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <AgentAvatarBadge avatar={value} mood="idle" large className="size-16" />
           <div className="min-w-0">
-            <span id={labelId} className="block text-sm font-medium">
+            <span id={labelId} className="block text-body weight-semibold">
               Avatar
             </span>
-            <span className="block truncate text-xs text-muted-foreground">
+            <span className="block truncate text-caption text-muted-foreground">
               {shapeName(shape)}, {colorName(color)}
             </span>
           </div>

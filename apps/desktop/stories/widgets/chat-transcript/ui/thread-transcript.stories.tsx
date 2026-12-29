@@ -20,7 +20,7 @@ const meta = {
   args: {
     from: "assistant",
     label: "Chef",
-    children: <p className="text-sm">The sidebar keeps its scroll position now.</p>,
+    children: <p className="text-body">The sidebar keeps its scroll position now.</p>,
   },
 } satisfies Meta<typeof Message>;
 
@@ -38,7 +38,7 @@ export const User: Story = {
   args: {
     from: "user",
     label: "You",
-    children: <p className="text-sm">Keep the sidebar where it was.</p>,
+    children: <p className="text-body">Keep the sidebar where it was.</p>,
   },
 };
 
@@ -74,7 +74,7 @@ export const Thinking: Story = {
     children: undefined,
     thinking: (answer) => (
       <MessageBubble from="assistant" wide>
-        <p className="text-sm text-muted-foreground">Reading the sidebar code</p>
+        <p className="text-body text-muted-foreground">Reading the sidebar code</p>
         {answer}
       </MessageBubble>
     ),

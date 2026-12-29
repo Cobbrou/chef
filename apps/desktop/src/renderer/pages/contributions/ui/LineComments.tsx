@@ -24,7 +24,6 @@ function Draft({ draft }: { draft: DraftComment }) {
           placeholder="Comment on this line"
           initialBody={draft.body}
           sendLabel="Save"
-          busyLabel="Saving…"
           failure="Your comment wasn’t saved."
           autoFocus
           onCancel={() => setEditing(false)}
@@ -71,7 +70,6 @@ export function LineComments({
             label={`Comment on line ${line}`}
             placeholder="Comment on this line"
             sendLabel="Add to review"
-            busyLabel="Adding…"
             failure="Your comment wasn’t added."
             autoFocus
             onSend={onDraft}

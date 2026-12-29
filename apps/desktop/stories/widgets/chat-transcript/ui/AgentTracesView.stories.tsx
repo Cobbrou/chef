@@ -97,7 +97,7 @@ export const Answered: Story = {
   args: {
     outcome: "completed",
     title: <FinishedLabelView outcome="completed" took="1m 4s" />,
-    children: <p className="text-sm">The sidebar keeps its scroll position now.</p>,
+    children: <p className="text-body">The sidebar keeps its scroll position now.</p>,
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("button", { name: "Thought for 1m 4s" })).toBeVisible();

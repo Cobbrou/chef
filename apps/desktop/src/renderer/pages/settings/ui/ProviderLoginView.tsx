@@ -3,7 +3,7 @@ import { Input } from "@chef/ui/components/input";
 import { InputCopy } from "@chef/ui/components/input-copy";
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { useId, type ReactNode, type Ref } from "react";
 
@@ -25,9 +25,11 @@ export function CancelSignIn({
       size="sm"
       autoFocus={autoFocus}
       disabled={busy}
+      loading={cancelling}
+      className="self-start"
       onClick={onCancel}
     >
-      {cancelling && <Spinner />}Cancel sign-in
+      Cancel sign-in
     </Button>
   );
 }
@@ -74,31 +76,32 @@ export function ProviderLoginView({
   cancel: ReactNode;
   onRetry(): void;
 }) {
+  const connecting = !prompt && waiting !== null;
+
   return (
-    <div ref={ref} className="space-y-3 rounded-md border p-3">
-      {prompt ??
-        (waiting !== null && (
-          <p role="status" className="text-sm">
-            <LoadingText>{waiting}</LoadingText>
-          </p>
-        ))}
+    <div ref={ref} className="flex flex-col gap-3 rounded-control border p-3">
+      {prompt}
+      <p role="status" className={connecting ? "text-body" : "sr-only"}>
+        {connecting && <LoadingText>{waiting}</LoadingText>}
+      </p>
       {url && (
-        <div className="space-y-1">
+        <div className="flex flex-col gap-1">
           <Button
             variant="outline"
             size="sm"
             nativeButton={false}
+            className="self-start"
             render={<a href={url} target="_blank" rel="noreferrer" />}
           >
             Open sign-in page
             <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
           </Button>
-          {instructions && <p className="text-xs text-muted-foreground">{instructions}</p>}
+          {instructions && <p className="text-caption text-muted-foreground">{instructions}</p>}
         </div>
       )}
       {userCode !== null && verificationUrl !== null && (
-        <div className="space-y-2">
-          <p className="text-sm">Enter this code on the verification page:</p>
+        <div className="flex flex-col gap-2">
+          <p className="text-body">Enter this code on the verification page:</p>
           <InputCopy
             variant="button"
             label="Verification code"
@@ -118,14 +121,12 @@ export function ProviderLoginView({
           </div>
         </div>
       )}
-      {progress && (
-        <p role="status" className="text-sm">
-          {progress}
-        </p>
-      )}
+      <p role="status" className={progress ? "text-body" : "sr-only"}>
+        {progress}
+      </p>
       {links && <div className="flex flex-wrap gap-2">{links}</div>}
       {error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-body">
           <span className="min-w-0 flex-1">{error}</span>
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onRetry}>
             Try again
@@ -151,7 +152,7 @@ export function ProviderLoginOption({
   const id = useId();
 
   return (
-    <div className="flex items-center gap-3 rounded-lg border p-3">
+    <div className="flex items-center gap-3 rounded-control border p-3">
       <RadioGroupItem
         ref={ref}
         id={id}
@@ -167,7 +168,7 @@ export function ProviderLoginOption({
           {description && (
             <span
               id={`${id}-help`}
-              className="mt-1 block text-xs font-normal text-muted-foreground"
+              className="mt-1 block text-caption font-normal text-muted-foreground"
             >
               {description}
             </span>
@@ -207,7 +208,7 @@ export function ProviderLoginPrompt({
 
   return (
     <form
-      className="space-y-3"
+      className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
 
@@ -217,7 +218,7 @@ export function ProviderLoginPrompt({
     >
       {kind === "select" ? (
         <>
-          <p id={`${id}-label`} className="text-sm font-medium">
+          <p id={`${id}-label`} className="text-body weight-semibold">
             {message}
           </p>
           <RadioGroup
@@ -230,7 +231,7 @@ export function ProviderLoginPrompt({
           </RadioGroup>
         </>
       ) : (
-        <div className="space-y-2">
+        <div className="flex flex-col gap-2">
           <Label htmlFor={`${id}-answer`}>{message}</Label>
           <Input
             autoFocus
@@ -247,8 +248,8 @@ export function ProviderLoginPrompt({
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={!ready || busy}>
-          {answering && <Spinner />}Continue
+        <Button type="submit" size="sm" disabled={!ready || busy} loading={answering}>
+          Continue
         </Button>
         {cancel}
       </div>

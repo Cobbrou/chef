@@ -93,7 +93,12 @@ test("the composers never pick an agent, so a mission from the home composer has
     await expect(window.getByText("No agent")).toHaveCount(0);
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("hand-off-menu.png"));
@@ -131,7 +136,12 @@ test("the composers never pick an agent, so a mission from the home composer has
     ).toBeVisible();
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("hand-off-thread.png"));

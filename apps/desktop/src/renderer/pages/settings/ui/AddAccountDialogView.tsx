@@ -20,7 +20,6 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@chef/ui/compon
 import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useId, type ReactNode } from "react";
 
 import { ProviderMark } from "../../../shared/ui/provider-logo";
@@ -29,12 +28,15 @@ function ConnectOption({ value, label, help }: { value: string; label: string; h
   const id = useId();
 
   return (
-    <div className="flex items-start gap-3 rounded-lg border p-3">
+    <div className="flex items-start gap-3 rounded-control border p-3">
       <RadioGroupItem id={id} value={value} aria-describedby={`${id}-help`} />
       <Label htmlFor={id} className="flex-1">
         <span>
           {label}
-          <span id={`${id}-help`} className="mt-1 block text-xs font-normal text-muted-foreground">
+          <span
+            id={`${id}-help`}
+            className="mt-1 block text-caption font-normal text-muted-foreground"
+          >
             {help}
           </span>
         </span>
@@ -176,7 +178,7 @@ export function AddAccountDialogView({
             </FieldGroup>
           )}
           {failure && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-body text-destructive">
               {failure}
             </p>
           )}
@@ -185,17 +187,16 @@ export function AddAccountDialogView({
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={providerId === null || starting}>
-                {starting && <Spinner data-icon="inline-start" aria-hidden />}
+              <Button type="submit" disabled={providerId === null} loading={starting}>
                 {failure ? "Try again" : "Continue"}
               </Button>
             </DialogFooter>
           )}
         </form>
         {login && (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-3">
             {switchAccounts && (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-body text-muted-foreground">
                 Your browser may still be signed in to another {providerName} account. Switch
                 accounts there before you approve.
               </p>

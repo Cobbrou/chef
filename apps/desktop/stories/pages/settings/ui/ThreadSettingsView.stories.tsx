@@ -8,7 +8,7 @@ const meta = {
   component: ThreadSettingsView,
   decorators: [
     (Story) => (
-      <div className="p-0 w-2xl space-y-10">
+      <div className="p-0 w-2xl flex flex-col gap-10">
         <Story />
       </div>
     ),

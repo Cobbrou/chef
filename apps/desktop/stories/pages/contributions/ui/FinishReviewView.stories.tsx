@@ -79,7 +79,7 @@ export const NewCommitsArrived: Story = { args: { comments: 1, empty: false, out
 export const Sending: Story = {
   args: { verdict: "approve", empty: false, sending: true },
   play: async () => {
-    await expect(await screen.findByRole("button", { name: "Sending…" })).toBeDisabled();
+    await expect(await screen.findByRole("button", { name: "Send review" })).toBeDisabled();
   },
 };
 

@@ -113,7 +113,12 @@ test("a mission an agent starts with create_mission and hands to another agent n
     ).toBeVisible();
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await window.screenshot({ path: test.info().outputPath("started-mission-row.png") });

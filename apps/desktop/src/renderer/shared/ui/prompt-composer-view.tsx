@@ -88,7 +88,7 @@ export function RephraseButtonView({
 
 export function RephrasedNoteView({ onUndo }: { onUndo(): void }) {
   return (
-    <span className="flex items-center gap-1 ps-1.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
+    <span className="flex items-center gap-1 ps-1.5 text-body text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
       <IconAi aria-hidden="true" className="size-4 text-chart-2" />
       Rephrased
       <Button type="button" variant="ghost" size="sm" onClick={onUndo}>
@@ -220,7 +220,7 @@ export function PromptComposerView({
         {menu}
         {editor}
         {issue && (
-          <p id={`${id}-error`} role="alert" className="px-4 pb-1 text-sm text-destructive">
+          <p id={`${id}-error`} role="alert" className="px-4 pb-1 text-body text-destructive">
             {issue}
           </p>
         )}

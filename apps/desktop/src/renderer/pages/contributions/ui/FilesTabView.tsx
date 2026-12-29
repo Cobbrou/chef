@@ -1,6 +1,7 @@
 import { Alert, AlertAction, AlertDescription } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { Skeleton } from "@chef/ui/components/skeleton";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconFile } from "@pixilui/icons/react/file";
 import type { ReactNode, Ref } from "react";
 
@@ -23,19 +24,20 @@ export function ChangedFileView({
 }) {
   return (
     <li>
-      <button
-        type="button"
-        title={path}
-        aria-current={current || undefined}
-        className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm outline-none hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-active"
-        onClick={onShow}
-      >
-        <IconFile aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className={`min-w-0 flex-1 truncate ${viewed ? "text-muted-foreground" : ""}`}>
-          {path.split("/").at(-1)}
-        </span>
-        <LineCounts additions={additions} deletions={deletions} />
-      </button>
+      <WithTooltip side="right" label={<span className="min-w-0 wrap-anywhere">{path}</span>}>
+        <button
+          type="button"
+          aria-current={current || undefined}
+          className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-start text-body hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-active"
+          onClick={onShow}
+        >
+          <IconFile aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span className={`min-w-0 flex-1 truncate ${viewed ? "text-muted-foreground" : ""}`}>
+            {path.split("/").at(-1)}
+          </span>
+          <LineCounts additions={additions} deletions={deletions} />
+        </button>
+      </WithTooltip>
     </li>
   );
 }
@@ -76,7 +78,7 @@ export function FilesTabView({
           aria-label="Changed files"
           className="sticky top-4 flex max-h-svh w-58 shrink-0 flex-col gap-2 overflow-y-auto"
         >
-          <p role="status" className="px-2 text-xs text-muted-foreground tabular-nums">
+          <p aria-hidden="true" className="px-2 text-caption text-muted-foreground tabular-nums">
             {`${seen} of ${total} viewed`}
           </p>
           <ul className="flex flex-col">{changedFiles}</ul>
@@ -97,28 +99,30 @@ export function FilesTabView({
             </AlertAction>
           </Alert>
         )}
-        {loaded && !changedFiles && (
-          <p role="status" className="text-xs text-muted-foreground tabular-nums">
-            {`${seen} of ${total} viewed`}
-          </p>
-        )}
+        <p
+          role="status"
+          className={
+            loaded && !changedFiles ? "text-caption text-muted-foreground tabular-nums" : "sr-only"
+          }
+        >
+          {loaded ? `${seen} of ${total} viewed` : busy ? "Loading the files…" : ""}
+        </p>
         {!loaded && busy && (
-          <div role="status" className="flex flex-col gap-3">
-            <span className="sr-only">Loading the files…</span>
+          <>
             <Skeleton className="h-40" />
             <Skeleton className="h-40" />
-          </div>
+          </>
         )}
-        {total === 0 && <p className="text-sm text-muted-foreground">No changed files.</p>}
+        {total === 0 && <p className="text-body text-muted-foreground">No changed files.</p>}
         {children}
         {truncated && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             {"Some files aren’t listed here. "}
             <a
               href={url}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-medium text-foreground underline underline-offset-4"
+              className="weight-semibold text-foreground underline underline-offset-4"
             >
               {`See them all on ${forgeName}`}
             </a>

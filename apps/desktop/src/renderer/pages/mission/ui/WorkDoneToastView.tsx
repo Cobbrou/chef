@@ -9,7 +9,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@chef/ui/components/dialog";
-import { Spinner } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconDisclosure } from "@pixilui/icons/react/disclosure";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import type { ReactNode } from "react";
@@ -50,18 +50,15 @@ export function OpenTriggerView({ request }: { request: string }) {
 
 export function CreateManuallyTriggerView({ request }: { request: string }) {
   return (
-    <DialogTrigger
-      render={
-        <Button
-          type="button"
-          size="icon-sm"
-          aria-label={`Create the ${request} manually`}
-          title={`Create the ${request} manually`}
-        />
-      }
-    >
-      <IconDisclosure aria-hidden="true" />
-    </DialogTrigger>
+    <WithTooltip label={`Create the ${request} manually`}>
+      <DialogTrigger
+        render={
+          <Button type="button" size="icon-sm" aria-label={`Create the ${request} manually`} />
+        }
+      >
+        <IconDisclosure aria-hidden="true" />
+      </DialogTrigger>
+    </WithTooltip>
   );
 }
 
@@ -104,7 +101,7 @@ export function OpenPullRequestToastView({
         )
       }
     >
-      {reason && <p className="pl-6 text-xs text-muted-foreground">{reason}</p>}
+      {reason && <p className="pl-6 text-caption text-muted-foreground">{reason}</p>}
     </ComposerToast>
   );
 }
@@ -133,7 +130,7 @@ export function FixConflictsToastView({
       action={action}
       onDismiss={onDismiss}
     >
-      {reason && <p className="pl-6 text-xs text-muted-foreground">{reason}</p>}
+      {reason && <p className="pl-6 text-caption text-muted-foreground">{reason}</p>}
     </ComposerToast>
   );
 }
@@ -161,14 +158,13 @@ export function MarkReadyToastView({
       title={`${title}. ${reference} is a draft.`}
       onDismiss={onDismiss}
       action={
-        <Button type="button" size="sm" disabled={busy} onClick={onMarkReady}>
-          {busy && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="button" size="sm" loading={busy} onClick={onMarkReady}>
           Mark as ready
         </Button>
       }
     >
       {error && (
-        <p role="alert" className="pl-6 text-xs text-destructive">
+        <p role="alert" className="pl-6 text-caption text-destructive">
           {error}
         </p>
       )}
