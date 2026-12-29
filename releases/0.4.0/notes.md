@@ -5,7 +5,7 @@ You can now make Chef your own. Plug-ins can add to almost any part of the app, 
 ## New
 
 - **Plug-ins that change Chef.** They can add pages, buttons, menu items and settings, replace the sidebar or the home page, or set rules for your missions. Install one from Marketplace > Plug-ins. A plug-in runs with your permissions, so only install the ones you trust.
-- **Ask an agent to build your plug-in.** In Marketplace > Plug-ins, choose Create a plug-in and describe what you want. Only you can turn it on. To write the code yourself, follow [the guide](https://usechef.dev/docs/build-a-plugin/).
+- **Ask an agent to build your plug-in.** In Marketplace > Plug-ins, choose Create a plug-in and describe what you want. The agent leaves turning it on to you. To write the code yourself, follow [the guide](https://usechef.dev/docs/build-a-plugin/).
 - **A way out if a plug-in misbehaves.** Help > Manage Plug-ins opens the list to turn it off. Help > Restart in Safe Mode starts Chef without plug-ins.
 - **Credentials.** Agents can ask for an API key or a password in a secure form instead of the chat. Chef stores it encrypted and hides it in command results. Add, edit and share credentials in Settings > Credentials.
 - **Exploration model.** Choose a faster model for the sub-agents that only read your code, in Settings > Models > More.
