@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { createTeam, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { systemText } from "./pi-model-server";
 
 async function storedMissions(window: Page) {
   const reply = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
@@ -58,7 +58,7 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 
     const prompt = pi.server.requests.findLast((request) => request.kind === "conversation");
 
-    expect(prompt && lastUserText(prompt)).toContain("this Mission isn't attached to any Project");
+    expect(prompt && systemText(prompt)).toContain("this Mission isn't attached to any Project");
 
     const noProject = side.byProject.getByRole("button", { name: "No project", exact: true });
 

@@ -174,6 +174,7 @@ export interface OpenSessionInput {
 
 export interface TurnInput {
   readonly prompt: string;
+  readonly standingContext?: string;
   // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands, never as the turn's prompt.
   readonly userPrompt?: string;
   readonly images?: ReadonlyArray<AgentImage>;

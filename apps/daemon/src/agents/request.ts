@@ -160,6 +160,7 @@ export interface AgentRequest {
   effort: EffortLevel | null;
   approvalMode?: ApprovalMode;
   prompt: string;
+  standingContext?: string;
   // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands (a Pi extension's /name), never as the turn's prompt.
   userPrompt?: string;
   images?: ReadonlyArray<AgentImage>;

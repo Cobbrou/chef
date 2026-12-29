@@ -181,8 +181,22 @@ export const verdict = (
 const unaborted = () => new AbortController().signal;
 
 export const chefExtension =
-  (bridge: ChefBridge): PiExtension =>
+  (bridge: ChefBridge, promptSections: () => Readonly<Record<string, string>>): PiExtension =>
   (pi) => {
+    pi.on("before_agent_start", ({ systemPromptOptions }) => {
+      const sections = promptSections();
+
+      Object.assign(systemPromptOptions.sections, sections);
+
+      if (systemPromptOptions.forceSystemPrompt === undefined) return undefined;
+
+      return {
+        systemPrompt: [systemPromptOptions.forceSystemPrompt, ...Object.values(sections)]
+          .filter(Boolean)
+          .join("\n\n"),
+      };
+    });
+
     pi.on("tool_call", async (event, ctx) => {
       if (answeredTools.has(event.toolName) || readOnlyTools.has(event.toolName)) return undefined;
 
@@ -541,16 +555,20 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
     ),
 });
 
-export const messagingGuidance = `<system_reminder>
-## Talking to the user
-${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
+export const messagingGuidance = `${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
 - Calling ${messageToolName} is how you reply, not a tool use: call it even when you are told not to use tools.
 - When the request needs work (reading files, running commands, several steps), send a short acknowledgement of what you'll do in the same response as your first other tool call, not as a step of its own. When you can answer at once, skip it and send only the answer.
 - While you work, do not report progress. Message the user only when you need their attention: a blocker you cannot resolve yourself, or something they must see or do.
 - Finish with your result in ${messageToolName}. Split a long result into a few messages, one topic each. Never repeat what an earlier message already said.
 - Send your last message with final set to true: the run ends right after it, so nothing you write afterwards is read. Add workDone when you consider the work you were assigned finished.
-- To ask the user for a decision, use ${questionToolName} instead.
+- To ask the user for a decision, use ${questionToolName} instead.`;
+
+export const messagingGuidanceInMessage = `<system_reminder>
+## Talking to the user
+${messagingGuidance}
 </system_reminder>`;
+
+export const messagingReminder = `<system_reminder>Reply to the user only by calling ${messageToolName}, with final set to true on your last message.</system_reminder>`;
 
 export const steeringGuidance = `## Messages while you work
 The user, other agents and Chef can send you messages while you work. Each one reaches you between your steps, wherever you are in the task. When one arrives, decide what it asks for:

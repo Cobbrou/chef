@@ -311,7 +311,9 @@ export class AgentService {
               agent: bot.id,
             },
             instructions: collaboratorInstructions(bot, owner, stage.roster, stage.missions),
-            prompt: `${stage.context}${chatSection(chat, resume === null)}\n\nThe user mentioned you in this message.${stage.attached.section}\n\nUser prompt:\n${stage.prompt}`,
+            standingContext: stage.context,
+            prompt:
+              `${chatSection(chat, resume === null)}\n\nThe user mentioned you in this message.${stage.attached.section}\n\nUser prompt:\n${stage.prompt}`.trimStart(),
             userPrompt: stage.prompt,
             images: stage.attached.images,
           },

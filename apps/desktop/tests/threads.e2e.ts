@@ -33,6 +33,7 @@ import {
   lastToolResult,
   lastUserText,
   steps,
+  systemText,
 } from "./pi-model-server";
 import { unfoldThinking } from "./thinking";
 
@@ -3027,7 +3028,8 @@ test("an agent's sent messages are bubbles of their own, each holding the thinki
     const prompt = first.messages.at(-1);
 
     expect(first.tools).toContain("send_message");
-    expect(JSON.stringify(prompt)).toContain("send_message is your only way to talk to the user");
+    expect(systemText(first)).toContain("send_message is your only way to talk to the user");
+    expect(JSON.stringify(prompt)).toContain("Reply to the user only by calling send_message");
 
     await desktop.screenshot(
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "sent-messages.png"),

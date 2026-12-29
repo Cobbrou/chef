@@ -83,6 +83,7 @@ await runPromise(
 
         const queues = new Map<string, FauxResponseStep[]>();
         const prompts = new Map<string, string[]>();
+        const systems = new Map<string, string>();
         const results = new Map<string, ToolResult>();
         const faux = fauxProvider({
           provider: "faux",
@@ -95,6 +96,7 @@ await runPromise(
           const step = queues.get(speaker)?.shift();
 
           prompts.set(speaker, [...(prompts.get(speaker) ?? []), lastPrompt(context)]);
+          systems.set(speaker, systemOf(context));
 
           for (const message of context.messages)
             if (message.role === "toolResult")
@@ -351,6 +353,8 @@ await runPromise(
           "Lead's chat records each message it sent, and none it was refused",
         );
 
+        assert.match(systems.get("Lead") ?? "", /Agent chat context supplied by Chef/);
+
         assert.equal(
           messagesIn(cellarMission.id).filter((message) => message.role === "user").length,
           1,
@@ -462,6 +466,7 @@ await runPromise(
         assert.match(results.get("ask-lead")?.text ?? "", /doesn't mention Lead/);
         assert.equal(results.get("ask-reviewer")?.isError, false);
         assert.ok(collaboration, "Reviewer gets a turn of its own in the Mission");
+        assert.match(systems.get("Reviewer") ?? "", /Project context supplied by Chef/);
         assert.match(
           results.get("collaborator-touch")?.text ?? "",
           /read-only/,

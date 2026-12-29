@@ -159,6 +159,7 @@ export function runEngineTurn<A, E>(
 
         yield* session.startTurn({
           prompt: request.prompt,
+          standingContext: request.standingContext,
           userPrompt: request.userPrompt,
           images: request.images,
         });
