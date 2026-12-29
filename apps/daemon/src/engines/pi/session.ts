@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 
 import { showUiToolName, type AgentTask } from "@chef/domain";
 import {
@@ -915,5 +916,13 @@ export const openPiSession = (
       // SAFETY: a failed turn may have left Pi or its extensions in a state nothing tested, and a stop whose abort never settled still runs; both close instead of serving another turn.
       reusable: Effect.sync(() => !closed && !turn && !failed && !session.isStreaming),
       contextCurrent: Effect.try(contextCurrent).pipe(Effect.orElseSucceed(() => false)),
+      transcriptBytes: Option.match(resumeToken, {
+        onNone: () => Effect.succeed(0),
+        onSome: ({ value }) =>
+          attempt(() => stat(value)).pipe(
+            Effect.map(({ size }) => size),
+            Effect.orElseSucceed(() => 0),
+          ),
+      }),
     } satisfies PiSession;
   });

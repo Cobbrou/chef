@@ -20,7 +20,7 @@ import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import { ModelSelector, useAccountModels } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { useUnsent } from "../../../shared/model";
+import { useKeepsTab, useUnsent } from "../../../shared/model";
 import type { FileOpener } from "../../../shared/ui/mention-opener";
 import {
   emptyComposerValue,
@@ -135,6 +135,16 @@ export function MissionThread({
     model: mission.model,
     traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
   });
+
+  useKeepsTab(
+    "conversation",
+    !following ||
+      sending ||
+      thread.approvals.length > 0 ||
+      selection.model !== mission.model ||
+      selection.traits.effort !== mission.effort ||
+      selection.traits.auto !== (mission.effortAuto ?? false),
+  );
 
   const approvalMode =
     view.status === "ready"

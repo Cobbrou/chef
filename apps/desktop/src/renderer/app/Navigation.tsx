@@ -19,6 +19,7 @@ import { useSidebar } from "@chef/ui/components/sidebar";
 import { IconProgress } from "@pixilui/icons/react/progress";
 import { useLocation } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { missionStatus, type MissionStatus } from "../entities/mission";
 import { ProjectIcon } from "../entities/project";
@@ -40,12 +41,14 @@ import type { AgentMood } from "../shared/ui/agent-avatar";
 import { addAgent } from "../widgets/agent-form";
 import { type AgentChatState, AgentEntryView, AgentsGroupView } from "./AgentEntryView";
 import { ArchivedMissions } from "./ArchivedMissions";
+import { useHiddenProjectsStore } from "./hidden-projects";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 import {
   type MissionSort,
   missionSorts,
   MissionSectionEntryView,
   MissionsSectionView,
+  ProjectVisibilityItemView,
   StartedMissionsView,
 } from "./MissionsSectionView";
 import {
@@ -102,11 +105,31 @@ function MissionTree({
   return missions.filter((mission) => !nested(mission)).map(entry);
 }
 
+function ProjectMark({ project }: { project: Project }) {
+  return (
+    <ProjectIcon project={project}>
+      <RepositoryIcon
+        repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
+      />
+    </ProjectIcon>
+  );
+}
+
+function hideFromSidebar(project: Project) {
+  const { hideProject, showProject } = useHiddenProjectsStore.getState();
+
+  hideProject(project.id);
+  toast.success(`${project.name} hidden from the sidebar`, {
+    action: { label: "Undo", onClick: () => showProject(project.id) },
+  });
+}
+
 // SAFETY: project null is the group of Missions outside any Project; it has no settings, only a way to start another such Mission.
 function ProjectEntry({
   project,
   server,
   missions,
+  emptyLabel,
   activity,
   open,
   onOpenChange,
@@ -114,6 +137,7 @@ function ProjectEntry({
   project: Project | null;
   server?: ServerView["info"];
   missions: ReadonlyArray<Mission>;
+  emptyLabel?: string;
   activity: ReadonlyMap<string, MissionActivity["status"]>;
   open: boolean;
   onOpenChange(open: boolean): void;
@@ -132,18 +156,10 @@ function ProjectEntry({
       selectionKey={selectionKey}
       selected={selected}
       missions={missions.length}
-      icon={
-        project ? (
-          <ProjectIcon project={project}>
-            <RepositoryIcon
-              repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
-            />
-          </ProjectIcon>
-        ) : (
-          <IconProgress aria-hidden="true" />
-        )
-      }
+      emptyLabel={emptyLabel}
+      icon={project ? <ProjectMark project={project} /> : <IconProgress aria-hidden="true" />}
       bulkMenu={bulk ? <SelectionMenuItems /> : undefined}
+      onHide={project ? () => hideFromSidebar(project) : undefined}
       open={open}
       onOpenChange={(next) => {
         if (state === "collapsed" && !isMobile) {
@@ -268,6 +284,8 @@ const noProjectGroup = "no-project";
 
 const missionSortKey = "chef.mission-sort";
 
+const showAgentMissionsKey = "chef.show-agent-missions";
+
 const missionStatusSections = ["Waiting for approval", "In progress", "Completed"] as const;
 
 type MissionStatusSection = MissionStatus | "Waiting for approval";
@@ -311,6 +329,17 @@ function readMissionSort(): MissionSort {
   return missionSorts.find((sort) => sort === stored) ?? "project";
 }
 
+function useStoredToggle(key: string) {
+  const [on, setOn] = useState(() => localStorage.getItem(key) !== "false");
+
+  function change(next: boolean) {
+    localStorage.setItem(key, String(next));
+    setOn(next);
+  }
+
+  return [on, change] as const;
+}
+
 function MissionsSection({
   view,
   activity,
@@ -325,6 +354,9 @@ function MissionsSection({
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
   const [sort, setSort] = useState<MissionSort>(readMissionSort);
+  const [showAgentMissions, changeShowAgentMissions] = useStoredToggle(showAgentMissionsKey);
+  const hiddenProjects = useHiddenProjectsStore((store) => store.hidden);
+  const { hideProject, showProject } = useHiddenProjectsStore.getState();
   const [addProject] = useState(createSheetHandle);
   const { servers } = useDesktopState();
   const remote = listedServers(servers);
@@ -339,12 +371,39 @@ function MissionsSection({
     ),
   );
 
-  const projects = [...localProjects, ...remoteProjects.map(({ project }) => project)];
-  const projectNames = new Map(projects.map((project) => [project.id, project.name]));
-  const missions = [
+  const projects = [
+    ...localProjects.map((project) => ({ project, server: undefined })),
+    ...remoteProjects,
+  ];
+
+  const shownProjects = projects.filter(({ project }) => !hiddenProjects.has(project.id));
+  const projectNames = new Map(projects.map(({ project }) => [project.id, project.name]));
+  const allMissions = [
     ...(view.status === "ready" ? listedMissions(view.snapshot) : []),
     ...remote.flatMap((server) => (server.snapshot ? listedMissions(server.snapshot) : [])),
   ];
+
+  const missions = allMissions.filter(
+    (mission) =>
+      (showAgentMissions || mission.ownerBotId === null) &&
+      (mission.projectId === null || !hiddenProjects.has(mission.projectId)),
+  );
+
+  const empty =
+    missions.length === 0 &&
+    (sort !== "project" || (view.status === "ready" && shownProjects.length === 0));
+
+  const somethingHidden =
+    allMissions.length > missions.length ||
+    (sort === "project" && projects.length > shownProjects.length);
+
+  const projectMissions = (projectId: string) =>
+    missions.filter((mission) => mission.projectId === projectId);
+
+  const projectEmptyLabel = (projectId: string) =>
+    allMissions.some((mission) => mission.projectId === projectId)
+      ? "Agent missions are hidden"
+      : undefined;
 
   const withoutProject = missions.filter((mission) => mission.projectId === null);
   const now = useMinuteClock();
@@ -422,11 +481,28 @@ function MissionsSection({
     <MissionsSectionView
       sort={sort}
       disabled={view.status !== "ready"}
-      empty={
-        missions.length === 0 &&
-        (sort !== "project" || (view.status === "ready" && projects.length === 0))
+      showAgentMissions={showAgentMissions}
+      projectItems={
+        projects.length > 0
+          ? projects.map(({ project, server }) => (
+              <ProjectVisibilityItemView
+                key={project.id}
+                name={project.name}
+                serverName={server?.name}
+                icon={<ProjectMark project={project} />}
+                shown={!hiddenProjects.has(project.id)}
+                onShownChange={(shown) =>
+                  shown ? showProject(project.id) : hideProject(project.id)
+                }
+              />
+            ))
+          : undefined
+      }
+      emptyLabel={
+        empty ? (somethingHidden ? "Everything is hidden" : "No missions yet") : undefined
       }
       onSortChange={changeSort}
+      onShowAgentMissionsChange={changeShowAgentMissions}
       onNavigate={() => setOpenMobile(false)}
       onAddProject={() => addProject.open(null)}
       renderProjectDrawer={(trigger) => <ProjectDrawer handle={addProject} trigger={trigger} />}
@@ -470,15 +546,13 @@ function MissionsSection({
               onOpenChange={(open) => onGroupOpenChange(noProjectGroup, open)}
             />
           )}
-          {[
-            ...localProjects.map((project) => ({ project, server: undefined })),
-            ...remoteProjects,
-          ].map(({ project, server }) => (
+          {shownProjects.map(({ project, server }) => (
             <ProjectEntry
               key={project.id}
               project={project}
               server={server}
-              missions={missions.filter((mission) => mission.projectId === project.id)}
+              missions={projectMissions(project.id)}
+              emptyLabel={projectEmptyLabel(project.id)}
               activity={activity}
               open={openGroups.has(project.id)}
               onOpenChange={(open) => onGroupOpenChange(project.id, open)}

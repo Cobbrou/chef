@@ -10,10 +10,10 @@ import {
 } from "react";
 
 import { DesktopStateContext, type DesktopView, serverOf, type ServerView } from "../shared/api";
-import { PageTabContext, useTabReorder } from "../shared/model";
+import { PageTabContext, useKeptTabsStore, useTabReorder } from "../shared/model";
 import { TabReorderStatus } from "../shared/ui/tab-reorder-status";
 import { TabStrip } from "../shared/ui/tab-strip";
-import { usePageTabsStore, type PageTab } from "./page-tabs";
+import { unloadedTabs, usePageTabsStore, type PageTab } from "./page-tabs";
 import { PageIcon, pageKey, pageTitle, renderPage } from "./pages";
 import { PageTabPanelView, PageTabView } from "./PageTabsView";
 import { usePluginPages } from "./PluginPage";
@@ -170,12 +170,22 @@ function TabDesktopState({ active, children }: { active: boolean; children: Reac
   );
 }
 
-const TabPanel = memo(function TabPanel({ tab, active }: { tab: PageTab; active: boolean }) {
+const TabPanel = memo(function TabPanel({
+  tab,
+  active,
+  loaded,
+}: {
+  tab: PageTab;
+  active: boolean;
+  loaded: boolean;
+}) {
   return (
     <PageTabPanelView tabId={tab.id} active={active}>
-      <TabDesktopState active={active}>
-        <PageTabContext.Provider value={tab.id}>{renderPage(tab.match)}</PageTabContext.Provider>
-      </TabDesktopState>
+      {loaded && (
+        <TabDesktopState active={active}>
+          <PageTabContext.Provider value={tab.id}>{renderPage(tab.match)}</PageTabContext.Provider>
+        </TabDesktopState>
+      )}
     </PageTabPanelView>
   );
 });
@@ -183,6 +193,15 @@ const TabPanel = memo(function TabPanel({ tab, active }: { tab: PageTab; active:
 export function PageTabPanels() {
   const tabs = usePageTabsStore((state) => state.tabs);
   const activeId = usePageTabsStore((state) => state.activeId);
+  const recentIds = usePageTabsStore((state) => state.recentIds);
+  const kept = useKeptTabsStore((state) => state.kept);
+  const unloaded = unloadedTabs({ tabs, recentIds }, (tabId) => kept.has(tabId));
 
-  return tabs.map((tab) => <TabPanel key={tab.id} tab={tab} active={tab.id === activeId} />);
+  useEffect(() => {
+    useKeptTabsStore.getState().closed(new Set(tabs.map((tab) => tab.id)));
+  }, [tabs]);
+
+  return tabs.map((tab) => (
+    <TabPanel key={tab.id} tab={tab} active={tab.id === activeId} loaded={!unloaded.has(tab.id)} />
+  ));
 }

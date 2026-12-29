@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/too
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconEqualizer } from "@pixilui/icons/react/equalizer";
 import { IconForward } from "@pixilui/icons/react/forward";
+import { IconHide } from "@pixilui/icons/react/hide";
 import { IconMore } from "@pixilui/icons/react/more";
 import { Link } from "@tanstack/react-router";
 import { type ComponentType, type ReactElement, type ReactNode, useState } from "react";
@@ -28,7 +29,8 @@ import { type ComponentType, type ReactElement, type ReactNode, useState } from 
 type ProjectMenuAction = {
   label: string;
   Icon: typeof IconEqualizer;
-  link: ReactElement;
+  link?: ReactElement;
+  run?(): void;
 };
 
 function ProjectMenuItems({
@@ -36,10 +38,10 @@ function ProjectMenuItems({
   Item,
 }: {
   actions: ReadonlyArray<ProjectMenuAction>;
-  Item: ComponentType<{ render?: ReactElement; children?: ReactNode }>;
+  Item: ComponentType<{ render?: ReactElement; onClick?(): void; children?: ReactNode }>;
 }) {
-  return actions.map(({ label, Icon, link }) => (
-    <Item key={label} render={link}>
+  return actions.map(({ label, Icon, link, run }) => (
+    <Item key={label} render={link} onClick={run}>
       <Icon aria-hidden="true" />
       {label}
     </Item>
@@ -53,12 +55,14 @@ export function ProjectEntryView({
   selectionKey,
   selected,
   missions,
+  emptyLabel = "No missions yet",
   icon,
   bulkMenu,
   open,
   children,
   onOpenChange,
   onNavigate,
+  onHide,
 }: {
   projectId: string | null;
   name: string;
@@ -66,12 +70,14 @@ export function ProjectEntryView({
   selectionKey?: string;
   selected: boolean;
   missions: number;
+  emptyLabel?: string;
   icon: ReactNode;
   bulkMenu?: ReactNode;
   open: boolean;
   children?: ReactNode;
   onOpenChange(open: boolean): void;
   onNavigate(): void;
+  onHide?(): void;
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
@@ -103,6 +109,7 @@ export function ProjectEntryView({
               />
             ),
           },
+          ...(onHide ? [{ label: "Hide", Icon: IconHide, run: onHide }] : []),
         ]
       : [];
 
@@ -203,7 +210,7 @@ export function ProjectEntryView({
       </div>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
         {missions === 0 ? (
-          <p className="py-1 pr-2 pl-2 text-xs text-sidebar-foreground/60">No missions yet</p>
+          <p className="py-1 pr-2 pl-2 text-xs text-sidebar-foreground/60">{emptyLabel}</p>
         ) : (
           <SidebarMenu className="mt-1">{children}</SidebarMenu>
         )}

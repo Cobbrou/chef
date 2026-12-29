@@ -142,7 +142,7 @@
   "apps/desktop/src/renderer/widgets/chat-transcript/lib/openui-library.ts": 7,
   "apps/desktop/src/renderer/widgets/chat-transcript/lib/openui-theme.ts": 1,
   "apps/desktop/src/renderer/widgets/chat-transcript/lib/ui-action.ts": 1,
-  "apps/desktop/src/renderer/widgets/chat-transcript/model/use-thread.ts": 5,
+  "apps/desktop/src/renderer/widgets/chat-transcript/model/use-thread.ts": 4,
   "apps/desktop/src/renderer/widgets/chat-transcript/ui/AgentTraces.tsx": 5,
   "apps/desktop/src/renderer/widgets/chat-transcript/ui/GenerativeUi.tsx": 2,
   "apps/desktop/src/renderer/widgets/chat-transcript/ui/GenerativeUiBlock.tsx": 1,

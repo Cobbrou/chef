@@ -6,8 +6,11 @@ import {
 } from "@chef/ui/components/collapsible";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -93,21 +96,52 @@ export function MissionSectionEntryView({
   );
 }
 
+export function ProjectVisibilityItemView({
+  name,
+  serverName,
+  icon,
+  shown,
+  onShownChange,
+}: {
+  name: string;
+  serverName?: string;
+  icon: ReactNode;
+  shown: boolean;
+  onShownChange(shown: boolean): void;
+}) {
+  return (
+    <DropdownMenuCheckboxItem checked={shown} onCheckedChange={(next) => onShownChange(next)}>
+      <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center">
+        {icon}
+      </span>
+      <span className="min-w-0 truncate">
+        {serverName !== undefined ? `${name} on ${serverName}` : name}
+      </span>
+    </DropdownMenuCheckboxItem>
+  );
+}
+
 export function MissionsSectionView({
   sort,
+  showAgentMissions,
+  projectItems,
   disabled,
-  empty,
+  emptyLabel,
   children,
   onSortChange,
+  onShowAgentMissionsChange,
   onNavigate,
   onAddProject,
   renderProjectDrawer,
 }: {
   sort: MissionSort;
+  showAgentMissions: boolean;
+  projectItems?: ReactNode;
   disabled: boolean;
-  empty: boolean;
+  emptyLabel?: string;
   children?: ReactNode;
   onSortChange(sort: MissionSort): void;
+  onShowAgentMissionsChange(show: boolean): void;
   onNavigate(): void;
   onAddProject(): void;
   renderProjectDrawer(trigger: ReactElement): ReactNode;
@@ -175,6 +209,20 @@ export function MissionsSectionView({
                   </DropdownMenuRadioGroup>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Show</DropdownMenuLabel>
+                <DropdownMenuCheckboxItem
+                  checked={showAgentMissions}
+                  onCheckedChange={onShowAgentMissionsChange}
+                >
+                  Agent missions
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger disabled={!projectItems}>Projects</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="w-56">{projectItems}</DropdownMenuSubContent>
+                </DropdownMenuSub>
+              </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
           <Tooltip>
@@ -198,9 +246,9 @@ export function MissionsSectionView({
         </div>
       </div>
       <SidebarGroupContent>
-        {empty ? (
+        {emptyLabel !== undefined ? (
           <p className="px-2 py-1 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
-            No missions yet
+            {emptyLabel}
           </p>
         ) : (
           <SidebarMenu aria-label={`Missions by ${missionSortLabels[sort].toLowerCase()}`}>
