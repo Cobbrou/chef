@@ -225,7 +225,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
 
       const atticId = await addServer(window, attic, "Attic");
 
-      await expect(home.server).toHaveText("This computer");
+      await expect(home.server).toHaveText("this computer");
       await expect(home.project).toHaveText("Workshop");
       await expect
         .poll(() => home.options("Server"))
@@ -387,7 +387,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
 
       await reopened.evaluate((id) => globalThis.window.chef.removeServer(id), kitchenId);
 
-      await expect(again.server).toHaveText("This computer");
+      await expect(again.server).toHaveText("this computer");
       await expect(again.project).toHaveText("Workshop");
       await expect(again.start).toBeEnabled();
 

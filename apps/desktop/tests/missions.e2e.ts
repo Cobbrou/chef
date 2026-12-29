@@ -3851,7 +3851,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
     let window = await desktop.launch(environment);
 
     await expect(window.getByRole("combobox", { name: "Project", exact: true })).toHaveText(
-      "No project",
+      "without a project",
     );
 
     await expect(window.getByLabel("Prompt", { exact: true })).toBeVisible();
