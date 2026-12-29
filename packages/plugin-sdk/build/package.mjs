@@ -50,7 +50,6 @@ async function manifest() {
   return {
     name: sdkName,
     version: own.version,
-    private: true,
     description: "Build plug-ins for Chef",
     keywords: ["chef", "chef-plugin"],
     license: own.license,
@@ -59,6 +58,7 @@ async function manifest() {
       url: "git+https://github.com/suiramdev/chef.git",
       directory: "packages/plugin-sdk",
     },
+    publishConfig: { access: "public" },
     type: "module",
     bin: { "chef-plugin": "bin/chef-plugin.js" },
     exports: {

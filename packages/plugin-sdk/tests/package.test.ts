@@ -72,7 +72,7 @@ test("the packed SDK creates, types, builds and checks a plug-in outside this re
   const manifest = JSON.parse(await readFile(path.join(sdk, "package.json"), "utf8"));
 
   expect(manifest.version).toBe(sdkVersion);
-  expect(manifest.private).toBe(true);
+  expect(manifest.private).toBeUndefined();
   expect(JSON.stringify(manifest)).not.toContain("workspace:");
 
   const created = await chefPlugin("new", folder, "--part", "app", "--part", "daemon");
