@@ -512,6 +512,7 @@ export interface Database {
     agentAccountId: string,
     model: AgentAccountSettings["titleModel"],
   ): Promise<boolean>;
+  setAgentAccountExplorationModel(agentAccountId: string, model: string | null): Promise<boolean>;
   setAgentAccountAutoEffortCeiling(
     agentAccountId: string,
     ceiling: EffortLevel | null,
@@ -2608,6 +2609,13 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 30`;
             }
 
+            const accountSettingsColumns = yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(agent_account_settings)`;
+
+            if (!accountSettingsColumns.some((column) => column.name === "exploration_model"))
+              yield* sql`ALTER TABLE agent_account_settings ADD COLUMN exploration_model TEXT`;
+
             // SAFETY: YOLO is stored beside approval_mode as a boolean, with approval_mode kept at 'auto', so the column's CHECK (ask, auto) stays as it is and a build without YOLO reads the mission as auto. Idempotent and outside user_version, so it never competes for a version number with another branch.
             const missionColumns = (yield* sql<{
               name: string;
@@ -3204,11 +3212,12 @@ export async function openDatabase(filename: string): Promise<Database> {
         defaultEffortAuto: number;
         autoEffortCeiling: string | null;
         titleModel: string | null;
+        explorationModel: string | null;
         fallbacks: string | null;
       }>`SELECT agent_account_id AS agentAccountId, default_model AS defaultModel,
           default_effort AS defaultEffort, default_effort_auto AS defaultEffortAuto,
           auto_effort_ceiling AS autoEffortCeiling, title_model AS titleModel,
-          fallbacks
+          exploration_model AS explorationModel, fallbacks
         FROM agent_account_settings`;
 
       const models = yield* sql<{
@@ -3238,6 +3247,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             ...ceiling,
             ...(row?.fallbacks ? { fallbacks: decodeFallbacks(row.fallbacks) } : undefined),
             titleModel: row?.titleModel ?? null,
+            ...(row?.explorationModel ? { explorationModel: row.explorationModel } : undefined),
             models: models
               .filter((model) => model.agentAccountId === agentAccountId)
               .map((model) => ({
@@ -3617,6 +3627,19 @@ export async function openDatabase(filename: string): Promise<Database> {
           const rows = yield* sql`INSERT INTO agent_account_settings (agent_account_id, title_model)
             SELECT id, ${model} FROM agent_accounts WHERE id = ${agentAccountId}
             ON CONFLICT(agent_account_id) DO UPDATE SET title_model = excluded.title_model
+            RETURNING agent_account_id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setAgentAccountExplorationModel: (agentAccountId, model) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`INSERT INTO agent_account_settings (agent_account_id, exploration_model)
+            SELECT id, ${model} FROM agent_accounts WHERE id = ${agentAccountId}
+            ON CONFLICT(agent_account_id) DO UPDATE SET exploration_model = excluded.exploration_model
             RETURNING agent_account_id`;
 
           return rows.length !== 0;

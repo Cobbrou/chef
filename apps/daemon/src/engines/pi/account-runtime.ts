@@ -12,7 +12,7 @@ import type {
   ModelRuntime,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { Result, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import { log } from "evlog";
 
 import type { AgentCredentials } from "../../agents/credentials";
@@ -36,6 +36,7 @@ import {
   type PiTool,
   loadPiSdk,
 } from "./sdk";
+import { piModelSelection } from "./session-models";
 import { type StallWatch, watchStalls } from "./stream-watchdog";
 
 // SAFETY: pi-anthropic-auth ships only TypeScript source (pi.extensions -> "src/index.ts", no compiled main), so importing its factory would drag third-party TS into Chef's typecheck and bundle; Chef instead hands the SDK the package's on-disk entry and the SDK's own loader transpiles it, so its import("@earendil-works/pi-ai/compat") reaches the same node_modules copy the SDK uses. As an additionalExtensionPath it bypasses noExtensions, so its OAuth shaping also reaches restricted sessions; it is Chef-vendored, not user code.
@@ -273,6 +274,15 @@ export class PiAccountRuntime {
 
   async availableModel(provider: string, id: string): Promise<PiModel | undefined> {
     return (await (await this.models()).getAvailable(provider)).find((model) => model.id === id);
+  }
+
+  async offersModel(model: string): Promise<boolean> {
+    const selection = Option.getOrUndefined(piModelSelection(model));
+
+    return (
+      selection !== undefined &&
+      (await this.availableModel(selection.provider, selection.modelId)) !== undefined
+    );
   }
 
   compaction(): Promise<PiCompaction> {

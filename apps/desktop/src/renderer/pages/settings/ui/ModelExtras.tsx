@@ -75,6 +75,24 @@ export function ModelExtras({
             }}
           />
         </SettingsRow>
+        <SettingsRow
+          title={<span id={`${id}-exploration`}>Exploration model</span>}
+          description="Runs the sub-agents that only read. A faster model can answer sooner and use less of your plan."
+        >
+          <ModelSelector
+            value={{ agentAccountId, model: settings.explorationModel ?? null }}
+            onValueChange={({ model }) => {
+              if (model !== (settings.explorationModel ?? null))
+                save({ type: "set-agent-account-exploration-model", agentAccountId, model });
+            }}
+            defaultOption={{ label: "Same as the agent" }}
+            placeholder="Select model"
+            triggerProps={{
+              id: `${id}-exploration-model`,
+              "aria-labelledby": `${id}-exploration ${id}-exploration-model`,
+            }}
+          />
+        </SettingsRow>
         {catalog?.hasClassifier && (
           <SettingsRow title="Auto effort limit" description="The highest effort Auto can pick.">
             <Select

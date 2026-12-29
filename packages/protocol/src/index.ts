@@ -416,6 +416,11 @@ export const SnapshotCommand = Schema.Union([
     model: AgentAccountSettings.fields.titleModel,
   }),
   Schema.Struct({
+    type: Schema.Literal("set-agent-account-exploration-model"),
+    agentAccountId: UUID,
+    model: Schema.NullOr(ModelId),
+  }),
+  Schema.Struct({
     type: Schema.Literal("set-agent-account-auto-effort-ceiling"),
     agentAccountId: UUID,
     ceiling: Schema.NullOr(EffortLevel),
@@ -1418,6 +1423,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-agent-account-models": "admin",
   "set-agent-account-default": "admin",
   "set-agent-account-title-model": "admin",
+  "set-agent-account-exploration-model": "admin",
   "set-agent-account-auto-effort-ceiling": "admin",
   "set-agent-account-fallbacks": "admin",
   "set-rephrase-settings": "admin",

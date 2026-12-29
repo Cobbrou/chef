@@ -347,6 +347,7 @@ export const AgentAccountSettings = Schema.Struct({
   autoEffortCeiling: Schema.optional(EffortLevel),
   fallbacks: Schema.optional(ModelFallbacks),
   titleModel: Schema.NullOr(ModelId),
+  explorationModel: Schema.optional(ModelId),
 });
 
 export type AgentAccountSettings = typeof AgentAccountSettings.Type;

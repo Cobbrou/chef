@@ -473,14 +473,16 @@ export class AgentService {
       coalescing: this.host.coalescing,
     });
 
-    const outcome = await this.drive(child, projector, () =>
-      this.host.runTurn(
+    const outcome = await this.drive(child, projector, async () => {
+      const { model, effort } = readOnly ? await this.explorer(setup) : setup;
+
+      await this.host.runTurn(
         {
           harnessId: setup.account.account.harnessId,
           pi: setup.account.pi,
           environment: setup.account.environment,
-          model: setup.model,
-          effort: setup.effort,
+          model,
+          effort,
           cwd: setup.cwd,
           protectedDirectories: setup.protectedDirectories,
           resume: null,
@@ -488,7 +490,7 @@ export class AgentService {
           tools,
           mcp: readOnly ? undefined : setup.mcp,
           credentials: this.host.credentials?.forAgent(delegator.agent?.botId ?? null),
-          skills: setup.skills,
+          skills: readOnly ? { type: "none" } : setup.skills,
           instructions: subagentInstructions(readOnly),
           prompt: `${setup.context}\n\nYour task, from the agent that started you:\n${task.task}`,
         },
@@ -504,10 +506,23 @@ export class AgentService {
               ),
             ),
           }),
-      ),
-    ).finally(() => signal.removeEventListener("abort", stop));
+      );
+    }).finally(() => signal.removeEventListener("abort", stop));
 
     return { ...outcome, answer };
+  }
+
+  private async explorer(setup: SubagentSetup): Promise<Pick<SubagentSetup, "model" | "effort">> {
+    const { explorationModel, pi } = setup.account;
+    const offered =
+      explorationModel !== undefined &&
+      (await pi.offersModel(explorationModel).catch((cause: unknown) => {
+        this.host.reportError(cause);
+
+        return false;
+      }));
+
+    return offered ? { model: explorationModel, effort: null } : setup;
   }
 
   private launch(run: LiveRun, stage: AgentStage, bot: Bot) {
