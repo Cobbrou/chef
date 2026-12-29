@@ -112,25 +112,22 @@ const supportsMidConvoEffort = Schema.is(
   Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
 );
 
-const addsToolsWith = (
-  flag:
-    | "supportsAdditionalTools"
-    | "supportsMidConvoToolAdditions"
-    | "supportsMidConvoToolChanges"
-    | "supportsToolSearch",
-) =>
-  Schema.Struct({
-    supportsMidConvoSystemMessages: Schema.Literal(true),
-    [flag]: Schema.Literal(true),
-  });
+const toolAdditionFlags = [
+  "supportsAdditionalTools",
+  "supportsMidConvoToolAdditions",
+  "supportsMidConvoToolChanges",
+  "supportsToolSearch",
+] as const;
 
 const supportsToolAdditions = Schema.is(
-  Schema.Union([
-    addsToolsWith("supportsAdditionalTools"),
-    addsToolsWith("supportsMidConvoToolAdditions"),
-    addsToolsWith("supportsMidConvoToolChanges"),
-    addsToolsWith("supportsToolSearch"),
-  ]),
+  Schema.Union(
+    toolAdditionFlags.map((flag) =>
+      Schema.Struct({
+        supportsMidConvoSystemMessages: Schema.Literal(true),
+        [flag]: Schema.Literal(true),
+      }),
+    ),
+  ),
 );
 
 type PiSdk = Awaited<ReturnType<typeof loadPiSdk>>;
