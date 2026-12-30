@@ -27,6 +27,7 @@ export function AgentMissionRow({
   finished,
   badges,
   badgesId,
+  onOpen,
 }: {
   missionId: string;
   name: string;
@@ -35,6 +36,7 @@ export function AgentMissionRow({
   finished: string;
   badges?: ReactNode;
   badgesId?: string;
+  onOpen?(): void;
 }) {
   return (
     <div role="listitem">
@@ -42,7 +44,7 @@ export function AgentMissionRow({
         size="sm"
         aria-label={name}
         aria-describedby={badgesId}
-        render={<Link to="/missions/$missionId" params={{ missionId }} />}
+        render={<Link to="/missions/$missionId" params={{ missionId }} onClick={onOpen} />}
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body weight-semibold">{name}</span>

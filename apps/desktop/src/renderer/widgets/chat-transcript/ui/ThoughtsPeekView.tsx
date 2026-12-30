@@ -3,7 +3,7 @@ import { Button } from "@chef/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@chef/ui/components/popover";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { IconReasoning } from "@pixilui/icons/react/reasoning";
-import { type ReactElement, type ReactNode, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { MessageBubble } from "./thread-transcript";
 
@@ -60,24 +60,24 @@ export function TypingBubbleView({ working, children }: { working: string; child
   );
 }
 
-export function AnswerThoughtsView({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-
+export function AnswerThoughtsView({
+  onOpenChange,
+  children,
+}: {
+  onOpenChange?(open: boolean): void;
+  children: ReactNode;
+}) {
   return (
-    <div
-      className={`${open ? "opacity-100" : "opacity-0"} transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none`}
+    <ThoughtsPopup
+      onOpenChange={onOpenChange}
+      trigger={
+        // eslint-disable-next-line ff/icon-tooltip
+        <Button type="button" variant="ghost" size="icon-xs" aria-label="Show thoughts">
+          <IconReasoning aria-hidden="true" />
+        </Button>
+      }
     >
-      <ThoughtsPopup
-        onOpenChange={setOpen}
-        trigger={
-          // eslint-disable-next-line ff/icon-tooltip
-          <Button type="button" variant="ghost" size="icon-xs" aria-label="Show thoughts">
-            <IconReasoning aria-hidden="true" />
-          </Button>
-        }
-      >
-        {children}
-      </ThoughtsPopup>
-    </div>
+      {children}
+    </ThoughtsPopup>
   );
 }

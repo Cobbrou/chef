@@ -1,10 +1,10 @@
 import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention } from "@chef/client-runtime/mentions";
+import { quickReactions } from "@chef/client-runtime/reactions";
 import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
 import type { ThreadMessage } from "@chef/client-runtime/thread-projection";
 import {
   type AgentReference,
-  defaultAgentName,
   type Mission,
   replyExcerptLimit,
   threadApprovalMode,
@@ -21,6 +21,7 @@ import { emptyPrompt, type Prompt, trimmed, withMention } from "../model/prompt"
 import { useSend } from "../model/remote";
 import { allows, environmentParam } from "../model/use-environments";
 import { openMission, setArchived } from "../model/use-mission-actions";
+import { useReactions } from "../model/use-reactions";
 import type { ThreadState } from "../model/use-thread";
 import { ApprovalPanel } from "../ui/approval-panel";
 import { BotAvatar } from "../ui/avatar";
@@ -28,6 +29,7 @@ import { Compacting } from "../ui/compacting";
 import { Composer } from "../ui/composer";
 import { HeldMessages } from "../ui/held-messages";
 import { type ModelChoice, ModelSheet } from "../ui/model-sheet";
+import { ReactionBarView, ReactionOptionView } from "../ui/reactions-view";
 import { toast } from "../ui/toast";
 import { Transcript, type TranscriptRowBlock } from "../ui/transcript";
 import {
@@ -46,6 +48,12 @@ const drafts = new Map<string, Prompt>();
 
 const isActive = (status: ThreadState["status"]) =>
   status === "preparing" || status === "running" || status === "awaiting-approval";
+
+function messagePlaceholder(owner: string | null, active: boolean): string {
+  if (owner === null) return active ? "Steer…" : "Reply…";
+
+  return active ? `Steer ${owner}` : `Message ${owner}`;
+}
 
 export function MissionChat({
   environment,
@@ -82,7 +90,6 @@ export function MissionChat({
   const archived = mission.archivedAt !== null;
   const active = isActive(thread.status);
   const account = snapshot?.agentAccounts.find((entry) => entry.id === mission.agentAccountId);
-  const name = owner?.name ?? defaultAgentName;
   const approval = thread.approvals[0];
   const asking = approval?.asker ?? "current-owner";
   const asker = asking === "current-owner" ? owner : asking === "pi" ? null : asking;
@@ -188,13 +195,16 @@ export function MissionChat({
     if (forked) openMission(environmentParam(environment), forked.missionId);
   };
 
+  const waiting = (snapshot?.heldMessages ?? []).filter((entry) => entry.threadId === mission.id);
+  const reactions = useReactions(key, mission.id, mission.id, waiting);
+  const reacts = operates && connected && !archived;
+
   const rewindBlocked = held
     ? rewindBlocker(account, { entries: thread.entries, active, connected }, held)
     : null;
 
   const forkBlocked = forkBlocker(account, { active, connected });
   const usage = thread.contextUsage;
-  const waiting = (snapshot?.heldMessages ?? []).filter((entry) => entry.threadId === mission.id);
 
   return (
     <MissionChatView
@@ -214,6 +224,9 @@ export function MissionChat({
           highlight={highlight}
           onAway={setAway}
           onHold={setHeld}
+          picked={reactions.picked}
+          onCelebrated={reactions.celebrated}
+          onReact={reacts ? reactions.react : undefined}
           onPrompt={(text) => void deliver({ text, mentions: [] }, "interface")}
           onOpenMission={(id) => openMission(environmentParam(environment), id)}
           onOpenRun={(runId) =>
@@ -244,7 +257,7 @@ export function MissionChat({
               missionId={mission.id}
               threadId={mission.id}
               approval={approval}
-              agent={asker?.name ?? defaultAgentName}
+              agent={asker?.name ?? null}
               avatar={askingBot ? <BotAvatar bot={askingBot} size={24} /> : null}
               waiting={thread.approvals.length}
             />
@@ -268,7 +281,7 @@ export function MissionChat({
               onPrompt={setPrompt}
               attachments={attachments}
               placeholder={
-                connected ? (active ? `Steer ${name}` : `Message ${name}`) : "Waiting to reconnect"
+                connected ? messagePlaceholder(owner?.name ?? null, active) : "Waiting to reconnect"
               }
               model={[modelLabel(catalog, choice.model), traitsText(choice.traits)]
                 .filter(Boolean)
@@ -311,6 +324,25 @@ export function MissionChat({
         busy={busy}
         rewindBlocked={rewindBlocked}
         forkBlocked={forkBlocked}
+        reactions={
+          reacts && held?.complete && held.text.trim() ? (
+            <ReactionBarView>
+              {quickReactions.map(({ emoji, label }, index) => (
+                <ReactionOptionView
+                  key={emoji}
+                  emoji={emoji}
+                  label={label}
+                  index={index}
+                  reacted={held ? reactions.has(held, emoji) : false}
+                  onPress={() => {
+                    if (held) reactions.react(held, emoji);
+                    setHeld(null);
+                  }}
+                />
+              ))}
+            </ReactionBarView>
+          ) : null
+        }
         onCopy={() => {
           if (held) void Clipboard.setStringAsync(held.text).then(() => toast("Copied"));
           setHeld(null);

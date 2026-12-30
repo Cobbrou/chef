@@ -254,7 +254,7 @@ test("an agent the user mentions in a mission it doesn't own, asked by the missi
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
 
     await expect(
-      transcript.getByRole("article", { name: "Pi message", exact: true }).last(),
+      transcript.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Thanks, Dev. The shelves are fine.", { timeout: 30_000 });
 
     const work = await openAgentWork(window);
@@ -272,7 +272,7 @@ test("an agent the user mentions in a mission it doesn't own, asked by the missi
     );
 
     await expect(
-      transcript.getByRole("article", { name: "Pi message", exact: true }).last(),
+      transcript.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Thanks, Dev. The shelves are fine.", { timeout: 30_000 });
 
     expect(

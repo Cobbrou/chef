@@ -14,6 +14,7 @@ import type { CSSProperties } from "react";
 import { toast } from "sonner";
 
 import { RepositoryIcon } from "../../../entities/repository";
+import { writeClipboard } from "../../../shared/lib/clipboard";
 
 export type ItemLook = Pick<ForgeItem, "kind" | "provider" | "state" | "draft">;
 
@@ -164,7 +165,7 @@ export function Ago({ timestamp, now, verb }: { timestamp: string; now: number; 
 }
 
 export function copyText(text: string, copied: string): void {
-  navigator.clipboard.writeText(text).then(
+  writeClipboard(text).then(
     () => toast.success(copied),
     () => toast.error("Couldn’t copy to the clipboard"),
   );
@@ -179,6 +180,7 @@ export function BranchName({ name }: { name: string }) {
             type="button"
             aria-label={`Copy the branch name ${name}`}
             className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption text-foreground hover:bg-active focus-visible:outline-2 focus-visible:outline-ring"
+            data-sound="off"
             onClick={() => copyText(name, `Copied ${name}`)}
           />
         }

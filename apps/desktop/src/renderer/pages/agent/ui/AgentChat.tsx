@@ -20,10 +20,9 @@ import {
   PromptSubmit,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { ChatTranscript, type ThreadState } from "../../../widgets/chat-transcript";
+import { ChatTranscript, useAgentChat, type ThreadState } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
-import { useAgentChat } from "../model/use-agent-chat";
 import {
   AgentChatView,
   AgentIntroView,
@@ -31,6 +30,7 @@ import {
   EarlierMessagesView,
   StopFailed,
 } from "./AgentChatView";
+import { AgentStatus } from "./AgentStatus";
 import { WaitingOnYou } from "./WaitingOnYou";
 
 const statusLabels = {
@@ -427,8 +427,9 @@ export function AgentChat({
             active={active}
             connectionLost={connectionLost}
             account={account}
-            held={held}
             rootAgent={rootAgent}
+            held={held}
+            reactable={!archived && !connectionLost}
             onReply={reply}
             onPrompt={sendFromInterface}
             onFollowChange={setFollowing}
@@ -448,6 +449,7 @@ export function AgentChat({
         node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
       }}
     >
+      <AgentStatus agent={agent} />
       {stopError && !connectionLost && <StopFailed name={agent.name} message={stopError} />}
       <WaitingOnYou agent={agent} />
       {threadId && !archived && (

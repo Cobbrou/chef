@@ -19,12 +19,17 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
+import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
 import { IconGitFork } from "@pixilui/icons/react/git-fork";
 import { IconMore } from "@pixilui/icons/react/more";
 import { IconReply } from "@pixilui/icons/react/reply";
 import { IconUndo } from "@pixilui/icons/react/undo";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import { writeClipboard } from "../../../shared/lib/clipboard";
+import { ReactionPicker } from "./ReactionPicker";
+import { AnswerThoughtsView } from "./ThoughtsPeekView";
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -47,6 +52,7 @@ function Action({
   label,
   tooltip = label,
   state,
+  sound,
   disabled = false,
   onClick,
   children,
@@ -54,6 +60,7 @@ function Action({
   label: string;
   tooltip?: string;
   state?: "copied";
+  sound?: "off";
   disabled?: boolean;
   onClick(): void;
   children: ReactNode;
@@ -81,6 +88,7 @@ function Action({
         size="icon-xs"
         aria-label={label}
         data-state={state}
+        data-sound={sound}
         onClick={onClick}
       >
         {children}
@@ -119,12 +127,19 @@ export type MessageFork = {
   onFork(): Promise<void>;
 };
 
+export type MessageReact = {
+  reacted: ReadonlyArray<string>;
+  onPick(emoji: string): void;
+};
+
 export function MessageActions({
   text,
   createdAt,
   align,
   rewind,
   fork,
+  react,
+  thoughts,
   pluginItems,
   onReply,
 }: {
@@ -133,6 +148,8 @@ export function MessageActions({
   align: "start" | "end";
   rewind?: MessageRewind;
   fork?: MessageFork;
+  react?: MessageReact;
+  thoughts?: ReactNode;
   pluginItems?: ReactNode;
   onReply?: () => void;
 }) {
@@ -141,6 +158,8 @@ export function MessageActions({
   const [rewinding, setRewinding] = useState(false);
   const [forking, setForking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [peeking, setPeeking] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
   const time = sentTime(createdAt);
 
@@ -152,7 +171,7 @@ export function MessageActions({
   );
 
   async function copy() {
-    await navigator.clipboard?.writeText(text);
+    await writeClipboard(text);
     setCopied(true);
 
     if (copyTimer.current) window.clearTimeout(copyTimer.current);
@@ -180,20 +199,32 @@ export function MessageActions({
   }
 
   return (
-    <div
+    <Elevated
+      offset={2}
       role="toolbar"
       data-slot="message-actions"
       data-find-ignore
       aria-label="Message actions"
-      className={`flex items-center gap-0.5 ${menuOpen ? "opacity-100" : "opacity-0"} transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none ${align === "end" ? "flex-row-reverse self-end" : "self-start"}`}
+      className={`sticky top-2 flex items-center gap-0.5 rounded-control p-0.5 ${menuOpen || picking || peeking ? "pointer-events-auto opacity-100" : "opacity-0"} transition-opacity group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 motion-reduce:transition-none`}
     >
+      {thoughts && <AnswerThoughtsView onOpenChange={setPeeking}>{thoughts}</AnswerThoughtsView>}
       <Action
         label={copied ? "Copied" : "Copy message"}
         state={copied ? "copied" : undefined}
+        sound="off"
         onClick={() => void copy()}
       >
         <IconCopyCheck aria-hidden="true" />
       </Action>
+      {react && (
+        <ReactionPicker
+          open={picking}
+          align={align}
+          reacted={react.reacted}
+          onOpenChange={setPicking}
+          onPick={react.onPick}
+        />
+      )}
       {onReply && (
         <Action label="Reply" tooltip="Reply to this message" onClick={onReply}>
           <IconReply aria-hidden="true" />
@@ -286,6 +317,6 @@ export function MessageActions({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Elevated>
   );
 }

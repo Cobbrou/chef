@@ -83,7 +83,7 @@ test("sub-agents started in a turn show live in the chain of thought with their 
     pi.server.release("shelf");
 
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Both sub-agents reported back.", { timeout: 20_000 });
 
     await expect(trace.getByRole("button", { name: /^Thought for / })).toHaveAttribute(

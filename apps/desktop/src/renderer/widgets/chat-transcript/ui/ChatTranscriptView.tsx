@@ -190,7 +190,7 @@ export function ChatTranscriptView({
       {find}
       <MessageScroller
         className="h-full"
-        contentClassName="mx-auto flex w-full max-w-3xl flex-col gap-6 pt-1 pb-10"
+        contentClassName="mx-auto flex w-full max-w-3xl flex-col gap-2 pt-6 pb-10"
         smooth={false}
         onFollowChange={onFollowChange}
         viewportRef={viewportRef}

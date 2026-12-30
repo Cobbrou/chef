@@ -18,6 +18,8 @@ import {
   type UrlTransform,
 } from "streamdown";
 
+import { playSound } from "../lib/sound";
+
 export type MarkdownImageRenderer = (source: string, alt: string) => ReactNode;
 
 type MarkdownTree = { children?: MarkdownTree[]; type: string };
@@ -57,10 +59,12 @@ const plugins: PluginConfig = {
   math: createMathPlugin(),
 };
 
+const copy = { onCopy: () => playSound("copy") };
+
 const controls: ControlsConfig = {
-  code: { copy: true, download: false },
+  code: { copy, download: false },
   table: false,
-  mermaid: { copy: true, download: false, fullscreen: false, panZoom: true },
+  mermaid: { copy, download: false, fullscreen: false, panZoom: true },
   image: false,
 };
 

@@ -184,7 +184,7 @@ test("steering a working agent closes the thinking it interrupts, each stretch o
     pi.server.release("mid");
 
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Switched to pnpm.", { timeout: 30_000 });
 
     await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);

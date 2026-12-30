@@ -1,5 +1,7 @@
 import { agentTrace } from "@chef/client-runtime/agent-trace";
 import type { EngineAccount } from "@chef/client-runtime/engine-capabilities";
+import { unnamedAgent } from "@chef/client-runtime/mentions";
+import { waitingReactions } from "@chef/client-runtime/reactions";
 import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
 import type {
   PrimaryActivity,
@@ -8,13 +10,13 @@ import type {
 } from "@chef/client-runtime/thread-projection";
 import {
   type AgentReference,
-  defaultAgentName,
   type HeldMessage,
   type MessageImage,
   type Project,
 } from "@chef/domain";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { DropdownMenuItem } from "@chef/ui/components/dropdown-menu";
+import { Reactions } from "@chef/ui/components/reactions";
 import { pluginMessage } from "@usechef/plugin-sdk/stable";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -23,6 +25,7 @@ import { PluginMenuItems, useHasPluginMenuItems } from "../../../shared/plugins"
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { chatBubbles } from "../lib/chat-bubbles";
 import { useGradualHistory } from "../model/use-gradual-history";
+import { useMessageReactions } from "../model/use-message-reactions";
 import { FinishedLabel, LiveLabel, ThinkingSteps } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import {
@@ -34,9 +37,10 @@ import {
 } from "./ChatTranscriptView";
 import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { HeldMessages } from "./HeldMessages";
-import { MessageActions } from "./MessageActions";
+import { MessageActions, type MessageReact } from "./MessageActions";
 import { MessageAttachments, useResponseEmbeds } from "./MessageAttachments";
-import { AnswerThoughtsView, ThoughtsTimeView, TypingBubbleView } from "./ThoughtsPeekView";
+import { MessageReaction } from "./MessageReaction";
+import { ThoughtsTimeView, TypingBubbleView } from "./ThoughtsPeekView";
 import { BubbleRow, Message, MessageBubble } from "./thread-transcript";
 import { ToolCards } from "./ToolCards";
 import { TranscriptFind } from "./TranscriptFind";
@@ -48,7 +52,7 @@ export type ChatThread = ThreadProjection & {
   retry: () => void;
 };
 
-function AssistantMarkdown({
+export function AssistantMarkdown({
   missionId,
   threadId,
   images,
@@ -136,11 +140,15 @@ function SpokenActions({
   chatAgentId,
   rewindBlocked,
   forkBlocked,
+  thoughts,
+  react,
   onReply,
   onRewind,
   onFork,
 }: MessageHandlers & {
   message: ThreadMessage;
+  thoughts: ReactNode;
+  react: MessageReact | undefined;
   missionId: string | null;
   threadId: string;
   chatAgentId: string | null;
@@ -167,6 +175,8 @@ function SpokenActions({
       text={message.text}
       createdAt={message.createdAt}
       align={message.role === "user" ? "end" : "start"}
+      thoughts={thoughts}
+      react={react}
       onReply={onReply && message.text.trim() ? () => onReply(message) : undefined}
       rewind={
         onRewind
@@ -261,10 +271,14 @@ const TranscriptMessage = memo(function TranscriptMessage({
   repositories,
   rewindBlocked,
   forkBlocked,
+  reactable,
+  waiting,
   onReply,
   onRewind,
   onFork,
 }: MessageHandlers & {
+  reactable: boolean;
+  waiting: ReadonlyArray<string> | undefined;
   message: ThreadMessage;
   thoughts: Thoughts;
   missionId: string | null;
@@ -279,14 +293,32 @@ const TranscriptMessage = memo(function TranscriptMessage({
 }) {
   const attachments = message.context?.attachments ?? [];
 
+  const { reactions, pick } = useMessageReactions({
+    missionId,
+    threadId,
+    messageId: message.messageId,
+    taken: message.reactions,
+    waiting,
+  });
+
+  const canReact = reactable && !live && Boolean(message.text.trim());
+
   return (
     <Message
       from={message.role}
       label={label}
-      thoughts={
-        thoughts.length > 0 && !live ? (
-          <AnswerThoughtsView>{thoughtsOf(thoughts, missionId)}</AnswerThoughtsView>
-        ) : undefined
+      reactions={
+        <Reactions align={message.role === "user" ? "end" : "start"}>
+          {reactions.map(({ emoji, waiting, picked }) => (
+            <MessageReaction
+              key={emoji}
+              emoji={emoji}
+              waiting={waiting}
+              picked={picked}
+              onRemove={reactable ? () => pick(emoji) : undefined}
+            />
+          ))}
+        </Reactions>
       }
       actions={
         live ? undefined : (
@@ -297,6 +329,10 @@ const TranscriptMessage = memo(function TranscriptMessage({
             chatAgentId={chatAgentId}
             rewindBlocked={rewindBlocked}
             forkBlocked={forkBlocked}
+            thoughts={thoughts.length > 0 ? thoughtsOf(thoughts, missionId) : undefined}
+            react={
+              canReact ? { reacted: reactions.map(({ emoji }) => emoji), onPick: pick } : undefined
+            }
             onReply={onReply}
             onRewind={onRewind}
             onFork={onFork}
@@ -322,7 +358,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
 function authorLabel({ author }: ThreadMessage): string {
   if (author.type === "bot") return author.name;
 
-  return author.type === "person" ? (author.name ?? "You") : defaultAgentName;
+  if (author.type === "person") return author.name ?? "You";
+
+  return author.type === "chef" ? "Chef" : unnamedAgent;
 }
 
 const noThoughts: Thoughts = [];
@@ -336,6 +374,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   active,
   connectionLost,
   account,
+  reactable,
   onReply,
   onRewind,
   onFork,
@@ -352,6 +391,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   repositories: Project["repositories"];
   thread: ChatThread;
   held: ReadonlyArray<HeldMessage>;
+  reactable: boolean;
   active: boolean;
   connectionLost: boolean;
   account: EngineAccount | undefined;
@@ -427,6 +467,8 @@ export const ChatTranscript = memo(function ChatTranscript({
               { entries: thread.entries, active, connected: !connectionLost },
               message,
             )}
+            reactable={reactable}
+            waiting={waitingReactions(held, message.messageId)}
             forkBlocked={forkBlocker(account, { active, connected: !connectionLost })}
             onReply={onReply}
             onRewind={onRewind}
@@ -468,7 +510,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         <TypingBubble
           key={last?.id ?? "first"}
           thoughts={unanswered}
-          name={rootAgent?.name ?? defaultAgentName}
+          name={rootAgent?.name ?? unnamedAgent}
           missionId={missionId}
           statusMessage={thread.statusMessage}
         />

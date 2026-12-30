@@ -405,7 +405,6 @@ export function MissionThread({
     <MissionThreadView
       transcript={
         <ChatTranscript
-          held={held}
           missionId={mission.id}
           threadId={threadId}
           repositories={repositories}
@@ -414,6 +413,8 @@ export function MissionThread({
           connectionLost={connectionLost}
           account={account}
           rootAgent={rootAgent}
+          held={held}
+          reactable={!archived && !connectionLost}
           onReply={archived ? undefined : reply}
           onRewind={archived ? undefined : rewind}
           onFork={fork}

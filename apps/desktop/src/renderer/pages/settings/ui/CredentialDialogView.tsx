@@ -71,6 +71,10 @@ export function EveryAgentIcon() {
   );
 }
 
+export function NoAgentIcon() {
+  return <span aria-hidden="true" className="size-5 shrink-0" />;
+}
+
 export function CredentialForm({
   editing,
   label,
@@ -205,6 +209,7 @@ export function CredentialForm({
             <InputGroupInput
               id={`${id}-value`}
               ref={valueRef}
+              data-sound="off"
               type={shown ? "text" : "password"}
               autoComplete="off"
               autoCapitalize="none"

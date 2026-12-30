@@ -3851,7 +3851,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
     let window = await desktop.launch(environment);
 
     await expect(window.getByRole("combobox", { name: "Project", exact: true })).toHaveText(
-      "No project",
+      "without a project",
     );
 
     await expect(window.getByLabel("Prompt", { exact: true })).toBeVisible();
@@ -3941,7 +3941,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
       received.some((event) => event.type === "message-start" && event.role === "assistant"),
     ).toBe(true);
 
-    await expect(thread.getByRole("article", { name: "Pi message", exact: true })).toBeVisible();
+    await expect(thread.getByRole("article", { name: "Agent message", exact: true })).toBeVisible();
 
     await window.evaluate((id) => {
       location.hash = `/missions/${id}`;

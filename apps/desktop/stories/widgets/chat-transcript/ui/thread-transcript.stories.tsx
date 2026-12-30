@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, screen, userEvent } from "storybook/test";
 
 import { ThoughtView } from "../../../../src/renderer/widgets/chat-transcript/ui/AgentTracesView";
-import { AnswerThoughtsView } from "../../../../src/renderer/widgets/chat-transcript/ui/ThoughtsPeekView";
+import { MessageActions } from "../../../../src/renderer/widgets/chat-transcript/ui/MessageActions";
 import { Message } from "../../../../src/renderer/widgets/chat-transcript/ui/thread-transcript";
 
 const meta = {
@@ -42,14 +42,18 @@ export const User: Story = {
 
 export const WithThoughts: Story = {
   args: {
-    thoughts: (
-      <AnswerThoughtsView>
-        <ThoughtView text="The position lives in one store." />
-      </AnswerThoughtsView>
+    actions: (
+      <MessageActions
+        text="Done."
+        createdAt="2026-07-14T09:30:00.000Z"
+        align="start"
+        thoughts={<ThoughtView text="The position lives in one store." />}
+      />
     ),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Show thoughts" }));
+    canvas.getByRole("button", { name: "Show thoughts" }).focus();
+    await userEvent.keyboard("{Enter}");
     await expect(await screen.findByRole("dialog", { name: "Agent thoughts" })).toHaveTextContent(
       "The position lives in one store.",
     );

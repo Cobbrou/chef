@@ -143,9 +143,9 @@ These calls stay the same within a major version of the SDK. Make them while the
 - `address: "menu"` gives a page the short address `/menu`. If Chef or a plug-in higher in the order already has it, the page keeps its usual address, so read it from `chef.href` instead of writing it yourself.
 - A page's component gets `path`: what follows its address. `chef.open({ type: "page", id: "hello", path: "today" })` shows it with `path` set to `today`, in the same tab.
 - `draft.text` is the message being written, and `draft.setText(text)` changes it. Mentions in the text you keep stay.
-- `chef.AgentAvatar` draws an agent, from its `agentId`. `null` is Pi.
+- `chef.AgentAvatar` draws an agent, from its `agentId`. With `null`, it draws nothing.
 - A mission's menu is the same everywhere: its row in the sidebar, by right-click or **⋯**, its header, the Archived lists, and missions of connected servers. `mission.archived` says whether it is archived. Deleting stays last.
-- `message` is `{ id, serverId, sentBy, text, sentAt }`. `sentBy` is `{ type: "user" }`, `{ type: "agent", agentId }` or `{ type: "chef" }`, and `agentId` is `null` for Pi. In a mission, `missionId` is set. In a chat with an agent, `agentId` is.
+- `message` is `{ id, serverId, sentBy, text, sentAt }`. `sentBy` is `{ type: "user" }`, `{ type: "agent", agentId }` or `{ type: "chef" }`, and `agentId` is `null` in a mission with no agent. In a mission, `missionId` is set. In a chat with an agent, `agentId` is.
 - `chef.open({ type: "plugin-settings" })` opens your page in Settings. The plug-in's **⋯** menu in the Marketplace links to it too.
 
 ### Show a status on missions
@@ -232,7 +232,7 @@ function Waiting() {
 | `Project` | `id`, `serverId`, `name`, `archived`, and `repositories`, a list of `{ id, name, path }`                                                                                                 |
 | `Agent`   | `id`, `serverId`, `name`, `title`, `description`, `archived`                                                                                                                             |
 
-- `status` is `idle`, `working`, or `waiting` when the mission needs the user. `projectId` is `null` for a mission without a project, and `agentId` is `null` for Pi.
+- `status` is `idle`, `working`, or `waiting` when the mission needs the user. `projectId` is `null` for a mission without a project, and `agentId` is `null` for a mission with no agent.
 - `preparing` is `true` while Chef gets a run ready, before the agent starts: it creates the mission's worktree, for example. `status` is `working` then.
 - `lastRun` is [how the last run ended](#how-the-last-run-ended).
 - `serverId` says which server something is on. This computer's is `local`.

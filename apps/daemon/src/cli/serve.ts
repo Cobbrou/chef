@@ -16,7 +16,7 @@ export const describeListen = (listen: DaemonConfig["listen"]): string =>
 export const startDaemon = (config: DaemonConfig) =>
   Effect.gen(function* () {
     process.umask(0o077);
-    process.env.PATH = toolPath(process.env);
+    process.env.PATH = yield* attempt(() => toolPath(process.env));
 
     delete process.env.CHEF_DATA_DIR;
     delete process.env.CHEF_PROJECTS_DIR;

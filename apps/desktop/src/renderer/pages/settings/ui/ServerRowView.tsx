@@ -188,7 +188,7 @@ export function ServerRowView({
               Rename
             </DropdownMenuItem>
             {hasAddress && (
-              <DropdownMenuItem onClick={onCopyAddress}>
+              <DropdownMenuItem data-sound="off" onClick={onCopyAddress}>
                 <IconCopyLink aria-hidden="true" />
                 Copy address
               </DropdownMenuItem>

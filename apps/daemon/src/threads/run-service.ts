@@ -254,7 +254,7 @@ export class RunService {
       const status = this.activityOf(run);
 
       return status && run.mission
-        ? [{ missionId: run.mission.id, threadId: run.threadId, status }]
+        ? [{ missionId: run.mission.id, threadId: run.threadId, status, startedAt: run.startedAt }]
         : [];
     });
   }
@@ -268,7 +268,9 @@ export class RunService {
       const status = this.activityOf(run);
       const botId = run.agent?.botId;
 
-      return status && !run.mission && botId ? [{ botId, threadId: run.threadId, status }] : [];
+      return status && !run.mission && botId
+        ? [{ botId, threadId: run.threadId, status, startedAt: run.startedAt }]
+        : [];
     });
   }
 
@@ -487,6 +489,7 @@ export class RunService {
       children: new Map(),
       ended: false,
       status: "preparing",
+      startedAt: new Date().toISOString(),
       threadId,
       agent: owner ? botReference(owner) : undefined,
       agentName: owner?.name,
@@ -540,6 +543,7 @@ export class RunService {
       children: new Map(),
       ended: false,
       status: "preparing",
+      startedAt: new Date().toISOString(),
       threadId,
       agentName: bot.name,
       agent: botReference(bot),

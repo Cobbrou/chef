@@ -28,7 +28,6 @@ import {
   type Skill,
   type WorkspaceEntry,
   botAvatar,
-  piAvatar,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import {
@@ -685,7 +684,6 @@ export function PromptComposer({
     (mention: ComposerMentionData) => {
       const { target } = payloadOf(mention);
 
-      if (target.type === "pi") return <AgentAvatar avatar={piAvatar} />;
       if (target.type === "bot") return <AgentAvatar avatar={botAvatarById(bots, target.botId)} />;
       if (target.type === "project")
         return (
@@ -794,7 +792,7 @@ export function PromptComposer({
           items.push(
             mentionItem(
               "Agents",
-              <AgentAvatarBadge avatar={agent ? botAvatar(agent) : piAvatar} className="size-5" />,
+              <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5" />,
               mention.description ?? "",
               "end",
               mention,

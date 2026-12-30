@@ -65,7 +65,7 @@ test("the composers never pick an agent, so a mission from the home composer has
     await window.keyboard.type("stock the larder fixture:hand-off");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toContainText(
       "Pi stocked the larder.",
       { timeout: 30_000 },
     );
@@ -182,7 +182,7 @@ test("the composers never pick an agent, so a mission from the home composer has
     await openAgentWork(window);
 
     await expect(
-      window.getByRole("note").filter({ hasText: "You handed this mission to Pi" }),
+      window.getByRole("note").filter({ hasText: "You took back this mission from Reviewer" }),
     ).toBeVisible();
 
     await message.click();
@@ -190,7 +190,7 @@ test("the composers never pick an agent, so a mission from the home composer has
     await window.keyboard.press("Enter");
 
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Pi is back.", { timeout: 30_000 });
 
     expect(

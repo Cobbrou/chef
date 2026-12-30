@@ -12,7 +12,7 @@ import {
   type Seat,
   stillOf,
 } from "@chef/avatars";
-import { botAvatar, piAvatar, type AgentAvatarId, type Bot, type Recipient } from "@chef/domain";
+import { botAvatar, type AgentAvatarId, type Bot } from "@chef/domain";
 import { useEffect, useRef } from "react";
 
 export type { AgentMood };
@@ -21,11 +21,6 @@ export const botAvatarById = (
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
   botId: string,
 ): AgentAvatarId => botAvatar(bots.find((bot) => bot.id === botId) ?? { id: botId, avatar: null });
-
-export const agentAvatarFor = (
-  agent: Recipient,
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
-): AgentAvatarId => (agent.type === "pi" ? piAvatar : botAvatarById(bots, agent.botId));
 
 const degrees = (radians: number) => (radians * 180) / Math.PI;
 

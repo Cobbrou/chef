@@ -56,7 +56,7 @@ export default defineConfig({
     "packages/ui/src/components/fluid/**",
     ".agents/skills/fluid-functionalism/**",
     "fluid-guardrails/**",
-    "apps/desktop/src/renderer/shared/lib/sound/patches/**",
+    "apps/desktop/src/renderer/shared/lib/sound/themes/**",
   ],
   overrides: [
     {
@@ -113,6 +113,19 @@ export default defineConfig({
     {
       files: ["packages/ui/src/stories/spinner.stories.tsx"],
       rules: { "ff/skeletons": "off" },
+    },
+    {
+      files: [
+        "packages/client-runtime/src/reactions.ts",
+        "packages/client-runtime/tests/thread-projection.test.ts",
+        "apps/daemon/tests/fixtures/message-reactions.ts",
+        "apps/desktop/tests/message-reactions.e2e.ts",
+        "**/reactions*.stories.tsx",
+        "**/Reaction*.stories.tsx",
+        "**/MessageReaction.stories.tsx",
+        "**/chat-view.stories.tsx",
+      ],
+      rules: { "oxslop/no-emoji": "off" },
     },
     {
       files: ["apps/desktop/src/renderer/**/index.ts"],
