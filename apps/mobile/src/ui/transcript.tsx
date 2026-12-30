@@ -6,7 +6,9 @@ import {
   transcriptBlocks,
   type TranscriptBlock,
 } from "@chef/client-runtime/agent-exchange";
+import { agentLine } from "@chef/client-runtime/agent-line";
 import { unmentionedAttachments } from "@chef/client-runtime/mentions";
+import { ownerChangeParts } from "@chef/client-runtime/owner-change";
 import { reactionOf, waitingReactions } from "@chef/client-runtime/reactions";
 import { formatFullDate } from "@chef/client-runtime/relative-time";
 import type {
@@ -23,8 +25,6 @@ import {
   agentMessageStopReason,
   type AgentReference,
   botAvatar,
-  defaultAgentName,
-  piAvatar,
   pullRequestWakeUpSummary,
 } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
@@ -91,13 +91,8 @@ export type TranscriptProps = {
   readonly onAway?: (away: boolean) => void;
 };
 
-function avatarOf(agent: AgentReference, snapshot: Snapshot | null) {
-  if (agent.botId === null) return piAvatar;
-
-  return botAvatar(
-    snapshot?.bots.find((bot) => bot.id === agent.botId) ?? { id: agent.botId, avatar: null },
-  );
-}
+const avatarOf = (botId: string, snapshot: Snapshot | null) =>
+  botAvatar(snapshot?.bots.find((bot) => bot.id === botId) ?? { id: botId, avatar: null });
 
 export function RunState({ status }: { readonly status: Delegation["status"] }) {
   return <RunStateView status={status} />;
@@ -144,22 +139,10 @@ function HandOffs({
 }
 
 export function ownerChangeText(change: OwnerChange, name: string): string {
-  const { author, to, from, note } = change;
-  const who =
-    author.type === "person"
-      ? (author.name ?? "You")
-      : author.type === "bot"
-        ? author.name
-        : author.type === "chef"
-          ? "Chef"
-          : defaultAgentName;
+  const { lead, trail } = ownerChangeParts(change);
+  const words = `${lead} ${name}${trail}`;
 
-  const words =
-    author.type === "bot" && author.botId === to?.botId
-      ? `${who} took over ${name}${from ? ` from ${from.name}` : ""}`
-      : `${who} handed ${name} to ${to?.name ?? defaultAgentName}`;
-
-  return note ? `${words}: ${note}` : words;
+  return change.note ? `${words}: ${change.note}` : words;
 }
 
 function ExchangeDetails({
@@ -192,7 +175,11 @@ function ExchangeDetails({
 
   return (
     <ExchangedMessageView
-      avatar={<AvatarImage avatar={avatarOf(from, snapshot)} size={18} />}
+      avatar={
+        from.botId === null ? null : (
+          <AvatarImage avatar={avatarOf(from.botId, snapshot)} size={18} />
+        )
+      }
       from={from.name}
       to={to?.name}
       text={text}
@@ -279,7 +266,7 @@ function PullRequestNews({
   answerer,
 }: {
   readonly message: ThreadMessage;
-  readonly answerer: string;
+  readonly answerer: string | null;
 }) {
   const wakeUps = message.context?.pullRequests ?? [];
   const [first] = wakeUps;
@@ -289,7 +276,7 @@ function PullRequestNews({
       icon="pull-request"
       onPress={first ? () => void openBrowserAsync(first.url) : undefined}
     >
-      {wakeUps.map(pullRequestWakeUpSummary).join("; ")}. {answerer} is on it.
+      {wakeUps.map(pullRequestWakeUpSummary).join("; ")}. {agentLine(answerer, "is on it")}.
     </MarkerView>
   );
 }
@@ -356,14 +343,7 @@ const Message = memo(function Message({
         label={`${mine ? "You" : "Agent"}, ${formatFullDate(message.createdAt)}: ${message.text}`}
         person={person}
         agent={agent?.name}
-        avatar={
-          agent ? (
-            <AvatarImage
-              avatar={avatarOf({ botId: agent.botId, name: agent.name }, snapshot)}
-              size={20}
-            />
-          ) : null
-        }
+        avatar={agent ? <AvatarImage avatar={avatarOf(agent.botId, snapshot)} size={20} /> : null}
         attachments={
           apart.length > 0 ? (
             <AttachmentChips
@@ -419,7 +399,7 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
       const live = active && !entry.complete;
 
       if (entry.author.type === "chef" && entry.context?.pullRequests?.length)
-        return <PullRequestNews message={entry} answerer={owner?.name ?? defaultAgentName} />;
+        return <PullRequestNews message={entry} answerer={owner?.name ?? null} />;
 
       if (entry.role === "assistant" && !entry.text && live) return null;
 

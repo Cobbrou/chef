@@ -1,5 +1,6 @@
 import { transcriptBlocks, type TranscriptBlock } from "@chef/client-runtime/agent-exchange";
 import type { EngineAccount } from "@chef/client-runtime/engine-capabilities";
+import { unnamedAgent } from "@chef/client-runtime/mentions";
 import { waitingReactions } from "@chef/client-runtime/reactions";
 import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
 import type {
@@ -14,8 +15,6 @@ import {
   type AgentReference,
   type Bot,
   type HeldMessage,
-  defaultAgentName,
-  piAvatar,
   sameAuthor,
   type MessageImage,
   type Project,
@@ -38,7 +37,7 @@ import {
 
 import { serverOf } from "../../../shared/api";
 import { PluginMenuItems, useHasPluginMenuItems } from "../../../shared/plugins";
-import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { useGradualHistory } from "../model/use-gradual-history";
 import { useMessageReactions } from "../model/use-message-reactions";
@@ -47,7 +46,6 @@ import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
 import {
   type AgentIdentity,
-  agentIdentity,
   AgentName,
   type FollowedThinking,
   HandOffs,
@@ -88,7 +86,7 @@ export type ChatThread = ThreadProjection & {
   retry: () => void;
 };
 
-const plainAgentLabel = defaultAgentName;
+const plainAgent: AgentReference = { botId: null, name: unnamedAgent };
 
 export function AssistantMarkdown({
   missionId,
@@ -518,12 +516,11 @@ export const ChatTranscript = memo(function ChatTranscript({
   empty?: ReactNode;
 }) {
   const leaveLiveEdge = useRef<(() => void) | null>(null);
-  const agentLabel = plainAgentLabel;
   const authorLabel = (message: ThreadMessage) =>
     Match.value(message.author).pipe(
       Match.discriminatorsExhaustive("type")({
         person: (person) => person.name ?? "You",
-        pi: () => agentLabel,
+        pi: () => plainAgent.name,
         bot: (bot) => bot.name,
         chef: () => "Chef",
       }),
@@ -563,6 +560,11 @@ export const ChatTranscript = memo(function ChatTranscript({
     const live = message ? active && !message.complete : thinking?.settled === false;
     const agent = thinking && (thinking.agent ?? answererAt(index));
     const turn = message?.turn ?? thinking?.turn;
+    const spokenBy = message
+      ? message.author.type === "bot"
+        ? message.author.botId
+        : null
+      : (agent?.botId ?? null);
 
     return (
       <TranscriptMessage
@@ -574,7 +576,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         missionId={missionId}
         threadId={threadId}
         chatAgentId={missionId === null ? (rootAgent?.botId ?? null) : null}
-        label={message ? authorLabel(message) : (agent?.name ?? agentLabel)}
+        label={message ? authorLabel(message) : (agent ?? plainAgent).name}
         showAuthor={
           message
             ? message.author.type === "bot" ||
@@ -586,13 +588,7 @@ export const ChatTranscript = memo(function ChatTranscript({
             ? continuesBurst(thread.entries[index - 1], turn, message, agent)
             : false
         }
-        avatar={
-          message
-            ? message.author.type === "person" || message.author.type === "chef"
-              ? null
-              : agentAvatarFor(message.author, bots)
-            : agent && agentIdentity(agent, agentLabel, bots).avatar
-        }
+        avatar={spokenBy === null ? null : botAvatarById(bots, spokenBy)}
         bots={bots}
         live={live}
         streaming={live && !message?.responseError && !thread.loading && !thread.error}
@@ -615,7 +611,7 @@ export const ChatTranscript = memo(function ChatTranscript({
     );
   };
 
-  const switches = interlocutorSwitches(thread.entries, agentLabel, bots, answererAt);
+  const switches = interlocutorSwitches(thread.entries, bots, answererAt);
 
   const responseIssue = thread.status === "failed" || thread.status === "interrupted";
 
@@ -714,7 +710,7 @@ export const ChatTranscript = memo(function ChatTranscript({
                   <TranscriptRow key={message.id} indent={indent}>
                     <PullRequestWakeUpRow
                       wakeUps={message.context.pullRequests}
-                      answerer={answererAt(index)?.name ?? agentLabel}
+                      answerer={answererAt(index)?.name ?? null}
                       text={message.text}
                     />
                   </TranscriptRow>
@@ -829,32 +825,29 @@ function continuesBurst(
 
 function interlocutorOf(
   entry: ThreadProjection["entries"][number],
-  piLabel: string,
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
   rootAgent: AgentReference | null,
-): AgentIdentity | null {
+): AgentReference | null {
   if ((entry.kind === "activity" || entry.kind === "message") && entry.agentReply) return null;
 
   if (entry.kind === "activity")
     return entry.steps.length === 0 && entry.settled
       ? null
-      : agentIdentity(entry.agent ?? rootAgent ?? { botId: null, name: piLabel }, piLabel, bots);
+      : (entry.agent ?? rootAgent ?? plainAgent);
 
   if (entry.kind !== "message" || entry.role !== "assistant" || !entry.text) return null;
 
   return entry.author.type === "bot"
-    ? agentIdentity({ botId: entry.author.botId, name: entry.author.name }, piLabel, bots)
-    : { name: piLabel, avatar: piAvatar };
+    ? { botId: entry.author.botId, name: entry.author.name }
+    : plainAgent;
 }
 
 function interlocutorSwitches(
   entries: ThreadProjection["entries"],
-  piLabel: string,
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
   answererAt: (index: number) => AgentReference | null,
 ): Map<string, AgentIdentity> {
   const switches = new Map<string, AgentIdentity>();
-  let current: string | null = null;
+  let current: AgentReference | null = null;
 
   for (const [index, entry] of entries.entries()) {
     if (entry.kind === "owner-changed") {
@@ -863,13 +856,15 @@ function interlocutorSwitches(
       continue;
     }
 
-    const interlocutor = interlocutorOf(entry, piLabel, bots, answererAt(index));
+    const interlocutor = interlocutorOf(entry, answererAt(index));
 
     if (interlocutor === null) continue;
-    if (current !== null && interlocutor.name !== current && interlocutor.name !== piLabel)
-      switches.set(entry.id, interlocutor);
+    const { botId, name } = interlocutor;
 
-    current = interlocutor.name;
+    if (botId !== null && current !== null && (current.botId === null || current.name !== name))
+      switches.set(entry.id, { name, avatar: botAvatarById(bots, botId) });
+
+    current = interlocutor;
   }
 
   return switches;
