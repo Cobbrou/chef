@@ -324,7 +324,9 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
     const you = window.getByRole("article", { name: "You message", exact: true });
-    const answers = window.getByRole("article", { name: "Dev message", exact: true });
+    const plated = window
+      .getByRole("article", { name: "Dev message", exact: true })
+      .filter({ hasText: "Dish plated." });
 
     await expect(you.last()).toContainText(`older message ${olderRuns}`);
     await expect(transcript.getByText("warm up fixture:agent-warm-up")).toHaveCount(0);
@@ -332,10 +334,13 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     const missionRow = transcript.getByRole("link", { name: mission.mission.name, exact: true });
 
     await expect(missionRow).toBeVisible();
+    await expect(window.getByRole("button", { name: "Load earlier messages" })).toBeVisible();
 
     await window
       .getByRole("region", { name: "Conversation transcript", exact: true })
-      .evaluate((viewport) => viewport.scrollTo({ top: 0 }));
+      .press("Home");
+
+    await expect(window.getByRole("button", { name: "Jump to latest", exact: true })).toBeVisible();
 
     await expect(transcript.getByText("warm up fixture:agent-warm-up")).toBeVisible();
     await expect(window.getByRole("button", { name: "Load earlier messages" })).toHaveCount(0);
@@ -348,7 +353,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await window.keyboard.type("plate the dish fixture:agent-page");
     await window.keyboard.press("Enter");
 
-    await expect(answers.last()).toContainText("Dish plated.", { timeout: 30_000 });
+    await expect(plated).toBeVisible({ timeout: 30_000 });
     await expect(message).toBeFocused();
 
     await desktop.screenshot(test.info().outputPath("agent-chat.png"));
@@ -357,7 +362,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
 
     await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false");
     await expect(you.last()).toContainText("plate the dish fixture:agent-page");
-    await expect(answers.last()).toContainText("Dish plated.");
+    await expect(plated).toBeVisible();
 
     await window.getByRole("button", { name: "Agent sidebar", exact: true }).click();
 
