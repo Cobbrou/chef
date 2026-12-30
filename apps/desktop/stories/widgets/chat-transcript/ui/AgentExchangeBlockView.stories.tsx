@@ -24,7 +24,7 @@ const meta = {
     open: true,
     summary: "Dev and Scout exchanged 2 messages",
     avatars: [
-      <AgentAvatar key="dev" avatar="triangle-ff8a00-round" />,
+      <AgentAvatar key="dev" avatar="toque-fba634-crown" />,
       <AgentAvatar key="chef" avatar="chef" />,
     ],
     onOpenChange: fn(),
@@ -32,7 +32,7 @@ const meta = {
       <>
         <AgentExchangeMessageView
           kind="sent"
-          avatar={<AgentAvatar avatar="triangle-ff8a00-round" />}
+          avatar={<AgentAvatar avatar="toque-fba634-crown" />}
           sender={<AgentExchangeNameView name="Dev" agentId="dev" />}
           recipient={<AgentExchangeNameView name="Scout" agentId="scout" />}
           sentAt="2026-07-14T09:30:00.000Z"
@@ -76,7 +76,7 @@ export const PostedInMission: Story = {
     children: (
       <AgentExchangeMessageView
         kind="sent"
-        avatar={<AgentAvatar avatar="triangle-ff8a00-round" />}
+        avatar={<AgentAvatar avatar="toque-fba634-crown" />}
         sender={<AgentExchangeNameView name="Dev" agentId="dev" />}
         sentAt="2026-07-14T09:30:00.000Z"
         time="09:30"

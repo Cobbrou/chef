@@ -36,7 +36,7 @@ const meta = {
           holder === "all" ? (
             <EveryAgentIcon />
           ) : (
-            <AgentAvatar avatar="triangle-ff8a00-round" className="size-5 shrink-0" />
+            <AgentAvatar avatar="toque-fba634-crown" className="size-5 shrink-0" />
           )
         }
         chosenHolders={["dev"]}

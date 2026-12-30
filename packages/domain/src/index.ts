@@ -138,8 +138,6 @@ export const avatarShapes = [
   "pill",
 ] as const;
 
-export type AvatarShape = (typeof avatarShapes)[number];
-
 export const avatarEyes = [
   "round",
   "lean",
@@ -151,9 +149,7 @@ export const avatarEyes = [
   "angry",
 ] as const;
 
-export type AvatarEyes = (typeof avatarEyes)[number];
-
-export const CustomAvatarId = Schema.TemplateLiteral([
+const ShapedAvatarId = Schema.TemplateLiteral([
   Schema.Literals(avatarShapes),
   "-",
   Schema.String,
@@ -161,9 +157,41 @@ export const CustomAvatarId = Schema.TemplateLiteral([
   Schema.Literals(avatarEyes),
 ]).check(Schema.isPattern(/^[a-zA-Z]+-[0-9a-f]{6}-[a-z]+$/));
 
+export const avatarAccessories = [
+  "none",
+  "crown",
+  "headphones",
+  "glasses",
+  "antennae",
+  "orbit",
+  "cap",
+  "pencil",
+  "bolt",
+  "beret",
+  "friedEgg",
+  "flower",
+  "sprout",
+  "catEars",
+  "stem",
+  "scarf",
+  "bearEars",
+  "bow",
+  "leaf",
+  "flame",
+] as const;
+
+export type AvatarAccessory = (typeof avatarAccessories)[number];
+
+export const CustomAvatarId = Schema.TemplateLiteral([
+  "toque-",
+  Schema.String,
+  "-",
+  Schema.Literals(avatarAccessories),
+]).check(Schema.isPattern(/^toque-[0-9a-f]{6}-[a-zA-Z]+$/));
+
 export type CustomAvatarId = typeof CustomAvatarId.Type;
 
-export const AgentAvatarId = Schema.Union([AvatarPresetId, CustomAvatarId]);
+export const AgentAvatarId = Schema.Union([AvatarPresetId, ShapedAvatarId, CustomAvatarId]);
 
 export type AgentAvatarId = typeof AgentAvatarId.Type;
 

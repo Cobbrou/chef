@@ -4,7 +4,7 @@ import { stillOf } from "@chef/avatars";
 import type { AgentAvatarId } from "@chef/domain";
 import { useEffect } from "react";
 
-export default function FeltStudioDom({
+export default function AvatarStudioDom({
   avatars,
   onStills,
 }: {

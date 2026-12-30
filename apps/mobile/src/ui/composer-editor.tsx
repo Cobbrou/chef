@@ -11,7 +11,7 @@ import { StyleSheet } from "react-native";
 
 import { useTheme } from "../lib/theme";
 import type { Attachment } from "../model/attachments";
-import { useFeltStills } from "../model/felt-stills";
+import { useAvatarStills } from "../model/avatar-stills";
 import { editorValue, type MentionQuery, type Prompt, promptOf, samePrompt } from "../model/prompt";
 import { ComposerEditorView } from "./composer-editor-view";
 import ComposerEditorDom, { type EditorDraft } from "./composer-editor.dom";
@@ -87,7 +87,7 @@ export function ComposerEditor({
     [bots],
   );
 
-  const stills = useFeltStills(avatars);
+  const stills = useAvatarStills(avatars);
 
   const pictures = useMemo(() => {
     const found: Record<string, string | null | undefined> = { "agent:pi": stills[piAvatar] };

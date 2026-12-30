@@ -32,4 +32,4 @@ export const Every: Story = {
   },
 };
 
-export const Agent: Story = { args: { page: "agent", avatar: "triangle-ff8a00-round" } };
+export const Agent: Story = { args: { page: "agent", avatar: "toque-fba634-crown" } };
