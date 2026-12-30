@@ -38,6 +38,7 @@ export function CommitRowView({
           type="button"
           aria-label={`Copy commit ${shortSha}`}
           className="shrink-0 cursor-pointer rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption hover:bg-active focus-visible:outline-2 focus-visible:outline-ring"
+          data-sound="off"
           onClick={() => copyText(sha, `Copied ${shortSha}`)}
         >
           {shortSha}

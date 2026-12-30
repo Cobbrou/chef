@@ -4,7 +4,7 @@ import {
   type MentionedValue,
   payloadOf,
 } from "@chef/client-runtime/mentions";
-import { type AgentAvatarId, botAvatar, piAvatar, type Repository } from "@chef/domain";
+import { type AgentAvatarId, botAvatar, type Repository } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
@@ -82,15 +82,12 @@ export function ComposerEditor({
     [snapshot, targets],
   );
 
-  const avatars = useMemo<ReadonlyArray<AgentAvatarId>>(
-    () => [piAvatar, ...bots.map(botAvatar)],
-    [bots],
-  );
+  const avatars = useMemo<ReadonlyArray<AgentAvatarId>>(() => bots.map(botAvatar), [bots]);
 
   const stills = useAvatarStills(avatars);
 
   const pictures = useMemo(() => {
-    const found: Record<string, string | null | undefined> = { "agent:pi": stills[piAvatar] };
+    const found: Record<string, string | null | undefined> = {};
 
     for (const bot of bots) found[`agent:${bot.id}`] = bot.image ?? stills[botAvatar(bot)];
 

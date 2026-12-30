@@ -18,6 +18,7 @@
   "apps/desktop/src/renderer/pages/marketplace/ui/RemoveAgentDialog.tsx": "Works out which skills go unused for RemoveEntryDialog, whose view has a story.",
   "apps/desktop/src/renderer/pages/marketplace/ui/SkillSwitch.tsx": "Connects the store to EntrySwitch, which has a story.",
   "apps/desktop/src/renderer/pages/marketplace/ui/use-agent-update.tsx": "Hook; its dialog is UpdateEntryDialog, whose view has a story.",
+  "apps/desktop/src/renderer/pages/inbox/ui/InboxReply.tsx": "Sends what PromptComposer holds, which has a story.",
   "apps/desktop/src/renderer/pages/settings/ui/BehaviorSettings.tsx": "Places ThreadSettings in SettingsPage; both have stories.",
   "apps/desktop/src/renderer/pages/settings/ui/ConnectionsSettings.tsx": "Places ServersSection and DevicesSection in SettingsPage; all have stories.",
   "apps/website/src/components/LandingPage.tsx": "Places the page's sections, which have stories, and holds their text.",

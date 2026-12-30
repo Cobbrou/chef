@@ -54,4 +54,4 @@ export const DeletedAgent: Story = {
   ),
 };
 
-export const DefaultAgent: Story = { render: () => <AgentMentionView name="Chef" /> };
+export const NoAgent: Story = { render: () => <AgentMentionView name="Agent" /> };

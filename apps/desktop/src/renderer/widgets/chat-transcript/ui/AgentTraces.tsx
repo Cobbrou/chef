@@ -15,20 +15,13 @@ import type {
   PrimaryActivity,
   StartedMission,
 } from "@chef/client-runtime/thread-projection";
-import {
-  type AgentAvatarId,
-  type AgentReference,
-  type Bot,
-  type ThreadStatus,
-  piAvatar,
-} from "@chef/domain";
+import type { AgentAvatarId, ThreadStatus } from "@chef/domain";
 import { AgentTraceSteps } from "@chef/ui/components/agent-trace";
 import { Match } from "effect";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { StartedMissionRow } from "../../../entities/mission";
 import { useDesktopState } from "../../../shared/api";
-import { botAvatarById } from "../../../shared/ui/agent-avatar";
 import { useRevealedText } from "../model/use-revealed-text";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
@@ -70,19 +63,10 @@ import {
 } from "./HandOffsView";
 import { ToolCards } from "./ToolCards";
 
-type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
-
 export type AgentIdentity = { readonly name: string; readonly avatar: AgentAvatarId };
 
 const isActive = (status: ThreadStatus) =>
   ["preparing", "running", "awaiting-approval"].includes(status);
-
-// SAFETY: the default agent is named Chef everywhere, so the status line and the conversations agree with the rest of the thread.
-export function agentIdentity(agent: AgentReference, chefLabel: string, bots: Bots): AgentIdentity {
-  return agent.botId === null
-    ? { name: chefLabel, avatar: piAvatar }
-    : { name: agent.name, avatar: botAvatarById(bots, agent.botId) };
-}
 
 export function AgentName({ agent }: { agent: AgentIdentity }) {
   return <AgentNameView name={agent.name} avatar={agent.avatar} />;
@@ -340,6 +324,7 @@ export function ThinkingBubble({
   agentName,
   named,
   followed,
+  actions,
   children,
 }: {
   activity: PrimaryActivity;
@@ -347,6 +332,7 @@ export function ThinkingBubble({
   agentName: string;
   named: boolean;
   followed: FollowedThinking;
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
   const view = useMemo(() => agentTrace(activity), [activity]);
@@ -369,6 +355,7 @@ export function ThinkingBubble({
       steps={<ThinkingSteps steps={view.steps} />}
       hasSteps={view.steps.length > 0}
       working={`${agentName} is working${view.current ? `: ${view.current.title}` : ""}`}
+      actions={actions}
     >
       {children}
     </ThinkingBubbleView>

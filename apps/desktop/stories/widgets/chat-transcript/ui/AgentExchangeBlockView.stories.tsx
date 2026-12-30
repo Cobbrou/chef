@@ -25,7 +25,7 @@ const meta = {
     summary: "Dev and Scout exchanged 2 messages",
     avatars: [
       <AgentAvatar key="dev" avatar="toque-fba634-crown" />,
-      <AgentAvatar key="chef" avatar="chef" />,
+      <AgentAvatar key="scout" avatar="fox" />,
     ],
     onOpenChange: fn(),
     children: (
@@ -42,7 +42,7 @@ const meta = {
         </AgentExchangeMessageView>
         <AgentExchangeMessageView
           kind="received"
-          avatar={<AgentAvatar avatar="chef" />}
+          avatar={<AgentAvatar avatar="fox" />}
           sender={<AgentExchangeNameView name="Scout" />}
           sentAt="2026-07-14T09:31:00.000Z"
           time={null}
@@ -92,6 +92,23 @@ export const PostedInMission: Story = {
           text="The checks are green."
           ask={false}
         />
+      </AgentExchangeMessageView>
+    ),
+  },
+};
+
+export const ReportFromChef: Story = {
+  args: {
+    summary: "Chef reported on Fix the sidebar",
+    avatars: [],
+    children: (
+      <AgentExchangeMessageView
+        kind="report"
+        sender={<AgentExchangeNameView name="Chef" />}
+        sentAt="2026-07-14T09:30:00.000Z"
+        time="09:30"
+      >
+        <AgentExchangeSentView text="Fix the sidebar is done." ask={false} />
       </AgentExchangeMessageView>
     ),
   },

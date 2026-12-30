@@ -70,7 +70,7 @@ test("a mission shows its name and number, opens its details from the name, and 
     await window.keyboard.type("sort the shelves fixture:sidebar");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toContainText(
       "Shelves sorted.",
       { timeout: 30_000 },
     );

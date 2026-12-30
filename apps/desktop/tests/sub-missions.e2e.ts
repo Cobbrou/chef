@@ -66,7 +66,7 @@ test("a mission an agent starts with create_mission and hands to another agent n
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Started the child mission.", { timeout: 20_000 });
 
     await expect

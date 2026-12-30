@@ -46,6 +46,7 @@ export interface AgentResult {
 export interface AgentToolReply {
   readonly text: string;
   readonly isError: boolean;
+  readonly endsTurn?: boolean;
 }
 
 export const refuse = (text: string): AgentToolReply => ({ text, isError: true });
@@ -182,6 +183,7 @@ export interface AgentRequest {
   interfaces?: AgentInterfaces;
   effortControl?: AgentEffortControl;
   messaging?: boolean;
+  silent?: () => boolean;
   mcp?: McpScope;
   skills?: BotSkills;
   agentManager?: AgentManager;

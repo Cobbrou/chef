@@ -320,7 +320,7 @@ export function PluginMenuView({
           </DropdownMenuItem>
         )}
         {onCopySource && (
-          <DropdownMenuItem onClick={onCopySource}>
+          <DropdownMenuItem data-sound="off" onClick={onCopySource}>
             <IconClipboard aria-hidden="true" />
             Copy source
           </DropdownMenuItem>

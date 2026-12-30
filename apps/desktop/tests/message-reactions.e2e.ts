@@ -28,7 +28,7 @@ test("reacting to a message starts the agent, shows on the message and can be ta
     const answer = responses.first();
     const react = answer.getByRole("button", { name: "React", exact: true });
 
-    await answer.hover();
+    await answer.locator('[data-slot="message-bubble"]').hover();
     await react.click();
 
     const quick = window.getByRole("group", { name: "Quick reactions" });

@@ -7,7 +7,7 @@ export default defineConfig({
       "packages/ui/src/components/ui/**",
       ".agents/skills/fluid-functionalism/**",
       "fluid-guardrails/**",
-      "apps/desktop/src/renderer/shared/lib/sound/patches/**",
+      "apps/desktop/src/renderer/shared/lib/sound/themes/**",
       "**/out/**",
       "**/storybook-static/**",
     ],

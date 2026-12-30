@@ -5,7 +5,6 @@ import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
 import type { ThreadMessage } from "@chef/client-runtime/thread-projection";
 import {
   type AgentReference,
-  defaultAgentName,
   type Mission,
   replyExcerptLimit,
   threadApprovalMode,
@@ -50,6 +49,12 @@ const drafts = new Map<string, Prompt>();
 const isActive = (status: ThreadState["status"]) =>
   status === "preparing" || status === "running" || status === "awaiting-approval";
 
+function messagePlaceholder(owner: string | null, active: boolean): string {
+  if (owner === null) return active ? "Steer…" : "Reply…";
+
+  return active ? `Steer ${owner}` : `Message ${owner}`;
+}
+
 export function MissionChat({
   environment,
   mission,
@@ -85,7 +90,6 @@ export function MissionChat({
   const archived = mission.archivedAt !== null;
   const active = isActive(thread.status);
   const account = snapshot?.agentAccounts.find((entry) => entry.id === mission.agentAccountId);
-  const name = owner?.name ?? defaultAgentName;
   const approval = thread.approvals[0];
   const asking = approval?.asker ?? "current-owner";
   const asker = asking === "current-owner" ? owner : asking === "pi" ? null : asking;
@@ -253,7 +257,7 @@ export function MissionChat({
               missionId={mission.id}
               threadId={mission.id}
               approval={approval}
-              agent={asker?.name ?? defaultAgentName}
+              agent={asker?.name ?? null}
               avatar={askingBot ? <BotAvatar bot={askingBot} size={24} /> : null}
               waiting={thread.approvals.length}
             />
@@ -277,7 +281,7 @@ export function MissionChat({
               onPrompt={setPrompt}
               attachments={attachments}
               placeholder={
-                connected ? (active ? `Steer ${name}` : `Message ${name}`) : "Waiting to reconnect"
+                connected ? messagePlaceholder(owner?.name ?? null, active) : "Waiting to reconnect"
               }
               model={[modelLabel(catalog, choice.model), traitsText(choice.traits)]
                 .filter(Boolean)

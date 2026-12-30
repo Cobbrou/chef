@@ -33,6 +33,8 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   readonly delegator?: LiveRun;
   // SAFETY: the agent answering in the run; a root run without one answers as Pi.
   readonly agent?: AgentReference;
+  silent?: boolean;
+  continues?: boolean;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 
