@@ -354,6 +354,7 @@ export interface InterfaceCalls {
   readonly show: (callId: string, title: string, program: string) => boolean;
   // SAFETY: takes back an interface that streamed in but was refused, so the thread never keeps a program Chef did not accept.
   readonly withdraw: (callId: string) => void;
+  readonly refusal: () => string | undefined;
 }
 
 export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): PiTool => ({
@@ -393,7 +394,7 @@ export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): Pi
       };
     }
 
-    const invalid = interfaces.validate(shown.program);
+    const invalid = calls.refusal() ?? interfaces.validate(shown.program);
 
     if (invalid) {
       calls.withdraw(toolCallId);
@@ -569,6 +570,11 @@ ${messagingGuidance}
 </system_reminder>`;
 
 export const messagingReminder = `<system_reminder>Reply to the user only by calling ${messageToolName}, with final set to true on your last message.</system_reminder>`;
+
+export const silentTurnRefusal =
+  "The user isn't reading this turn, so nothing was shown to them. Each mission's result is already in its own conversation. Do any follow-up work with your other tools, then end your turn.";
+
+export const silentTurnReminder = `<system_reminder>Chef started this turn, and you can't message the user in it: ${messageToolName} and ${showUiToolName} are refused. The user already has each mission's result in its own conversation. Do any follow-up work with your other tools, such as starting the next mission, then end your turn. Call ${questionToolName} only when you can't go on without the user's decision.</system_reminder>`;
 
 export const steeringGuidance = `## Messages while you work
 The user, other agents and Chef can send you messages while you work. Each one reaches you between your steps, wherever you are in the task. When one arrives, decide what it asks for:

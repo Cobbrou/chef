@@ -78,6 +78,14 @@ const by =
     return answer(context);
   };
 
+const missionOf = async (database: Database, missionId: string) => {
+  const mission = (await database.snapshot()).missions.find((item) => item.id === missionId);
+
+  assert.ok(mission, "the mission is saved");
+
+  return mission;
+};
+
 const you = { type: "person", personId: null, name: null } as const;
 
 await runPromise(
@@ -190,7 +198,34 @@ await runPromise(
                 threads.events.indexOf(event) >= after,
             );
 
+          const lastEnd = (missionId: string) =>
+            threads.events.findLastIndex(
+              (event) =>
+                event.type === "run-status" &&
+                event.missionId === missionId &&
+                terminal.has(event.status),
+            );
+
+          const resolve = accounts.resolve.bind(accounts);
+          const resolveAccount = {
+            fail: () => {
+              accounts.resolve = () => Promise.reject(new Error("Sign in to Pi again."));
+            },
+            before: (work: () => Promise<void>) => {
+              accounts.resolve = async (...account) => {
+                await work();
+
+                return resolve(...account);
+              };
+            },
+            restore: () => {
+              accounts.resolve = resolve;
+            },
+          };
+
           return {
+            lastEnd,
+            resolveAccount,
             threads,
             ownerOf,
             chatOf,
@@ -235,6 +270,8 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const {
+              lastEnd,
+              resolveAccount,
               threads,
               ownerOf,
               chatOf,
@@ -351,26 +388,33 @@ await runPromise(
 
             const note = "The hinge is oiled; test that the door closes.";
             let hinge: Mission;
+            let betweenTurns: string | undefined;
 
             {
               pi.script(
-                by("Lead", () => handOff("lead-hands", { agent: "dev", note })),
-                by("Lead", async (context) => {
-                  const result = lastResult(context);
+                by("Lead", () => {
+                  resolveAccount.before(async () => {
+                    betweenTurns = (await missionOf(database, hinge.id)).lastActivityAt;
+                  });
 
-                  assert.equal(result.isError, false, result.text);
-                  assert.match(
-                    result.text,
-                    /^Dev owns ".+" now and takes over with your note once the mission's current run ends\. Stop working on this mission/,
+                  return handOff("lead-hands", { agent: "dev", note });
+                }),
+                by("Dev", async (context) => {
+                  const prompt = promptOf(context);
+
+                  assert.equal(
+                    betweenTurns,
+                    hinge.lastActivityAt,
+                    "Lead's turn counts as no output, so nothing notifies the user yet",
                   );
 
-                  assert.equal(await ownerOf(hinge.id), dev.id, "the owner changes at once");
-                  assert.equal(rootRuns(hinge.id).length, 1, "Dev waits for Lead's turn to end");
-
-                  return reply("Handed to Dev.");
-                }),
-                by("Dev", (context) => {
-                  const prompt = promptOf(context);
+                  assert.deepEqual(
+                    (await database.undeliveredReports({ wakes: false })).filter(
+                      (report) => report.missionId === hinge.id,
+                    ),
+                    [],
+                    "nor does Chef report it",
+                  );
 
                   assert.match(prompt, /Lead handed this mission to you\. You own it now/);
                   assert.ok(prompt.includes(note), "the new owner's turn carries the note");
@@ -381,11 +425,18 @@ await runPromise(
 
               hinge = await start("Oil the hinge.", lead.id);
               await runsEnded(hinge.id, 2);
+              resolveAccount.restore();
               assert.deepEqual(threads.outcomes(hinge.id), ["completed", "completed"]);
 
               const [leading, taking] = rootRuns(hinge.id);
 
               assert.ok(leading && taking);
+              assert.deepEqual(answeredBy(leading), [], "handing off ends Lead's turn");
+              assert.notEqual(
+                (await missionOf(database, hinge.id)).lastActivityAt,
+                hinge.lastActivityAt,
+                "the last agent's answer is what notifies the user",
+              );
 
               const leadEnded = threads.events.findIndex(
                 (event) =>
@@ -612,19 +663,69 @@ await runPromise(
             }
 
             {
-              const hold = held();
-
               pi.script(
-                by("Lead", () =>
-                  handOff("lead-restart", { agent: "Dev", note: "Pick up the labels." }),
-                ),
-                hold.step,
+                by("Lead", () => {
+                  resolveAccount.fail();
+
+                  return handOff("lead-stalls", { agent: "Dev", note: "Close the door." });
+                }),
               );
 
+              const stalled = await start("Fix the door.", lead.id);
+
+              await runsEnded(stalled.id, 2);
+              resolveAccount.restore();
+              assert.deepEqual(threads.outcomes(stalled.id), ["completed", "failed"]);
+              assert.equal(
+                (await threads.ended(stalled.id, lastEnd(stalled.id))).message,
+                "Dev couldn't start after the hand-off: Sign in to Pi again.",
+              );
+
+              assert.notEqual(
+                (await missionOf(database, stalled.id)).lastActivityAt,
+                stalled.lastActivityAt,
+                "a hand-off nobody carries on notifies the user",
+              );
+
+              assert.deepEqual(await database.pendingHandOffs(), []);
+              assert.equal(threads.failures.splice(0).length, 1);
+            }
+
+            {
+              const hold = held();
+
+              pi.script(hold.step);
               restarted = await start("Sort the labels.", lead.id);
               await hold.reached;
 
-              assert.equal(await ownerOf(restarted.id), dev.id);
+              pi.script(
+                by("Lead", () =>
+                  handOff("lead-restart", {
+                    mission: restarted!.id,
+                    agent: "Dev",
+                    note: "Pick up the labels.",
+                  }),
+                ),
+                by("Lead", (context) => {
+                  const result = lastResult(context);
+
+                  assert.equal(result.isError, false, result.text);
+                  assert.match(
+                    result.text,
+                    /^Dev owns ".+" now and takes over with your note once the mission's current run ends\.$/,
+                  );
+
+                  return reply("Dev has it.");
+                }),
+              );
+
+              const before = threads.events.length;
+              const told = await chat(lead.id, "Hand the labels to Dev.");
+
+              await chatEnded(told.threadId, before);
+
+              assert.equal(await ownerOf(restarted.id), dev.id, "the owner changes at once");
+              assert.equal(rootRuns(restarted.id).length, 1, "Dev waits for Lead's turn to end");
               assert.deepEqual(await database.pendingHandOffs(), [restarted.id]);
             }
 

@@ -77,6 +77,7 @@ import {
   MissionReports,
   reportDetail,
   reportedMissions,
+  outcomesPrompt,
   reportsPrompt,
   type ReportTiming,
   waitingDetail,
@@ -85,6 +86,7 @@ import { chatMessages, PromptAssembler } from "./prompt-assembler";
 import {
   type MissionStarter,
   type OwnerCaller,
+  type OwnerChanged,
   type OwnerRequest,
   RunService,
 } from "./run-service";
@@ -485,7 +487,10 @@ export class ThreadManager {
     await this.changeOwner(mission, owner && availableTo(owner, mission), author, null);
   }
 
-  private async agentChangesOwner(caller: OwnerCaller, request: OwnerRequest): Promise<string> {
+  private async agentChangesOwner(
+    caller: OwnerCaller,
+    request: OwnerRequest,
+  ): Promise<OwnerChanged> {
     const snapshot = await this.database.snapshot();
     const mission = this.namedMission(snapshot.missions, request.mission ?? caller.missionId);
     const self = snapshot.bots.find((bot) => bot.id === caller.botId);
@@ -507,7 +512,10 @@ export class ThreadManager {
         request.note,
       );
 
-      return `You own "${mission.name}" now${owner ? `, instead of ${owner.name}` : ""}. Your turn in it starts with your note ${this.runs.busy(mission.id) ? "once its current run ends" : "now"}; do the work there, not here.`;
+      return {
+        here,
+        text: `You own "${mission.name}" now${owner ? `, instead of ${owner.name}` : ""}. Your turn in it starts with your note ${this.runs.busy(mission.id) ? "once its current run ends" : "now"}; do the work there, not here.`,
+      };
     }
 
     const allowed = self ? owner?.id === self.id : !owner && here;
@@ -555,7 +563,10 @@ export class ThreadManager {
         ].filter((part) => part !== null)
       : [];
 
-    return `${target.name} owns "${mission.name}" now and ${busy ? "takes over with your note once the mission's current run ends" : "has started on it with your note"}.${runs.length ? ` It runs ${runs.join(" ")} from now on.` : ""}${here ? " Stop working on this mission: end your turn with a short summary." : ""}`;
+    return {
+      here,
+      text: `${target.name} owns "${mission.name}" now and ${busy ? "takes over with your note once the mission's current run ends" : "has started on it with your note"}.${runs.length ? ` It runs ${runs.join(" ")} from now on.` : ""}${here ? " Your turn ends here." : ""}`,
+    };
   }
 
   private namedMission(missions: ReadonlyArray<Mission>, reference: string | null): Mission {
@@ -648,11 +659,29 @@ export class ThreadManager {
     } catch (cause) {
       if (this.runs.busy(missionId) || this.runs.closing) return;
       this.callbacks.reportError(cause);
-      await this.database
-        .dropHandOff(missionId)
-        .then((dropped) => (dropped ? this.callbacks.snapshotChanged() : undefined))
-        .catch((failure) => this.callbacks.reportError(failure));
+      await this.handOffFailed(missionId, cause).catch((failure) =>
+        this.callbacks.reportError(failure),
+      );
     }
+  }
+
+  private async handOffFailed(missionId: string, cause: unknown): Promise<void> {
+    const { missions, bots } = await this.database.snapshot();
+    const ownerBotId = missions.find((mission) => mission.id === missionId)?.ownerBotId;
+    const name = bots.find((bot) => bot.id === ownerBotId)?.name ?? "The new agent";
+    const reason = cause instanceof Error ? cause.message : "Chef couldn't start its turn.";
+    const message = `${name} couldn't start after the hand-off: ${reason}`.slice(0, 4096);
+    const failed = await this.database.failHandOff(missionId, message);
+
+    if (!failed) return;
+    this.callbacks.publish(failed.event, failed.threadId);
+    await this.callbacks.snapshotChanged();
+    await this.reports.report({
+      missionId,
+      source: failed.event.runId,
+      kind: "failed",
+      detail: reportDetail(message),
+    });
   }
 
   async send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
@@ -927,6 +956,13 @@ export class ThreadManager {
 
     return this.runs.claim(threadId, async () => {
       const snapshot = await this.database.snapshot();
+      const outcomes =
+        author === undefined || author.type === "person"
+          ? await this.reports.latest(
+              bot.id,
+              new Set(this.runs.waitingApprovals().map(({ missionId }) => missionId)),
+            )
+          : [];
 
       await this.runs.reserveChat(
         { threadId, bot, account },
@@ -936,9 +972,10 @@ export class ThreadManager {
           missions: snapshot.missions,
         },
         prompt,
-        context,
+        outcomes.length ? { ...context, reports: reportedMissions(outcomes) } : context,
         author,
         releases,
+        outcomes.length ? outcomesPrompt(outcomes) : undefined,
       );
 
       await this.callbacks.snapshotChanged();
@@ -1121,10 +1158,26 @@ export class ThreadManager {
       .answerAsks(threadId)
       .catch((cause: unknown) => this.callbacks.reportError(cause));
 
-    this.whileOpen(this.reportRun(threadId, status, runId));
+    const handedOff =
+      status === "completed"
+        ? this.database.pendingHandOff(threadId).then(
+            (pending) => pending !== null,
+            (cause: unknown) => {
+              this.callbacks.reportError(cause);
+
+              return false;
+            },
+          )
+        : Promise.resolve(false);
+
+    this.whileOpen(
+      handedOff.then((silent) => (silent ? undefined : this.reportRun(threadId, status, runId))),
+    );
 
     if (!this.runs.closing)
-      void ending.then(() => this.handOver(threadId)).then(() => this.release(threadId));
+      void Promise.all([ending, handedOff])
+        .then(() => this.handOver(threadId))
+        .then(() => this.release(threadId));
   }
 
   async recover(): Promise<void> {
@@ -1286,7 +1339,8 @@ export class ThreadManager {
     const thread = await this.database.thread(threadId);
     const botId = thread?.missionId === null ? thread.botId : null;
 
-    if (botId === null || botId === undefined || (await this.holds(threadId))) return;
+    if (botId === null || botId === undefined || this.runs.busy(threadId)) return;
+    if (await this.holds(threadId)) return;
     const reports = await this.reports.ready(botId);
 
     if (reports.length === 0) return;
@@ -1297,21 +1351,9 @@ export class ThreadManager {
       reports: reportedMissions(reports),
     };
 
-    if (!this.runs.busy(threadId)) {
-      const started = await this.beginChat(botId, prompt, context, chefAuthor).then(
-        () => true,
-        (cause: unknown) => {
-          if (this.runs.busy(threadId)) return false;
-
-          throw cause;
-        },
-      );
-
-      if (started) return;
-    }
-
-    if (await this.runs.steer(threadId, null, prompt, context, [], chefAuthor))
-      await this.callbacks.snapshotChanged();
+    await this.beginChat(botId, prompt, context, chefAuthor).catch((cause: unknown) => {
+      if (!this.runs.busy(threadId)) throw cause;
+    });
   }
 
   async target(missionId: string | null, threadId?: string): Promise<string> {

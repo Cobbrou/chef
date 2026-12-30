@@ -75,6 +75,8 @@ export type MissionStarter =
   | { readonly type: "mission"; readonly mission: Mission }
   | { readonly type: "agent-chat"; readonly botId: string };
 
+export type OwnerChanged = { readonly text: string; readonly here: boolean };
+
 export type OwnerCaller = { readonly botId: string | null; readonly missionId: string | null };
 
 export type OwnerRequest =
@@ -98,7 +100,7 @@ export interface RunServiceDependencies {
     report(run: LiveRun, approvalId: string, ask: ApprovalAsk): void;
   };
   readonly startMission: (from: MissionStarter, request: AgentMissionRequest) => Promise<Mission>;
-  readonly changeOwner: (caller: OwnerCaller, request: OwnerRequest) => Promise<string>;
+  readonly changeOwner: (caller: OwnerCaller, request: OwnerRequest) => Promise<OwnerChanged>;
   readonly deliverable?: (threadId: string) => void;
   readonly agentMessages?: AgentMessageDelivery;
 }
@@ -406,7 +408,7 @@ export class RunService {
 
     const heading = await this.heading(author, releases);
 
-    return runPromise(
+    const accepted = await runPromise(
       steering.projector.interject((previous) =>
         steer({
           prompt: `${heading === userHeading ? "" : `${heading}\n`}${prompt}${attached.section}`,
@@ -425,6 +427,10 @@ export class RunService {
         ),
       ),
     );
+
+    if (accepted && (author === undefined || author.type === "person")) run.silent = false;
+
+    return accepted;
   }
 
   private async recordSteer(
@@ -522,6 +528,7 @@ export class RunService {
     requested: ThreadRunContext,
     author?: Author,
     releases?: string,
+    outcomes?: string,
   ): Promise<void> {
     const { threadId, bot } = chat;
 
@@ -543,6 +550,7 @@ export class RunService {
       threadId,
       agentName: bot.name,
       agent: botReference(bot),
+      silent: await this.startsSilent(threadId, author, releases),
     };
 
     const located = await this.validate(null, null, prompt, requested);
@@ -557,7 +565,31 @@ export class RunService {
     const heading = await this.heading(author, releases);
 
     this.launch(run, recorded, requested, reservation, (context) =>
-      executeChatRun(this.execution, run, chat, surroundings, prompt, context, located, heading),
+      executeChatRun(
+        this.execution,
+        run,
+        chat,
+        surroundings,
+        prompt,
+        context,
+        located,
+        heading,
+        outcomes,
+      ),
+    );
+  }
+
+  private async startsSilent(
+    threadId: string,
+    author: Author | undefined,
+    releases: string | undefined,
+  ): Promise<boolean> {
+    if (author?.type !== "bot" || releases === undefined) return author?.type === "chef";
+    const message = await this.database.agentMessage(releases);
+
+    return (
+      message?.kind === "answer" &&
+      (await this.database.exchangeStarter(threadId, message.exchangeId)) === "chef"
     );
   }
 
@@ -662,7 +694,11 @@ export class RunService {
 
     return changed instanceof ThreadError
       ? refuse(changed.message)
-      : { text: changed, isError: false };
+      : {
+          text: changed.text,
+          isError: false,
+          endsTurn: request.type === "hand-off" && changed.here && !run.parent,
+        };
   }
 
   private async heading(author: Author | undefined, releases: string | undefined) {

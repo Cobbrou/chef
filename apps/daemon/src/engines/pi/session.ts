@@ -41,6 +41,8 @@ import {
   messagingGuidance,
   messagingGuidanceInMessage,
   messagingReminder,
+  silentTurnRefusal,
+  silentTurnReminder,
   steeringGuidance,
   questionTool,
   referenceTool,
@@ -86,6 +88,7 @@ import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
 import { subagentStream } from "./subagent-stream";
 import { subagentTool } from "./subagent-tool";
+import { endsTurn } from "./tool-reply";
 
 type Envelope = Data.TaggedEnum<{
   Event: { readonly event: EngineEvent };
@@ -160,6 +163,7 @@ interface Turn {
   interrupted: boolean;
   reason: unknown;
   finishing: boolean;
+  readonly silent: () => boolean;
 }
 
 export const openPiSession = (
@@ -201,6 +205,7 @@ export const openPiSession = (
       toolName: showUiToolName,
       limit: input.interfaces?.limit ?? 0,
       emit: (event) => Queue.offerUnsafe(queue, Envelope.Event({ event })),
+      refusal: () => (turn?.silent() ? silentTurnRefusal : undefined),
     });
 
     const ask = (request: AgentApprovalRequest) => {
@@ -235,6 +240,8 @@ export const openPiSession = (
       if (closed || !turn || turn.finishing || turn.interrupted)
         return "This turn has ended, so the message was not delivered.";
 
+      if (turn.silent()) return silentTurnRefusal;
+
       if (hasOpenQuestion())
         return "This turn is waiting on the user's answer, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
@@ -259,7 +266,10 @@ export const openPiSession = (
 
     let promptSections = { talking_to_the_user: "", chef_context: "" };
 
-    const composedPrompt = ({ prompt, standingContext = "" }: TurnInput, provider?: string) => {
+    const composedPrompt = (
+      { prompt, standingContext = "", silent }: TurnInput,
+      provider?: string,
+    ) => {
       const forwardsSections = !providersDroppingPromptSections.has(provider ?? "");
 
       promptSections = {
@@ -267,7 +277,11 @@ export const openPiSession = (
         chef_context: forwardsSections ? standingContext : "",
       };
 
-      const reminder = forwardsSections ? messagingReminder : messagingGuidanceInMessage;
+      const reminder = silent?.()
+        ? silentTurnReminder
+        : forwardsSections
+          ? messagingReminder
+          : messagingGuidanceInMessage;
 
       return [forwardsSections ? "" : standingContext, prompt, messaging ? reminder : ""]
         .filter(Boolean)
@@ -466,7 +480,7 @@ export const openPiSession = (
       };
     }
 
-    // SAFETY: a reply ends the run without another model call once a batch holds only delivered send_message calls and one is marked final, so a reply split over several messages ends as a single message does. Any other tool result, a refused message, a user message queued meanwhile or an extension's turn_end continue still gets its model call. Pi's own turn-end hook always runs first.
+    // SAFETY: a reply ends the run without another model call once a batch holds only delivered send_message calls and one is marked final, so a reply split over several messages ends as a single message does. So does a batch that handed this Mission to another agent, whose turn comes next. Any other tool result, a refused message, a user message queued meanwhile or an extension's turn_end continue still gets its model call. Pi's own turn-end hook always runs first.
     if (messaging) {
       const agent = session.agent;
       const finishTurn = agent.finishTurn;
@@ -486,13 +500,15 @@ export const openPiSession = (
           ),
         );
 
+        const delivered = finished.toolResults.every((result) => !result.isError);
+        const replied =
+          finished.toolResults.every((result) => result.toolName === messageToolName) &&
+          finished.toolResults.some((result) => finals.has(result.toolCallId));
+
         const ends =
           !agent.hasQueuedMessages() &&
-          finished.toolResults.length > 0 &&
-          finished.toolResults.every(
-            (result) => result.toolName === messageToolName && !result.isError,
-          ) &&
-          finished.toolResults.some((result) => finals.has(result.toolCallId));
+          delivered &&
+          (replied || finished.toolResults.some((result) => endsTurn(result.details)));
 
         return ends || decision?.action === "end" ? { action: "end" } : undefined;
       };
@@ -839,6 +855,7 @@ export const openPiSession = (
             interrupted: false,
             reason: undefined,
             finishing: false,
+            silent: turnInput.silent ?? (() => false),
           };
 
           turn = owner;
