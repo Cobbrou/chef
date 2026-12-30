@@ -96,6 +96,8 @@
   --radius-2xl: 1rem;
   --radius-3xl: 1.5rem;
   --radius-4xl: 2rem;
+  --radius-control: var(--shape-input-radius, 0.5rem);
+  --radius-container: var(--shape-container-radius, 0.75rem);
 }
 
 :root {
@@ -322,6 +324,17 @@
   html {
     @apply font-sans font-normal antialiased;
   }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
   ::selection {
     background-color: color-mix(in oklab, var(--fluid-accent) 25%, transparent);
   }
@@ -339,6 +352,20 @@
     scrollbar-width: thin;
     scrollbar-color: rgb(var(--overlay) / 0.08) transparent;
   }
+}
+
+@utility weight-semibold {
+  font-weight: 550;
+}
+
+@utility weight-bold {
+  font-weight: 700;
+}
+
+@utility transition-grow {
+  transition-property: flex-grow;
+  transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
 }
 
 @utility scrollbar-hide {
@@ -380,6 +407,38 @@
   }
   100% {
     background-position: 100% 0;
+  }
+}
+
+@utility animate-typing-dot {
+  animation: typing-dot 1.2s ease-in-out infinite both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: typing-dot-still;
+  }
+}
+
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: none;
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@keyframes typing-dot-still {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
   }
 }
 

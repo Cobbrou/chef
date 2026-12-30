@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -71,8 +72,9 @@ test("messages an agent sends to another agent fold into its chain of thought, e
       timeout: 30_000,
     });
 
-    const trace = transcript.locator('[data-slot="run-trace"]');
-    const worked = trace.getByRole("button", { name: /^Worked for / });
+    const work = await openAgentWork(window);
+    const trace = work.locator('[data-slot="run-trace"]');
+    const worked = trace.getByRole("button", { name: /^Thought for / });
 
     await expect(transcript.locator('[data-slot="agent-exchange"]')).toHaveCount(0);
     await expect(transcript.getByText("Is the pantry hinge safe?")).toHaveCount(0);
@@ -82,6 +84,7 @@ test("messages an agent sends to another agent fold into its chain of thought, e
 
     await worked.focus();
     await window.keyboard.press("Enter");
+    await trace.getByRole("button", { name: "Sent 2 messages", exact: true }).press("Enter");
 
     const rows = trace.locator('[data-slot="agent-trace-step"]');
     const first = rows.nth(0).getByRole("button").first();
@@ -100,7 +103,12 @@ test("messages an agent sends to another agent fold into its chain of thought, e
     await expect(second).toHaveAttribute("aria-expanded", "false");
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("agent-exchange-expanded.png"));

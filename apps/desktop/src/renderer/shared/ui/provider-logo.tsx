@@ -82,7 +82,7 @@ export function ProviderMark({ providerId, name }: { providerId: string; name: s
   return logo ? (
     <img src={logo} alt="" aria-hidden="true" className="size-4 shrink-0 dark:invert" />
   ) : (
-    <span aria-hidden="true" className="text-xs font-medium text-muted-foreground">
+    <span aria-hidden="true" className="text-caption weight-semibold text-muted-foreground">
       {name.charAt(0)}
     </span>
   );
@@ -92,7 +92,7 @@ export function ProviderLogo({ providerId, name }: { providerId: string; name: s
   return (
     <span
       aria-hidden="true"
-      className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/40"
+      className="grid size-8 shrink-0 place-items-center rounded-control border bg-muted/40"
     >
       <ProviderMark providerId={providerId} name={name} />
     </span>
