@@ -1,5 +1,13 @@
-import { avatarOf, colorName, lookOf, palette, shapeName } from "@chef/avatars";
-import { type AgentAvatarId, avatarEyes, avatarShapes } from "@chef/domain";
+import {
+  accessoryName,
+  avatarOf,
+  colorName,
+  lookOf,
+  palette,
+  randomAvatar,
+  toneOf,
+} from "@chef/avatars";
+import { type AgentAvatarId, avatarAccessories } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconDice } from "@pixilui/icons/react/dice";
@@ -7,22 +15,6 @@ import { IconTheming } from "@pixilui/icons/react/theming";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { AgentAvatar, AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
-
-const anyOf = <T,>(items: ReadonlyArray<T>): T => items[Math.floor(Math.random() * items.length)]!;
-
-export function randomAvatar(
-  taken: ReadonlyArray<AgentAvatarId>,
-  current?: AgentAvatarId,
-): AgentAvatarId {
-  const worn = [...taken, ...(current ? [current] : [])].map((id) => lookOf(id).color);
-  const free = palette.filter(({ color }) => !worn.includes(color));
-
-  return avatarOf({
-    shape: anyOf(avatarShapes),
-    color: anyOf(free.length ? free : palette).color,
-    eyes: anyOf(avatarEyes),
-  });
-}
 
 const optionRing =
   "ring-offset-2 ring-offset-background outline-none hover:ring-2 hover:ring-border motion-safe:transition-shadow";
@@ -122,7 +114,7 @@ function Choices<T extends string>({
 function Swatch({ color }: { color: string }) {
   return (
     <svg viewBox="0 0 10 10" aria-hidden="true" className="size-4/5">
-      <circle cx="5" cy="5" r="5" fill={color} />
+      <circle cx="5" cy="5" r="5" fill={toneOf(color).middle} />
     </svg>
   );
 }
@@ -213,18 +205,6 @@ export function AvatarOptions({ value, disabled = false, onValueChange }: Avatar
   return (
     <div className="flex flex-col gap-3">
       <Choices
-        label="Shape"
-        value={look.shape}
-        disabled={disabled}
-        onValueChange={(shape) => onValueChange(avatarOf({ ...look, shape }))}
-        className="grid-cols-4 sm:grid-cols-8"
-        options={avatarShapes.map((shape) => ({
-          value: shape,
-          name: shapeName(shape),
-          face: <AgentAvatar avatar={avatarOf({ ...look, shape })} className="size-4/5" />,
-        }))}
-      />
-      <Choices
         label="Color"
         value={look.color}
         disabled={disabled}
@@ -243,6 +223,18 @@ export function AvatarOptions({ value, disabled = false, onValueChange }: Avatar
           onColorChange={(color) => onValueChange(avatarOf({ ...look, color }))}
         />
       </Choices>
+      <Choices
+        label="Accessory"
+        value={look.accessory}
+        disabled={disabled}
+        onValueChange={(accessory) => onValueChange(avatarOf({ ...look, accessory }))}
+        className="grid-cols-5 sm:grid-cols-10"
+        options={avatarAccessories.map((accessory) => ({
+          value: accessory,
+          name: accessoryName(accessory),
+          face: <AgentAvatar avatar={avatarOf({ ...look, accessory })} className="size-11/12" />,
+        }))}
+      />
     </div>
   );
 }
@@ -254,7 +246,7 @@ export function AvatarPicker({
   disabled = false,
 }: AvatarChoice & { taken: ReadonlyArray<AgentAvatarId> }) {
   const labelId = useId();
-  const { shape, color } = lookOf(value);
+  const { color, accessory } = lookOf(value);
 
   return (
     <div role="group" aria-labelledby={labelId} className="max-w-md flex flex-col gap-3">
@@ -266,7 +258,7 @@ export function AvatarPicker({
               Avatar
             </span>
             <span className="block truncate text-caption text-muted-foreground">
-              {shapeName(shape)}, {colorName(color)}
+              {colorName(color)}, {accessoryName(accessory)}
             </span>
           </div>
         </div>

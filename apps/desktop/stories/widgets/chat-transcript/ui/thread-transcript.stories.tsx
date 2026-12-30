@@ -47,7 +47,7 @@ export const WithAuthor: Story = {
     label: "Dev",
     author: {
       name: "Dev",
-      avatar: <AgentAvatar avatar="triangle-ff8a00-round" className="size-5.5" />,
+      avatar: <AgentAvatar avatar="toque-fba634-crown" className="size-5.5" />,
     },
   },
   play: async ({ canvas }) => {
@@ -60,7 +60,7 @@ export const Continued: Story = {
     label: "Dev",
     author: {
       name: "Dev",
-      avatar: <AgentAvatar avatar="triangle-ff8a00-round" className="size-5.5" />,
+      avatar: <AgentAvatar avatar="toque-fba634-crown" className="size-5.5" />,
       continued: true,
     },
   },

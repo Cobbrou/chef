@@ -37,7 +37,7 @@ export const Working: Story = {
     state: "busy",
     elapsed: "now",
     ownerName: "Dev",
-    ownerAvatar: "triangle-ff8a00-round",
+    ownerAvatar: "toque-fba634-crown",
     children: (
       <>
         <li>

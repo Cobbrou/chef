@@ -44,13 +44,13 @@ export const PullRequest: Story = {
 
 export const Agent: Story = {
   render: () => (
-    <AgentMentionView name="Dev" avatar="triangle-ff8a00-round" description="Writes the code" />
+    <AgentMentionView name="Dev" avatar="toque-fba634-crown" description="Writes the code" />
   ),
 };
 
 export const DeletedAgent: Story = {
   render: () => (
-    <AgentMentionView name="Scout" avatar="triangle-ff8a00-round" description="Deleted agent" />
+    <AgentMentionView name="Scout" avatar="toque-fba634-crown" description="Deleted agent" />
   ),
 };
 

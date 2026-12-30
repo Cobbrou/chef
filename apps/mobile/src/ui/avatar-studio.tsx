@@ -1,8 +1,8 @@
 import { View } from "react-native";
 
-import { keepStills, useWantedStills } from "../model/felt-stills";
+import { keepStills, useWantedStills } from "../model/avatar-stills";
+import AvatarStudioDom from "./avatar-studio.dom";
 import { domEngine } from "./dom-engine";
-import FeltStudioDom from "./felt-studio.dom";
 
 const keep = (stills: Record<string, string>) => {
   keepStills(stills);
@@ -10,7 +10,7 @@ const keep = (stills: Record<string, string>) => {
   return Promise.resolve();
 };
 
-export function FeltStudio() {
+export function AvatarStudio() {
   const avatars = useWantedStills();
 
   if (avatars.length === 0) return null;
@@ -22,7 +22,7 @@ export function FeltStudio() {
       importantForAccessibility="no-hide-descendants"
       style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}
     >
-      <FeltStudioDom
+      <AvatarStudioDom
         avatars={avatars}
         onStills={keep}
         dom={{ ...domEngine, scrollEnabled: false, style: { width: 1, height: 1 } }}

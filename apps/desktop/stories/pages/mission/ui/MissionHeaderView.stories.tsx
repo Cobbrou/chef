@@ -59,7 +59,7 @@ const meta = {
           <OwnerRowView
             agentId="dev"
             name="Dev"
-            icon={<AgentAvatarBadge avatar="triangle-ff8a00-round" className="size-4" />}
+            icon={<AgentAvatarBadge avatar="toque-fba634-crown" className="size-4" />}
           />
           <ModelRowView name="Opus" effort="High" />
           <ParentRowView missionId="sidebar" name="Polish the sidebar" />

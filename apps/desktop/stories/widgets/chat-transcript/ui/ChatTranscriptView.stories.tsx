@@ -58,14 +58,14 @@ const meta = {
           <p className="text-body">The sidebar keeps its scroll position now.</p>
         </Message>
         <InterlocutorDividerView name="Dev">
-          <AgentNameView name="Dev" avatar="triangle-ff8a00-round" />
+          <AgentNameView name="Dev" avatar="toque-fba634-crown" />
         </InterlocutorDividerView>
         <Message
           from="assistant"
           label="Dev"
           author={{
             name: "Dev",
-            avatar: <AgentAvatar avatar="triangle-ff8a00-round" className="size-5.5" />,
+            avatar: <AgentAvatar avatar="toque-fba634-crown" className="size-5.5" />,
           }}
         >
           <p className="text-body">The tests pass.</p>

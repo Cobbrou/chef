@@ -68,7 +68,7 @@ const meta = {
           />
         </EntryRow>
         <EntryRow
-          media={<EntryAvatar avatar="triangle-ff8a00-round" />}
+          media={<EntryAvatar avatar="toque-fba634-crown" />}
           name="Writer"
           description="Keeps the docs short."
         >

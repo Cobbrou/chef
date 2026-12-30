@@ -140,7 +140,7 @@ export const EveryStep: Story = {
           <MessageDetailsView
             recipient={
               <MessageRecipientView ask>
-                <AgentNameView name="Scout" avatar="triangle-ff8a00-round" />
+                <AgentNameView name="Scout" avatar="toque-fba634-crown" />
               </MessageRecipientView>
             }
             message="Where is the store?"
