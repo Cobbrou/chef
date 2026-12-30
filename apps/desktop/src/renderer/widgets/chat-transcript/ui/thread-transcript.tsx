@@ -12,22 +12,24 @@ export function MessageBubble({
   children: ReactNode;
 }) {
   return (
-    <div
-      className={`relative min-w-0 ${wide ? "w-full" : "w-fit"} ${from === "user" ? "max-w-11/12" : "max-w-full"}`}
-    >
+    <div className={`group/message flex w-full min-w-0 ${from === "user" ? "justify-end" : ""}`}>
       <div
-        data-slot="message-bubble"
-        className={`min-w-0 rounded-container px-3.5 py-2 ${from === "user" ? "bg-primary-tint text-primary-tint-foreground" : "bg-card shadow-surface-1"}`}
+        className={`relative min-w-0 ${wide ? "w-full" : "w-fit"} ${from === "user" ? "max-w-11/12" : "max-w-full"}`}
       >
-        {children}
-      </div>
-      {actions && (
         <div
-          className={`pointer-events-none absolute -top-5 bottom-0 flex w-max min-w-full items-start justify-end px-2 ${from === "user" ? "right-0" : "left-0"}`}
+          data-slot="message-bubble"
+          className={`min-w-0 rounded-container px-3.5 py-2 ${from === "user" ? "bg-primary-tint text-primary-tint-foreground" : "bg-card shadow-surface-1"}`}
         >
-          {actions}
+          {children}
         </div>
-      )}
+        {actions && (
+          <div
+            className={`pointer-events-none absolute -top-5 bottom-0 flex w-max min-w-full items-start justify-end px-2 ${from === "user" ? "right-0" : "left-0"}`}
+          >
+            {actions}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -77,7 +79,7 @@ export function Message({
       data-slot={embedded ? "embedded-message" : spoken ? "message" : "thinking"}
       data-from={spoken ? from : undefined}
       aria-label={spoken ? `${label} message` : `${label} thinking`}
-      className={`group/message flex w-full flex-col gap-1 ${embedded ? "" : "offscreen-entry"} ${from === "user" ? "items-end" : "items-start"}`}
+      className={`flex w-full flex-col gap-1 ${embedded ? "" : "offscreen-entry"} ${from === "user" ? "items-end" : "items-start"}`}
     >
       {context}
       {author ? (

@@ -35,7 +35,7 @@ test("forking a mission from a response opens a new mission with the conversatio
     await expect(complete).toBeVisible();
 
     const more = async (message: typeof responses) => {
-      await message.hover();
+      await message.locator('[data-slot="message-bubble"]').hover();
       await message.getByRole("button", { name: "More actions", exact: true }).click();
     };
 
