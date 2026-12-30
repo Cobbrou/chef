@@ -19,13 +19,18 @@
 @utility offscreen-entry {
   content-visibility: auto;
   contain-intrinsic-size: auto 10rem;
-  overflow-clip-margin: --spacing(2);
+  overflow-clip-margin: 2rem;
 }
 
 @utility offscreen-block {
   content-visibility: auto;
   contain-intrinsic-size: auto 3rem;
   overflow-clip-margin: --spacing(2);
+}
+
+/* Streamdown guesses 200px for each off-screen code block, which then resizes as it nears the screen; the entry around it already skips off-screen work. */
+[data-streamdown="code-block"] {
+  content-visibility: visible !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

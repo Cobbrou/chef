@@ -1,5 +1,17 @@
-import type { AgentAccountLogin, TerminalEvent } from "@chef/domain";
-import type { Command, DaemonEnvironment, Push, Reply, Snapshot } from "@chef/protocol";
+import type {
+  AgentAccountLogin,
+  DaemonSafeMode,
+  InstalledPlugin,
+  TerminalEvent,
+} from "@chef/domain";
+import type {
+  Command,
+  CommandScope,
+  DaemonEnvironment,
+  Push,
+  Reply,
+  Snapshot,
+} from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
 import type { AppUpdate, UpdatedRelease } from "../main/updates";
@@ -30,7 +42,27 @@ type ServerInfo = {
   readonly outdated: boolean;
 };
 
+type ServerPreview =
+  | {
+      readonly type: "found";
+      readonly url: string;
+      readonly name: string;
+      readonly machineName: string;
+      readonly platform: string;
+      readonly scopes: ReadonlyArray<CommandScope>;
+      readonly known: boolean;
+    }
+  | { readonly type: "refused"; readonly field: "code" | "address"; readonly message: string };
+
 type ServerPush = { readonly serverId: string; readonly push: Push };
+
+type InterfacePlugins = {
+  readonly safeMode: "requested" | "failed-start" | null;
+  readonly daemonSafeMode: DaemonSafeMode | null;
+  readonly plugins: ReadonlyArray<InstalledPlugin>;
+};
+
+type PluginEvent = Pick<Extract<Push, { type: "plugin-event" }>, "plugin" | "event" | "data">;
 
 type AttentionNotification = {
   missionId: string;
@@ -57,8 +89,17 @@ contextBridge.exposeInMainWorld("chef", {
   requestServer: (serverId: string, command: Command): Promise<Reply> =>
     ipcRenderer.invoke("chef:server-command", serverId, command),
   servers: (): Promise<ReadonlyArray<ServerInfo>> => ipcRenderer.invoke("chef:servers"),
-  addServer: (input: { address: string; code: string; name: string }): Promise<ServerInfo> =>
-    ipcRenderer.invoke("chef:add-server", input),
+  previewServer: (input: {
+    address: string;
+    code: string;
+    netbirdHost?: string;
+  }): Promise<ServerPreview> => ipcRenderer.invoke("chef:preview-server", input),
+  addServer: (input: {
+    address: string;
+    code: string;
+    name: string;
+    netbirdHost?: string;
+  }): Promise<ServerInfo> => ipcRenderer.invoke("chef:add-server", input),
   renameServer: (id: string, name: string): Promise<void> =>
     ipcRenderer.invoke("chef:rename-server", id, name),
   removeServer: (id: string): Promise<void> => ipcRenderer.invoke("chef:remove-server", id),
@@ -80,6 +121,37 @@ contextBridge.exposeInMainWorld("chef", {
 
     return () => ipcRenderer.removeListener("chef:server-push", handler);
   },
+  plugins: (): Promise<InterfacePlugins> => ipcRenderer.invoke("chef:plugins"),
+  pluginsReady: (): void => ipcRenderer.send("chef:plugins-ready"),
+  onPluginEvent: (listener: (event: PluginEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: PluginEvent) => listener(event);
+
+    ipcRenderer.on("chef:plugin-event", handler);
+
+    return () => ipcRenderer.removeListener("chef:plugin-event", handler);
+  },
+  onPluginsChanged: (listener: () => void): (() => void) => {
+    const handler = () => listener();
+
+    ipcRenderer.on("chef:plugins-changed", handler);
+
+    return () => ipcRenderer.removeListener("chef:plugins-changed", handler);
+  },
+  setSafeMode: (on: boolean): void => ipcRenderer.send("chef:set-safe-mode", on),
+  onManagePlugins: (listener: () => void): (() => void) => {
+    const handler = () => listener();
+
+    ipcRenderer.on("chef:manage-plugins", handler);
+
+    return () => ipcRenderer.removeListener("chef:manage-plugins", handler);
+  },
+  onInspect: (listener: () => void): (() => void) => {
+    const handler = () => listener();
+
+    ipcRenderer.on("chef:inspect", handler);
+
+    return () => ipcRenderer.removeListener("chef:inspect", handler);
+  },
   chooseDirectory: (): Promise<string | null> => ipcRenderer.invoke("chef:choose-directory"),
   showInFolder: (target: string): Promise<boolean> =>
     ipcRenderer.invoke("chef:show-in-folder", target),
@@ -91,6 +163,9 @@ contextBridge.exposeInMainWorld("chef", {
 
     return () => ipcRenderer.removeListener("chef:notification-clicked", handler);
   },
+  capsLightSupported: (): Promise<boolean> => ipcRenderer.invoke("chef:caps-light-supported"),
+  setCapsLight: (mode: "blink" | "test" | "off"): void =>
+    ipcRenderer.send("chef:set-caps-light", mode),
   connectionState: (): Promise<ConnectionState> => ipcRenderer.invoke("chef:connection-state"),
   onSnapshotChange: (listener: (snapshot: Snapshot) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: Snapshot) => listener(snapshot);

@@ -138,8 +138,6 @@ export const avatarShapes = [
   "pill",
 ] as const;
 
-export type AvatarShape = (typeof avatarShapes)[number];
-
 export const avatarEyes = [
   "round",
   "lean",
@@ -151,9 +149,7 @@ export const avatarEyes = [
   "angry",
 ] as const;
 
-export type AvatarEyes = (typeof avatarEyes)[number];
-
-export const CustomAvatarId = Schema.TemplateLiteral([
+const ShapedAvatarId = Schema.TemplateLiteral([
   Schema.Literals(avatarShapes),
   "-",
   Schema.String,
@@ -161,13 +157,45 @@ export const CustomAvatarId = Schema.TemplateLiteral([
   Schema.Literals(avatarEyes),
 ]).check(Schema.isPattern(/^[a-zA-Z]+-[0-9a-f]{6}-[a-z]+$/));
 
+export const avatarAccessories = [
+  "none",
+  "crown",
+  "headphones",
+  "glasses",
+  "antennae",
+  "orbit",
+  "cap",
+  "pencil",
+  "bolt",
+  "beret",
+  "friedEgg",
+  "flower",
+  "sprout",
+  "catEars",
+  "stem",
+  "scarf",
+  "bearEars",
+  "bow",
+  "leaf",
+  "flame",
+] as const;
+
+export type AvatarAccessory = (typeof avatarAccessories)[number];
+
+export const CustomAvatarId = Schema.TemplateLiteral([
+  "toque-",
+  Schema.String,
+  "-",
+  Schema.Literals(avatarAccessories),
+]).check(Schema.isPattern(/^toque-[0-9a-f]{6}-[a-zA-Z]+$/));
+
 export type CustomAvatarId = typeof CustomAvatarId.Type;
 
-export const AgentAvatarId = Schema.Union([AvatarPresetId, CustomAvatarId]);
+export const AgentAvatarId = Schema.Union([AvatarPresetId, ShapedAvatarId, CustomAvatarId]);
 
 export type AgentAvatarId = typeof AgentAvatarId.Type;
 
-export const piAvatar = "chef" satisfies AvatarPresetId;
+const piAvatar = "chef" satisfies AvatarPresetId;
 
 const botPresetIds = avatarPresetIds.filter((id) => id !== piAvatar);
 
@@ -347,6 +375,7 @@ export const AgentAccountSettings = Schema.Struct({
   autoEffortCeiling: Schema.optional(EffortLevel),
   fallbacks: Schema.optional(ModelFallbacks),
   titleModel: Schema.NullOr(ModelId),
+  explorationModel: Schema.optional(ModelId),
 });
 
 export type AgentAccountSettings = typeof AgentAccountSettings.Type;
@@ -388,6 +417,7 @@ export const ThreadSettings = Schema.Struct({
   suggestPrompts: Schema.optional(Schema.Boolean),
   compactionWindow: Schema.optional(CompactionWindow),
   backgroundCompaction: Schema.optional(Schema.Boolean),
+  menuBarItem: Schema.optional(Schema.Boolean),
   keepAwake: Schema.optional(Schema.Boolean),
   keepAwakeOnBattery: Schema.optional(Schema.Boolean),
 });
@@ -417,6 +447,10 @@ export function threadWatchPullRequests(settings: ThreadSettings): boolean {
 
 export function threadSuggestPrompts(settings: ThreadSettings): boolean {
   return settings.suggestPrompts ?? true;
+}
+
+export function showsMenuBarItem(settings: ThreadSettings): boolean {
+  return settings.menuBarItem ?? true;
 }
 
 export function threadCompactionWindow(settings: ThreadSettings): CompactionWindow {
@@ -449,6 +483,12 @@ export const showUiToolName = "show_ui";
 export const updateTasksToolName = "update_tasks";
 
 export const subagentToolName = "run_subagents";
+
+export const askMentionedAgentToolName = "ask_mentioned_agent";
+
+export const requestCredentialToolName = "request_credential";
+
+export const listCredentialsToolName = "list_credentials";
 
 export const subagentTaskLimit = 16_000;
 
@@ -680,6 +720,14 @@ export function missionWatchesPullRequests(
 
 export const defaultMissionName = "New mission";
 
+export const EndedRunStatus = Schema.Literals(["completed", "failed", "cancelled", "interrupted"]);
+
+export type EndedRunStatus = typeof EndedRunStatus.Type;
+
+export const EndedRun = Schema.Struct({ status: EndedRunStatus, endedAt: Schema.String });
+
+export type EndedRun = typeof EndedRun.Type;
+
 export const Thread = Schema.Struct({
   id: ThreadId,
   missionId: Schema.NullOr(MissionId),
@@ -687,6 +735,7 @@ export const Thread = Schema.Struct({
   createdAt: Schema.String,
   lastActivityAt: Schema.String,
   lastReadAt: Schema.NullOr(Schema.String),
+  lastEndedRun: Schema.optional(Schema.NullOr(EndedRun)),
 });
 
 export type Thread = typeof Thread.Type;
@@ -1210,6 +1259,13 @@ export const WorkspaceBranch = Schema.Struct({
 
 export type WorkspaceBranch = typeof WorkspaceBranch.Type;
 
+export const CommitAction = Schema.Struct({
+  kind: Schema.Literal("commit"),
+  message: Schema.String.check(Schema.isMaxLength(65_536)),
+  amend: Schema.Boolean,
+  push: Schema.Boolean,
+});
+
 export const WorkspaceGitAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literals(["stage", "unstage", "discard"]),
@@ -1218,12 +1274,7 @@ export const WorkspaceGitAction = Schema.Union([
       Schema.isMaxLength(10_000),
     ),
   }),
-  Schema.Struct({
-    kind: Schema.Literal("commit"),
-    message: Schema.String.check(Schema.isMaxLength(65_536)),
-    amend: Schema.Boolean,
-    push: Schema.Boolean,
-  }),
+  CommitAction,
   Schema.Struct({ kind: Schema.Literals(["push", "pull", "fetch"]) }),
 ]);
 
@@ -1338,10 +1389,7 @@ export const ThreadStatus = Schema.Literals([
   "preparing",
   "running",
   "awaiting-approval",
-  "completed",
-  "failed",
-  "cancelled",
-  "interrupted",
+  ...EndedRunStatus.literals,
 ]);
 
 export type ThreadStatus = typeof ThreadStatus.Type;
@@ -1350,6 +1398,7 @@ export const MissionActivity = Schema.Struct({
   missionId: MissionId,
   threadId: ThreadId,
   status: Schema.Literals(["preparing", "running", "awaiting-approval"]),
+  startedAt: Schema.optional(Schema.String),
 });
 
 export type MissionActivity = typeof MissionActivity.Type;
@@ -1358,6 +1407,7 @@ export const AgentChatActivity = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
   status: MissionActivity.fields.status,
+  startedAt: MissionActivity.fields.startedAt,
 });
 
 export type AgentChatActivity = typeof AgentChatActivity.Type;
@@ -1397,6 +1447,58 @@ export const ApprovalQuestion = Schema.Struct({
 
 export type ApprovalQuestion = typeof ApprovalQuestion.Type;
 
+export const credentialNamePattern = "^[A-Z][A-Z0-9_]{2,63}$";
+
+export const CredentialName = Schema.String.check(
+  Schema.isPattern(new RegExp(credentialNamePattern)),
+);
+
+export const credentialLabelLimit = 80;
+
+export const CredentialLabel = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(credentialLabelLimit),
+);
+
+export const credentialReasonLimit = 500;
+
+export const credentialRequestLimit = 4;
+
+export const CredentialField = Schema.Struct({
+  name: CredentialName,
+  label: CredentialLabel,
+  saved: Schema.Boolean,
+});
+
+export type CredentialField = typeof CredentialField.Type;
+
+export const CredentialRequest = Schema.Struct({
+  reason: Schema.String.check(Schema.isMaxLength(credentialReasonLimit)),
+  fields: Schema.Array(CredentialField),
+});
+
+export type CredentialRequest = typeof CredentialRequest.Type;
+
+export const CredentialAudience = Schema.Literals(["agent", "all"]);
+
+export type CredentialAudience = typeof CredentialAudience.Type;
+
+export const CredentialHolder = Schema.Union([Schema.Literals(["all", "pi"]), BotId]);
+
+export type CredentialHolder = typeof CredentialHolder.Type;
+
+export const CredentialHolders = Schema.Array(CredentialHolder).check(Schema.isMinLength(1));
+
+export const AgentCredential = Schema.Struct({
+  id: UUID,
+  name: CredentialName,
+  label: CredentialLabel,
+  holderIds: CredentialHolders,
+  updatedAt: Schema.String,
+});
+
+export type AgentCredential = typeof AgentCredential.Type;
+
 export const WaitingApproval = Schema.Struct({
   missionId: MissionId,
   threadId: ThreadId,
@@ -1404,6 +1506,7 @@ export const WaitingApproval = Schema.Struct({
   toolName: Schema.String,
   input: Schema.String,
   questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+  credentials: Schema.optional(CredentialRequest),
   alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
   reason: Schema.optional(Schema.NonEmptyString),
   requestedAt: Schema.String,
@@ -1613,9 +1716,22 @@ export const SkillsSource = Schema.String.check(
 );
 
 export const PiPackageSource = Schema.String.check(
-  Schema.isPattern(/^\S+$/),
+  Schema.isPattern(/^(?:\S+|(?:~?[\\/]|[A-Za-z]:[\\/])[^\r\n]+)$/),
   Schema.isMaxLength(2048),
 );
+
+export const isPiPackageSource = Schema.is(PiPackageSource);
+
+const npmPage =
+  /^https?:\/\/(?:www\.)?npmjs\.com\/package\/((?:@|%40)[^/?#@]+\/[^/?#@]+|[^/?#@]+)(?:\/v\/([^/?#]+))?\/?(?:[?#].*)?$/i;
+
+export function npmPageSource(link: string): string | undefined {
+  const [, name, version] = npmPage.exec(link) ?? [];
+
+  if (name === undefined) return undefined;
+
+  return `npm:${name.replace(/^%40/, "@")}${version === undefined ? "" : `@${version}`}`;
+}
 
 export const PiExtensionEntry = Schema.Struct({
   name: Schema.String,
@@ -1636,11 +1752,88 @@ export const PiPackage = Schema.Struct({
 
 export type PiPackage = typeof PiPackage.Type;
 
+export const PluginId = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
+  Schema.isMaxLength(63),
+);
+
+export const PluginManifest = Schema.Struct({
+  id: PluginId,
+  name: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
+  sdk: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  app: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
+  daemon: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
+});
+
+export type PluginManifest = typeof PluginManifest.Type;
+
+export const PluginPart = Schema.Literals(["app", "daemon"]);
+
+export type PluginPart = typeof PluginPart.Type;
+
+export const PluginDaemonPart = Schema.Struct({
+  running: Schema.Boolean,
+  problem: Schema.NullOr(Schema.String),
+  overrides: Schema.Array(
+    Schema.Struct({
+      address: Schema.String,
+      status: Schema.Literals(["on", "missing", "changed"]),
+    }),
+  ),
+});
+
+export type PluginDaemonPart = typeof PluginDaemonPart.Type;
+
+export const DaemonSafeMode = Schema.Struct({
+  reason: Schema.Literals(["requested", "failed-start"]),
+  plugin: Schema.NullOr(Schema.String),
+});
+
+export type DaemonSafeMode = typeof DaemonSafeMode.Type;
+
+export const InstalledPlugin = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  source: Schema.String,
+  root: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  enabled: Schema.Boolean,
+  digest: Schema.NullOr(Schema.String),
+  problem: Schema.NullOr(Schema.String),
+  daemon: Schema.optional(PluginDaemonPart),
+  hasData: Schema.optional(Schema.Boolean),
+  bundled: Schema.optional(Schema.Boolean),
+  newParts: Schema.optional(Schema.Array(PluginPart)),
+});
+
+export type InstalledPlugin = typeof InstalledPlugin.Type;
+
+export const PackagePart = Schema.Literals(["app", "daemon", "pi"]);
+
+export type PackagePart = typeof PackagePart.Type;
+
+export const PluginUpdate = Schema.Struct({
+  source: Schema.String,
+  name: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  nextVersion: Schema.NullOr(Schema.String),
+  problem: Schema.NullOr(Schema.String),
+  addedParts: Schema.Array(PackagePart),
+  removedParts: Schema.Array(PackagePart),
+  addedOverrides: Schema.Array(Schema.String),
+  removedOverrides: Schema.Array(Schema.String),
+});
+
+export type PluginUpdate = typeof PluginUpdate.Type;
+
+export { daemonPartProblem, versionProblem } from "./plugin-parts";
+
 export const PiExtensionCatalog = Schema.Struct({
   directory: Schema.String,
   agentDirectory: Schema.String,
   extensions: Schema.Array(PiExtensionEntry),
   packages: Schema.Array(PiPackage),
+  plugins: Schema.optional(Schema.Array(InstalledPlugin)),
   updatesCheckedAt: Schema.NullOr(Schema.String),
 });
 
@@ -1737,6 +1930,17 @@ export const MissionReport = Schema.Struct({
 
 export type MissionReport = typeof MissionReport.Type;
 
+export const ReactionEmoji = Schema.String.check(
+  Schema.isPattern(/^[^\s\w]+$/),
+  Schema.isMaxLength(16),
+);
+
+export type ReactionEmoji = typeof ReactionEmoji.Type;
+
+export const MessageReaction = Schema.Struct({ messageId: UUID, emoji: ReactionEmoji });
+
+export type MessageReaction = typeof MessageReaction.Type;
+
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
@@ -1746,15 +1950,19 @@ export const MessageContext = Schema.Struct({
   pullRequests: Schema.optional(
     Schema.Array(PullRequestWakeUp).check(Schema.isMaxLength(pullRequestWakeUpBatch)),
   ),
+  reaction: Schema.optional(MessageReaction),
 });
 
 export type MessageContext = typeof MessageContext.Type;
 
 export function messageContext(
-  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests">,
+  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests" | "reaction">,
   attachments: MessageContext["attachments"],
 ): MessageContext {
-  const context = { mentions: requested.mentions, attachments };
+  const context = requested.reaction
+    ? { mentions: requested.mentions, attachments, reaction: requested.reaction }
+    : { mentions: requested.mentions, attachments };
+
   const reported = requested.reports?.length ? { ...context, reports: requested.reports } : context;
 
   return requested.pullRequests?.length
@@ -2189,6 +2397,7 @@ export const ThreadEvent = Schema.Union([
     type: Schema.Literal("run-status"),
     status: ThreadStatus,
     message: Schema.NullOr(Schema.String),
+    reason: Schema.optional(Schema.Literal("connection")),
   }),
   Schema.Struct({
     ...ThreadIdentity,
@@ -2213,6 +2422,7 @@ export const ThreadEvent = Schema.Union([
     callId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+    credentials: Schema.optional(CredentialRequest),
     alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
     // SAFETY: why Chef held this action for the developer even in auto mode or under a remembered rule.
     reason: Schema.optional(Schema.NonEmptyString),
@@ -2297,6 +2507,11 @@ export const ThreadEvent = Schema.Union([
   }),
   Schema.Struct({
     ...ThreadIdentity,
+    type: Schema.Literal("reaction-removed"),
+    ...MessageReaction.fields,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
     type: Schema.Literal("tasks-updated"),
     tasks: AgentTasks,
   }),
@@ -2317,6 +2532,23 @@ export function withoutRewoundRuns(events: ReadonlyArray<ThreadEvent>): Readonly
   return rewound.size === 0
     ? events
     : events.filter((event) => event.type !== "thread-rewound" && !rewound.has(event.runId));
+}
+
+const reactionKey = ({ messageId, emoji }: MessageReaction) => `${messageId}:${emoji}`;
+
+export function reactionRun(
+  events: ReadonlyArray<ThreadEvent>,
+  reaction: MessageReaction,
+): string | null {
+  const wanted = reactionKey(reaction);
+  let runId: string | null = null;
+
+  for (const event of withoutRewoundRuns(events))
+    if (event.type === "message-start" && event.context?.reaction) {
+      if (reactionKey(event.context.reaction) === wanted) runId = event.runId;
+    } else if (event.type === "reaction-removed" && reactionKey(event) === wanted) runId = null;
+
+  return runId;
 }
 
 export const TerminalSession = Schema.Struct({
@@ -2484,9 +2716,21 @@ export const MarketplacePlugin = Schema.Struct({
   license: Schema.NonEmptyString,
   author: Schema.NonEmptyString,
   source: PiPackageSource,
+  name: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
+  parts: Schema.optional(Schema.Array(PackagePart)),
+  example: Schema.optional(Schema.Boolean),
 });
 
 export type MarketplacePlugin = typeof MarketplacePlugin.Type;
+
+export const ListedChefPlugin = Schema.Struct({
+  ...MarketplacePlugin.fields,
+  name: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  parts: Schema.NonEmptyArray(PackagePart),
+  sdk: PluginManifest.fields.sdk,
+});
+
+export type ListedChefPlugin = typeof ListedChefPlugin.Type;
 
 export const MarketplaceConnector = Schema.Struct({
   slug: MarketplaceSlug,

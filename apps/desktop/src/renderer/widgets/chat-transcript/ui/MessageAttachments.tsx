@@ -1,21 +1,18 @@
+import { formatByteSize } from "@chef/client-runtime/format-bytes";
 import type { MessageAttachment, MessageImage } from "@chef/domain";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@chef/ui/components/dialog";
-import { MessageAttachment as MessageAttachmentChip } from "@chef/ui/components/message-attachment";
-import { Skeleton } from "@chef/ui/components/skeleton";
-import { IconAddImage } from "@pixilui/icons/react/add-image";
-import { IconFile } from "@pixilui/icons/react/file";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { desktop } from "../../../shared/api";
-import { formatByteSize } from "../../../shared/lib/format-bytes";
 import type { MarkdownImageRenderer } from "../../../shared/ui/markdown";
+import {
+  MessageAttachmentItemView,
+  MessageAttachmentsView,
+  ResponseFileView,
+  ResponseImageView,
+  ResponsePlayerView,
+  SentFileView,
+  SentImageView,
+} from "./MessageAttachmentsView";
 
 const previews = new Map<string, string>();
 const maxCachedPreviews = 32;
@@ -71,18 +68,18 @@ export function MessageAttachments({
   if (attachments.length === 0) return null;
 
   return (
-    <ul aria-label="Attachments" className="flex max-w-full flex-wrap justify-end gap-1.5">
+    <MessageAttachmentsView>
       {attachments.map((attachment) => (
-        <li key={attachment.id} className="flex max-w-full">
+        <MessageAttachmentItemView key={attachment.id}>
           <SentAttachment
             missionId={missionId}
             threadId={threadId}
             attachment={attachment}
             name={attachment.name}
           />
-        </li>
+        </MessageAttachmentItemView>
       ))}
-    </ul>
+    </MessageAttachmentsView>
   );
 }
 
@@ -151,10 +148,10 @@ export function SentAttachment({
     );
 
   return (
-    <MessageAttachmentChip
+    <SentFileView
       name={attachment?.name ?? name}
-      meta={attachment && !inline ? formatByteSize(attachment.size) : undefined}
-      media={attachment && isImage(attachment) ? <IconAddImage /> : <IconFile />}
+      size={attachment && !inline ? formatByteSize(attachment.size) : undefined}
+      image={attachment && isImage(attachment)}
     />
   );
 }
@@ -162,44 +159,16 @@ export function SentAttachment({
 function SentImage({ inline, ...thumbnail }: ThumbnailProps & { inline: boolean }) {
   const { attachment } = thumbnail;
   const [preview, setPreview] = usePreview(thumbnail);
-  const size = formatByteSize(attachment.size);
-  const meta = inline ? undefined : size;
-
-  if (preview.status !== "ready")
-    return (
-      <MessageAttachmentChip
-        name={attachment.name}
-        meta={meta}
-        pending={preview.status === "loading"}
-        media={<IconAddImage />}
-      />
-    );
 
   return (
-    <Dialog>
-      <MessageAttachmentChip
-        name={attachment.name}
-        meta={meta}
-        media={
-          <img
-            src={preview.src}
-            alt=""
-            decoding="async"
-            draggable={false}
-            onError={() => setPreview({ status: "error" })}
-          />
-        }
-        preview={<img src={preview.src} alt="" decoding="async" draggable={false} />}
-        render={
-          <DialogTrigger
-            render={<button type="button" aria-label={`Open image ${attachment.name}`} />}
-          />
-        }
-      />
-      <ImageDialogContent title={attachment.name} description={size}>
-        <img src={preview.src} alt={attachment.name} className={fullImageClassName} />
-      </ImageDialogContent>
-    </Dialog>
+    <SentImageView
+      name={attachment.name}
+      size={formatByteSize(attachment.size)}
+      src={preview.status === "ready" ? preview.src : undefined}
+      pending={preview.status === "loading"}
+      inline={inline}
+      onError={() => setPreview({ status: "error" })}
+    />
   );
 }
 
@@ -211,7 +180,7 @@ function imagePath(source: string) {
   }
 }
 
-export function useResponseImages(
+export function useResponseEmbeds(
   missionId: string | null,
   threadId: string | undefined,
   images: ReadonlyArray<MessageImage>,
@@ -222,7 +191,7 @@ export function useResponseImages(
       const image = images.find((item) => item.source === path);
 
       return image ? (
-        <ResponseImage
+        <ResponseEmbed
           key={image.attachment.id}
           missionId={missionId}
           threadId={threadId}
@@ -237,71 +206,106 @@ export function useResponseImages(
   return images.length > 0 ? render : undefined;
 }
 
-const fullImageClassName = "mx-auto max-h-160 max-w-full rounded-lg object-contain";
+function ResponseEmbed({ alt, ...file }: ThumbnailProps & { alt: string }) {
+  const { mediaType } = file.attachment;
 
-function ImageDialogContent({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
+  if (mediaType.startsWith("image/")) return <ResponseImage {...file} alt={alt} />;
+  if (mediaType.startsWith("video/")) return <ResponsePlayer {...file} alt={alt} kind="video" />;
+  if (mediaType.startsWith("audio/")) return <ResponsePlayer {...file} alt={alt} kind="audio" />;
+
+  return <ResponseFile {...file} />;
+}
+
+async function fileUrl({ missionId, threadId, attachment }: ThumbnailProps) {
+  const { data } = await desktop.attachmentContent(missionId, attachment.id, threadId);
+  const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+
+  return URL.createObjectURL(new Blob([bytes], { type: attachment.mediaType }));
+}
+
+function ResponsePlayer({
+  alt,
+  kind,
+  missionId,
+  threadId,
+  attachment,
+}: ThumbnailProps & { alt: string; kind: "video" | "audio" }) {
+  const [url, setUrl] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const label = alt || attachment.name;
+
+  useEffect(() => {
+    let current = true;
+    let created: string | undefined;
+
+    void fileUrl({ missionId, threadId, attachment }).then(
+      (loaded) => {
+        if (!current) return URL.revokeObjectURL(loaded);
+
+        created = loaded;
+        setUrl(loaded);
+      },
+      () => {
+        if (current) setFailed(true);
+      },
+    );
+
+    return () => {
+      current = false;
+
+      if (created !== undefined) URL.revokeObjectURL(created);
+    };
+  }, [missionId, threadId, attachment]);
+
+  if (failed)
+    return <ResponseFile missionId={missionId} threadId={threadId} attachment={attachment} />;
+
+  return <ResponsePlayerView kind={kind} label={label} url={url} onError={() => setFailed(true)} />;
+}
+
+function ResponseFile(file: ThumbnailProps) {
+  const { attachment } = file;
+  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+
+  const save = async () => {
+    setStatus("loading");
+
+    try {
+      const url = await fileUrl(file);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = attachment.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setStatus("idle");
+    } catch {
+      setStatus("error");
+    }
+  };
+
   return (
-    <DialogContent className="sm:max-w-5xl">
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
-      {children}
-    </DialogContent>
+    <ResponseFileView
+      name={attachment.name}
+      size={formatByteSize(attachment.size)}
+      status={status}
+      onSave={() => void save()}
+    />
   );
 }
 
 function ResponseImage({ alt, ...thumbnail }: ThumbnailProps & { alt: string }) {
   const { attachment } = thumbnail;
   const [preview, setPreview] = usePreview(thumbnail);
-  const label = alt || attachment.name;
-
-  if (preview.status === "loading")
-    return (
-      <Skeleton
-        role="img"
-        aria-label={`${label} (loading)`}
-        className="my-3 block aspect-video w-full max-w-lg"
-      />
-    );
-
-  if (preview.status === "error")
-    return <span className="text-muted-foreground">[Image unavailable: {label}]</span>;
 
   return (
-    <Dialog>
-      <DialogTrigger
-        render={
-          <button
-            type="button"
-            aria-label={`Open image ${label}`}
-            className="my-3 block max-w-full cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
-          />
-        }
-      >
-        <img
-          src={preview.src}
-          alt={label}
-          decoding="async"
-          draggable={false}
-          onError={() => setPreview({ status: "error" })}
-          className="max-h-96 max-w-full rounded-lg border border-border object-contain"
-        />
-      </DialogTrigger>
-      <ImageDialogContent
-        title={label}
-        description={`${attachment.name} · ${formatByteSize(attachment.size)}`}
-      >
-        <img src={preview.src} alt={label} className={fullImageClassName} />
-      </ImageDialogContent>
-    </Dialog>
+    <ResponseImageView
+      state={preview.status}
+      label={alt || attachment.name}
+      name={attachment.name}
+      size={formatByteSize(attachment.size)}
+      src={preview.status === "ready" ? preview.src : undefined}
+      onError={() => setPreview({ status: "error" })}
+    />
   );
 }

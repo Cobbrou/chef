@@ -33,6 +33,7 @@ export interface ProjectorOptions {
   readonly checkpoint?: (sessionId: string, checkpoint: string) => Effect.Effect<void, unknown>;
   readonly end?: (messageId: string, text: string) => Effect.Effect<EventBody, unknown>;
   readonly coalescing?: Coalescing;
+  readonly silent?: () => boolean;
 }
 
 export interface Reply {
@@ -199,7 +200,13 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
             ? Effect.andThen(flush, options.checkpoint(sessionId, checkpoint))
             : Effect.void,
         "turn.started": () => flush,
-        "message.delta": ({ text }) => append({ type: "message-delta" }, text, scope, failed),
+        "message.delta": ({ text }) =>
+          append(
+            { type: options.silent?.() ? "thinking-delta" : "message-delta" },
+            text,
+            scope,
+            failed,
+          ),
         "message.sent": ({ text, workDone }) => sendMessage(text, workDone),
         "reasoning.delta": ({ text }) => append({ type: "thinking-delta" }, text, scope, failed),
         "tool.updated": ({ activity }) => emitNow([{ type: "tool-activity", ...activity }]),

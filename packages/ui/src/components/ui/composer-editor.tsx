@@ -47,13 +47,15 @@ import {
   type Spread,
   type TextNode,
 } from "lexical"
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
 
 import {
   ComposerMention,
   ComposerMentionIcon,
+  ComposerMentionOpen,
   type ComposerMentionData,
   type ComposerMentionIconRenderer,
+  type ComposerMentionOpener,
 } from "./composer"
 import { Kbd } from "./kbd"
 import { ScrollArea } from "./scroll-area"
@@ -385,18 +387,28 @@ function isFocused(editor: LexicalEditor) {
   return root !== null && root.ownerDocument.activeElement === root
 }
 
+function isOnMention(event: KeyboardEvent | null) {
+  return (
+    event?.target instanceof Element &&
+    event.target.closest('[data-slot="composer-mention"]') !== null
+  )
+}
+
 type ComposerEditorProps = {
   ref?: React.Ref<ComposerEditorHandle>
   value?: ComposerEditorValue
   onChange?: (value: ComposerEditorValue) => void
   onTriggerChange?: (trigger: ComposerTrigger) => void
   onMenuKey?: (key: ComposerMenuKey) => boolean
+  /** Without it, Enter writes a new line. */
   onSubmit?: () => void
   onPasteFiles?: (files: File[]) => void
   placeholder?: string
   /** Replaces the placeholder while the editor is empty; Tab writes it in. */
   suggestion?: string
   renderMentionIcon?: ComposerMentionIconRenderer
+  /** Returns what a click on the mention does; without it the mention is not interactive. */
+  mentionOpener?: ComposerMentionOpener
   disabled?: boolean
   busy?: boolean
   autoFocus?: boolean
@@ -638,11 +650,13 @@ function ComposerEditorBridge({
           if (event !== null && (event.isComposing || event.keyCode === 229)) {
             return true
           }
+          if (isOnMention(event)) return true
           if (menuKey("Enter", event)) return true
-          if (event?.shiftKey) return false
+          const { onSubmit } = callbacks.current
+          if (event?.shiftKey || !onSubmit) return false
 
           event?.preventDefault()
-          callbacks.current.onSubmit?.()
+          onSubmit()
           return true
         },
         COMMAND_PRIORITY_HIGH
@@ -700,6 +714,7 @@ function ComposerEditor({
   placeholder,
   suggestion,
   renderMentionIcon,
+  mentionOpener,
   disabled = false,
   busy = false,
   autoFocus = false,
@@ -760,49 +775,51 @@ function ComposerEditor({
 
   return (
     <LexicalComposer initialConfig={initialConfig}>
-      <ComposerMentionIcon.Provider value={renderMentionIcon ?? null}>
-        <div
-          data-slot="composer-editor"
-          className={cn("relative w-full", className)}
-        >
-          <PlainTextPlugin
-            contentEditable={
-              <ScrollArea
-                className="flex max-h-72 flex-col"
-                viewportProps={{ tabIndex: -1 }}
-              >
-                <ContentEditable
-                  id={id}
-                  data-slot="composer-input"
-                  data-disabled={disabled || undefined}
-                  aria-busy={busy || undefined}
-                  role="combobox"
-                  aria-haspopup="listbox"
-                  aria-disabled={disabled || undefined}
-                  ariaAutoComplete="list"
-                  ariaLabel={ariaLabel}
-                  ariaLabelledBy={ariaLabelledBy}
-                  ariaDescribedBy={ariaDescribedBy}
-                  ariaInvalid={ariaInvalid}
-                  ariaExpanded={ariaExpanded}
-                  ariaControls={ariaControls}
-                  ariaActiveDescendant={ariaActiveDescendant}
-                  {...placeholderProps}
-                  className="block min-h-12 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
-                />
-              </ScrollArea>
-            }
-            ErrorBoundary={LexicalErrorBoundary}
-          />
-          <HistoryPlugin />
-          {autoFocus ? <AutoFocusPlugin /> : null}
-          <ComposerEditorBridge
-            handle={ref}
-            callbacks={callbacks}
-            disabled={disabled || busy}
-          />
-        </div>
-      </ComposerMentionIcon.Provider>
+      <ComposerMentionOpen.Provider value={mentionOpener ?? null}>
+        <ComposerMentionIcon.Provider value={renderMentionIcon ?? null}>
+          <div
+            data-slot="composer-editor"
+            className={cn("relative w-full", className)}
+          >
+            <PlainTextPlugin
+              contentEditable={
+                <ScrollArea
+                  className="flex max-h-72 flex-col"
+                  viewportProps={{ tabIndex: -1 }}
+                >
+                  <ContentEditable
+                    id={id}
+                    data-slot="composer-input"
+                    data-disabled={disabled || undefined}
+                    aria-busy={busy || undefined}
+                    role="combobox"
+                    aria-haspopup="listbox"
+                    aria-disabled={disabled || undefined}
+                    ariaAutoComplete="list"
+                    ariaLabel={ariaLabel}
+                    ariaLabelledBy={ariaLabelledBy}
+                    ariaDescribedBy={ariaDescribedBy}
+                    ariaInvalid={ariaInvalid}
+                    ariaExpanded={ariaExpanded}
+                    ariaControls={ariaControls}
+                    ariaActiveDescendant={ariaActiveDescendant}
+                    {...placeholderProps}
+                    className="block min-h-12 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
+                  />
+                </ScrollArea>
+              }
+              ErrorBoundary={LexicalErrorBoundary}
+            />
+            <HistoryPlugin />
+            {autoFocus ? <AutoFocusPlugin /> : null}
+            <ComposerEditorBridge
+              handle={ref}
+              callbacks={callbacks}
+              disabled={disabled || busy}
+            />
+          </div>
+        </ComposerMentionIcon.Provider>
+      </ComposerMentionOpen.Provider>
     </LexicalComposer>
   )
 }

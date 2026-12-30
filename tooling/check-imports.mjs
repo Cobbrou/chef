@@ -8,13 +8,17 @@ const root = path.resolve(import.meta.dirname, "..");
 const workspaces = [
   "apps/desktop",
   "apps/daemon",
+  "apps/docs",
   "apps/e2e",
   "apps/mobile",
   "apps/website",
+  "packages/avatars",
   "packages/client-runtime",
   "packages/domain",
   "packages/protocol",
   "packages/database",
+  "packages/plugin-analytics",
+  "packages/plugin-sdk",
   "packages/ui",
 ];
 
@@ -27,32 +31,70 @@ const uiManifest = await readFile(path.join(root, "packages/ui/package.json"), "
 
 const uiExports = Object.keys(uiManifest.exports).map((entry) => `@chef/ui${entry.slice(1)}`);
 
+const pluginUiExports = uiExports.map((name) => name.replace("@chef/", "@usechef/"));
+
+const runtimeManifest = JSON.parse(
+  await readFile(path.join(root, "packages/client-runtime/package.json"), "utf8"),
+);
+
+const runtimeExports = Object.keys(runtimeManifest.exports).map(
+  (entry) => `@chef/client-runtime${entry.slice(1)}`,
+);
+
 const allowed = {
   "apps/desktop": [
+    "@chef/avatars",
     "@chef/domain",
     "@chef/protocol",
-    "@chef/client-runtime/connection",
-    "@chef/client-runtime/links",
-    "@chef/client-runtime/pairing",
+    "@usechef/plugin-sdk/app",
+    "@usechef/plugin-sdk/seams",
+    "@usechef/plugin-sdk/stable",
+    "@usechef/plugin-sdk/targets",
+    ...runtimeExports,
     ...uiExports,
   ],
-  "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database"],
-  "apps/e2e": [],
-  "apps/mobile": [
+  "apps/daemon": [
     "@chef/domain",
     "@chef/protocol",
-    "@chef/client-runtime/connection",
-    "@chef/client-runtime/links",
-    "@chef/client-runtime/pairing",
-    "@chef/client-runtime/transcript",
+    "@chef/database",
+    "@usechef/plugin-sdk/bun",
+    "@usechef/plugin-sdk/daemon",
+    "@usechef/plugin-sdk/pi",
+    "@usechef/plugin-sdk/scan",
+    "@usechef/plugin-sdk/seams",
+    "@usechef/plugin-sdk/stable",
+    "@usechef/plugin-sdk/targets",
+    "@usechef/plugin-sdk/version",
+  ],
+  "apps/docs": [],
+  "apps/e2e": [],
+  "apps/mobile": [
+    "@chef/avatars",
+    "@chef/domain",
+    "@chef/protocol",
+    ...runtimeExports,
+    "@chef/ui/components/composer",
+    "@chef/ui/components/composer-editor",
+    "@chef/ui/components/forge-item-icon",
+    "@chef/ui/fluid/provider",
+    "@chef/ui/styles.css",
   ],
   "apps/website": [],
+  "packages/avatars": ["@chef/domain"],
   "packages/client-runtime": ["@chef/domain", "@chef/protocol"],
   "packages/domain": [],
   "packages/protocol": ["@chef/domain"],
   "packages/database": ["@chef/domain"],
+  "packages/plugin-analytics": ["@usechef/plugin-sdk/app", ...pluginUiExports],
+  "packages/plugin-sdk": ["@chef/domain", "@chef/protocol"],
   "packages/ui": uiExports,
 };
+
+const stableTypes = new Set(
+  ["calls", "daemon", "data", "pi"].map((name) => `packages/plugin-sdk/src/${name}.ts`),
+);
+
+const own = /^@(?:use)?chef\//;
 
 const errors = [];
 
@@ -95,11 +137,16 @@ async function check(file) {
       if (
         !rel.startsWith("apps/desktop/src/main/") &&
         rel.startsWith("apps/desktop/src/") &&
-        target.startsWith("@chef/client-runtime/")
+        ["connection", "links", "pairing"].some(
+          (module) => target === `@chef/client-runtime/${module}`,
+        )
       )
         errors.push(`${rel}: only Electron main holds server connections and tokens (${target})`);
 
-      if (target.startsWith("@chef/") && !allowed[owner]?.includes(target))
+      if (stableTypes.has(rel) && own.test(target))
+        errors.push(`${rel}: a plug-in's stable types can't use Chef's own (${target})`);
+
+      if (own.test(target) && !allowed[owner]?.includes(target))
         errors.push(`${rel}: forbidden or deep workspace import ${target}`);
     }
 
@@ -110,10 +157,12 @@ async function check(file) {
 }
 
 for (const workspace of workspaces) {
-  try {
-    await walk(path.join(root, workspace, "src"));
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+  for (const folder of ["src", "stories", ".storybook"]) {
+    try {
+      await walk(path.join(root, workspace, folder));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
   }
 }
 
