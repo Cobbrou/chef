@@ -71,6 +71,10 @@ export function EveryAgentIcon() {
   );
 }
 
+export function NoAgentIcon() {
+  return <span aria-hidden="true" className="size-5 shrink-0" />;
+}
+
 export function CredentialForm({
   editing,
   label,

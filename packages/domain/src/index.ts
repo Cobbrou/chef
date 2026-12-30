@@ -167,7 +167,7 @@ export const AgentAvatarId = Schema.Union([AvatarPresetId, CustomAvatarId]);
 
 export type AgentAvatarId = typeof AgentAvatarId.Type;
 
-export const piAvatar = "chef" satisfies AvatarPresetId;
+const piAvatar = "chef" satisfies AvatarPresetId;
 
 const botPresetIds = avatarPresetIds.filter((id) => id !== piAvatar);
 

@@ -7,6 +7,7 @@
   "exports": {
     "./activity-overview": "./src/activity-overview.ts",
     "./agent-exchange": "./src/agent-exchange.ts",
+    "./agent-line": "./src/agent-line.ts",
     "./agent-models": "./src/agent-models.ts",
     "./agent-trace": "./src/agent-trace.ts",
     "./attention": "./src/attention.ts",
@@ -37,6 +38,7 @@
     "./merge-lines": "./src/merge-lines.ts",
     "./mission-owner": "./src/mission-owner.ts",
     "./mission-usage": "./src/mission-usage.ts",
+    "./owner-change": "./src/owner-change.ts",
     "./model-accounts": "./src/model-accounts.ts",
     "./names": "./src/names.ts",
     "./pairing": "./src/pairing.ts",

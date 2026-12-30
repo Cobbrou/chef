@@ -29,7 +29,7 @@ test("forking a mission from a response opens a new mission with the conversatio
     await composer.fill("And the sugar?");
     await window.getByRole("button", { name: "Send message", exact: true }).click();
     const prompts = window.getByRole("article", { name: "You message", exact: true });
-    const responses = window.getByRole("article", { name: "Pi message", exact: true });
+    const responses = window.getByRole("article", { name: "Agent message", exact: true });
 
     await expect(responses).toHaveCount(2);
     await expect(complete).toBeVisible();

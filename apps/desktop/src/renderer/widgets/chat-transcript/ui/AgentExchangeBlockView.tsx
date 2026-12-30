@@ -53,7 +53,7 @@ export function AgentExchangeMessageView({
   children,
 }: {
   kind: "sent" | "received" | "hand-off" | "report";
-  avatar: ReactNode;
+  avatar?: ReactNode;
   sender: ReactNode;
   recipient?: ReactNode;
   sentAt: string;
@@ -94,7 +94,9 @@ export function AgentExchangeBlockView({
 }) {
   return (
     <AgentExchange open={open} onOpenChange={onOpenChange}>
-      <AgentExchangeTrigger avatars={avatars}>{summary}</AgentExchangeTrigger>
+      <AgentExchangeTrigger avatars={avatars.length > 0 ? avatars : undefined}>
+        {summary}
+      </AgentExchangeTrigger>
       <AgentExchangeContent aria-label={summary}>{children}</AgentExchangeContent>
     </AgentExchange>
   );

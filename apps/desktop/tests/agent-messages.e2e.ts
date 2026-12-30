@@ -264,7 +264,7 @@ test("an agent the user mentions in a mission it doesn't own, asked by the missi
     ).toContainText("The shelves are level.");
 
     await expect(
-      transcript.getByRole("article", { name: "Pi message", exact: true }).last(),
+      transcript.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Thanks, Dev. The shelves are fine.", { timeout: 30_000 });
 
     expect(

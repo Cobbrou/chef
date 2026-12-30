@@ -258,7 +258,7 @@ export function ConnectorsSectionView({
   return (
     <SettingsSection
       title="Connectors"
-      description="The connectors whose tools this agent can use. Pi itself uses every connector that’s turned on."
+      description="The connectors whose tools this agent can use. Missions with no agent use every connector that’s turned on."
     >
       <SettingsCard>
         {empty ? (
