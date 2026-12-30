@@ -38,6 +38,7 @@ const meta = {
       <MainNavigationView
         disabled={false}
         current="contributions"
+        inbox={3}
         updates={2}
         onNavigate={fn()}
         pages={
@@ -77,6 +78,8 @@ export const Pages: Story = {
       "/plugins/time-tracker/reports",
     );
 
+    await expect(canvas.getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/inbox");
+    await expect(canvas.getByText("Waiting for you:").parentElement).toHaveTextContent(/3$/);
     await expect(canvas.getByText("Updates available:")).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "More" }));
     await expect(toggleMore).toHaveBeenCalledOnce();
@@ -88,6 +91,7 @@ export const Connecting: Story = {
     children: (
       <MainNavigationView
         disabled
+        inbox={0}
         updates={0}
         onNavigate={fn()}
         pages={<MoreNavigationView open={false} onOpenChange={fn()} onNavigate={fn()} />}

@@ -90,7 +90,7 @@ export type ChatThread = ThreadProjection & {
 
 const plainAgentLabel = defaultAgentName;
 
-function AssistantMarkdown({
+export function AssistantMarkdown({
   missionId,
   threadId,
   images,
