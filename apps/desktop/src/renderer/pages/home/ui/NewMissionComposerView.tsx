@@ -44,7 +44,7 @@ export function ProjectSelectView({
 }) {
   return (
     <Select
-      items={[{ value, label: value === null ? "No project" : name }]}
+      items={[{ value, label: value === null ? "without a project" : name }]}
       value={value}
       disabled={disabled}
       onValueChange={(next) => {
@@ -58,7 +58,7 @@ export function ProjectSelectView({
         aria-invalid={errorId !== undefined}
         aria-describedby={errorId}
       >
-        <SelectValue placeholder="outside a Project" />
+        <SelectValue placeholder="without a project" />
       </InlineSelectTrigger>
       <SelectContent align="center" alignItemWithTrigger={false} sideOffset={8}>
         <SelectItem value={null}>No project</SelectItem>
@@ -167,7 +167,7 @@ export function NewMissionComposerView({
       <h1 className="mb-6 text-center text-display weight-bold text-balance text-shadow-sm text-shadow-background">
         {headline} {server && <>on {server} </>}
         {inProject ? "in " : ""}
-        {project} ?
+        {project}?
       </h1>
       {composer}
       {children}
