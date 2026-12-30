@@ -27,6 +27,7 @@ import {
   $isRangeSelection,
   $isTextNode,
   $setSelection,
+  BEFORE_INPUT_COMMAND,
   BLUR_COMMAND,
   COMMAND_PRIORITY_HIGH,
   DecoratorNode,
@@ -406,6 +407,8 @@ type ComposerEditorProps = {
   placeholder?: string
   /** Replaces the placeholder while the editor is empty; Tab writes it in. */
   suggestion?: string
+  /** The key shown next to the suggestion. With `Space`, a single typed space writes it in too. */
+  suggestionKey?: "Tab" | "Space"
   renderMentionIcon?: ComposerMentionIconRenderer
   /** Returns what a click on the mention does; without it the mention is not interactive. */
   mentionOpener?: ComposerMentionOpener
@@ -431,6 +434,7 @@ type ComposerEditorCallbacks = Pick<
   | "onSubmit"
   | "onPasteFiles"
   | "suggestion"
+  | "suggestionKey"
 >
 
 function ComposerEditorBridge({
@@ -453,7 +457,10 @@ function ComposerEditorBridge({
     handle,
     () => {
       return {
-        focus: () => editor.focus(),
+        focus: () =>
+          editor.focus(() =>
+            editor.getRootElement()?.focus({ preventScroll: true })
+          ),
         clear: () =>
           editor.update(
             () => $selectEndPlain($writeValue({ text: "", mentions: [] })),
@@ -567,18 +574,9 @@ function ComposerEditorBridge({
       return true
     }
 
-    const acceptSuggestion = (event: KeyboardEvent) => {
+    const acceptSuggestion = (event: KeyboardEvent | InputEvent) => {
       const { suggestion } = callbacks.current
-      if (
-        !suggestion ||
-        value.text !== "" ||
-        event.isComposing ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey
-      ) {
-        return false
-      }
+      if (!suggestion || value.text !== "" || event.isComposing) return false
       event.preventDefault()
       $selectEndPlain($writeValue({ text: suggestion, mentions: [] }))
       return true
@@ -641,7 +639,21 @@ function ComposerEditorBridge({
       editor.registerCommand(
         KEY_TAB_COMMAND,
         (event) =>
-          !event.shiftKey && (menuKey("Tab", event) || acceptSuggestion(event)),
+          !event.shiftKey &&
+          (menuKey("Tab", event) ||
+            (!event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              acceptSuggestion(event))),
+        COMMAND_PRIORITY_HIGH
+      ),
+      editor.registerCommand(
+        BEFORE_INPUT_COMMAND,
+        (event) =>
+          callbacks.current.suggestionKey === "Space" &&
+          event.inputType === "insertText" &&
+          event.data === " " &&
+          acceptSuggestion(event),
         COMMAND_PRIORITY_HIGH
       ),
       editor.registerCommand(
@@ -713,6 +725,7 @@ function ComposerEditor({
   onPasteFiles,
   placeholder,
   suggestion,
+  suggestionKey = "Tab",
   renderMentionIcon,
   mentionOpener,
   disabled = false,
@@ -736,6 +749,7 @@ function ComposerEditor({
     onSubmit,
     onPasteFiles,
     suggestion,
+    suggestionKey,
   }
 
   const hint = suggestion || placeholder
@@ -767,7 +781,7 @@ function ComposerEditor({
             className="pointer-events-none absolute inset-x-4 top-3.5 flex items-center gap-2 text-base leading-relaxed text-muted-foreground/70 select-none md:text-sm"
           >
             <span className="min-w-0 truncate">{hint}</span>
-            {suggestion ? <Kbd>Tab</Kbd> : null}
+            {suggestion ? <Kbd>{suggestionKey}</Kbd> : null}
           </div>
         ),
       }
