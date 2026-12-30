@@ -79,7 +79,7 @@ const meta = {
               missionId="windows-scroll"
               name="Check the scroll on Windows"
               status="In progress"
-              avatar={<AgentAvatar avatar="triangle-ff8a00-round" className="size-4 shrink-0" />}
+              avatar={<AgentAvatar avatar="toque-fba634-crown" className="size-4 shrink-0" />}
             />
           </ActivitySectionView>
           <ActivitySectionView title="Sub-agents" count={1} Icon={IconAgentTeam}>

@@ -111,11 +111,11 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(name).toHaveValue("Baker");
 
-    const shapes = adding.getByRole("radiogroup", { name: "Shape", exact: true });
+    const accessories = adding.getByRole("radiogroup", { name: "Accessory", exact: true });
     const colors = adding.getByRole("radiogroup", { name: "Color", exact: true });
     const preview = adding.locator('[data-mood="idle"] [data-slot="agent-avatar"]');
 
-    await expect(shapes.getByRole("radio", { checked: true })).toHaveCount(1);
+    await expect(accessories.getByRole("radio", { checked: true })).toHaveCount(1);
     await expect(colors.getByRole("radio", { checked: true })).toHaveCount(1);
 
     const suggested = await preview.getAttribute("data-avatar");
@@ -126,18 +126,21 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(preview).not.toHaveAttribute("data-avatar", suggested ?? "");
 
-    await shapes.getByRole("radio", { name: "Triangle", exact: true }).click();
+    await accessories.getByRole("radio", { name: "Glasses", exact: true }).click();
     await window.keyboard.press("ArrowLeft");
     await colors.getByRole("radio", { name: "Mustard", exact: true }).click();
 
-    await expect(shapes.getByRole("radio", { checked: true })).toHaveAccessibleName("Half circle");
+    await expect(accessories.getByRole("radio", { checked: true })).toHaveAccessibleName(
+      "Headphones",
+    );
+
     await expect(colors.getByRole("radio", { checked: true })).toHaveAccessibleName("Mustard");
-    await expect(preview).toHaveAttribute("data-avatar", /^halfCircle-edbe32-/);
+    await expect(preview).toHaveAttribute("data-avatar", "toque-edbe32-headphones");
 
     await desktop.screenshot(test.info().outputPath("agent-new-identity-swatch.png"));
     await adding.getByLabel("Custom color", { exact: true }).fill("#1d2b53");
 
-    await expect(preview).toHaveAttribute("data-avatar", /^halfCircle-1d2b53-/);
+    await expect(preview).toHaveAttribute("data-avatar", "toque-1d2b53-headphones");
     await expect(colors.getByRole("radio", { checked: true })).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("agent-new-identity.png"));
@@ -222,7 +225,10 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     await sidebar.getByRole("button", { name: "Agents", exact: true }).click();
 
     await expect(agentRow("Baker")).toHaveAccessibleName("Baker, Head baker");
-    await expect(avatarOf(agentRow("Baker"))).toHaveAttribute("data-avatar", /^halfCircle-1d2b53-/);
+    await expect(avatarOf(agentRow("Baker"))).toHaveAttribute(
+      "data-avatar",
+      "toque-1d2b53-headphones",
+    );
 
     await agentRow("Baker").hover();
     await sidebar.getByRole("button", { name: "More actions for Baker", exact: true }).click();

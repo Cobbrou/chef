@@ -1,3 +1,4 @@
+import { randomAvatar } from "@chef/avatars";
 import {
   allSkills,
   botDescriptionLimit,
@@ -38,7 +39,7 @@ import {
   IdentityStepView,
   LoadingSkillsView,
 } from "./AddAgentDialogView";
-import { AvatarOptions, randomAvatar, RandomAvatarButton } from "./AvatarPicker";
+import { AvatarOptions, RandomAvatarButton } from "./AvatarPicker";
 import { CheckList } from "./CheckList";
 import { ModelRows } from "./ModelRows";
 import { TextInput } from "./TextInput";

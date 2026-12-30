@@ -30,7 +30,7 @@ export function keepStills(made: Readonly<Record<string, string>>): void {
   publish();
 }
 
-export function useFeltStills(
+export function useAvatarStills(
   avatars: ReadonlyArray<AgentAvatarId>,
 ): Readonly<Partial<Record<AgentAvatarId, string>>> {
   const made = useSyncExternalStore(
@@ -51,10 +51,10 @@ export function useFeltStills(
   return made;
 }
 
-export function useFeltStill(avatar: AgentAvatarId): string | undefined {
+export function useAvatarStill(avatar: AgentAvatarId): string | undefined {
   const avatars = useMemo(() => [avatar], [avatar]);
 
-  return useFeltStills(avatars)[avatar];
+  return useAvatarStills(avatars)[avatar];
 }
 
 export function useWantedStills(): ReadonlyArray<AgentAvatarId> {
