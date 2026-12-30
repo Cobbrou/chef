@@ -26,6 +26,7 @@ import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { DeleteAgentDialog } from "../features/manage-agent";
 import { ProjectDrawer } from "../features/manage-project";
+import { useInbox } from "../pages/inbox";
 import {
   MarketplaceNavigation,
   useMarketplaceData,
@@ -33,7 +34,7 @@ import {
 } from "../pages/marketplace";
 import { observeWorkspaceRefreshes } from "../pages/mission";
 import { SettingsNavigation } from "../pages/settings";
-import { type DesktopView, type ServerView, useDesktopState } from "../shared/api";
+import { type DesktopView, listedServers, type ServerView, useDesktopState } from "../shared/api";
 import { useMinuteClock } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { type AddedPage, PluginPartIcon, ReplaceableArea, usePluginHost } from "../shared/plugins";
@@ -61,7 +62,7 @@ import {
 } from "./NavigationView";
 import { PluginSections } from "./PluginSections";
 import { ProjectEntryView } from "./ProjectEntryView";
-import { InServer, listedServers } from "./ServerScope";
+import { InServer } from "./ServerScope";
 import { useSidebarSelection } from "./sidebar-selection";
 import { SelectionMenuItems, SidebarSelection } from "./SidebarSelection";
 
@@ -630,6 +631,7 @@ function MainNavigation({
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
   const updates = useMarketplaceUpdates();
+  const inbox = useInbox();
   const { pages } = usePluginHost((state) => state.additions);
   const { servers } = useDesktopState();
   const activity = missionActivityStatuses([
@@ -644,12 +646,15 @@ function MainNavigation({
         ? "contributions"
         : pathname === "/drafts"
           ? "drafts"
-          : undefined;
+          : pathname === "/inbox"
+            ? "inbox"
+            : undefined;
 
   return (
     <MainNavigationView
       disabled={view.status !== "ready"}
       current={current}
+      inbox={inbox.length}
       updates={updates}
       onNavigate={() => setOpenMobile(false)}
       pages={
