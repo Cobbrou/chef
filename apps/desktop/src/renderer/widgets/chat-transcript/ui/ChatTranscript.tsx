@@ -1,5 +1,6 @@
 import { transcriptBlocks, type TranscriptBlock } from "@chef/client-runtime/agent-exchange";
 import type { EngineAccount } from "@chef/client-runtime/engine-capabilities";
+import { waitingReactions } from "@chef/client-runtime/reactions";
 import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
 import type {
   PrimaryActivity,
@@ -12,6 +13,7 @@ import {
   type AgentAvatarId,
   type AgentReference,
   type Bot,
+  type HeldMessage,
   defaultAgentName,
   piAvatar,
   sameAuthor,
@@ -20,6 +22,7 @@ import {
 } from "@chef/domain";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { DropdownMenuItem } from "@chef/ui/components/dropdown-menu";
+import { Reactions } from "@chef/ui/components/reactions";
 import { pluginMessage } from "@usechef/plugin-sdk/stable";
 import { Match } from "effect";
 import {
@@ -38,6 +41,7 @@ import { PluginMenuItems, useHasPluginMenuItems } from "../../../shared/plugins"
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { useGradualHistory } from "../model/use-gradual-history";
+import { useMessageReactions } from "../model/use-message-reactions";
 import { AgentExchangeBlock } from "./AgentExchangeBlock";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
@@ -67,8 +71,9 @@ import {
   WithdrawnInterfaceView,
 } from "./ChatTranscriptView";
 import { GenerativeUiBlock } from "./GenerativeUiBlock";
-import { MessageActions } from "./MessageActions";
+import { MessageActions, type MessageReact } from "./MessageActions";
 import { MessageAttachments, useResponseEmbeds } from "./MessageAttachments";
+import { MessageReaction } from "./MessageReaction";
 import { OwnerChangeRow } from "./OwnerChangeRow";
 import { PullRequestWakeUpRow } from "./PullRequestWakeUpRow";
 import { TaskList } from "./TaskList";
@@ -254,11 +259,13 @@ function SpokenActions({
   chatAgentId,
   rewindBlocked,
   forkBlocked,
+  react,
   onReply,
   onRewind,
   onFork,
 }: MessageHandlers & {
   message: ThreadMessage;
+  react: MessageReact | undefined;
   missionId: string | null;
   threadId: string;
   chatAgentId: string | null;
@@ -285,6 +292,7 @@ function SpokenActions({
       text={message.text}
       createdAt={message.createdAt}
       align={sender(message) === "user" ? "end" : "start"}
+      react={react}
       onReply={onReply && message.text.trim() ? () => onReply(message) : undefined}
       rewind={
         onRewind
@@ -323,10 +331,14 @@ const TranscriptMessage = memo(function TranscriptMessage({
   repositories,
   rewindBlocked,
   forkBlocked,
+  reactable,
+  waiting,
   onReply,
   onRewind,
   onFork,
 }: MessageHandlers & {
+  reactable: boolean;
+  waiting: ReadonlyArray<string> | undefined;
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
   message: ThreadMessage | null;
   thinking: PrimaryActivity | null;
@@ -348,7 +360,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
 }) {
   const shown = useStillThinking(!message && afterMessage && thinking?.steps.length === 0);
 
+  const { reactions, pick } = useMessageReactions({
+    missionId,
+    threadId,
+    messageId: message?.messageId ?? null,
+    taken: message?.reactions,
+    waiting,
+  });
+
   if (!shown) return null;
+
+  const canReact = reactable && !live && Boolean(message?.text.trim());
 
   return (
     <Message
@@ -390,6 +412,21 @@ const TranscriptMessage = memo(function TranscriptMessage({
           />
         ) : null
       }
+      reactions={
+        message && (
+          <Reactions align={sender(message) === "user" ? "end" : "start"}>
+            {reactions.map(({ emoji, waiting, picked }) => (
+              <MessageReaction
+                key={emoji}
+                emoji={emoji}
+                waiting={waiting}
+                picked={picked}
+                onRemove={reactable ? () => pick(emoji) : undefined}
+              />
+            ))}
+          </Reactions>
+        )
+      }
       actions={
         message && !(message.role === "assistant" && live) ? (
           <SpokenActions
@@ -399,6 +436,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
             chatAgentId={chatAgentId}
             rewindBlocked={rewindBlocked}
             forkBlocked={forkBlocked}
+            react={
+              canReact ? { reacted: reactions.map(({ emoji }) => emoji), onPick: pick } : undefined
+            }
             onReply={onReply}
             onRewind={onRewind}
             onFork={onFork}
@@ -444,6 +484,8 @@ export const ChatTranscript = memo(function ChatTranscript({
   connectionLost,
   account,
   bots,
+  held,
+  reactable,
   onReply,
   onRewind,
   onFork,
@@ -455,6 +497,8 @@ export const ChatTranscript = memo(function ChatTranscript({
   empty,
 }: {
   bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
+  held: ReadonlyArray<HeldMessage>;
+  reactable: boolean;
   rootAgent: AgentReference | null;
   missionId: string | null;
   threadId: string;
@@ -561,6 +605,8 @@ export const ChatTranscript = memo(function ChatTranscript({
           )
         }
         forkBlocked={forkBlocker(account, { active, connected: !connectionLost })}
+        reactable={reactable}
+        waiting={message ? waitingReactions(held, message.messageId) : undefined}
         onReply={onReply}
         onRewind={onRewind}
         onFork={onFork}

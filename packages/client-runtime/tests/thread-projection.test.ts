@@ -1366,3 +1366,57 @@ describe("streamed thread history", () => {
     ]);
   });
 });
+
+describe("reactions", () => {
+  const messageId = "answer";
+
+  function withReaction() {
+    const thread = history();
+
+    thread.message("first", messageId, "Shall I open it?");
+    thread.append("first", { type: "message-end", messageId });
+    thread.append("first", { type: "run-status", status: "completed", message: null });
+    thread.append("second", {
+      type: "message-start",
+      messageId: "reaction",
+      role: "user",
+      context: { mentions: [], attachments: [], reaction: { messageId, emoji: "👍" } },
+    });
+
+    thread.append("second", { type: "message-delta", messageId: "reaction", text: "I reacted" });
+    thread.append("second", { type: "message-end", messageId: "reaction" });
+    thread.message("second", "next", "Opening it.");
+
+    return thread;
+  }
+
+  const messages = (events: ReadonlyArray<ThreadEvent>) =>
+    projectThread(events).entries.flatMap((entry) =>
+      entry.kind === "message" ? [[entry.text, entry.reactions]] : [],
+    );
+
+  test("shows on its message instead of as a message, until it is taken back", () => {
+    const { events, append } = withReaction();
+
+    expect(messages(events)).toEqual([
+      ["Shall I open it?", ["👍"]],
+      ["Opening it.", []],
+    ]);
+
+    append("second", { type: "reaction-removed", messageId, emoji: "👍" });
+
+    expect(messages(events)[0]).toEqual(["Shall I open it?", []]);
+  });
+
+  test("goes with the runs a rewind drops", () => {
+    const { events, append } = withReaction();
+
+    append("third", { type: "thread-rewound", runIds: ["second"] });
+
+    expect(messages(events)).toEqual([["Shall I open it?", []]]);
+  });
+
+  test("reads as text while its message isn't loaded", () => {
+    expect(messages(withReaction().events.slice(4))[0]).toEqual(["I reacted", []]);
+  });
+});

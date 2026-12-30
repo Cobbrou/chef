@@ -59,6 +59,7 @@ const timeouts: Partial<Record<Command["type"], number>> = {
   "refresh-provider-usage": 30_000,
   "start-mission": 30_000,
   "send-message": 30_000,
+  "react-to-message": 30_000,
   "cancel-run": 30_000,
   "rewind-thread": 30_000,
   "fork-mission": 150_000,

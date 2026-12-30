@@ -108,7 +108,7 @@ function forgeMentionFile({ hostname, repository, kind, number }: ForgeItemTarge
   return `${readable}-${kind}-${number}-${unique}.md`;
 }
 
-function authorName(author: Author): string {
+export function authorName(author: Author): string {
   if (author.type === "person") return author.name ?? "User";
 
   if (author.type === "chef") return "Chef";

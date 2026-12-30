@@ -68,6 +68,8 @@ import {
   type RephrasedMention,
   type RephrasePromptCommand,
   type StartMissionCommand,
+  type ReactToMessageCommand,
+  type RemoveReactionCommand,
   type SendMessageCommand,
   type SendAgentMessageCommand,
   type MessageDelivery,
@@ -422,6 +424,11 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return { threadId: response.threadId, delivery: response.delivery };
+  },
+  reactToMessage: (reaction: Omit<ReactToMessageCommand, "type">): Promise<MessageDelivery> =>
+    acknowledge({ type: "react-to-message", ...reaction }),
+  removeReaction: async (reaction: Omit<RemoveReactionCommand, "type">): Promise<void> => {
+    await acknowledge({ type: "remove-reaction", ...reaction });
   },
   cancelRun: async (missionId: string | null, threadId: string): Promise<void> => {
     await acknowledge({ type: "cancel-run", missionId, threadId });

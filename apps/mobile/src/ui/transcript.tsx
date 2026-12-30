@@ -7,6 +7,7 @@ import {
   type TranscriptBlock,
 } from "@chef/client-runtime/agent-exchange";
 import { unmentionedAttachments } from "@chef/client-runtime/mentions";
+import { reactionOf, waitingReactions } from "@chef/client-runtime/reactions";
 import { formatFullDate } from "@chef/client-runtime/relative-time";
 import type {
   AgentLearned,
@@ -38,6 +39,7 @@ import { Banner, Loading } from "./feedback";
 import { GenerativeUi } from "./generative-ui";
 import { Markdown } from "./markdown";
 import { MentionedText } from "./mentioned-text";
+import { ReactionChipView, ReactionsView } from "./reactions-view";
 import { WorkTrace } from "./trace";
 import {
   EmptyTranscriptView,
@@ -78,6 +80,9 @@ export type TranscriptProps = {
   readonly start?: ReactNode;
   readonly empty?: ReactNode;
   readonly onHold: (message: ThreadMessage) => void;
+  readonly picked?: ReadonlySet<string>;
+  readonly onReact?: (message: ThreadMessage, emoji: string) => void;
+  readonly onCelebrated?: (message: ThreadMessage, emoji: string) => void;
   readonly onPrompt: (text: string) => void;
   readonly onOpenMission: (missionId: string) => void;
   readonly onOpenRun: (runId: string) => void;
@@ -298,9 +303,17 @@ const Message = memo(function Message({
   readonly live: boolean;
 } & Pick<
   TranscriptProps,
-  "environmentKey" | "missionId" | "threadId" | "snapshot" | "onHold" | "highlight"
+  | "environmentKey"
+  | "missionId"
+  | "threadId"
+  | "snapshot"
+  | "onHold"
+  | "onReact"
+  | "picked"
+  | "onCelebrated"
+  | "highlight"
 >) {
-  const { environmentKey, missionId, threadId, snapshot, onHold } = props;
+  const { environmentKey, missionId, threadId, snapshot, onHold, onReact } = props;
   const mine = message.role === "user" && message.author.type === "person";
   const person = mine && message.author.type === "person" ? message.author.name : null;
   const attachments = message.context?.attachments ?? [];
@@ -308,6 +321,8 @@ const Message = memo(function Message({
   const agent =
     !mine && message.agentReply && message.author.type === "bot" ? message.author : null;
 
+  const waiting = waitingReactions(snapshot?.heldMessages ?? [], message.messageId);
+  const reactions = [...new Set([...message.reactions, ...waiting])];
   const found = Boolean(
     props.highlight && message.text.toLowerCase().includes(props.highlight.toLowerCase()),
   );
@@ -335,45 +350,62 @@ const Message = memo(function Message({
   );
 
   return (
-    <MessageView
-      mine={mine}
-      label={`${mine ? "You" : "Agent"}, ${formatFullDate(message.createdAt)}: ${message.text}`}
-      person={person}
-      agent={agent?.name}
-      avatar={
-        agent ? (
-          <AvatarImage
-            avatar={avatarOf({ botId: agent.botId, name: agent.name }, snapshot)}
-            size={20}
-          />
-        ) : null
-      }
-      attachments={
-        apart.length > 0 ? (
-          <AttachmentChips
-            environmentKey={environmentKey}
-            missionId={missionId}
-            threadId={threadId}
-            attachments={apart}
-          />
-        ) : null
-      }
-      embeds={
-        message.images.length > 0 ? (
-          <ResponseEmbeds
-            environmentKey={environmentKey}
-            missionId={missionId}
-            threadId={threadId}
-            images={message.images}
-          />
-        ) : null
-      }
-      found={found}
-      steered={message.steered}
-      onHold={() => onHold(message)}
-    >
-      {body}
-    </MessageView>
+    <>
+      <MessageView
+        mine={mine}
+        label={`${mine ? "You" : "Agent"}, ${formatFullDate(message.createdAt)}: ${message.text}`}
+        person={person}
+        agent={agent?.name}
+        avatar={
+          agent ? (
+            <AvatarImage
+              avatar={avatarOf({ botId: agent.botId, name: agent.name }, snapshot)}
+              size={20}
+            />
+          ) : null
+        }
+        attachments={
+          apart.length > 0 ? (
+            <AttachmentChips
+              environmentKey={environmentKey}
+              missionId={missionId}
+              threadId={threadId}
+              attachments={apart}
+            />
+          ) : null
+        }
+        embeds={
+          message.images.length > 0 ? (
+            <ResponseEmbeds
+              environmentKey={environmentKey}
+              missionId={missionId}
+              threadId={threadId}
+              images={message.images}
+            />
+          ) : null
+        }
+        found={found}
+        steered={message.steered}
+        onHold={() => onHold(message)}
+      >
+        {body}
+      </MessageView>
+      {reactions.length > 0 ? (
+        <ReactionsView mine={mine}>
+          {reactions.map((emoji) => (
+            <ReactionChipView
+              key={emoji}
+              emoji={emoji}
+              label={reactionOf(emoji).label}
+              waiting={!message.reactions.includes(emoji)}
+              picked={props.picked?.has(`${message.messageId}:${emoji}`)}
+              onCelebrated={() => props.onCelebrated?.(message, emoji)}
+              onPress={onReact ? () => onReact(message, emoji) : undefined}
+            />
+          ))}
+        </ReactionsView>
+      ) : null}
+    </>
   );
 });
 
@@ -401,6 +433,9 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
           snapshot={snapshot}
           highlight={props.highlight}
           onHold={props.onHold}
+          onReact={props.onReact}
+          picked={props.picked}
+          onCelebrated={props.onCelebrated}
         />
       );
     }

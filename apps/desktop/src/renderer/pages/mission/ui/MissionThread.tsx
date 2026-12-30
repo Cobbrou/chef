@@ -425,6 +425,8 @@ export function MissionThread({
           account={account}
           bots={bots}
           rootAgent={rootAgent}
+          held={held}
+          reactable={!archived && !connectionLost}
           onReply={archived ? undefined : reply}
           onRewind={archived ? undefined : rewind}
           onFork={fork}
