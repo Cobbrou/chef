@@ -8,7 +8,7 @@ export function MissionThreadView({
   serverNotice,
   stopError,
   toasts,
-  held,
+  teaser,
   children,
   onJump,
 }: {
@@ -17,7 +17,7 @@ export function MissionThreadView({
   serverNotice?: ReactNode;
   stopError?: string;
   toasts?: ReactNode;
-  held?: ReactNode;
+  teaser?: ReactNode;
   children: ReactNode;
   onJump(): void;
 }) {
@@ -48,7 +48,7 @@ export function MissionThreadView({
             </Alert>
           )}
           {toasts}
-          <div className="relative">{held}</div>
+          <div className="relative">{teaser}</div>
           {children}
         </div>
       </div>

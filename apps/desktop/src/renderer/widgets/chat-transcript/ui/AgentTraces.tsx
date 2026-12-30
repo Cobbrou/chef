@@ -15,36 +15,28 @@ import type {
   PrimaryActivity,
   StartedMission,
 } from "@chef/client-runtime/thread-projection";
-import {
-  type AgentAvatarId,
-  type AgentReference,
-  type Bot,
-  type ThreadStatus,
-  piAvatar,
-} from "@chef/domain";
+import { type ThreadStatus } from "@chef/domain";
 import { AgentTraceSteps } from "@chef/ui/components/agent-trace";
 import { Match } from "effect";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import { StartedMissionRow } from "../../../entities/mission";
 import { useDesktopState } from "../../../shared/api";
-import { botAvatarById } from "../../../shared/ui/agent-avatar";
 import { useRevealedText } from "../model/use-revealed-text";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
 import {
-  AgentNameView,
   CommandDetailsView,
   DelegationDetailsView,
   EarlierStepsView,
   EffortDetailsView,
   FinishedLabelView,
+  LoggedThinkingView,
   MessageDetailsView,
   MessageRecipientView,
   NarrationView,
   SecondsView,
   StepGroupView,
-  ThinkingBubbleView,
   ThinkingLabelView,
   ThoughtView,
   ToolDetailsView,
@@ -70,23 +62,8 @@ import {
 } from "./HandOffsView";
 import { ToolCards } from "./ToolCards";
 
-type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
-
-export type AgentIdentity = { readonly name: string; readonly avatar: AgentAvatarId };
-
 const isActive = (status: ThreadStatus) =>
   ["preparing", "running", "awaiting-approval"].includes(status);
-
-// SAFETY: the default agent is named Chef everywhere, so the status line and the conversations agree with the rest of the thread.
-export function agentIdentity(agent: AgentReference, chefLabel: string, bots: Bots): AgentIdentity {
-  return agent.botId === null
-    ? { name: chefLabel, avatar: piAvatar }
-    : { name: agent.name, avatar: botAvatarById(bots, agent.botId) };
-}
-
-export function AgentName({ agent }: { agent: AgentIdentity }) {
-  return <AgentNameView name={agent.name} avatar={agent.avatar} />;
-}
 
 // SAFETY: work handed to another agent uses one set of words everywhere: "In progress" with a spinner or "Waiting" with a dotted circle while it runs, then how it ended.
 export type WorkState = ThreadStatus;
@@ -245,7 +222,7 @@ function TraceStepItem({ step }: { step: TraceStep }) {
   );
 }
 
-function FinishedLabel({ view }: { view: AgentTraceView }) {
+export function FinishedLabel({ view }: { view: AgentTraceView }) {
   const took = formatDuration(
     view.endedAt === null ? 0 : Math.max(0, (view.endedAt - view.startedAt) / 1000),
   );
@@ -261,7 +238,7 @@ function FinishedLabel({ view }: { view: AgentTraceView }) {
   );
 }
 
-function LiveLabel({ view }: { view: AgentTraceView }) {
+export function LiveLabel({ view }: { view: AgentTraceView }) {
   return view.outcome === "waiting" ? (
     <WaitingLabelView />
   ) : (
@@ -312,7 +289,7 @@ function ThinkingBlock({ block }: { block: TraceBlock }) {
 
 const shownBlocks = 4;
 
-function ThinkingSteps({ steps }: { steps: ReadonlyArray<TraceStep> }) {
+export function ThinkingSteps({ steps }: { steps: ReadonlyArray<TraceStep> }) {
   const [all, setAll] = useState(false);
   const blocks = traceBlocks(steps);
   const earlier = all ? 0 : Math.max(0, blocks.length - shownBlocks);
@@ -332,46 +309,24 @@ function ThinkingSteps({ steps }: { steps: ReadonlyArray<TraceStep> }) {
   );
 }
 
-export type FollowedThinking = { current: string | null };
-
-export function ThinkingBubble({
+export function LoggedThinking({
   activity,
   missionId,
-  agentName,
-  named,
-  followed,
-  children,
 }: {
   activity: PrimaryActivity;
   missionId: string | null;
-  agentName: string;
-  named: boolean;
-  followed: FollowedThinking;
-  children?: ReactNode;
 }) {
   const view = useMemo(() => agentTrace(activity), [activity]);
   const active = view.outcome === "working" || view.outcome === "waiting";
-  const [open, setOpen] = useState(() => followed.current === activity.turn);
-
-  const toggle = (next: boolean) => {
-    if (active) followed.current = next ? activity.turn : null;
-    setOpen(next);
-  };
 
   return (
-    <ThinkingBubbleView
-      open={open}
-      onOpenChange={toggle}
-      label={named ? `${agentName} activity` : "Agent activity"}
+    <LoggedThinkingView
       outcome={view.outcome}
       title={active ? <LiveLabel view={view} /> : <FinishedLabel view={view} />}
       cards={<ToolCards steps={view.steps} missionId={missionId} />}
-      steps={<ThinkingSteps steps={view.steps} />}
-      hasSteps={view.steps.length > 0}
-      working={`${agentName} is working${view.current ? `: ${view.current.title}` : ""}`}
     >
-      {children}
-    </ThinkingBubbleView>
+      <ThinkingSteps steps={view.steps} />
+    </LoggedThinkingView>
   );
 }
 

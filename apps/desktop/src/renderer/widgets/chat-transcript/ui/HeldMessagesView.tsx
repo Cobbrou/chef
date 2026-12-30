@@ -1,53 +1,22 @@
-import { WithTooltip } from "@chef/ui/components/tooltip";
-import { IconHourglass } from "@pixilui/icons/react/hourglass";
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
-function countLabel(count: number): string {
-  return `${count} ${count === 1 ? "message" : "messages"}`;
-}
+import { BubbleRow, MessageBubble } from "./thread-transcript";
 
-export function HeldMessageView({ prompt, children }: { prompt: string; children: ReactNode }) {
+export function HeldMessageView({ children }: { children: ReactNode }) {
   return (
-    <li className="flex min-w-0 items-center py-1.5 pr-2.5 pl-2.5">
-      <WithTooltip
-        label={<span className="line-clamp-10 wrap-anywhere whitespace-pre-wrap">{prompt}</span>}
-      >
-        <span className="min-w-0 flex-1 truncate text-body">{children}</span>
-      </WithTooltip>
-    </li>
+    <BubbleRow from="user">
+      <MessageBubble from="user">
+        <span className="sr-only">Waiting for the agent's next step: </span>
+        <span className="wrap-anywhere whitespace-pre-wrap">{children}</span>
+      </MessageBubble>
+    </BubbleRow>
   );
 }
 
-export function HeldMessagesView({
-  count,
-  announcement,
-  children,
-}: {
-  count: number;
-  announcement: string;
-  children: ReactNode;
-}) {
-  const id = useId();
-
+export function HeldAnnouncementView({ text }: { text: string }) {
   return (
-    <>
-      {count > 0 && (
-        <section
-          aria-labelledby={`${id}-title`}
-          className="mx-6 overflow-hidden rounded-t-container border border-b-0 border-border bg-muted"
-        >
-          <div className="flex min-w-0 items-center gap-1.5 py-1.5 pr-2.5 pl-2.5 text-caption weight-semibold text-muted-foreground">
-            <IconHourglass aria-hidden="true" className="size-3.5 shrink-0" />
-            <span id={`${id}-title`} className="min-w-0 flex-1 truncate">
-              {`${countLabel(count)} waiting for the agent's next step`}
-            </span>
-          </div>
-          <ul className="divide-y divide-border border-t border-border">{children}</ul>
-        </section>
-      )}
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
-    </>
+    <p role="status" className="sr-only">
+      {text}
+    </p>
   );
 }

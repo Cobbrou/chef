@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
+import { closeMissionSidebar } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import {
   lastToolResult,
@@ -9,6 +10,7 @@ import {
   steps,
   type PiModelRequest,
 } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 const instructions = (request: PiModelRequest | undefined) =>
   (request?.messages ?? [])
@@ -119,7 +121,13 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
     });
 
     await expect(streaming.getByRole("button")).toHaveCount(0);
-    await expect(window.getByText("“Broken” couldn't be shown.", { exact: true })).toBeVisible();
+    await expect(window.getByText("“Broken” couldn't be shown.", { exact: true })).toHaveCount(0);
+
+    const work = await openAgentWork(window);
+
+    await expect(work.getByText("“Broken” couldn't be shown.", { exact: true })).toBeVisible();
+
+    await closeMissionSidebar(window);
 
     await desktop.screenshot(test.info().outputPath("interface-streaming.png"));
 

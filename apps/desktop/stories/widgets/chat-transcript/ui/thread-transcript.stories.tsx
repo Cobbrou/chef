@@ -1,11 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
+import { expect, screen, userEvent } from "storybook/test";
 
-import { AgentAvatar } from "../../../../src/renderer/shared/ui/agent-avatar";
-import {
-  Message,
-  MessageBubble,
-} from "../../../../src/renderer/widgets/chat-transcript/ui/thread-transcript";
+import { ThoughtView } from "../../../../src/renderer/widgets/chat-transcript/ui/AgentTracesView";
+import { AnswerThoughtsView } from "../../../../src/renderer/widgets/chat-transcript/ui/ThoughtsPeekView";
+import { Message } from "../../../../src/renderer/widgets/chat-transcript/ui/thread-transcript";
 
 const meta = {
   title: "Chat transcript/Message",
@@ -42,44 +40,18 @@ export const User: Story = {
   },
 };
 
-export const WithAuthor: Story = {
+export const WithThoughts: Story = {
   args: {
-    label: "Dev",
-    author: {
-      name: "Dev",
-      avatar: <AgentAvatar avatar="triangle-ff8a00-round" className="size-5.5" />,
-    },
-  },
-  play: async ({ canvas }) => {
-    await expect(canvas.getByText("Dev")).toBeVisible();
-  },
-};
-
-export const Continued: Story = {
-  args: {
-    label: "Dev",
-    author: {
-      name: "Dev",
-      avatar: <AgentAvatar avatar="triangle-ff8a00-round" className="size-5.5" />,
-      continued: true,
-    },
-  },
-  play: async ({ canvas }) => {
-    await expect(canvas.queryByText("Dev")).not.toBeInTheDocument();
-  },
-};
-
-export const Thinking: Story = {
-  args: {
-    children: undefined,
-    thinking: (answer) => (
-      <MessageBubble from="assistant" wide>
-        <p className="text-body text-muted-foreground">Reading the sidebar code</p>
-        {answer}
-      </MessageBubble>
+    thoughts: (
+      <AnswerThoughtsView>
+        <ThoughtView text="The position lives in one store." />
+      </AnswerThoughtsView>
     ),
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("article", { name: "Chef thinking" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Show thoughts" }));
+    await expect(await screen.findByRole("dialog", { name: "Agent thoughts" })).toHaveTextContent(
+      "The position lives in one store.",
+    );
   },
 };

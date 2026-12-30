@@ -2,7 +2,6 @@ import { type ModelTraits } from "@chef/client-runtime/agent-models";
 import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention, sentMention } from "@chef/client-runtime/mentions";
 import { type Delegation, type ThreadMessage } from "@chef/client-runtime/thread-projection";
-import { workDoneStep, workDoneSuggestion } from "@chef/client-runtime/work-done";
 import {
   type Bot,
   replyExcerptLimit,
@@ -33,16 +32,10 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
-import { ChatTranscript, HeldMessages, type ThreadState } from "../../../widgets/chat-transcript";
+import { ChatTranscript, type ThreadState } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
-import { useDismissedWorkDone } from "../model/use-dismissed-work-done";
-import { useMergedPullRequests } from "../model/use-merged-pull-requests";
-import { useMissionPrompt } from "../model/use-mission-prompt";
-import { useWorkDonePullRequests } from "../model/use-work-done-pull-requests";
 import { ArchivedNotice } from "./ArchivedNotice";
-import { MergedToast } from "./MergedToast";
 import { MissionThreadView, ThreadComposerView, RunningSubmitView } from "./MissionThreadView";
-import { WorkDoneToast } from "./WorkDoneToast";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -164,10 +157,6 @@ export function MissionThread({
   );
 
   const lastEntry = thread.entries.findLast((entry) => entry.kind === "message");
-  const missionPrompt = useMissionPrompt(mission, threadId, thread);
-  const workDone = useWorkDonePullRequests(mission, thread.workDoneMessageId);
-  const { dismissed, dismiss } = useDismissedWorkDone(mission.id, thread.workDoneMessageId);
-  const { merged, dismiss: dismissMerged } = useMergedPullRequests(mission);
   const suggestion = usePromptSuggestion(
     threadId,
     thread.status === "completed" &&
@@ -416,6 +405,7 @@ export function MissionThread({
     <MissionThreadView
       transcript={
         <ChatTranscript
+          held={held}
           missionId={mission.id}
           threadId={threadId}
           repositories={repositories}
@@ -423,7 +413,6 @@ export function MissionThread({
           active={active}
           connectionLost={connectionLost}
           account={account}
-          bots={bots}
           rootAgent={rootAgent}
           onReply={archived ? undefined : reply}
           onRewind={archived ? undefined : rewind}
@@ -452,54 +441,10 @@ export function MissionThread({
               input.current?.focus();
             }}
             onDismissed={() => input.current?.focus()}
-          >
-            {workDone.flatMap((entry) => {
-              const suggestion = workDoneSuggestion(entry);
-
-              if (!suggestion) return [];
-              const step = workDoneStep(entry, suggestion);
-
-              return dismissed.has(step)
-                ? []
-                : [
-                    <WorkDoneToast
-                      key={entry.repositoryId}
-                      mission={mission}
-                      entry={entry}
-                      suggestion={suggestion}
-                      repository={repositories.find((item) => item.id === entry.repositoryId)}
-                      prompt={missionPrompt}
-                      onDismiss={() => {
-                        dismiss(step);
-                        input.current?.focus();
-                      }}
-                    />,
-                  ];
-            })}
-            {merged.length > 0 && (
-              <MergedToast
-                key="merged"
-                mission={mission}
-                merged={merged}
-                onDismiss={() => {
-                  dismissMerged();
-                  input.current?.focus();
-                }}
-              />
-            )}
-          </ConversationToasts>
+          />
         )
       }
-      held={
-        <>
-          <HeldMessages
-            threadId={threadId}
-            messages={held}
-            repositories={project?.repositories ?? noRepositories}
-          />
-          <TeaserFruit active={active} threadId={threadId} />
-        </>
-      }
+      teaser={<TeaserFruit active={active} threadId={threadId} />}
     >
       {archived ? (
         <ArchivedNotice

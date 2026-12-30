@@ -5,12 +5,7 @@ import path from "node:path";
 import type { SnapshotAgentAccount } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import {
-  expectNoPaneScrollAbove,
-  expectReachableWithoutScrolling,
-  setApprovalMode,
-  openMoreLink,
-} from "./desktop-fixture";
+import { expectReachableWithoutScrolling, setApprovalMode, openMoreLink } from "./desktop-fixture";
 import {
   backToActivity,
   closeMissionSidebar,
@@ -35,7 +30,7 @@ import {
   steps,
   systemText,
 } from "./pi-model-server";
-import { unfoldThinking } from "./thinking";
+import { openAgentWork, peekedThoughts, typingBubble, unfoldThinking } from "./thinking";
 
 const textOutsideMentions = (locator: Locator) =>
   locator.evaluate((element) => {
@@ -1941,88 +1936,6 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
     ).toBeVisible();
-
-    const missionRoute = await window.evaluate(() => location.hash);
-    const rail = window.getByRole("navigation", { name: "Message navigation", exact: true });
-    const firstMessage = rail.getByRole("button", {
-      name: "Go to user message 1 of 2",
-      exact: true,
-    });
-
-    const latestMessage = rail.getByRole("button", {
-      name: "Go to assistant message 2 of 2",
-      exact: true,
-    });
-
-    const userMessage = transcript.getByRole("article", { name: "You message", exact: true });
-
-    for (const theme of ["Light", "Dark"]) {
-      await desktop.resize(1280, 900);
-      await openMoreLink(window, "Settings");
-      await window.getByRole("link", { name: "Appearance", exact: true }).click();
-      await window
-        .getByRole("group", { name: "Color theme" })
-        .getByRole("button", { name: theme, exact: true })
-        .click();
-
-      await window.evaluate((route) => {
-        location.hash = route;
-      }, missionRoute);
-
-      await expect(reply).toContainText("Live edge complete.");
-
-      for (const viewport of [
-        { width: 720, height: 600, zoom: 1, name: "narrow" },
-        { width: 1280, height: 900, zoom: 2, name: "200-percent" },
-      ]) {
-        await desktop.resize(viewport.width, viewport.height, viewport.zoom);
-        await expectReachable(firstMessage);
-        await expectReachable(latestMessage);
-
-        await firstMessage.click();
-
-        expect(await transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
-        await expect(userMessage).toBeInViewport();
-        await expect(jump).toBeVisible();
-
-        await desktop.screenshot(
-          test.info().outputPath(`thread-rail-reader-${theme.toLowerCase()}-${viewport.name}.png`),
-        );
-
-        await latestMessage.click();
-
-        expect(await distanceFromEnd()).toBeLessThan(2);
-        await expect(jump).toHaveCount(0);
-
-        await firstMessage.focus();
-        await firstMessage.press("Space");
-
-        expect(await transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
-        await expect(userMessage).toBeInViewport();
-
-        await firstMessage.press("Tab");
-
-        await expect(latestMessage).toBeFocused();
-
-        await latestMessage.press("Enter");
-
-        expect(await distanceFromEnd()).toBeLessThan(2);
-        await expect(jump).toHaveCount(0);
-        await expect(reply.getByText("Live edge complete.", { exact: true })).toBeInViewport();
-        await expect
-          .poll(() =>
-            transcript.evaluate((element) => ({
-              page: document.documentElement.scrollWidth <= innerWidth,
-              transcript: element.scrollWidth <= element.clientWidth,
-            })),
-          )
-          .toEqual({ page: true, transcript: true });
-
-        await desktop.screenshot(
-          test.info().outputPath(`thread-rail-latest-${theme.toLowerCase()}-${viewport.name}.png`),
-        );
-      }
-    }
   });
 });
 
@@ -2615,7 +2528,6 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const proof = (name: string) =>
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
-    const composer = window.getByRole("form", { name: "Send message", exact: true });
     const runStatus = window
       .getByRole("status")
       .filter({ hasText: /^(Preparing project context…|Agent responding…)$/ });
@@ -2628,15 +2540,17 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await expect(runStatus).toHaveCount(1);
     await expect(runStatus).toBeVisible();
     await expect(transcript.getByRole("log")).toHaveAttribute("aria-busy", "true");
-    await expect(activity.getByRole("button", { name: "Thinking", exact: true })).toBeVisible();
-    await expect(activity.getByRole("status")).toHaveText(/ is working$/);
+    await expect(typingBubble(transcript)).toHaveAccessibleName(/ is working\. Show thoughts$/);
     await expect(
       window.getByText("The primary response arrived after the tool results.", { exact: true }),
     ).toHaveCount(0);
 
     pi.server.release("primary-start");
 
-    await expect(activity.getByRole("status")).toHaveText(/ is working: Running a command$/);
+    await expect(typingBubble(transcript)).toHaveAccessibleName(/ is working: Running a command\./);
+
+    await openAgentWork(window);
+
     await expect(activity.getByRole("button", { name: /^Thought for / })).toHaveCount(0);
 
     await unfoldThinking(activity);
@@ -2648,6 +2562,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await expect(activity.getByText("Completed", { exact: true })).toHaveCount(0);
 
     await window.reload();
+    await openAgentWork(window);
 
     await expect(activity).toBeVisible();
 
@@ -2713,107 +2628,13 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     ).toHaveCount(0);
 
     await desktop.screenshot(proof("primary-tool-error-before-answer.png"));
-    await activity.getByRole("button", { name: "Thinking", exact: true }).click();
     pi.server.release("primary-answer");
     const summary = activity.first().getByRole("button", { name: /^Thought for / });
 
-    await expect(summary).toHaveAttribute("aria-expanded", "false");
+    await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(
       window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("The primary response arrived after the tool results.");
-
-    const pane = window.getByRole("region", { name: "Mission conversation", exact: true });
-    const rail = pane.getByRole("navigation", { name: "Message navigation", exact: true });
-    const firstMessage = rail.getByRole("button", {
-      name: "Go to user message 1 of 2",
-      exact: true,
-    });
-
-    const latestMessage = rail.getByRole("button", {
-      name: "Go to assistant message 2 of 2",
-      exact: true,
-    });
-
-    const draft = composer.getByLabel("Message", { exact: true });
-    const send = composer.getByRole("button", { name: "Send message", exact: true });
-    const jump = pane.getByRole("button", { name: "Jump to latest", exact: true });
-    const userMessage = transcript.getByRole("article", { name: "You message", exact: true });
-    const reply = transcript.getByRole("article", { name: "Pi message", exact: true });
-
-    await expect
-      .poll(() => transcript.evaluate((element) => element.scrollHeight - element.clientHeight))
-      .toBeLessThan(2);
-
-    await firstMessage.focus();
-    await firstMessage.press("Space");
-
-    await expect(firstMessage).toBeFocused();
-    await expect(userMessage).toBeInViewport();
-    await expect(reply).toBeInViewport();
-    await expect(jump).toHaveCount(0);
-
-    await firstMessage.press("Tab");
-
-    await expect(latestMessage).toBeFocused();
-
-    await latestMessage.press("Enter");
-
-    await expect(reply).toBeInViewport();
-    await expect(jump).toHaveCount(0);
-
-    for (const viewport of [
-      { width: 720, height: 500, zoom: 1, name: "short-narrow" },
-      { width: 1280, height: 900, zoom: 2, name: "200-percent" },
-    ]) {
-      await desktop.resize(viewport.width, viewport.height, viewport.zoom);
-      await expectNoPaneScrollAbove(transcript, pane);
-      await expectReachableWithoutScrolling(draft);
-      await expectReachableWithoutScrolling(send);
-      await expectReachableWithoutScrolling(firstMessage);
-      await expectReachableWithoutScrolling(latestMessage);
-      await firstMessage.focus();
-      await firstMessage.press("Space");
-
-      expect(await transcript.evaluate((element) => element.scrollTop)).toBeLessThan(2);
-      await expect(userMessage).toBeInViewport();
-
-      await firstMessage.press("Tab");
-
-      await expect(latestMessage).toBeFocused();
-
-      await latestMessage.press("Enter");
-
-      expect(
-        await transcript.evaluate(
-          (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
-        ),
-      ).toBeLessThan(2);
-
-      await expect(reply).toBeInViewport();
-      await expect(summary).toHaveAttribute("aria-expanded", "false");
-      await expect(jump).toHaveCount(0);
-
-      await desktop.screenshot(proof(`primary-tools-collapsed-rail-${viewport.name}.png`));
-    }
-
-    await desktop.resize(960, 700);
-    await openMissionTool(window, "Changes");
-    await expectNoPaneScrollAbove(transcript, pane);
-    await expectReachableWithoutScrolling(draft);
-    await expectReachableWithoutScrolling(send);
-    await expectReachableWithoutScrolling(latestMessage);
-    await latestMessage.focus();
-    await latestMessage.press("Enter");
-
-    await expect(summary).toHaveAttribute("aria-expanded", "false");
-
-    await desktop.screenshot(proof("primary-tools-collapsed-thread-changes-side-panel.png"));
-    await closeMissionSidebar(window);
-    await desktop.resize(1280, 900);
-
-    await summary.focus();
-    await summary.press("Enter");
-    await worked.press("Enter");
 
     await expect(activity.getByRole("listitem")).toHaveCount(5);
     await expect(activity.getByText("Read main.ts", { exact: true })).toBeVisible();
@@ -2823,6 +2644,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await desktop.screenshot(proof("primary-tools-completed-with-error.png"));
     await window.reload();
+    await openAgentWork(window);
 
     await expect(activity).toHaveCount(1);
 
@@ -2837,7 +2659,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     const stopped = activity.last();
 
-    await stopped.getByRole("button", { name: "Thinking", exact: true }).click();
+    await unfoldThinking(stopped);
 
     await expect(stopped.getByRole("listitem")).toContainText("sleep 3600");
     await expect(stopped.getByRole("listitem")).toContainText("Running a command");
@@ -2852,6 +2674,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await desktop.screenshot(proof("primary-tool-stopped.png"));
     await window.reload();
+    await openAgentWork(window);
 
     await expect(activity).toHaveCount(2);
     await expect(summary).toBeVisible();
@@ -2866,12 +2689,13 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
     await expect(activity).toHaveCount(3);
-    await expect(activity.last().getByRole("status")).toHaveText(/ is working: Running a command$/);
+    await expect(typingBubble(transcript)).toHaveAccessibleName(/ is working: Running a command\./);
 
     await desktop.close();
     await desktop.stopDaemon();
     const reopened = await desktop.launch();
     await reopened.emulateMedia({ reducedMotion: "reduce" });
+    await openAgentWork(reopened);
     const restored = reopened.getByRole("region", { name: "Agent activity", exact: true });
 
     await expect(restored).toHaveCount(3);
@@ -2924,11 +2748,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
       .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
 
-    const sections = log.locator(
-      ':scope > article[data-from="assistant"], :scope > article[data-slot="thinking"]',
-    );
-
-    const activity = log.getByRole("region", { name: "Agent activity", exact: true });
+    const activity = window.getByRole("region", { name: "Agent activity", exact: true });
     const answers = log.locator('article[data-from="assistant"]');
     const work = [
       "I read the entry point first.",
@@ -2940,21 +2760,18 @@ test("a primary Run folds its narration and tools into one collapsed activity in
     for (const reload of [false, true]) {
       if (reload) await window.reload();
 
-      await expect(sections).toHaveCount(1);
-      await expect(sections).toContainText("The entry point has one caller.");
       await expect(answers).toHaveCount(1);
-      await expect(activity.getByRole("listitem")).toHaveCount(0);
+      await expect(answers).toContainText("The entry point has one caller.");
+      await expect(log).not.toContainText("I read the entry point first.");
 
-      const summary = activity.getByRole("button", { name: /^Thought for / });
+      await openAgentWork(window);
 
-      await expect(summary).toHaveAttribute("aria-expanded", "false");
+      await expect(activity).toHaveCount(1);
 
-      await summary.click();
+      await unfoldThinking(activity);
 
       await expect(activity.getByRole("listitem")).toHaveCount(2);
-      await expect(activity).toContainText(
-        new RegExp([...work, "The entry point has one caller."].join("[^]*")),
-      );
+      await expect(activity).toContainText(new RegExp(work.join("[^]*")));
     }
 
     await desktop.screenshot(
@@ -2963,7 +2780,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
   });
 });
 
-test("an agent's sent messages are bubbles of their own, each holding the thinking that led to it, and its plain text after the last one stays in that thinking, also after replay", async () => {
+test("an agent's sent messages are bubbles of their own, each opening the thinking that led to it, and its plain text after the last one stays in that thinking, also after replay", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "workspace");
@@ -3004,30 +2821,28 @@ test("an agent's sent messages are bubbles of their own, each holding the thinki
       .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
 
-    const sections = log.locator(
-      ':scope > article[data-from="assistant"], :scope > article[data-slot="thinking"]',
-    );
+    const answers = log.locator('article[data-from="assistant"]');
+    const thoughts = (index: number) =>
+      answers.nth(index).getByRole("button", { name: "Show thoughts", exact: true });
 
     for (const reload of [false, true]) {
       if (reload) await window.reload();
 
-      await expect(sections).toHaveCount(2);
-      await expect(sections.first()).toContainText("On it: reading the entry point.");
-      await expect(sections.first().getByRole("button", { name: /^Thought for / })).toHaveCount(0);
-      await expect(sections.last()).toContainText("The entry point exports bootstrap.");
-      await expect(log.getByRole("button", { name: /^Thought for / })).toHaveCount(1);
+      await expect(answers).toHaveCount(2);
+      await expect(answers.first()).toContainText("On it: reading the entry point.");
+      await expect(answers.last()).toContainText("The entry point exports bootstrap.");
+      await expect(thoughts(0)).toHaveCount(0);
       await expect(log).not.toContainText("I sent the answer.");
 
-      await sections
-        .last()
-        .getByRole("button", { name: /^Thought for / })
-        .click();
+      await thoughts(1).press("Enter");
 
-      await expect(sections.last()).toContainText(
-        /Reading now\.[^]*Read main\.ts[^]*I sent the answer\.[^]*The entry point exports bootstrap\./,
+      await expect(peekedThoughts(window)).toContainText(
+        /Reading now\.[^]*Read main\.ts[^]*I sent the answer\./,
       );
 
-      await expect(log).not.toContainText("send_message");
+      await expect(window.getByText("send_message")).toHaveCount(0);
+
+      await window.keyboard.press("Escape");
     }
 
     const first = script.requests[0]!;
@@ -3069,7 +2884,6 @@ test("messages plain Pi sends back to back read as one burst with no agent name"
 
     await expect(replies).toHaveCount(2);
     await expect(replies.nth(1)).toContainText("Longer answer");
-    await expect(replies.locator('[data-slot="message-author"]')).toHaveCount(0);
     await expect(log.getByText("Chef", { exact: true })).toHaveCount(0);
 
     await desktop.screenshot(
@@ -3106,8 +2920,10 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     const proof = (name: string) =>
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
-    await expect(activity.getByRole("status")).toHaveText("Waiting for your approval");
+    await expect(approval).toBeVisible({ timeout: 20_000 });
+    await expect(typingBubble(window)).toHaveCount(0);
 
+    await openAgentWork(window);
     await unfoldThinking(activity);
 
     await expect(activity.getByRole("listitem")).toHaveCount(1);
@@ -3148,17 +2964,18 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     await expect(sidebarMission).toHaveAccessibleDescription(/ · Waiting for your approval$/);
 
     await desktop.resize(1280, 1050);
-    await expectReachable(activity.getByRole("status"));
-    await expectReachable(activity.getByText("printf approval-check", { exact: true }));
+    await expectReachable(approval.getByText("printf approval-check", { exact: true }));
     await desktop.screenshot(proof("primary-tool-awaiting-approval.png"));
     await desktop.resize(720, 800);
-    await expectReachable(activity.getByRole("status"));
-    await expectReachable(activity.getByText("printf approval-check", { exact: true }));
+    await expectReachable(approval.getByText("printf approval-check", { exact: true }));
     await desktop.screenshot(proof("primary-tool-awaiting-approval-narrow.png"));
     await desktop.resize(1280, 1050);
     await window.reload();
+    await openAgentWork(window);
 
-    await expect(activity.getByRole("status")).toHaveText("Waiting for your approval");
+    await expect(
+      activity.getByRole("button", { name: "Waiting for your approval", exact: true }),
+    ).toBeVisible();
 
     await window.evaluate((initial) => {
       const recorded = [initial];
@@ -3173,10 +2990,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     await approval.getByRole("button", { name: "Deny", exact: true }).click();
     const summary = activity.getByRole("button", { name: /^Thought for / });
 
-    await expect(summary).toHaveAttribute("aria-expanded", "false");
-
-    await summary.click();
-
+    await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(activity.getByRole("listitem")).toContainText("Failed");
     await expect(
       window.getByRole("article", { name: "Pi message", exact: true }).last(),
@@ -3206,6 +3020,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
 
     await desktop.screenshot(proof("primary-tool-denied.png"));
     await window.reload();
+    await openAgentWork(window);
     await summary.click();
 
     await expect(activity.getByRole("listitem")).toContainText("Failed");

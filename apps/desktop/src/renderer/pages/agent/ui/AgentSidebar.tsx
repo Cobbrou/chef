@@ -6,7 +6,7 @@ import {
   type Mission,
   type Project,
 } from "@chef/domain";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
@@ -89,6 +89,7 @@ export function AgentSidebar({
   id,
   agent,
   projects,
+  log,
   tab,
   onTabChange,
   onDelete,
@@ -98,6 +99,7 @@ export function AgentSidebar({
   agent: Bot;
   mood: AgentMood | undefined;
   projects: ReadonlyArray<Project>;
+  log: ReactNode;
   tab: AgentSidebarTab;
   onTabChange(tab: AgentSidebarTab): void;
   onDelete(): void;
@@ -112,6 +114,7 @@ export function AgentSidebar({
       tab={tab}
       onTabChange={onTabChange}
       missions={<AgentMissions agent={agent} />}
+      log={log}
       activity={<ActivityOverview projects={projects} agent={agent} compact />}
       details={<AgentDetails agent={agent} projects={projects} onDelete={onDelete} />}
     />

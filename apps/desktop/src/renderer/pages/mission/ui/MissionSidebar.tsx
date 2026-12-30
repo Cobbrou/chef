@@ -17,7 +17,12 @@ import {
   usePluginMission,
 } from "../../../shared/plugins";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
-import { DelegatedRunSteps, WorkStatus } from "../../../widgets/chat-transcript";
+import {
+  ActivityLog,
+  DelegatedRunSteps,
+  isLogged,
+  WorkStatus,
+} from "../../../widgets/chat-transcript";
 import type { FileExplorer } from "../model/file-explorer";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";
@@ -71,8 +76,10 @@ export function MissionSidebar({
   explorer,
   revision,
   threadId,
+  entries,
   onPromptSent,
 }: {
+  entries: ThreadProjection["entries"];
   id: string;
   mission: Mission;
   project: Project | null;
@@ -108,6 +115,8 @@ export function MissionSidebar({
       count: handedOff,
       content: (
         <Activity
+          mission={mission}
+          entries={entries}
           activity={activity}
           selected={selected}
           bots={view.status === "ready" ? view.snapshot.bots : []}
@@ -224,14 +233,18 @@ export function missionActivity(
 }
 
 function Activity({
+  mission,
+  entries,
   activity,
   selected,
   bots,
   onSelect,
 }: {
+  mission: Mission;
+  entries: ThreadProjection["entries"];
   activity: ActivityState;
   selected: string | null;
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
+  bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
   onSelect(id: string | null): void;
 }) {
   const { view } = useDesktopState();
@@ -250,6 +263,8 @@ function Activity({
     );
   }
 
+  const owner = bots.find((bot) => bot.id === mission.ownerBotId);
+  const logged = entries.some(isLogged);
   const count = activity.delegations.length + activity.startedMissions.length;
 
   const running = (missionId: string) =>
@@ -258,7 +273,7 @@ function Activity({
 
   return (
     <>
-      {count === 0 ? (
+      {count === 0 && !logged ? (
         <NoActivityView />
       ) : (
         <ActivityListView>
@@ -316,6 +331,12 @@ function Activity({
               </ActivitySectionView>
             ) : null;
           })}
+          <ActivityLog
+            entries={entries}
+            missionId={mission.id}
+            answerer={owner ? { botId: owner.id, name: owner.name } : null}
+            bots={bots}
+          />
         </ActivityListView>
       )}
     </>

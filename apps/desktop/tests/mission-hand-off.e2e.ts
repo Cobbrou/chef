@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { missionTitle } from "./mission-sidebar";
 import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -114,6 +115,10 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     await window.keyboard.press("Escape");
 
+    await expect(window.getByRole("note")).toHaveCount(0);
+
+    await openAgentWork(window);
+
     await expect(
       window.getByRole("note").filter({ hasText: "You handed this mission to Reviewer" }),
     ).toBeVisible();
@@ -132,7 +137,7 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     await expect(reply).toContainText("The cellar is dry.", { timeout: 30_000 });
     await expect(
-      window.getByRole("region", { name: "Reviewer activity", exact: true }),
+      window.getByRole("region", { name: "Agent activity", exact: true }).last(),
     ).toBeVisible();
 
     await window.waitForFunction(() =>
@@ -153,6 +158,8 @@ test("the composers never pick an agent, so a mission from the home composer has
       window.getByRole("heading", { level: 1, name: "Reviewer", exact: true }),
     ).toBeVisible();
 
+    await openAgentWork(window);
+
     await expect(
       window.getByRole("note").filter({ hasText: /^You handed .+ to Reviewer$/ }),
     ).toBeVisible();
@@ -171,6 +178,9 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     await expect(row).not.toHaveAccessibleName(/owned by/);
     await expect(window.getByText("No agent")).toHaveCount(0);
+
+    await openAgentWork(window);
+
     await expect(
       window.getByRole("note").filter({ hasText: "You handed this mission to Pi" }),
     ).toBeVisible();
