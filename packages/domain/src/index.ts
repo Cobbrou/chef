@@ -417,6 +417,7 @@ export const ThreadSettings = Schema.Struct({
   suggestPrompts: Schema.optional(Schema.Boolean),
   compactionWindow: Schema.optional(CompactionWindow),
   backgroundCompaction: Schema.optional(Schema.Boolean),
+  menuBarItem: Schema.optional(Schema.Boolean),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
@@ -444,6 +445,10 @@ export function threadWatchPullRequests(settings: ThreadSettings): boolean {
 
 export function threadSuggestPrompts(settings: ThreadSettings): boolean {
   return settings.suggestPrompts ?? true;
+}
+
+export function showsMenuBarItem(settings: ThreadSettings): boolean {
+  return settings.menuBarItem ?? true;
 }
 
 export function threadCompactionWindow(settings: ThreadSettings): CompactionWindow {
