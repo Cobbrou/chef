@@ -31,6 +31,7 @@ import {
   EarlierMessagesView,
   StopFailed,
 } from "./AgentChatView";
+import { AgentStatus } from "./AgentStatus";
 import { WaitingOnYou } from "./WaitingOnYou";
 
 const statusLabels = {
@@ -443,6 +444,7 @@ export function AgentChat({
         node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
       }}
     >
+      <AgentStatus agent={agent} />
       {stopError && !connectionLost && <StopFailed name={agent.name} message={stopError} />}
       <WaitingOnYou agent={agent} />
       {threadId && !archived && (
