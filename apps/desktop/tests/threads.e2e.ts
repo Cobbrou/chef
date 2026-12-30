@@ -3135,6 +3135,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
         missionId: waiting.lastMissionId,
         threadId: waiting.lastMissionId,
         status: "awaiting-approval",
+        startedAt: expect.any(String),
       },
     ]);
 
