@@ -1,11 +1,5 @@
 import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
-import {
-  botAvatar,
-  missionActivityStatuses,
-  type Bot,
-  type Mission,
-  type Project,
-} from "@chef/domain";
+import { botAvatar, type Bot, type Mission, type Project } from "@chef/domain";
 import { useId } from "react";
 
 import { useDesktopState } from "../../../shared/api";
@@ -13,6 +7,7 @@ import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { MissionBadges, useHasMissionBadges } from "../../../shared/plugins";
 import type { AgentMood } from "../../../shared/ui/agent-avatar";
 import { ActivityOverview } from "../../../widgets/activity-overview";
+import { agentMissions } from "../model/agent-work";
 import { AgentDetails } from "./AgentDetails";
 import {
   AgentMissionRow,
@@ -64,23 +59,14 @@ function AgentMissions({ agent }: { agent: Bot }) {
   const { view } = useDesktopState();
 
   if (view.status !== "ready") return null;
-  const working = missionActivityStatuses(view.snapshot.activity);
-  const missions = view.snapshot.missions
-    .filter((mission) => mission.ownerBotId === agent.id && mission.archivedAt === null)
-    .toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt));
+  const { running, completed } = agentMissions(view.snapshot, agent.id);
 
-  if (missions.length === 0) return <NoAgentMissions name={agent.name} />;
+  if (running.length === 0 && completed.length === 0) return <NoAgentMissions name={agent.name} />;
 
   return (
     <AgentMissionsView>
-      <MissionGroup
-        title="In progress"
-        missions={missions.filter((mission) => working.has(mission.id))}
-      />
-      <MissionGroup
-        title="Completed"
-        missions={missions.filter((mission) => !working.has(mission.id))}
-      />
+      <MissionGroup title="In progress" missions={running} />
+      <MissionGroup title="Completed" missions={completed} />
     </AgentMissionsView>
   );
 }

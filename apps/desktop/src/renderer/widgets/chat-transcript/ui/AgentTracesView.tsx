@@ -341,6 +341,7 @@ export function ThinkingBubbleView({
   steps,
   hasSteps,
   working,
+  actions,
   children,
 }: {
   open: boolean;
@@ -352,6 +353,7 @@ export function ThinkingBubbleView({
   steps: ReactNode;
   hasSteps: boolean;
   working: string;
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
   const active = outcome === "working" || outcome === "waiting";
@@ -372,7 +374,7 @@ export function ThinkingBubbleView({
       </div>
       {cards}
       {active || children ? (
-        <MessageBubble from="assistant" wide={open}>
+        <MessageBubble from="assistant" wide={open} actions={actions}>
           {hasSteps && <AgentTraceInset divided={Boolean(children)}>{steps}</AgentTraceInset>}
           {children ? (
             <div data-slot="message-content" className="min-w-0 flex flex-col gap-2">

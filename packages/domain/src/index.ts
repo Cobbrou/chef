@@ -1355,6 +1355,7 @@ export const MissionActivity = Schema.Struct({
   missionId: MissionId,
   threadId: ThreadId,
   status: Schema.Literals(["preparing", "running", "awaiting-approval"]),
+  startedAt: Schema.optional(Schema.String),
 });
 
 export type MissionActivity = typeof MissionActivity.Type;
@@ -1363,6 +1364,7 @@ export const AgentChatActivity = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
   status: MissionActivity.fields.status,
+  startedAt: MissionActivity.fields.startedAt,
 });
 
 export type AgentChatActivity = typeof AgentChatActivity.Type;

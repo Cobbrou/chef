@@ -34,8 +34,10 @@ test("forking a mission from a response opens a new mission with the conversatio
     await expect(responses).toHaveCount(2);
     await expect(complete).toBeVisible();
 
-    const more = (message: typeof responses) =>
-      message.getByRole("button", { name: "More actions", exact: true }).click();
+    const more = async (message: typeof responses) => {
+      await message.locator('[data-slot="message-bubble"]').hover();
+      await message.getByRole("button", { name: "More actions", exact: true }).click();
+    };
 
     const forkItem = window.getByRole("menuitem", { name: "Fork to new mission", exact: true });
 
@@ -50,7 +52,6 @@ test("forking a mission from a response opens a new mission with the conversatio
 
     await expect(rewindItem).toHaveCount(0);
 
-    await responses.first().hover();
     await more(responses.first());
 
     await expect(forkItem).toBeVisible();
