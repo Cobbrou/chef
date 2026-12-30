@@ -216,6 +216,8 @@ declare global {
       showInFolder(target: string): Promise<boolean>;
       notify(notification: { missionId: string; title: string; body: string }): void;
       onNotificationClick(listener: (missionId: string) => void): () => void;
+      capsLightSupported(): Promise<boolean>;
+      setCapsLight(mode: "blink" | "test" | "off"): void;
       connectionState(): Promise<ConnectionState>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;

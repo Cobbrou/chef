@@ -33,6 +33,7 @@ import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
 import { spawnInBackground } from "./background-process";
+import { type CapsLightMode, capsLightSupported, setCapsLight } from "./caps-light";
 import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
 import { PluginHost } from "./plugins";
 import { requestTimeout } from "./request-timeout";
@@ -760,6 +761,10 @@ ipcMain.on(
     native.show();
   },
 );
+
+ipcMain.handle("chef:caps-light-supported", () => capsLightSupported());
+
+ipcMain.on("chef:set-caps-light", (_event, mode: CapsLightMode) => setCapsLight(mode));
 
 ipcMain.handle("chef:show-in-folder", async (_event, input: string) => {
   const target = String(input);
