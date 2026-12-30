@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   AgentChangeConflict,
   type Database,
+  type RecordedEvent,
   ThreadForkError,
   type ThreadRunContext,
 } from "@chef/database";
@@ -15,6 +16,7 @@ import {
   type Bot,
   botAvailableIn,
   defaultMissionName,
+  defaultAgentName,
   type ThreadStatus,
   type MessageAttachment,
   messageContext,
@@ -89,6 +91,7 @@ import {
   type OwnerChanged,
   type OwnerRequest,
   RunService,
+  type SettledRun,
 } from "./run-service";
 
 // SAFETY: a Mission whose Project is gone has no scope; a Mission outside any Project has a null one.
@@ -227,7 +230,7 @@ export class ThreadManager {
       sessions: options.sessions,
       credentials: options.credentials,
       coalescing: options.coalescing,
-      settled: (threadId, status, runId) => this.settled(threadId, status, runId),
+      settled: (run) => this.settled(run),
       waiting: {
         after: this.reports.timing.waitingMs,
         report: (run, approvalId, ask) => this.waitingReport(run, approvalId, ask),
@@ -671,13 +674,31 @@ export class ThreadManager {
     const name = bots.find((bot) => bot.id === ownerBotId)?.name ?? "The new agent";
     const reason = cause instanceof Error ? cause.message : "Chef couldn't start its turn.";
     const message = `${name} couldn't start after the hand-off: ${reason}`.slice(0, 4096);
-    const failed = await this.database.failHandOff(missionId, message);
 
+    await this.turnFailed(await this.database.failHandOff(missionId, message), message);
+  }
+
+  private async collaborationFailed(
+    heldId: string,
+    { missionId, author }: { missionId: string; author?: Author },
+    cause: unknown,
+  ): Promise<void> {
+    const { missions, bots } = await this.database.snapshot();
+    const ownerBotId = missions.find((mission) => mission.id === missionId)?.ownerBotId;
+    const name = bots.find((bot) => bot.id === ownerBotId)?.name ?? defaultAgentName;
+    const answerer = author?.type === "bot" ? `${author.name}'s` : "the mentioned agent's";
+    const reason = cause instanceof Error ? cause.message : "Chef couldn't start its turn.";
+    const message = `${name} couldn't continue after ${answerer} answer: ${reason}`.slice(0, 4096);
+
+    await this.turnFailed(await this.database.failCollaboration(heldId, message), message);
+  }
+
+  private async turnFailed(failed: RecordedEvent | null, message: string): Promise<void> {
     if (!failed) return;
     this.callbacks.publish(failed.event, failed.threadId);
     await this.callbacks.snapshotChanged();
     await this.reports.report({
-      missionId,
+      missionId: failed.threadId,
       source: failed.event.runId,
       kind: "failed",
       detail: reportDetail(message),
@@ -1011,6 +1032,11 @@ export class ThreadManager {
       }
 
       const { command, author } = request;
+      const collaboration =
+        command.type === "send-message" &&
+        (await this.database.agentMessage(held.id))?.kind === "collaboration"
+          ? { missionId: command.missionId, author }
+          : null;
 
       if (!this.runs.busy(threadId)) {
         const outcome = await this.begin(command, author, held.id).then(
@@ -1018,7 +1044,11 @@ export class ThreadManager {
           async (cause: unknown) => {
             if (this.runs.closing) return "closing" as const;
             if (this.runs.busy(threadId)) return "busy" as const;
-            await this.drop(held.id, cause);
+
+            if (collaboration) {
+              this.callbacks.reportError(cause);
+              await this.collaborationFailed(held.id, collaboration, cause);
+            } else await this.drop(held.id, cause);
 
             return "dropped" as const;
           },
@@ -1030,6 +1060,7 @@ export class ThreadManager {
 
       const steered = await this.steerMessage(command, author, held.id).catch(
         async (cause: unknown) => {
+          if (collaboration) return false;
           await this.drop(held.id, cause);
 
           return true;
@@ -1153,31 +1184,15 @@ export class ThreadManager {
     });
   }
 
-  private settled(threadId: string, status: ThreadStatus, runId: string): void {
+  private settled({ threadId, status, id, continues }: SettledRun): void {
     const ending = this.messenger
       .answerAsks(threadId)
       .catch((cause: unknown) => this.callbacks.reportError(cause));
 
-    const handedOff =
-      status === "completed"
-        ? this.database.pendingHandOff(threadId).then(
-            (pending) => pending !== null,
-            (cause: unknown) => {
-              this.callbacks.reportError(cause);
-
-              return false;
-            },
-          )
-        : Promise.resolve(false);
-
-    this.whileOpen(
-      handedOff.then((silent) => (silent ? undefined : this.reportRun(threadId, status, runId))),
-    );
+    if (!continues) this.whileOpen(this.reportRun(threadId, status, id));
 
     if (!this.runs.closing)
-      void Promise.all([ending, handedOff])
-        .then(() => this.handOver(threadId))
-        .then(() => this.release(threadId));
+      void ending.then(() => this.handOver(threadId)).then(() => this.release(threadId));
   }
 
   async recover(): Promise<void> {

@@ -691,6 +691,8 @@ export interface Database {
   pendingHandOff(missionId: string): Promise<PendingHandOff | null>;
   pendingHandOffs(): Promise<ReadonlyArray<string>>;
   failHandOff(missionId: string, message: string): Promise<RecordedEvent | null>;
+  failCollaboration(heldId: string, message: string): Promise<RecordedEvent | null>;
+  missionContinues(missionId: string): Promise<boolean>;
   agentChatPage(
     threadId: string,
     before?: number,
@@ -3061,11 +3063,15 @@ export async function openDatabase(filename: string): Promise<Database> {
       return false;
     });
 
-  const handOffWaits = (missionId: string) =>
+  const missionContinues = (missionId: string) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const waiting = yield* sql`SELECT id FROM missions
-        WHERE id = ${missionId} AND handoff_json IS NOT NULL`;
+          WHERE id = ${missionId} AND handoff_json IS NOT NULL
+        UNION ALL
+        SELECT held_messages.id FROM held_messages
+          JOIN agent_messages ON agent_messages.id = held_messages.id
+          WHERE held_messages.mission_id = ${missionId} AND agent_messages.kind = 'collaboration'`;
 
       return waiting.length > 0;
     });
@@ -3095,7 +3101,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
         if (endedRun) yield* setEndedRun(run.threadId, endedRun);
 
-        // SAFETY: activity marks a thread unread and drives the update sound and notification, so only a finished root run's output or a pending decision counts; starting, thinking, cancelling and child runs ending stay silent. So do a turn that hands its Mission to an agent about to continue it, and an agent chat's turn nobody but Chef or another agent asked for.
+        // SAFETY: activity marks a thread unread and drives the update sound and notification, so only a finished root run's output or a pending decision counts; starting, thinking, cancelling and child runs ending stay silent. So do a turn that hands its Mission to an agent about to continue it, a turn about to continue with a mentioned agent's answer, and an agent chat's turn nobody but Chef or another agent asked for.
         const ended =
           run.parentRunId === null && (event.status === "completed" || event.status === "failed");
 
@@ -3103,7 +3109,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           ended &&
           (event.missionId === null
             ? yield* runAnswersUser(event.runId, run.threadId)
-            : event.status === "failed" || !(yield* handOffWaits(event.missionId)));
+            : event.status === "failed" || !(yield* missionContinues(event.missionId)));
 
         if (produced)
           yield* sql`UPDATE missions SET last_activity_at = ${event.createdAt} WHERE id = ${event.missionId}`;
@@ -3113,6 +3119,26 @@ export async function openDatabase(filename: string): Promise<Database> {
       }
 
       return event;
+    });
+
+  const insertFailedTurn = (missionId: string, message: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const runId = randomUUID();
+
+      yield* ensurePrimaryThread(missionId);
+      yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status)
+        VALUES (${runId}, ${missionId}, ${missionId}, 'preparing')`;
+
+      const event = yield* insertThreadEvent({
+        missionId,
+        runId,
+        type: "run-status",
+        status: "failed",
+        message,
+      });
+
+      return { threadId: missionId, event };
     });
 
   const insertUserMessage = (
@@ -5556,26 +5582,29 @@ export async function openDatabase(filename: string): Promise<Database> {
               const dropped = yield* sql`UPDATE missions SET handoff_json = NULL
                 WHERE id = ${missionId} AND handoff_json IS NOT NULL RETURNING id`;
 
-              if (dropped.length === 0) return null;
-              const runId = randomUUID();
-
-              yield* ensurePrimaryThread(missionId);
-              yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status)
-                VALUES (${runId}, ${missionId}, ${missionId}, 'preparing')`;
-
-              const event = yield* insertThreadEvent({
-                missionId,
-                runId,
-                type: "run-status",
-                status: "failed",
-                message,
-              });
-
-              return { threadId: missionId, event };
+              return dropped.length === 0 ? null : yield* insertFailedTurn(missionId, message);
             }),
           );
         }),
       ),
+    failCollaboration: (heldId, message) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [dropped] = yield* sql<{ missionId: string | null }>`DELETE FROM held_messages
+                WHERE id = ${heldId} RETURNING mission_id AS missionId`;
+
+              return dropped?.missionId
+                ? yield* insertFailedTurn(dropped.missionId, message)
+                : null;
+            }),
+          );
+        }),
+      ),
+    missionContinues: (missionId) => runtime.runPromise(missionContinues(missionId)),
     agentChatPage: (threadId, before) =>
       runtime.runPromise(
         Effect.gen(function* () {

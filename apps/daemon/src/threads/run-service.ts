@@ -12,7 +12,6 @@ import type {
   Author,
   Bot,
   ThreadEvent,
-  ThreadStatus,
   MessageContext,
   Project,
   Mission,
@@ -83,6 +82,8 @@ export type OwnerRequest =
   | ({ readonly type: "hand-off" } & AgentHandOffRequest)
   | ({ readonly type: "take-over" } & AgentTakeOverRequest);
 
+export type SettledRun = Pick<LiveRun, "threadId" | "status" | "id" | "continues">;
+
 export interface RunServiceDependencies {
   readonly database: Database;
   readonly dataDirectory: string;
@@ -94,7 +95,7 @@ export interface RunServiceDependencies {
   readonly sessions?: LiveSessions;
   readonly credentials?: CredentialVault;
   readonly coalescing?: Coalescing;
-  readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
+  readonly settled?: (run: SettledRun) => void;
   readonly waiting?: {
     readonly after: number;
     report(run: LiveRun, approvalId: string, ask: ApprovalAsk): void;
@@ -126,7 +127,7 @@ export class RunService {
   private readonly sessions: LiveSessions;
   private readonly credentials?: CredentialVault;
   private readonly coalescing?: Coalescing;
-  private readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
+  private readonly settled?: (run: SettledRun) => void;
   private readonly startMission: RunServiceDependencies["startMission"];
   private readonly changeOwner: RunServiceDependencies["changeOwner"];
   private readonly deliverable?: (threadId: string) => void;
@@ -620,7 +621,7 @@ export class RunService {
           if (this.runs.get(threadId) === run) this.runs.delete(threadId);
         })
           .catch((cause: unknown) => this.callbacks.reportError(cause))
-          .finally(() => this.settled?.(threadId, run.status, run.id)),
+          .finally(() => this.settled?.(run)),
       );
 
     this.settling.add(settling);
@@ -880,9 +881,19 @@ export class RunService {
           }),
         );
 
+      const status = committed.findLast((event) => event.type === "run-status");
+
+      if (status?.type === "run-status" && status.status === "completed" && !run.parent)
+        run.continues =
+          run.mission !== null &&
+          (await this.database.missionContinues(run.mission.id).catch((cause: unknown) => {
+            this.callbacks.reportError(cause);
+
+            return false;
+          }));
+
       for (const event of committed) this.callbacks.publish(event, run.threadId);
 
-      const status = committed.findLast((event) => event.type === "run-status");
       const changed =
         status?.type === "run-status"
           ? await this.track(run, () => {
