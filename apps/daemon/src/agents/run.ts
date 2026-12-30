@@ -162,6 +162,7 @@ export function runEngineTurn<A, E>(
           standingContext: request.standingContext,
           userPrompt: request.userPrompt,
           images: request.images,
+          silent: request.silent,
         });
 
         return yield* consume(session);
