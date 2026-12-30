@@ -1318,4 +1318,105 @@ describe("streamed thread history", () => {
       compacted.filter((event) => event.type === "message-delta" && event.messageId === "answer"),
     ).toHaveLength(2);
   });
+
+  test("a tool call's updates keep only the latest input and output, and project the same thread", () => {
+    const { events, append } = history();
+    const update = (
+      runId: string,
+      callId: string,
+      status: "running" | "completed",
+      output?: string,
+    ) =>
+      append(runId, {
+        type: "tool-activity",
+        callId,
+        toolName: "bash",
+        status,
+        operation: { command: callId },
+        input: `{"command":"${callId}"}`,
+        output,
+      });
+
+    append("run", { type: "run-status", status: "running", message: null });
+    update("run", "stir", "running");
+    update("run", "taste", "running");
+    update("run", "stir", "running", "one lap");
+    update("other", "stir", "running", "another pot");
+    update("run", "stir", "completed", "one lap, two laps");
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    const compacted: ThreadEvent[] = [];
+
+    for (const [index, event] of events.entries()) {
+      appendThreadEvent(compacted, event);
+
+      expect(projectThread(compacted)).toEqual(projectThread(events.slice(0, index + 1)));
+    }
+
+    expect(
+      compacted.flatMap((event) =>
+        event.type === "tool-activity" && event.input !== undefined
+          ? [[event.runId, event.callId, event.output]]
+          : [],
+      ),
+    ).toEqual([
+      ["run", "taste", undefined],
+      ["other", "stir", "another pot"],
+      ["run", "stir", "one lap, two laps"],
+    ]);
+  });
+});
+
+describe("reactions", () => {
+  const messageId = "answer";
+
+  function withReaction() {
+    const thread = history();
+
+    thread.message("first", messageId, "Shall I open it?");
+    thread.append("first", { type: "message-end", messageId });
+    thread.append("first", { type: "run-status", status: "completed", message: null });
+    thread.append("second", {
+      type: "message-start",
+      messageId: "reaction",
+      role: "user",
+      context: { mentions: [], attachments: [], reaction: { messageId, emoji: "👍" } },
+    });
+
+    thread.append("second", { type: "message-delta", messageId: "reaction", text: "I reacted" });
+    thread.append("second", { type: "message-end", messageId: "reaction" });
+    thread.message("second", "next", "Opening it.");
+
+    return thread;
+  }
+
+  const messages = (events: ReadonlyArray<ThreadEvent>) =>
+    projectThread(events).entries.flatMap((entry) =>
+      entry.kind === "message" ? [[entry.text, entry.reactions]] : [],
+    );
+
+  test("shows on its message instead of as a message, until it is taken back", () => {
+    const { events, append } = withReaction();
+
+    expect(messages(events)).toEqual([
+      ["Shall I open it?", ["👍"]],
+      ["Opening it.", []],
+    ]);
+
+    append("second", { type: "reaction-removed", messageId, emoji: "👍" });
+
+    expect(messages(events)[0]).toEqual(["Shall I open it?", []]);
+  });
+
+  test("goes with the runs a rewind drops", () => {
+    const { events, append } = withReaction();
+
+    append("third", { type: "thread-rewound", runIds: ["second"] });
+
+    expect(messages(events)).toEqual([["Shall I open it?", []]]);
+  });
+
+  test("reads as text while its message isn't loaded", () => {
+    expect(messages(withReaction().events.slice(4))[0]).toEqual(["I reacted", []]);
+  });
 });

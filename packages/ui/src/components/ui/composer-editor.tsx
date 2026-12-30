@@ -48,7 +48,7 @@ import {
   type Spread,
   type TextNode,
 } from "lexical"
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
 
 import {
   ComposerMention,

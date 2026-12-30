@@ -1,23 +1,8 @@
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@chef/ui/components/dialog";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@chef/ui/components/item";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../shared/api";
+import { writeClipboard } from "../shared/lib/clipboard";
 import {
   type InterfacePart,
   overrideStarter,
@@ -25,13 +10,14 @@ import {
   pinned,
   useInspector,
 } from "../shared/plugins";
+import { InterfacePartView, InterfacePickerView, PartsDialogView } from "./InterfaceInspectorView";
 
 const stopped = ["pointerdown", "pointerup", "mousedown", "mouseup", "auxclick", "contextmenu"];
 
 const partName = ({ address }: InterfacePart) => address.slice(address.indexOf("#") + 1);
 
 const copy = (text: string, message: string) =>
-  navigator.clipboard.writeText(text).then(
+  writeClipboard(text).then(
     () => toast.success(message),
     (cause: unknown) => toast.error(userMessage(cause)),
   );
@@ -113,76 +99,22 @@ function Picker() {
     return () => controller.abort();
   }, []);
 
-  return (
-    <>
-      <div
-        ref={frame}
-        aria-hidden="true"
-        className="pointer-events-none fixed top-0 left-0 z-50 rounded-sm bg-primary/10 ring-2 ring-primary"
-      />
-      <div
-        role="status"
-        className="pointer-events-none fixed inset-x-0 bottom-4 z-50 mx-auto w-fit max-w-lg rounded-lg border bg-popover px-3 py-2 text-center text-sm text-popover-foreground shadow-md"
-      >
-        <p className="truncate font-medium">{name ?? "Point at any part of Chef"}</p>
-        <p className="text-xs text-muted-foreground">
-          Click it, or Tab to it and press Enter. Escape stops.
-        </p>
-      </div>
-    </>
-  );
+  return <InterfacePickerView frame={frame} name={name} />;
 }
 
 function PartsDialog({ parts }: { parts: ReadonlyArray<InterfacePart> }) {
   return (
-    <Dialog open onOpenChange={(open) => !open && useInspector.getState().stop()}>
-      <DialogContent className="max-h-full overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Parts you can override</DialogTitle>
-          <DialogDescription>
-            {parts.length > 0
-              ? "From the closest to the one that contains everything. A plug-in uses the address to change that part."
-              : "Nothing here can be overridden. Pick another part."}
-          </DialogDescription>
-        </DialogHeader>
-        <ul className="grid gap-2">
-          {parts.map((part) => (
-            <li key={part.address}>
-              <Item variant="outline" size="sm">
-                <ItemContent className="min-w-0">
-                  <ItemTitle className="break-all">
-                    {partName(part)}
-                    <Badge variant="outline">
-                      {part.kind === "component" ? "Component" : "Element"}
-                    </Badge>
-                  </ItemTitle>
-                  <ItemDescription className="break-all">{part.address}</ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Copy the address of ${partName(part)}`}
-                    onClick={() => void copyAddress(part)}
-                  >
-                    Copy address
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Copy a starter override for ${partName(part)}`}
-                    onClick={() => void copyStarter(part)}
-                  >
-                    Copy override
-                  </Button>
-                </ItemActions>
-              </Item>
-            </li>
-          ))}
-        </ul>
-      </DialogContent>
-    </Dialog>
+    <PartsDialogView empty={parts.length === 0} onClose={() => useInspector.getState().stop()}>
+      {parts.map((part) => (
+        <InterfacePartView
+          key={part.address}
+          name={partName(part)}
+          kind={part.kind}
+          address={part.address}
+          onCopyAddress={() => void copyAddress(part)}
+          onCopyStarter={() => void copyStarter(part)}
+        />
+      ))}
+    </PartsDialogView>
   );
 }

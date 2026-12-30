@@ -6,6 +6,7 @@ import {
   WorkspaceEntry,
   MessageAttachment,
   MessageContext,
+  MessageReaction,
   Skill,
   SkillCatalog,
   SkillContent,
@@ -465,6 +466,7 @@ const ThreadPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLen
 export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
   attachmentIds: Schema.Array(UUID).check(Schema.isMaxLength(attachmentCountLimit)),
+  reaction: MessageContext.fields.reaction,
 });
 
 export type PromptContext = typeof PromptContext.Type;
@@ -531,7 +533,25 @@ export const MessageDelivery = Schema.Literals(["started", "steered", "held"]);
 
 export type MessageDelivery = typeof MessageDelivery.Type;
 
+export const ReactToMessageCommand = Schema.Struct({
+  type: Schema.Literal("react-to-message"),
+  ...RunTarget,
+  ...MessageReaction.fields,
+});
+
+export type ReactToMessageCommand = typeof ReactToMessageCommand.Type;
+
+export const RemoveReactionCommand = Schema.Struct({
+  type: Schema.Literal("remove-reaction"),
+  ...RunTarget,
+  ...MessageReaction.fields,
+});
+
+export type RemoveReactionCommand = typeof RemoveReactionCommand.Type;
+
 export const ThreadCommand = Schema.Union([
+  ReactToMessageCommand,
+  RemoveReactionCommand,
   StartMissionCommand,
   SendMessageCommand,
   SendAgentMessageCommand,
@@ -910,7 +930,7 @@ export const WritePullRequestCommand = Schema.Struct({
 
 export type WritePullRequestCommand = typeof WritePullRequestCommand.Type;
 
-export const protocolVersion = 10;
+export const protocolVersion = 11;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -1340,6 +1360,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "write-workspace-file": "operate",
   "start-mission": "operate",
   "send-message": "operate",
+  "react-to-message": "operate",
+  "remove-reaction": "operate",
   "cancel-run": "operate",
   "send-agent-message": "operate",
   "agent-chat": "read",

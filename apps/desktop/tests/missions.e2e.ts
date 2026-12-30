@@ -47,6 +47,7 @@ import {
   lastToolResult,
   messageText,
   stepOf,
+  systemText,
   type PiMatch,
   type PiModelRequest,
   type PiModelServer,
@@ -2090,7 +2091,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
             expect(lastToolResult(turn)).toBe("The user denied this request.");
 
           expect(lastToolResult(probe.requests[4]!)).toContain("Committed content");
-          expect(firstUserText(turns[0]!)).toContain(
+          expect(systemText(turns[0]!)).toContain(
             `"workingDirectory":{"path":${JSON.stringify(first)}`,
           );
 
@@ -3850,7 +3851,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
     let window = await desktop.launch(environment);
 
     await expect(window.getByRole("combobox", { name: "Project", exact: true })).toHaveText(
-      "No project",
+      "without a project",
     );
 
     await expect(window.getByLabel("Prompt", { exact: true })).toBeVisible();
@@ -3940,7 +3941,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
       received.some((event) => event.type === "message-start" && event.role === "assistant"),
     ).toBe(true);
 
-    await expect(thread.getByRole("article", { name: "Pi message", exact: true })).toBeVisible();
+    await expect(thread.getByRole("article", { name: "Agent message", exact: true })).toBeVisible();
 
     await window.evaluate((id) => {
       location.hash = `/missions/${id}`;
@@ -5027,7 +5028,7 @@ test("Git panel stages, discards, commits, publishes and pulls a Mission workspa
     await window.getByRole("menuitem", { name: "Commit all and push", exact: true }).click();
 
     await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
-    await expect(changes.getByTitle(`origin/${branch}`, { exact: true })).toHaveText("origin");
+    await expect(changes.getByText("origin", { exact: true })).toBeVisible();
     expect(git(remote, "rev-parse", `refs/heads/${branch}`)).toBe(head());
     expect(git(workspace.workspacePath, "log", "-2", "--format=%s").split("\n")).toEqual([
       "Add notes",

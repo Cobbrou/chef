@@ -26,6 +26,7 @@ import {
   type PiScript,
 } from "./pi-model-server";
 import { captureThemes, goTo, install } from "./plugin-fixture";
+import { openAgentWork } from "./thinking";
 
 const modules = path.resolve(__dirname, "../../../node_modules");
 
@@ -276,6 +277,8 @@ test("Create a plug-in fills in the request and sends nothing, and what the agen
     await prompt.fill("Use Temporal for dates");
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
+    await openAgentWork(window);
+
     await expect(
       window.getByText('Recorded "Dates use Temporal". There are 1 decisions.', { exact: true }),
     ).toBeVisible({ timeout: 30_000 });
@@ -456,7 +459,7 @@ const jar = (more = "") => `
 import { definePlugin } from "@usechef/plugin-sdk/app";
 
 export default definePlugin((chef) => {
-  chef.press("desktop:app/Navigation#MainNavigation/Link[/drafts]", (next) => next());
+  chef.press("desktop:app/NavigationView#MainNavigationView/Link[/drafts]", (next) => next());
   ${more}
 });
 `;

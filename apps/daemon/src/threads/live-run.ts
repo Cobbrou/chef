@@ -25,6 +25,7 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   parent?: LiveRun;
   children: Map<string, LiveRun>;
   status: ThreadStatus;
+  readonly startedAt: string;
   readonly threadId: string;
   readonly kind?: ChildRunKind;
   // SAFETY: a read-only run never gets a command or a file edit; its children inherit it.
@@ -32,6 +33,8 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   readonly delegator?: LiveRun;
   // SAFETY: the agent answering in the run; a root run without one answers as Pi.
   readonly agent?: AgentReference;
+  silent?: boolean;
+  continues?: boolean;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 

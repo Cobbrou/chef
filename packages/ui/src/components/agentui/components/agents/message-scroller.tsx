@@ -1,7 +1,6 @@
 "use client";
 // www.agentui.pro/components/agents/message-scroller
 
-import { cn } from "cn";
 import { useReducedMotion } from "motion/react";
 import {
   type ComponentPropsWithRef,
@@ -15,6 +14,7 @@ import {
   useState,
 } from "react";
 
+import { cn } from "../../../fluid/lib/utils";
 import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
 
 const PREVIEW_TITLE_LENGTH = 56;

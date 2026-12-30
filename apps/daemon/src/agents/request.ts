@@ -46,6 +46,7 @@ export interface AgentResult {
 export interface AgentToolReply {
   readonly text: string;
   readonly isError: boolean;
+  readonly endsTurn?: boolean;
 }
 
 export const refuse = (text: string): AgentToolReply => ({ text, isError: true });
@@ -160,6 +161,7 @@ export interface AgentRequest {
   effort: EffortLevel | null;
   approvalMode?: ApprovalMode;
   prompt: string;
+  standingContext?: string;
   // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands (a Pi extension's /name), never as the turn's prompt.
   userPrompt?: string;
   images?: ReadonlyArray<AgentImage>;
@@ -181,6 +183,7 @@ export interface AgentRequest {
   interfaces?: AgentInterfaces;
   effortControl?: AgentEffortControl;
   messaging?: boolean;
+  silent?: () => boolean;
   mcp?: McpScope;
   skills?: BotSkills;
   agentManager?: AgentManager;

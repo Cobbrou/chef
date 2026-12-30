@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 
 import { showUiToolName, type AgentTask } from "@chef/domain";
 import {
@@ -38,6 +39,10 @@ import {
   messageTool,
   messageToolName,
   messagingGuidance,
+  messagingGuidanceInMessage,
+  messagingReminder,
+  silentTurnRefusal,
+  silentTurnReminder,
   steeringGuidance,
   questionTool,
   referenceTool,
@@ -83,6 +88,7 @@ import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
 import { subagentStream } from "./subagent-stream";
 import { subagentTool } from "./subagent-tool";
+import { endsTurn } from "./tool-reply";
 
 type Envelope = Data.TaggedEnum<{
   Event: { readonly event: EngineEvent };
@@ -103,6 +109,8 @@ export interface PiSession extends EngineSession {
   readonly setOptions: (options: PiRunOptions) => Effect.Effect<void, EngineError>;
   readonly turnEffort: TurnEffortControl;
 }
+
+const providersDroppingPromptSections: ReadonlySet<string> = new Set(["antigravity-bridge"]);
 
 // SAFETY: Stop stays bounded; an abort that hasn't settled by then still ends the turn, and closing the session disposes Pi, which kills its tool processes.
 const abortGrace = Duration.seconds(3);
@@ -155,6 +163,7 @@ interface Turn {
   interrupted: boolean;
   reason: unknown;
   finishing: boolean;
+  readonly silent: () => boolean;
 }
 
 export const openPiSession = (
@@ -196,6 +205,7 @@ export const openPiSession = (
       toolName: showUiToolName,
       limit: input.interfaces?.limit ?? 0,
       emit: (event) => Queue.offerUnsafe(queue, Envelope.Event({ event })),
+      refusal: () => (turn?.silent() ? silentTurnRefusal : undefined),
     });
 
     const ask = (request: AgentApprovalRequest) => {
@@ -230,6 +240,8 @@ export const openPiSession = (
       if (closed || !turn || turn.finishing || turn.interrupted)
         return "This turn has ended, so the message was not delivered.";
 
+      if (turn.silent()) return silentTurnRefusal;
+
       if (hasOpenQuestion())
         return "This turn is waiting on the user's answer, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
@@ -252,8 +264,29 @@ export const openPiSession = (
       return undefined;
     };
 
-    const guidedTurnPrompt = (prompt: string) =>
-      messaging ? `${prompt}\n\n${messagingGuidance}` : prompt;
+    let promptSections = { talking_to_the_user: "", chef_context: "" };
+
+    const composedPrompt = (
+      { prompt, standingContext = "", silent }: TurnInput,
+      provider?: string,
+    ) => {
+      const forwardsSections = !providersDroppingPromptSections.has(provider ?? "");
+
+      promptSections = {
+        talking_to_the_user: messaging && forwardsSections ? messagingGuidance : "",
+        chef_context: forwardsSections ? standingContext : "",
+      };
+
+      const reminder = silent?.()
+        ? silentTurnReminder
+        : forwardsSections
+          ? messagingReminder
+          : messagingGuidanceInMessage;
+
+      return [forwardsSections ? "" : standingContext, prompt, messaging ? reminder : ""]
+        .filter(Boolean)
+        .join("\n\n");
+    };
 
     const bridge: ChefBridge = {
       cwd: input.workspace.cwd,
@@ -365,7 +398,7 @@ export const openPiSession = (
           tools,
           model,
           thinkingLevel: level,
-          extension: chefExtension(bridge),
+          extension: chefExtension(bridge, () => promptSections),
           customTools,
           appendSystemPrompt:
             [
@@ -447,7 +480,7 @@ export const openPiSession = (
       };
     }
 
-    // SAFETY: a reply ends the run without another model call once a batch holds only delivered send_message calls and one is marked final, so a reply split over several messages ends as a single message does. Any other tool result, a refused message, a user message queued meanwhile or an extension's turn_end continue still gets its model call. Pi's own turn-end hook always runs first.
+    // SAFETY: a reply ends the run without another model call once a batch holds only delivered send_message calls and one is marked final, so a reply split over several messages ends as a single message does. So does a batch that handed this Mission to another agent, whose turn comes next. Any other tool result, a refused message, a user message queued meanwhile or an extension's turn_end continue still gets its model call. Pi's own turn-end hook always runs first.
     if (messaging) {
       const agent = session.agent;
       const finishTurn = agent.finishTurn;
@@ -467,13 +500,15 @@ export const openPiSession = (
           ),
         );
 
+        const delivered = finished.toolResults.every((result) => !result.isError);
+        const replied =
+          finished.toolResults.every((result) => result.toolName === messageToolName) &&
+          finished.toolResults.some((result) => finals.has(result.toolCallId));
+
         const ends =
           !agent.hasQueuedMessages() &&
-          finished.toolResults.length > 0 &&
-          finished.toolResults.every(
-            (result) => result.toolName === messageToolName && !result.isError,
-          ) &&
-          finished.toolResults.some((result) => finals.has(result.toolCallId));
+          delivered &&
+          (replied || finished.toolResults.some((result) => endsTurn(result.details)));
 
         return ends || decision?.action === "end" ? { action: "end" } : undefined;
       };
@@ -727,8 +762,9 @@ export const openPiSession = (
         if (closed || turn !== owner || owner.interrupted) return;
 
         const command = extensionCommand(turnInput);
+        const composed = composedPrompt(turnInput, session.model?.provider);
 
-        return session.prompt(command ?? guidedTurnPrompt(turnInput.prompt), {
+        return session.prompt(command ?? composed, {
           images: piImages(turnInput),
           expandPromptTemplates: command !== undefined,
           source: "rpc",
@@ -819,6 +855,7 @@ export const openPiSession = (
             interrupted: false,
             reason: undefined,
             finishing: false,
+            silent: turnInput.silent ?? (() => false),
           };
 
           turn = owner;
@@ -896,5 +933,13 @@ export const openPiSession = (
       // SAFETY: a failed turn may have left Pi or its extensions in a state nothing tested, and a stop whose abort never settled still runs; both close instead of serving another turn.
       reusable: Effect.sync(() => !closed && !turn && !failed && !session.isStreaming),
       contextCurrent: Effect.try(contextCurrent).pipe(Effect.orElseSucceed(() => false)),
+      transcriptBytes: Option.match(resumeToken, {
+        onNone: () => Effect.succeed(0),
+        onSome: ({ value }) =>
+          attempt(() => stat(value)).pipe(
+            Effect.map(({ size }) => size),
+            Effect.orElseSucceed(() => 0),
+          ),
+      }),
     } satisfies PiSession;
   });

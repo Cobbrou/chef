@@ -138,8 +138,6 @@ export const avatarShapes = [
   "pill",
 ] as const;
 
-export type AvatarShape = (typeof avatarShapes)[number];
-
 export const avatarEyes = [
   "round",
   "lean",
@@ -151,9 +149,7 @@ export const avatarEyes = [
   "angry",
 ] as const;
 
-export type AvatarEyes = (typeof avatarEyes)[number];
-
-export const CustomAvatarId = Schema.TemplateLiteral([
+const ShapedAvatarId = Schema.TemplateLiteral([
   Schema.Literals(avatarShapes),
   "-",
   Schema.String,
@@ -161,13 +157,45 @@ export const CustomAvatarId = Schema.TemplateLiteral([
   Schema.Literals(avatarEyes),
 ]).check(Schema.isPattern(/^[a-zA-Z]+-[0-9a-f]{6}-[a-z]+$/));
 
+export const avatarAccessories = [
+  "none",
+  "crown",
+  "headphones",
+  "glasses",
+  "antennae",
+  "orbit",
+  "cap",
+  "pencil",
+  "bolt",
+  "beret",
+  "friedEgg",
+  "flower",
+  "sprout",
+  "catEars",
+  "stem",
+  "scarf",
+  "bearEars",
+  "bow",
+  "leaf",
+  "flame",
+] as const;
+
+export type AvatarAccessory = (typeof avatarAccessories)[number];
+
+export const CustomAvatarId = Schema.TemplateLiteral([
+  "toque-",
+  Schema.String,
+  "-",
+  Schema.Literals(avatarAccessories),
+]).check(Schema.isPattern(/^toque-[0-9a-f]{6}-[a-zA-Z]+$/));
+
 export type CustomAvatarId = typeof CustomAvatarId.Type;
 
-export const AgentAvatarId = Schema.Union([AvatarPresetId, CustomAvatarId]);
+export const AgentAvatarId = Schema.Union([AvatarPresetId, ShapedAvatarId, CustomAvatarId]);
 
 export type AgentAvatarId = typeof AgentAvatarId.Type;
 
-export const piAvatar = "chef" satisfies AvatarPresetId;
+const piAvatar = "chef" satisfies AvatarPresetId;
 
 const botPresetIds = avatarPresetIds.filter((id) => id !== piAvatar);
 
@@ -389,6 +417,7 @@ export const ThreadSettings = Schema.Struct({
   suggestPrompts: Schema.optional(Schema.Boolean),
   compactionWindow: Schema.optional(CompactionWindow),
   backgroundCompaction: Schema.optional(Schema.Boolean),
+  menuBarItem: Schema.optional(Schema.Boolean),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
@@ -416,6 +445,10 @@ export function threadWatchPullRequests(settings: ThreadSettings): boolean {
 
 export function threadSuggestPrompts(settings: ThreadSettings): boolean {
   return settings.suggestPrompts ?? true;
+}
+
+export function showsMenuBarItem(settings: ThreadSettings): boolean {
+  return settings.menuBarItem ?? true;
 }
 
 export function threadCompactionWindow(settings: ThreadSettings): CompactionWindow {
@@ -1355,6 +1388,7 @@ export const MissionActivity = Schema.Struct({
   missionId: MissionId,
   threadId: ThreadId,
   status: Schema.Literals(["preparing", "running", "awaiting-approval"]),
+  startedAt: Schema.optional(Schema.String),
 });
 
 export type MissionActivity = typeof MissionActivity.Type;
@@ -1363,6 +1397,7 @@ export const AgentChatActivity = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
   status: MissionActivity.fields.status,
+  startedAt: MissionActivity.fields.startedAt,
 });
 
 export type AgentChatActivity = typeof AgentChatActivity.Type;
@@ -1885,6 +1920,17 @@ export const MissionReport = Schema.Struct({
 
 export type MissionReport = typeof MissionReport.Type;
 
+export const ReactionEmoji = Schema.String.check(
+  Schema.isPattern(/^[^\s\w]+$/),
+  Schema.isMaxLength(16),
+);
+
+export type ReactionEmoji = typeof ReactionEmoji.Type;
+
+export const MessageReaction = Schema.Struct({ messageId: UUID, emoji: ReactionEmoji });
+
+export type MessageReaction = typeof MessageReaction.Type;
+
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
@@ -1894,15 +1940,19 @@ export const MessageContext = Schema.Struct({
   pullRequests: Schema.optional(
     Schema.Array(PullRequestWakeUp).check(Schema.isMaxLength(pullRequestWakeUpBatch)),
   ),
+  reaction: Schema.optional(MessageReaction),
 });
 
 export type MessageContext = typeof MessageContext.Type;
 
 export function messageContext(
-  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests">,
+  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests" | "reaction">,
   attachments: MessageContext["attachments"],
 ): MessageContext {
-  const context = { mentions: requested.mentions, attachments };
+  const context = requested.reaction
+    ? { mentions: requested.mentions, attachments, reaction: requested.reaction }
+    : { mentions: requested.mentions, attachments };
+
   const reported = requested.reports?.length ? { ...context, reports: requested.reports } : context;
 
   return requested.pullRequests?.length
@@ -2447,6 +2497,11 @@ export const ThreadEvent = Schema.Union([
   }),
   Schema.Struct({
     ...ThreadIdentity,
+    type: Schema.Literal("reaction-removed"),
+    ...MessageReaction.fields,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
     type: Schema.Literal("tasks-updated"),
     tasks: AgentTasks,
   }),
@@ -2467,6 +2522,23 @@ export function withoutRewoundRuns(events: ReadonlyArray<ThreadEvent>): Readonly
   return rewound.size === 0
     ? events
     : events.filter((event) => event.type !== "thread-rewound" && !rewound.has(event.runId));
+}
+
+const reactionKey = ({ messageId, emoji }: MessageReaction) => `${messageId}:${emoji}`;
+
+export function reactionRun(
+  events: ReadonlyArray<ThreadEvent>,
+  reaction: MessageReaction,
+): string | null {
+  const wanted = reactionKey(reaction);
+  let runId: string | null = null;
+
+  for (const event of withoutRewoundRuns(events))
+    if (event.type === "message-start" && event.context?.reaction) {
+      if (reactionKey(event.context.reaction) === wanted) runId = event.runId;
+    } else if (event.type === "reaction-removed" && reactionKey(event) === wanted) runId = null;
+
+  return runId;
 }
 
 export const TerminalSession = Schema.Struct({

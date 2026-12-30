@@ -72,7 +72,7 @@ test("the packed SDK creates, types, builds and checks a plug-in outside this re
   const manifest = JSON.parse(await readFile(path.join(sdk, "package.json"), "utf8"));
 
   expect(manifest.version).toBe(sdkVersion);
-  expect(manifest.private).toBe(true);
+  expect(manifest.private).toBeUndefined();
   expect(JSON.stringify(manifest)).not.toContain("workspace:");
 
   const created = await chefPlugin("new", folder, "--part", "app", "--part", "daemon");
@@ -144,12 +144,12 @@ test("check names each override a release breaks", async () => {
   const folder = path.join(directory, "taps");
   const list = path.join(directory, "next.json");
   const points = JSON.parse(await readFile(path.join(sdk, "override-points.json"), "utf8"));
-  const { output } = await chefPlugin("find", "reconnect", "Layout#Layout");
+  const { output } = await chefPlugin("find", "reconnect", "LayoutView#LayoutView");
   const [button = ""] = output.split("\n");
   const start = "daemon:threads/thread-manager#ThreadManager.start";
   const navigation = "desktop:app/Navigation#Navigation";
 
-  expect(button).toMatch(/^desktop:app\/Layout#Layout\/Button\[Reconnect\]@\w{6}$/);
+  expect(button).toMatch(/^desktop:app\/LayoutView#LayoutView\/Button\[Reconnect\]@\w{6}$/);
 
   await chefPlugin("new", folder, "--part", "app", "--part", "daemon");
   await installFromTarball(folder);

@@ -27,6 +27,7 @@ import {
   AgentAvatarId,
   type Author,
   type MessageContext,
+  type MessageReaction,
   messageContext,
   Project,
   ProjectId,
@@ -654,6 +655,12 @@ export interface Database {
   heldRequests(threadId: string): Promise<ReadonlyArray<{ id: string; request: string }>>;
   heldThreads(): Promise<ReadonlyArray<string>>;
   releaseHeldMessage(id: string): Promise<boolean>;
+  removeReaction(
+    missionId: string | null,
+    threadId: string,
+    runId: string,
+    reaction: MessageReaction,
+  ): Promise<ThreadEvent>;
   sendAgentMessage(input: AgentMessageInput): Promise<AgentMessageOutcome>;
   agentMessage(id: string): Promise<StoredAgentMessage | null>;
   pendingAsks(threadId?: string): Promise<ReadonlyArray<StoredAgentMessage>>;
@@ -663,8 +670,12 @@ export interface Database {
     readonly source: string;
     readonly kind: MissionReportKind;
     readonly detail: string | null;
+  }): Promise<ReadonlyArray<string>>;
+  undeliveredReports(filter: {
+    readonly wakes: boolean;
+    readonly botId?: string;
   }): Promise<ReadonlyArray<MissionReport>>;
-  undeliveredReports(botId?: string): Promise<ReadonlyArray<MissionReport>>;
+  exchangeStarter(threadId: string, exchangeId: string): Promise<Author["type"] | null>;
   setMissionWatchPullRequests(missionId: string, watch: boolean | null): Promise<boolean>;
   pullRequestWatch(missionId: string, repositoryId: string): Promise<StoredPullRequestWatch | null>;
   savePullRequestWatch(update: PullRequestWatchUpdate): Promise<boolean>;
@@ -686,7 +697,9 @@ export interface Database {
   changeMissionOwner(change: MissionOwnerChange): Promise<ReadonlyArray<RecordedEvent> | null>;
   pendingHandOff(missionId: string): Promise<PendingHandOff | null>;
   pendingHandOffs(): Promise<ReadonlyArray<string>>;
-  dropHandOff(missionId: string): Promise<boolean>;
+  failHandOff(missionId: string, message: string): Promise<RecordedEvent | null>;
+  failCollaboration(heldId: string, message: string): Promise<RecordedEvent | null>;
+  missionContinues(missionId: string): Promise<boolean>;
   agentChatPage(
     threadId: string,
     before?: number,
@@ -2740,6 +2753,13 @@ export async function openDatabase(filename: string): Promise<Database> {
               UNIQUE (source, bot_id)
             )`;
 
+            const reportTableColumns = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(mission_reports)`).map((column) => column.name);
+
+            if (!reportTableColumns.includes("wakes"))
+              yield* sql`ALTER TABLE mission_reports ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0`;
+
             yield* sql`CREATE INDEX IF NOT EXISTS mission_reports_undelivered
               ON mission_reports (bot_id) WHERE delivered_at IS NULL`;
 
@@ -3014,6 +3034,55 @@ export async function openDatabase(filename: string): Promise<Database> {
       return event;
     });
 
+  const exchangeStarter = (threadId: string, exchangeId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [started] = yield* sql<{ author: Author["type"] }>`SELECT
+          COALESCE(json_extract(event, '$.author.type'), 'person') AS author
+        FROM thread_events
+        WHERE thread_id = ${threadId}
+          AND json_extract(event, '$.type') = 'message-start'
+          AND json_extract(event, '$.role') = 'user'
+          AND json_extract(event, '$.messageId') = ${exchangeId}`;
+
+      return started?.author ?? null;
+    });
+
+  const runAnswersUser = (runId: string, threadId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const messages = yield* sql<{ author: Author["type"]; exchangeId: string | null }>`SELECT
+          COALESCE(json_extract(event, '$.author.type'), 'person') AS author,
+          agent_messages.exchange_id AS exchangeId
+        FROM thread_events LEFT JOIN agent_messages
+          ON agent_messages.message_id = json_extract(event, '$.messageId')
+            AND agent_messages.kind = 'answer'
+        WHERE thread_events.run_id = ${runId}
+          AND json_extract(event, '$.type') = 'message-start'
+          AND json_extract(event, '$.role') = 'user'`;
+
+      if (messages.some(({ author }) => author === "person")) return true;
+
+      for (const { exchangeId } of messages)
+        if (exchangeId !== null && (yield* exchangeStarter(threadId, exchangeId)) === "person")
+          return true;
+
+      return false;
+    });
+
+  const missionContinues = (missionId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const waiting = yield* sql`SELECT id FROM missions
+          WHERE id = ${missionId} AND handoff_json IS NOT NULL
+        UNION ALL
+        SELECT held_messages.id FROM held_messages
+          JOIN agent_messages ON agent_messages.id = held_messages.id
+          WHERE held_messages.mission_id = ${missionId} AND agent_messages.kind = 'collaboration'`;
+
+      return waiting.length > 0;
+    });
+
   const insertThreadEvent = (input: ThreadEventInput) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -3039,24 +3108,15 @@ export async function openDatabase(filename: string): Promise<Database> {
 
         if (endedRun) yield* setEndedRun(run.threadId, endedRun);
 
-        // SAFETY: activity marks a thread unread and drives the update sound and notification, so only a finished root run's output or a pending decision counts; starting, thinking, cancelling and child runs ending stay silent.
+        // SAFETY: activity marks a thread unread and drives the update sound and notification, so only a finished root run's output or a pending decision counts; starting, thinking, cancelling and child runs ending stay silent. So do a turn that hands its Mission to an agent about to continue it, a turn about to continue with a mentioned agent's answer, and an agent chat's turn nobody but Chef or another agent asked for.
         const ended =
           run.parentRunId === null && (event.status === "completed" || event.status === "failed");
 
-        const [silent] =
-          ended && event.status === "completed" && event.missionId === null
-            ? yield* sql<{ silent: number }>`SELECT EXISTS (
-                SELECT 1 FROM thread_events WHERE run_id = ${event.runId}
-                  AND json_extract(event, '$.type') = 'message-start'
-                  AND json_extract(event, '$.role') = 'user'
-                  AND json_extract(event, '$.author.type') = 'chef')
-              AND NOT EXISTS (
-                SELECT 1 FROM thread_events WHERE run_id = ${event.runId}
-                  AND json_extract(event, '$.type') = 'message-start'
-                  AND json_extract(event, '$.role') = 'assistant') AS silent`
-            : [];
-
-        const produced = ended && !silent?.silent;
+        const produced =
+          ended &&
+          (event.missionId === null
+            ? yield* runAnswersUser(event.runId, run.threadId)
+            : event.status === "failed" || !(yield* missionContinues(event.missionId)));
 
         if (produced)
           yield* sql`UPDATE missions SET last_activity_at = ${event.createdAt} WHERE id = ${event.missionId}`;
@@ -3066,6 +3126,26 @@ export async function openDatabase(filename: string): Promise<Database> {
       }
 
       return event;
+    });
+
+  const insertFailedTurn = (missionId: string, message: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const runId = randomUUID();
+
+      yield* ensurePrimaryThread(missionId);
+      yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status)
+        VALUES (${runId}, ${missionId}, ${missionId}, 'preparing')`;
+
+      const event = yield* insertThreadEvent({
+        missionId,
+        runId,
+        type: "run-status",
+        status: "failed",
+        message,
+      });
+
+      return { threadId: missionId, event };
     });
 
   const insertUserMessage = (
@@ -3137,7 +3217,8 @@ export async function openDatabase(filename: string): Promise<Database> {
         context.mentions.length ||
         context.attachments.length ||
         context.reports ||
-        context.pullRequests
+        context.pullRequests ||
+        context.reaction
           ? { type: "message-start" as const, messageId, role: "user" as const, context }
           : { type: "message-start" as const, messageId, role: "user" as const },
         { type: "message-delta" as const, messageId, text: prompt },
@@ -3171,35 +3252,28 @@ export async function openDatabase(filename: string): Promise<Database> {
         WHERE missions.id = ${report.missionId}`;
 
       if (!mission?.ownerBotId) return [];
+      const { ownerBotId, starterBotId } = mission;
+      const wakes = (botId: string) => botId !== ownerBotId;
       const candidates = [
-        mission.ownerBotId,
-        ...(report.kind !== "waiting" && mission.starterBotId ? [mission.starterBotId] : []),
+        ownerBotId,
+        ...(report.kind !== "waiting" && starterBotId ? [starterBotId] : []),
       ];
 
       const recipients = (yield* sql<{ id: string }>`SELECT id FROM bots
         WHERE id IN ${sql.in(candidates)} AND archived_at IS NULL`).map((bot) => bot.id);
 
       const createdAt = new Date().toISOString();
-      const ids: string[] = [];
 
-      for (const botId of recipients) {
-        const id = randomUUID();
-        const inserted = yield* sql`INSERT OR IGNORE INTO mission_reports
-            (id, mission_id, bot_id, source, kind, detail, created_at)
-          VALUES (${id}, ${report.missionId}, ${botId}, ${report.source}, ${report.kind},
-            ${report.detail}, ${createdAt})
-          RETURNING id`;
+      yield* sql`DELETE FROM mission_reports
+        WHERE mission_id = ${report.missionId} AND wakes = 0 AND delivered_at IS NULL`;
 
-        if (inserted.length > 0) ids.push(id);
-      }
+      for (const botId of recipients)
+        yield* sql`INSERT OR IGNORE INTO mission_reports
+            (id, mission_id, bot_id, source, kind, detail, created_at, wakes)
+          VALUES (${randomUUID()}, ${report.missionId}, ${botId}, ${report.source}, ${report.kind},
+            ${report.detail}, ${createdAt}, ${wakes(botId) ? 1 : 0})`;
 
-      if (ids.length === 0) return [];
-
-      return Schema.decodeUnknownSync(Schema.Array(MissionReport))(
-        yield* sql`SELECT ${sql.unsafe(reportColumns)} FROM mission_reports
-          JOIN missions ON missions.id = mission_reports.mission_id
-          WHERE mission_reports.id IN ${sql.in(ids)} ORDER BY mission_reports.rowid`,
-      );
+      return recipients.filter(wakes);
     });
 
   const readAgentAccountSettings = (agentAccountIds: ReadonlyArray<string>) =>
@@ -4889,7 +4963,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(insertMissionReports(report));
         }),
       ),
-    undeliveredReports: (botId) =>
+    undeliveredReports: ({ wakes, botId }) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -4897,12 +4971,14 @@ export async function openDatabase(filename: string): Promise<Database> {
           return Schema.decodeUnknownSync(Schema.Array(MissionReport))(
             yield* sql`SELECT ${sql.unsafe(reportColumns)} FROM mission_reports
               JOIN missions ON missions.id = mission_reports.mission_id
-              WHERE mission_reports.delivered_at IS NULL
+              WHERE mission_reports.delivered_at IS NULL AND mission_reports.wakes = ${wakes ? 1 : 0}
                 AND (${botId ?? null} IS NULL OR mission_reports.bot_id = ${botId ?? null})
               ORDER BY mission_reports.created_at, mission_reports.rowid`,
           );
         }),
       ),
+    exchangeStarter: (threadId, exchangeId) =>
+      runtime.runPromise(exchangeStarter(threadId, exchangeId)),
     setMissionWatchPullRequests: (missionId, watch) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -5119,6 +5195,19 @@ export async function openDatabase(filename: string): Promise<Database> {
           const released = yield* sql`DELETE FROM held_messages WHERE id = ${id} RETURNING id`;
 
           return released.length > 0;
+        }),
+      ),
+    removeReaction: (missionId, threadId, runId, { messageId, emoji }) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            writeThreadEvent(
+              { type: "reaction-removed", missionId, runId, messageId, emoji },
+              threadId,
+            ),
+          );
         }),
       ),
     sendAgentMessage: (input) =>
@@ -5504,16 +5593,39 @@ export async function openDatabase(filename: string): Promise<Database> {
             WHERE handoff_json IS NOT NULL`).map((row) => row.id);
         }),
       ),
-    dropHandOff: (missionId) =>
+    failHandOff: (missionId, message) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const dropped = yield* sql`UPDATE missions SET handoff_json = NULL
-            WHERE id = ${missionId} AND handoff_json IS NOT NULL RETURNING id`;
 
-          return dropped.length > 0;
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const dropped = yield* sql`UPDATE missions SET handoff_json = NULL
+                WHERE id = ${missionId} AND handoff_json IS NOT NULL RETURNING id`;
+
+              return dropped.length === 0 ? null : yield* insertFailedTurn(missionId, message);
+            }),
+          );
         }),
       ),
+    failCollaboration: (heldId, message) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [dropped] = yield* sql<{ missionId: string | null }>`DELETE FROM held_messages
+                WHERE id = ${heldId} RETURNING mission_id AS missionId`;
+
+              return dropped?.missionId
+                ? yield* insertFailedTurn(dropped.missionId, message)
+                : null;
+            }),
+          );
+        }),
+      ),
+    missionContinues: (missionId) => runtime.runPromise(missionContinues(missionId)),
     agentChatPage: (threadId, before) =>
       runtime.runPromise(
         Effect.gen(function* () {

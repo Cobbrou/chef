@@ -174,9 +174,11 @@ export interface OpenSessionInput {
 
 export interface TurnInput {
   readonly prompt: string;
+  readonly standingContext?: string;
   // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands, never as the turn's prompt.
   readonly userPrompt?: string;
   readonly images?: ReadonlyArray<AgentImage>;
+  readonly silent?: () => boolean;
 }
 
 export interface EngineRunOptions {
@@ -207,6 +209,7 @@ export interface EngineSession {
   readonly reusable: Effect.Effect<boolean>;
   // SAFETY: whether what the session read from the workspace when it opened (AGENTS.md and the like) is still on disk; it reads the disk, so it is checked only before reusing the session.
   readonly contextCurrent: Effect.Effect<boolean>;
+  readonly transcriptBytes?: Effect.Effect<number>;
 }
 
 export type GenerateKind =

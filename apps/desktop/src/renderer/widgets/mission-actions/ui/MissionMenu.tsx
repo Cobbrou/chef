@@ -22,7 +22,7 @@ import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconMailCheck } from "@pixilui/icons/react/mail-check";
 import { IconUnread } from "@pixilui/icons/react/unread";
-import { type ComponentType, Fragment, type MouseEvent, type ReactNode, useState } from "react";
+import { type ComponentProps, type MouseEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
 import { ArchiveMissionDialog, useArchiveMission } from "../../../features/archive-mission";
@@ -40,6 +40,7 @@ import {
   type ClickShortcut,
 } from "../../../shared/model";
 import { PluginMissionMenuItems, useHasPluginMenuItems } from "../../../shared/plugins";
+import { MissionMenuItemView } from "./MissionMenuView";
 import { RenameMissionDialog } from "./RenameMissionDialog";
 
 const contextMenuParts: HandOffMenuParts = {
@@ -67,12 +68,7 @@ type MissionMenuAction = {
   onContextMenu?(event: MouseEvent): void;
 };
 
-type MissionMenuItemProps = {
-  variant?: "default" | "destructive";
-  onClick?: (event: MouseEvent) => void;
-  onContextMenu?: (event: MouseEvent) => void;
-  children?: ReactNode;
-};
+type MissionMenuParts = Pick<ComponentProps<typeof MissionMenuItemView>, "Item" | "Separator">;
 
 function modifierClick(shortcut: ClickShortcut, normal: () => void, quick: () => void) {
   return {
@@ -94,21 +90,19 @@ function MenuItems({
   Separator,
 }: {
   actions: ReadonlyArray<MissionMenuAction>;
-  Item: ComponentType<MissionMenuItemProps>;
-  Separator: ComponentType;
-}) {
+} & MissionMenuParts) {
   return actions.map(({ label, Icon, separated, destructive, onSelect, onContextMenu }) => (
-    <Fragment key={label}>
-      {separated && <Separator />}
-      <Item
-        variant={destructive ? "destructive" : "default"}
-        onClick={onSelect}
-        onContextMenu={onContextMenu}
-      >
-        <Icon aria-hidden="true" />
-        {label}
-      </Item>
-    </Fragment>
+    <MissionMenuItemView
+      key={label}
+      label={label}
+      icon={<Icon aria-hidden="true" />}
+      separated={separated}
+      destructive={destructive}
+      onSelect={onSelect}
+      onContextMenu={onContextMenu}
+      Item={Item}
+      Separator={Separator}
+    />
   ));
 }
 
@@ -207,9 +201,7 @@ function MissionMenuItems({
   mission: Mission;
   menu: MissionMenu;
   parts: HandOffMenuParts;
-  Item: ComponentType<MissionMenuItemProps>;
-  Separator: ComponentType;
-}) {
+} & MissionMenuParts) {
   const extended = useHasPluginMenuItems("mission-menu");
 
   return (

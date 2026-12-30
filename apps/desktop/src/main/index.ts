@@ -33,6 +33,7 @@ import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
 import { spawnInBackground } from "./background-process";
+import { type CapsLightMode, capsLightSupported, setCapsLight } from "./caps-light";
 import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
 import { PluginHost } from "./plugins";
 import { requestTimeout } from "./request-timeout";
@@ -305,9 +306,14 @@ function connectOnce(): Promise<WebSocket> {
 
   client.on("error", fail);
 
-  client.on("close", () => {
+  client.on("close", (code) => {
+    if (code === serviceRestart) restartDeadline = Date.now() + restartGraceMs;
+
     if (!settled) fail(new Error("Local service unavailable"));
-    else if (socket === client) disconnect(new Error("Connection to the local service lost"));
+    else if (socket === client) {
+      disconnect(new Error("Connection to the local service lost"));
+      rejoinRestartedDaemon();
+    }
   });
 
   client.on("message", (data, isBinary) => {
@@ -450,6 +456,15 @@ function nodeExecutable(): string {
   return app.isPackaged && existsSync(bundled) ? bundled : "node";
 }
 
+function desktopLauncher(): NodeJS.ProcessEnv {
+  if (process.platform !== "darwin") return {};
+
+  return {
+    CHEF_DESKTOP_APP: path.resolve(process.execPath, "../../.."),
+    CHEF_DESKTOP_ENTRY: app.isPackaged ? "" : app.getAppPath(),
+  };
+}
+
 async function startDaemon(): Promise<void> {
   const child = spawnInBackground(nodeExecutable(), [daemonEntry()], {
     env: {
@@ -457,6 +472,7 @@ async function startDaemon(): Promise<void> {
       CHEF_DATA_DIR: dataDirectory(),
       CHEF_DAEMON_SOCKET: daemonSocketPath(),
       CHEF_SAFE_MODE: plugins?.safeModeRequested ? "1" : "0",
+      ...desktopLauncher(),
     },
   });
 
@@ -541,6 +557,33 @@ async function stopDaemon(): Promise<void> {
   throw new Error("The previous local service didn't stop");
 }
 
+async function connectBefore(deadline: number): Promise<WebSocket> {
+  for (;;) {
+    try {
+      return await connectOnce();
+    } catch (error) {
+      if (error instanceof IncompatibleDaemon || Date.now() >= deadline) throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, 150));
+    }
+  }
+}
+
+const serviceRestart = 1012;
+const restartGraceMs = 30_000;
+let restartDeadline = 0;
+
+function rejoinRestartedDaemon(): void {
+  if (connecting || Date.now() >= restartDeadline) return;
+
+  connecting = connectBefore(restartDeadline).finally(() => {
+    connecting = undefined;
+  });
+
+  connecting.catch((error: Error) =>
+    console.warn("The local service didn't come back after its restart:", error.message),
+  );
+}
+
 async function ensureConnected(): Promise<WebSocket> {
   if (socket?.readyState === WebSocket.OPEN) return socket;
   if (!connecting) {
@@ -552,20 +595,8 @@ async function ensureConnected(): Promise<WebSocket> {
       } catch (error) {
         if (error instanceof IncompatibleDaemon) throw error;
         await startDaemon();
-        const deadline = Date.now() + 8000;
-        let lastError: unknown;
 
-        do {
-          try {
-            return await connectOnce();
-          } catch (error) {
-            if (error instanceof IncompatibleDaemon) throw error;
-            lastError = error;
-            await new Promise<void>((resolve) => setTimeout(resolve, 150));
-          }
-        } while (Date.now() < deadline);
-
-        throw lastError;
+        return await connectBefore(Date.now() + 8000);
       }
     })().finally(() => {
       connecting = undefined;
@@ -760,6 +791,10 @@ ipcMain.on(
     native.show();
   },
 );
+
+ipcMain.handle("chef:caps-light-supported", () => capsLightSupported());
+
+ipcMain.on("chef:set-caps-light", (_event, mode: CapsLightMode) => setCapsLight(mode));
 
 ipcMain.handle("chef:show-in-folder", async (_event, input: string) => {
   const target = String(input);

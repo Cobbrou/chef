@@ -18,11 +18,8 @@ export {
   type RepositoryBranches,
   type RepositoryBranchesLoad,
 } from "./repository-branches";
-export {
-  parseNotificationsEnabled,
-  readNotificationsEnabled,
-  useNotificationSettings,
-} from "./notifications";
+export { useCapsLightSettings } from "./caps-light";
+export { useNotificationSettings } from "./notifications";
 export {
   clickShortcutLabel,
   defaultKeybinds,
@@ -38,6 +35,7 @@ export {
   type KeybindAction,
   type Keybinds,
 } from "./keybinds";
+export { useKeepsTab, useKeptTabsStore } from "./kept-tabs";
 export { PageTabContext, usePageTab } from "./page-tab";
 export {
   builtInUpdateSounds,

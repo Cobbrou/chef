@@ -19,10 +19,9 @@ import type {
   PackagePart,
   PiPackage,
 } from "@chef/domain";
-import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { type ReactNode, useState } from "react";
-import { Linking, StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { Linking } from "react-native";
 
 import { SkillSheet, type SkillText } from "../../marketplace/add-sheet";
 import {
@@ -44,87 +43,34 @@ import {
   useMarketplace,
 } from "../../marketplace/use-marketplace";
 import { messageOf, useRemote } from "../../model/remote";
+import {
+  AgentEntryView,
+  ConnectorEntryView,
+  ConnectorServerView,
+  EntryHeadView,
+  EntryIconView,
+  EntryLogoView,
+  EntryNoticeView,
+  EntryStatusView,
+  InstallAgentView,
+  InstallPluginView,
+  MissingEntryView,
+  OwnSkillView,
+  PluginEntryView,
+  RemoveEntryView,
+  SkillEntryView,
+  SkillFileView,
+  UpdateSheetView,
+} from "../../screens/marketplace/entry-view";
 import { SwitchRow } from "../../settings/parts";
 import { type ServerPage, ServerPageScreen } from "../../settings/server-page";
 import { AvatarImage } from "../../ui/avatar";
 import { Button } from "../../ui/controls";
-import { Banner, Empty, Loading, Problem } from "../../ui/feedback";
-import { Field } from "../../ui/field";
-import { Icon } from "../../ui/icon";
-import { Group, Note, Row, SectionHeader } from "../../ui/list";
-import { Markdown } from "../../ui/markdown";
+import { Row } from "../../ui/list";
 import { goBack } from "../../ui/screen";
-import { Sheet } from "../../ui/sheet";
-import { Txt } from "../../ui/text";
 import { toastError } from "../../ui/toast";
 
 type Page = ServerPage & { readonly market: Market };
-
-function Head({
-  media,
-  title,
-  detail,
-  children,
-}: {
-  readonly media: ReactNode;
-  readonly title: string;
-  readonly detail?: string;
-  readonly children?: ReactNode;
-}) {
-  return (
-    <View style={styles.head}>
-      {media}
-      <Txt variant="heading" style={styles.center}>
-        {title}
-      </Txt>
-      {detail ? (
-        <Txt variant="small" tone="mutedForeground" style={styles.center}>
-          {detail}
-        </Txt>
-      ) : null}
-      {children}
-    </View>
-  );
-}
-
-function RemoveSheet({
-  title,
-  detail,
-  label = "Remove",
-  open,
-  busy,
-  onClose,
-  onRemove,
-}: {
-  readonly title: string;
-  readonly detail: string;
-  readonly label?: string;
-  readonly open: boolean;
-  readonly busy: boolean;
-  readonly onClose: () => void;
-  readonly onRemove: () => void;
-}) {
-  return (
-    <Sheet
-      open={open}
-      title={title}
-      onClose={onClose}
-      footer={<Button label={label} tone="destructive" busy={busy} onPress={onRemove} />}
-    >
-      <Txt tone="mutedForeground" style={styles.words}>
-        {detail}
-      </Txt>
-    </Sheet>
-  );
-}
-
-function About({ text }: { readonly text: string }) {
-  return text.trim() ? (
-    <View style={styles.about}>
-      <Markdown text={text} />
-    </View>
-  ) : null;
-}
 
 function UpdateBanner({
   market,
@@ -153,43 +99,24 @@ function UpdateBanner({
   };
 
   return (
-    <View style={styles.banner}>
-      <Banner
-        icon="upgrade"
-        title={`${to} is available`}
-        detail={`You have ${from}.`}
-        action={
-          <Button
-            label="Update"
-            size="sm"
-            busy={market.pending === "update"}
-            onPress={() => (edited ? setAsking(true) : update("replace"))}
-          />
-        }
+    <EntryNoticeView
+      icon="upgrade"
+      title={`${to} is available`}
+      detail={`You have ${from}.`}
+      action="Update"
+      busy={market.pending === "update"}
+      onAction={() => (edited ? setAsking(true) : update("replace"))}
+    >
+      <UpdateSheetView
+        open={asking}
+        version={to}
+        edited={edited}
+        agent={kind === "agent"}
+        onKeep={() => update("keep")}
+        onReplace={() => update("replace")}
+        onClose={() => setAsking(false)}
       />
-      <Sheet open={asking} title={`Update to ${to}?`} onClose={() => setAsking(false)}>
-        <Txt tone="mutedForeground" style={styles.words}>
-          {`You changed ${edited}.`}
-        </Txt>
-        <Group>
-          <Row
-            title={kind === "agent" ? "Keep my changes" : "Keep a copy of mine"}
-            detail={
-              kind === "agent"
-                ? "Updates everything else."
-                : "Saves your version as a skill ending in -edited."
-            }
-            onPress={() => update("keep")}
-          />
-          <Row
-            title="Use the new version"
-            detail="Your changes are lost."
-            tone="destructive"
-            onPress={() => update("replace")}
-          />
-        </Group>
-      </Sheet>
-    </View>
+    </EntryNoticeView>
   );
 }
 
@@ -200,7 +127,7 @@ function AgentEntry({ environment, snapshot, editable, market, slug }: Page & { 
   const [removing, setRemoving] = useState(false);
   const [name, setName] = useState(agent?.name ?? "");
 
-  if (!catalog || !agent) return <Empty icon="chef-hat" title="Agent not found" />;
+  if (!catalog || !agent) return <MissingEntryView kind="agent" />;
   const install = agentInstall(catalog, slug);
   const bot = snapshot.bots.find((entry) => entry.id === install?.botId);
   const taken = snapshot.bots.some(
@@ -218,73 +145,67 @@ function AgentEntry({ environment, snapshot, editable, market, slug }: Page & { 
   const environmentId = environment.environmentId ?? environment.key;
 
   return (
-    <>
-      <Head
-        media={<AvatarImage avatar={agent.avatar} size={92} />}
-        title={bot?.name ?? agent.name}
-        detail={agent.title}
-      >
-        {bot ? (
-          <Button
-            label="Open chat"
-            onPress={() =>
-              router.push({
-                pathname: "/env/[environmentId]/agent/[botId]",
-                params: { environmentId, botId: bot.id },
-              })
-            }
+    <AgentEntryView
+      head={
+        <EntryHeadView
+          media={<AvatarImage avatar={agent.avatar} size={92} />}
+          title={bot?.name ?? agent.name}
+          detail={agent.title}
+        >
+          {bot ? (
+            <Button
+              label="Open chat"
+              onPress={() =>
+                router.push({
+                  pathname: "/env/[environmentId]/agent/[botId]",
+                  params: { environmentId, botId: bot.id },
+                })
+              }
+            />
+          ) : editable ? (
+            <Button label="Install" onPress={() => setInstalling(true)} />
+          ) : null}
+        </EntryHeadView>
+      }
+      notice={
+        install && outdated(agent, install) && editable ? (
+          <UpdateBanner
+            market={market}
+            kind="agent"
+            slug={slug}
+            from={install.version}
+            to={agent.version}
+            edited={install.edited.length > 0 ? `its ${editedText(install.edited)}` : ""}
           />
-        ) : editable ? (
-          <Button label="Install" onPress={() => setInstalling(true)} />
-        ) : null}
-      </Head>
-      {install && outdated(agent, install) && editable ? (
-        <UpdateBanner
-          market={market}
-          kind="agent"
-          slug={slug}
-          from={install.version}
-          to={agent.version}
-          edited={install.edited.length > 0 ? `its ${editedText(install.edited)}` : ""}
-        />
-      ) : null}
-      <About text={agent.description || agent.summary} />
-      <Group>
-        <Row title="Version" value={install?.version ?? agent.version} />
-        <Row title="Made by" value={agent.author} />
-        <Row
-          title="Skills it needs"
-          value={[...agent.requires, ...agent.builtinSkills].join(", ") || "None"}
-        />
-      </Group>
-      <SectionHeader title="Instructions" />
-      <About text={agent.instructions} />
-      {bot && editable ? (
-        <Group>
-          <Row
-            title="Edit"
-            icon="edit"
-            trail="forward"
-            onPress={() =>
+        ) : null
+      }
+      about={agent.description || agent.summary}
+      version={install?.version ?? agent.version}
+      author={agent.author}
+      skills={[...agent.requires, ...agent.builtinSkills].join(", ")}
+      instructions={agent.instructions}
+      onEdit={
+        bot && editable
+          ? () =>
               router.push({
                 pathname: "/env/[environmentId]/agent/[botId]/edit",
                 params: { environmentId, botId: bot.id },
               })
-            }
-          />
-          <Row title="Remove" icon="delete" tone="destructive" onPress={() => setRemoving(true)} />
-        </Group>
-      ) : null}
-      <Sheet
-        open={installing}
-        title={`Install ${agent.name}`}
-        onClose={() => setInstalling(false)}
-        footer={
-          <Button
-            label="Install"
+          : undefined
+      }
+      onRemove={bot && editable ? () => setRemoving(true) : undefined}
+      sheets={
+        <>
+          <InstallAgentView
+            open={installing}
+            agent={agent.name}
+            name={name}
+            taken={taken}
+            alsoAdds={missing.length > 0 ? listNames(missing) : undefined}
             busy={market.pending === "install"}
-            disabled={!name.trim() || taken}
-            onPress={() =>
+            onName={setName}
+            onClose={() => setInstalling(false)}
+            onInstall={() =>
               void market
                 .run(
                   "install",
@@ -295,44 +216,30 @@ function AgentEntry({ environment, snapshot, editable, market, slug }: Page & { 
                 .then((done) => done && setInstalling(false))
             }
           />
-        }
-      >
-        <View style={styles.form}>
-          <Field
-            label="Name"
-            maxLength={64}
-            value={name}
-            onChangeText={setName}
-            error={taken ? "You already have an agent with this name." : null}
-            help={`Mention it as @${name.trim()}.`}
+          <RemoveEntryView
+            open={removing}
+            title={`Remove ${bot?.name}?`}
+            detail={`Its chat with you is deleted too. Its replies stay in your missions.${
+              unused.length > 0
+                ? ` ${listNames(unused)} go away too, as no other agent uses them.`
+                : ""
+            }`}
+            busy={market.pending === "remove"}
+            onClose={() => setRemoving(false)}
+            onRemove={() =>
+              void market
+                .run(
+                  "remove",
+                  { type: "remove-marketplace-entry", kind: "agent", slug, alsoRemove: unused },
+                  "marketplace",
+                  "Agent removed",
+                )
+                .then((done) => done && goBack("/marketplace"))
+            }
           />
-          {missing.length > 0 ? (
-            <Txt variant="small" tone="mutedForeground">
-              {`Also adds ${listNames(missing)}, which it needs.`}
-            </Txt>
-          ) : null}
-        </View>
-      </Sheet>
-      <RemoveSheet
-        open={removing}
-        title={`Remove ${bot?.name}?`}
-        detail={`Its chat with you is deleted too. Its replies stay in your missions.${
-          unused.length > 0 ? ` ${listNames(unused)} go away too, as no other agent uses them.` : ""
-        }`}
-        busy={market.pending === "remove"}
-        onClose={() => setRemoving(false)}
-        onRemove={() =>
-          void market
-            .run(
-              "remove",
-              { type: "remove-marketplace-entry", kind: "agent", slug, alsoRemove: unused },
-              "marketplace",
-              "Agent removed",
-            )
-            .then((done) => done && goBack("/marketplace"))
-        }
-      />
-    </>
+        </>
+      }
+    />
   );
 }
 
@@ -354,15 +261,13 @@ function SkillFile({
   );
 
   return (
-    <Sheet open title={path} onClose={onClose}>
-      {file.error ? (
-        <Problem message={file.error} onRetry={() => void file.refresh()} />
-      ) : file.value ? (
-        <About text={file.value.content} />
-      ) : (
-        <Loading label="Reading the file" />
-      )}
-    </Sheet>
+    <SkillFileView
+      path={path}
+      text={file.value?.content}
+      error={file.error}
+      onRetry={() => void file.refresh()}
+      onClose={onClose}
+    />
   );
 }
 
@@ -378,152 +283,121 @@ function SkillEntryPage({
   const [file, setFile] = useState<string | null>(null);
   const entry = catalog && skillEntries(catalog).find((item) => item.slug === slug);
 
-  if (!catalog || !entry) return <Empty icon="skill" title="Skill not found" />;
+  if (!catalog || !entry) return <MissingEntryView kind="skill" />;
   const install = skillsInstall(catalog, slug);
   const own = (skills?.skills ?? []).filter((skill) => install?.skills.includes(skill.name));
   const users = install ? skillUsers(snapshot.bots, install.skills) : [];
 
   return (
-    <>
-      <Head
-        media={<Icon icon={entry.kind === "pack" ? "artifact" : "skill"} size={44} />}
-        title={slug}
-        detail={entry.summary}
-      >
-        {!install && editable ? (
-          <Button
-            label="Install"
-            busy={market.pending === "install"}
-            onPress={() =>
-              void market.run(
-                "install",
-                { type: "install-marketplace-entry", kind: entry.kind, slug },
-                "marketplace",
-                `${slug} is ready`,
-              )
+    <SkillEntryView
+      head={
+        <EntryHeadView
+          media={<EntryIconView icon={entry.kind === "pack" ? "artifact" : "skill"} />}
+          title={slug}
+          detail={entry.summary}
+        >
+          {!install && editable ? (
+            <Button
+              label="Install"
+              busy={market.pending === "install"}
+              onPress={() =>
+                void market.run(
+                  "install",
+                  { type: "install-marketplace-entry", kind: entry.kind, slug },
+                  "marketplace",
+                  `${slug} is ready`,
+                )
+              }
+            />
+          ) : null}
+        </EntryHeadView>
+      }
+      notice={
+        install && outdated(entry, install) && editable ? (
+          <UpdateBanner
+            market={market}
+            kind={entry.kind}
+            slug={slug}
+            from={install.version}
+            to={entry.version}
+            edited={listNames(install.edited)}
+          />
+        ) : null
+      }
+      about={entry.description}
+      version={install?.version ?? entry.version}
+      author={entry.author}
+      license={entry.license}
+      usedBy={users.length > 0 ? listNames(users.map((bot) => bot.name)) : undefined}
+      source={entry.upstream?.repository}
+      onSource={() => void Linking.openURL(entry.upstream?.repository ?? "")}
+      contents={entry.kind === "pack" ? "Skills" : "Files"}
+      count={entry.kind === "pack" ? entry.skills.length : entry.files.length}
+      toggle={
+        entry.kind === "skill" && own[0] ? (
+          <SkillSwitch market={market} skill={own[0]} editable title="Use this skill" />
+        ) : null
+      }
+      onRemove={install && editable ? () => setRemoving(true) : undefined}
+      sheets={
+        <>
+          {file ? (
+            <SkillFile
+              environmentKey={environment.key}
+              slug={slug}
+              path={file}
+              onClose={() => setFile(null)}
+            />
+          ) : null}
+          <RemoveEntryView
+            open={removing}
+            title={`Remove ${slug}?`}
+            detail={[
+              entry.kind === "pack"
+                ? `Removes all ${plural(install?.skills.length ?? 0, "skill")}.`
+                : "You can install it again from the Marketplace.",
+              users.length > 0
+                ? `${listNames(users.map((bot) => bot.name))} will work without it.`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            busy={market.pending === "remove"}
+            onClose={() => setRemoving(false)}
+            onRemove={() =>
+              void market
+                .run(
+                  "remove",
+                  { type: "remove-marketplace-entry", kind: entry.kind, slug, alsoRemove: [] },
+                  "marketplace",
+                  `${slug} removed`,
+                )
+                .then((done) => done && setRemoving(false))
             }
           />
-        ) : null}
-      </Head>
-      {install && outdated(entry, install) && editable ? (
-        <UpdateBanner
-          market={market}
-          kind={entry.kind}
-          slug={slug}
-          from={install.version}
-          to={entry.version}
-          edited={listNames(install.edited)}
-        />
-      ) : null}
-      <About text={entry.description} />
-      <Group>
-        <Row title="Version" value={install?.version ?? entry.version} />
-        <Row title="Made by" value={entry.author} />
-        <Row title="License" value={entry.license} />
-        {users.length > 0 ? (
-          <Row title="Used by" value={listNames(users.map((bot) => bot.name))} />
-        ) : null}
-        {entry.upstream ? (
-          <Row
-            title="Source"
-            detail={entry.upstream.repository}
-            trail="open"
-            onPress={() => void Linking.openURL(entry.upstream?.repository ?? "")}
-          />
-        ) : null}
-      </Group>
-      {entry.kind === "pack" ? (
-        <>
-          <SectionHeader title="Skills" count={entry.skills.length} />
-          <Group>
-            {entry.skills.map((skill) => {
-              const installed = own.find((item) => item.name === skill.name);
+        </>
+      }
+    >
+      {entry.kind === "pack"
+        ? entry.skills.map((skill) => {
+            const installed = own.find((item) => item.name === skill.name);
 
-              return installed ? (
-                <SkillSwitch
-                  key={skill.name}
-                  market={market}
-                  skill={installed}
-                  editable={editable}
-                />
-              ) : (
-                <Row
-                  key={skill.name}
-                  title={skill.name}
-                  detail={skill.description}
-                  detailLines={2}
-                />
-              );
-            })}
-          </Group>
-        </>
-      ) : (
-        <>
-          <SectionHeader title="Files" count={entry.files.length} />
-          <Group>
-            {entry.files.map((path) => (
-              <Row
-                key={path}
-                icon="file"
-                title={path}
-                trail="forward"
-                onPress={() => setFile(path)}
-              />
-            ))}
-          </Group>
-        </>
-      )}
-      {install && editable ? (
-        <>
-          <View style={styles.gap} />
-          <Group>
-            {entry.kind === "skill" && own[0] ? (
-              <SkillSwitch market={market} skill={own[0]} editable title="Use this skill" />
-            ) : null}
+            return installed ? (
+              <SkillSwitch key={skill.name} market={market} skill={installed} editable={editable} />
+            ) : (
+              <Row key={skill.name} title={skill.name} detail={skill.description} detailLines={2} />
+            );
+          })
+        : entry.files.map((path) => (
             <Row
-              title="Remove"
-              icon="delete"
-              tone="destructive"
-              onPress={() => setRemoving(true)}
+              key={path}
+              icon="file"
+              title={path}
+              trail="forward"
+              onPress={() => setFile(path)}
             />
-          </Group>
-        </>
-      ) : null}
-      {file ? (
-        <SkillFile
-          environmentKey={environment.key}
-          slug={slug}
-          path={file}
-          onClose={() => setFile(null)}
-        />
-      ) : null}
-      <RemoveSheet
-        open={removing}
-        title={`Remove ${slug}?`}
-        detail={[
-          entry.kind === "pack"
-            ? `Removes all ${plural(install?.skills.length ?? 0, "skill")}.`
-            : "You can install it again from the Marketplace.",
-          users.length > 0
-            ? `${listNames(users.map((bot) => bot.name))} will work without it.`
-            : null,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        busy={market.pending === "remove"}
-        onClose={() => setRemoving(false)}
-        onRemove={() =>
-          void market
-            .run(
-              "remove",
-              { type: "remove-marketplace-entry", kind: entry.kind, slug, alsoRemove: [] },
-              "marketplace",
-              `${slug} removed`,
-            )
-            .then((done) => done && setRemoving(false))
-        }
-      />
-    </>
+          ))}
+    </SkillEntryView>
   );
 }
 
@@ -572,94 +446,72 @@ function OwnSkill({
     "skill-document",
   );
 
-  if (!skill) return <Empty icon="skill" title="Skill not found" />;
+  if (!skill) return <MissingEntryView kind="skill" />;
 
   return (
-    <>
-      <Head media={<Icon icon="skill" size={44} />} title={skill.name} detail={skill.description} />
-      <Group>
-        <SkillSwitch market={market} skill={skill} editable={editable} title="Use this skill" />
-        <Row title="Folder" detail={skill.directory} />
-        {skill.source.type === "project" ? (
-          <Row title="Project" value={skill.source.projectName} />
-        ) : null}
-      </Group>
-      {document.value ? (
-        <>
-          <SectionHeader title="Instructions" />
-          <About text={document.value.document.content} />
-        </>
-      ) : null}
-      {editable && (mine || shared) ? (
-        <>
-          <View style={styles.gap} />
-          <Group>
-            {mine ? (
-              <Row
-                title="Edit"
-                icon="edit"
-                trail="forward"
-                tone={document.value ? "default" : "dim"}
-                onPress={
-                  document.value ? () => setEditing(document.value?.document ?? null) : undefined
-                }
-              />
-            ) : (
-              <Row
-                title={market.pending === "update" ? "Updating…" : "Update from skills.sh"}
-                icon="regenerate"
-                onPress={() =>
-                  void market.run(
-                    "update",
-                    { type: "update-skills", names: [skill.name] },
-                    "skill-catalog",
-                    `${skill.name} is up to date`,
-                  )
-                }
-              />
-            )}
-            <Row
-              title={shared ? "Remove" : "Delete"}
-              icon="delete"
-              tone="destructive"
-              onPress={() => setRemoving(true)}
-            />
-          </Group>
-        </>
-      ) : null}
-      {editing ? (
-        <SkillSheet
-          market={market}
-          editing={editing}
-          onClose={() => {
-            setEditing(null);
-            void document.refresh();
-          }}
+    <OwnSkillView
+      head={
+        <EntryHeadView
+          media={<EntryIconView icon="skill" />}
+          title={skill.name}
+          detail={skill.description}
         />
-      ) : null}
-      <RemoveSheet
-        open={removing}
-        title={`${shared ? "Remove" : "Delete"} ${skill.name}?`}
-        label={shared ? "Remove" : "Delete"}
-        detail={
-          shared
-            ? "You can add it again from skills.sh."
-            : `This deletes ${skill.directory} and every file in it.`
-        }
-        busy={market.pending === "remove"}
-        onClose={() => setRemoving(false)}
-        onRemove={() =>
-          void market
-            .run(
-              "remove",
-              { type: shared ? "remove-skill" : "delete-skill", name: skill.name },
-              "skill-catalog",
-              `${skill.name} ${shared ? "removed" : "deleted"}`,
-            )
-            .then((done) => done && goBack("/marketplace"))
-        }
-      />
-    </>
+      }
+      toggle={
+        <SkillSwitch market={market} skill={skill} editable={editable} title="Use this skill" />
+      }
+      folder={skill.directory}
+      project={skill.source.type === "project" ? skill.source.projectName : undefined}
+      instructions={document.value?.document.content}
+      origin={editable ? (mine ? "mine" : shared ? "shared" : undefined) : undefined}
+      updating={market.pending === "update"}
+      onEdit={document.value ? () => setEditing(document.value?.document ?? null) : undefined}
+      onUpdate={() =>
+        void market.run(
+          "update",
+          { type: "update-skills", names: [skill.name] },
+          "skill-catalog",
+          `${skill.name} is up to date`,
+        )
+      }
+      onRemove={() => setRemoving(true)}
+      sheets={
+        <>
+          {editing ? (
+            <SkillSheet
+              market={market}
+              editing={editing}
+              onClose={() => {
+                setEditing(null);
+                void document.refresh();
+              }}
+            />
+          ) : null}
+          <RemoveEntryView
+            open={removing}
+            title={`${shared ? "Remove" : "Delete"} ${skill.name}?`}
+            label={shared ? "Remove" : "Delete"}
+            detail={
+              shared
+                ? "You can add it again from skills.sh."
+                : `This deletes ${skill.directory} and every file in it.`
+            }
+            busy={market.pending === "remove"}
+            onClose={() => setRemoving(false)}
+            onRemove={() =>
+              void market
+                .run(
+                  "remove",
+                  { type: shared ? "remove-skill" : "delete-skill", name: skill.name },
+                  "skill-catalog",
+                  `${skill.name} ${shared ? "removed" : "deleted"}`,
+                )
+                .then((done) => done && goBack("/marketplace"))
+            }
+          />
+        </>
+      }
+    />
   );
 }
 
@@ -682,69 +534,56 @@ function ServerRows({
     ).catch((cause: unknown) => toastError(messageOf(cause)));
 
   return (
-    <>
-      {status.type === "failed" ? (
-        <View style={styles.banner}>
-          <Banner
-            tone="bad"
-            icon="warning"
-            title="Couldn’t connect"
-            detail={status.message}
-            action={
-              editable ? (
-                <Button
-                  label="Retry"
-                  size="sm"
-                  tone="secondary"
-                  busy={market.pending === "check"}
-                  onPress={() => mcp("check", "check-mcp-server")}
-                />
-              ) : undefined
-            }
-          />
-        </View>
-      ) : null}
-      {editable && (status.type === "sign-in-required" || status.type === "signing-in") ? (
-        <View style={styles.banner}>
-          <Banner
-            tone="warn"
-            icon="lock"
-            title={status.type === "signing-in" ? "Finish signing in" : "Sign in to use it"}
-            detail={`If the last page doesn’t load on this phone, sign in from Chef on ${environment.label}.`}
-            action={<Button label="Sign in" size="sm" onPress={signIn} />}
-          />
-        </View>
-      ) : null}
-      {server.connector?.update && editable ? (
-        <View style={styles.banner}>
-          <Banner
-            icon="upgrade"
-            title="Its address changed"
-            detail={server.connector.update.url}
-            action={
-              <Button
-                label="Accept"
-                size="sm"
-                busy={market.pending === "accept"}
-                onPress={() =>
-                  server.connector?.update &&
-                  void market.run(
-                    "accept",
-                    {
-                      type: "accept-connector-update",
-                      name,
-                      update: server.connector.update,
-                    },
-                    "mcp-servers",
-                    "Updated",
-                  )
-                }
-              />
-            }
-          />
-        </View>
-      ) : null}
-      <Group>
+    <ConnectorServerView
+      notices={
+        <>
+          {status.type === "failed" ? (
+            <EntryNoticeView
+              tone="bad"
+              icon="warning"
+              title="Couldn’t connect"
+              detail={status.message}
+              action="Retry"
+              secondary
+              busy={market.pending === "check"}
+              onAction={editable ? () => mcp("check", "check-mcp-server") : undefined}
+            />
+          ) : null}
+          {editable && (status.type === "sign-in-required" || status.type === "signing-in") ? (
+            <EntryNoticeView
+              tone="warn"
+              icon="lock"
+              title={status.type === "signing-in" ? "Finish signing in" : "Sign in to use it"}
+              detail={`If the last page doesn’t load on this phone, sign in from Chef on ${environment.label}.`}
+              action="Sign in"
+              onAction={signIn}
+            />
+          ) : null}
+          {server.connector?.update && editable ? (
+            <EntryNoticeView
+              icon="upgrade"
+              title="Its address changed"
+              detail={server.connector.update.url}
+              action="Accept"
+              busy={market.pending === "accept"}
+              onAction={() =>
+                server.connector?.update &&
+                void market.run(
+                  "accept",
+                  {
+                    type: "accept-connector-update",
+                    name,
+                    update: server.connector.update,
+                  },
+                  "mcp-servers",
+                  "Updated",
+                )
+              }
+            />
+          ) : null}
+        </>
+      }
+      toggle={
         <SwitchRow
           title="Use this connector"
           value={server.enabled}
@@ -753,42 +592,34 @@ function ServerRows({
             market.run("toggle", { type: "set-mcp-server-enabled", name, enabled }, "mcp-servers")
           }
         />
-        <Row title="Status" value={serverState(server)?.label} />
-        <Row title="Address" detail={address(server)} />
-        {server.signedIn && editable ? (
-          <Row
-            title="Sign out"
-            icon="lock"
-            onPress={() => mcp("sign-out", "sign-out-mcp-server")}
-          />
-        ) : null}
-        {editable ? (
-          <Row title="Remove" icon="delete" tone="destructive" onPress={() => setRemoving(true)} />
-        ) : null}
-      </Group>
-      {status.type === "connected" && status.tools.length > 0 ? (
-        <>
-          <SectionHeader title="Tools" count={status.tools.length} />
-          <Group>
-            {status.tools.map((tool) => (
-              <Row key={tool} title={tool} />
-            ))}
-          </Group>
-        </>
-      ) : null}
-      <RemoveSheet
-        open={removing}
-        title={`Remove ${name}?`}
-        detail="Agents lose its tools, and Chef forgets its sign-in and secrets."
-        busy={market.pending === "remove"}
-        onClose={() => setRemoving(false)}
-        onRemove={() =>
-          void market
-            .run("remove", { type: "remove-mcp-server", name }, "mcp-servers", `${name} removed`)
-            .then((done) => done && goBack("/marketplace"))
-        }
-      />
-    </>
+      }
+      status={serverState(server)?.label}
+      address={address(server)}
+      onSignOut={
+        server.signedIn && editable ? () => mcp("sign-out", "sign-out-mcp-server") : undefined
+      }
+      onRemove={editable ? () => setRemoving(true) : undefined}
+      toolCount={status.type === "connected" ? status.tools.length : undefined}
+      tools={
+        status.type === "connected" && status.tools.length > 0
+          ? status.tools.map((tool) => <Row key={tool} title={tool} />)
+          : null
+      }
+      sheet={
+        <RemoveEntryView
+          open={removing}
+          title={`Remove ${name}?`}
+          detail="Agents lose its tools, and Chef forgets its sign-in and secrets."
+          busy={market.pending === "remove"}
+          onClose={() => setRemoving(false)}
+          onRemove={() =>
+            void market
+              .run("remove", { type: "remove-mcp-server", name }, "mcp-servers", `${name} removed`)
+              .then((done) => done && goBack("/marketplace"))
+          }
+        />
+      }
+    />
   );
 }
 
@@ -796,7 +627,7 @@ function ConnectorPage(page: Page & { readonly slug: string }) {
   const { market, slug, editable, environment } = page;
   const connector = market.catalog?.connectors.find((entry) => entry.slug === slug);
 
-  if (!connector) return <Empty icon="tool" title="Connector not found" />;
+  if (!connector) return <MissingEntryView kind="connector" />;
   const server = connectorServer(connector, market.servers);
   const connect = async () => {
     const done = await market.run("connect", { type: "connect-connector", slug }, "mcp-servers");
@@ -808,35 +639,35 @@ function ConnectorPage(page: Page & { readonly slug: string }) {
   };
 
   return (
-    <>
-      <Head
-        media={
-          connector.logo ? (
-            <Image source={connector.logo} style={styles.logo} contentFit="contain" />
-          ) : (
-            <Icon icon="tool" size={44} />
-          )
-        }
-        title={connector.name}
-        detail={connector.summary}
-      >
-        {!server && editable ? (
-          <Button
-            label="Connect"
-            busy={market.pending === "connect"}
-            onPress={() => void connect()}
-          />
-        ) : null}
-      </Head>
-      {connector.setup ? <Note>{connector.setup}</Note> : null}
-      <About text={connector.description} />
+    <ConnectorEntryView
+      head={
+        <EntryHeadView
+          media={
+            connector.logo ? (
+              <EntryLogoView source={connector.logo} />
+            ) : (
+              <EntryIconView icon="tool" />
+            )
+          }
+          title={connector.name}
+          detail={connector.summary}
+        >
+          {!server && editable ? (
+            <Button
+              label="Connect"
+              busy={market.pending === "connect"}
+              onPress={() => void connect()}
+            />
+          ) : null}
+        </EntryHeadView>
+      }
+      setup={connector.setup}
+      about={connector.description}
+      author={connector.author}
+      address={server ? undefined : connector.url}
+    >
       {server ? <ServerRows {...page} server={server} /> : null}
-      <View style={styles.gap} />
-      <Group>
-        <Row title="Made by" value={connector.author} />
-        {server ? null : <Row title="Address" detail={connector.url} />}
-      </Group>
-    </>
+    </ConnectorEntryView>
   );
 }
 
@@ -882,77 +713,73 @@ function PluginPage({
     market.run(tag, { type: "set-plugin-enabled", id, enabled }, "plugins");
 
   return (
-    <>
-      <Head media={<Icon icon="artifact" size={44} />} title={title} detail={summary}>
-        {!pkg && !plugin && editable ? (
-          <Button
-            label="Install"
-            busy={market.pending === "install"}
-            onPress={() => (chefPlugins ? setInstalling(true) : void install())}
-          />
-        ) : null}
-      </Head>
-      {safeMode && plugin?.daemon ? (
-        <SafeModeBanner market={market} safeMode={safeMode} server={server} editable={editable} />
-      ) : null}
-      {problem ? (
-        <View style={styles.banner}>
-          <Banner
-            tone="bad"
-            icon="warning"
-            title={
-              plugin?.daemon?.running ? "Part of it isn’t working" : `It doesn’t work on ${server}`
-            }
-            detail={problem}
-          />
-        </View>
-      ) : null}
-      {plugin?.newParts?.length ? (
-        <View style={styles.banner}>
-          <Banner
-            icon="upgrade"
-            title="An update added a part"
-            detail={newPartText(plugin)}
-            action={
-              editable ? (
-                <Button
-                  label="Turn on"
-                  size="sm"
-                  busy={market.pending === "new-part"}
-                  onPress={() => void setEnabled(plugin.id, true, "new-part")}
-                />
-              ) : undefined
-            }
-          />
-        </View>
-      ) : null}
-      {pkg?.updateAvailable && editable ? (
-        <View style={styles.banner}>
-          <Banner
-            icon="upgrade"
-            title="An update is available"
-            action={
-              <Button
-                label="Update"
-                size="sm"
-                busy={market.pending === "update"}
-                onPress={() =>
-                  void market.run(
-                    "update",
-                    { type: "update-pi-packages", sources: [pkg.source] },
-                    "pi-extension-catalog",
-                    "Updated",
-                  )
-                }
-              />
-            }
-          />
-        </View>
-      ) : null}
-      {about ? <About text={about} /> : null}
-      <Group>
-        {plugin ? (
+    <PluginEntryView
+      head={
+        <EntryHeadView media={<EntryIconView icon="artifact" />} title={title} detail={summary}>
+          {!pkg && !plugin && editable ? (
+            <Button
+              label="Install"
+              busy={market.pending === "install"}
+              onPress={() => (chefPlugins ? setInstalling(true) : void install())}
+            />
+          ) : null}
+        </EntryHeadView>
+      }
+      notices={
+        <>
+          {safeMode && plugin?.daemon ? (
+            <SafeModeBanner
+              market={market}
+              safeMode={safeMode}
+              server={server}
+              editable={editable}
+            />
+          ) : null}
+          {problem ? (
+            <EntryNoticeView
+              tone="bad"
+              icon="warning"
+              title={
+                plugin?.daemon?.running
+                  ? "Part of it isn’t working"
+                  : `It doesn’t work on ${server}`
+              }
+              detail={problem}
+            />
+          ) : null}
+          {plugin?.newParts?.length ? (
+            <EntryNoticeView
+              icon="upgrade"
+              title="An update added a part"
+              detail={newPartText(plugin)}
+              action="Turn on"
+              busy={market.pending === "new-part"}
+              onAction={editable ? () => void setEnabled(plugin.id, true, "new-part") : undefined}
+            />
+          ) : null}
+          {pkg?.updateAvailable && editable ? (
+            <EntryNoticeView
+              icon="upgrade"
+              title="An update is available"
+              action="Update"
+              busy={market.pending === "update"}
+              onAction={() =>
+                void market.run(
+                  "update",
+                  { type: "update-pi-packages", sources: [pkg.source] },
+                  "pi-extension-catalog",
+                  "Updated",
+                )
+              }
+            />
+          ) : null}
+        </>
+      }
+      about={about}
+      toggles={[
+        plugin ? (
           <SwitchRow
+            key="plugin"
             title="Use this plug-in"
             detail={
               plugin.daemon
@@ -965,8 +792,8 @@ function PluginPage({
             disabled={!editable}
             onChange={(enabled) => setEnabled(plugin.id, enabled)}
           />
-        ) : null}
-        {extensions.map((extension) => (
+        ) : null,
+        ...extensions.map((extension) => (
           <SwitchRow
             key={extension.path}
             title={extension.name}
@@ -981,73 +808,58 @@ function PluginPage({
               )
             }
           />
-        ))}
-        {plugin?.bundled ? (
-          <Row title="Comes with Chef" detail="You can turn it off, but not remove it." />
-        ) : (
-          <Row title="Package" detail={pkg?.source ?? source} />
-        )}
-        {(pkg?.version ?? plugin?.version) ? (
-          <Row title="Version" value={pkg?.version ?? plugin?.version} />
-        ) : null}
-        {pkg && editable ? (
-          <Row title="Remove" icon="delete" tone="destructive" onPress={() => setRemoving(true)} />
-        ) : null}
-      </Group>
-      {chefPlugins && parts.length > 0 ? (
-        <>
-          <SectionHeader title="What it has" />
-          <Group>
-            {parts.map((part) => {
+        )),
+      ]}
+      source={plugin?.bundled ? undefined : (pkg?.source ?? source)}
+      version={pkg?.version ?? plugin?.version}
+      onRemove={pkg && editable ? () => setRemoving(true) : undefined}
+      parts={
+        chefPlugins && parts.length > 0
+          ? parts.map((part) => {
               const { value, detail } = partRow(part, { plugin, extensions, allOff, server });
 
               return <Row key={part} title={partNames[part]} value={value} detail={detail} />;
-            })}
-          </Group>
-        </>
-      ) : null}
-      <Note>
-        {chefPlugins
+            })
+          : null
+      }
+      access={
+        chefPlugins
           ? accessNote(parts)
-          : "Plug-ins run with full access on the server. New conversations load them."}
-      </Note>
-      <Sheet
-        open={installing}
-        title={`Install ${title}?`}
-        onClose={() => setInstalling(false)}
-        footer={
-          <Button
-            label="Install"
+          : "Plug-ins run with full access on the server. New conversations load them."
+      }
+      sheets={
+        <>
+          <InstallPluginView
+            open={installing}
+            title={title}
+            detail={`Installing it turns it on at once. ${accessNote(listed ?? [])}${
+              listed?.includes("app") ? " Its interface shows only in the desktop app." : ""
+            } Install only plug-ins you trust.`}
             busy={market.pending === "install"}
-            onPress={() => void install().then((done) => done && setInstalling(false))}
+            onInstall={() => void install().then((done) => done && setInstalling(false))}
+            onClose={() => setInstalling(false)}
           />
-        }
-      >
-        <Txt tone="mutedForeground" style={styles.words}>
-          {`Installing it turns it on at once. ${accessNote(listed ?? [])}${
-            listed?.includes("app") ? " Its interface shows only in the desktop app." : ""
-          } Install only plug-ins you trust.`}
-        </Txt>
-      </Sheet>
-      <RemoveSheet
-        open={removing}
-        title={`Remove ${title}?`}
-        detail={removalText(plugin, extensions)}
-        busy={market.pending === "remove"}
-        onClose={() => setRemoving(false)}
-        onRemove={() =>
-          pkg &&
-          void market
-            .run(
-              "remove",
-              { type: "remove-pi-package", source: pkg.source },
-              "pi-extension-catalog",
-              `${title} removed`,
-            )
-            .then((done) => done && goBack("/marketplace"))
-        }
-      />
-    </>
+          <RemoveEntryView
+            open={removing}
+            title={`Remove ${title}?`}
+            detail={removalText(plugin, extensions)}
+            busy={market.pending === "remove"}
+            onClose={() => setRemoving(false)}
+            onRemove={() =>
+              pkg &&
+              void market
+                .run(
+                  "remove",
+                  { type: "remove-pi-package", source: pkg.source },
+                  "pi-extension-catalog",
+                  `${title} removed`,
+                )
+                .then((done) => done && goBack("/marketplace"))
+            }
+          />
+        </>
+      }
+    />
   );
 }
 
@@ -1057,11 +869,7 @@ function Entry({ section, id, ...page }: ServerPage & { section: string; id: str
   const props = { ...page, market };
 
   if (!catalog)
-    return market.error ? (
-      <Problem message={market.error} onRetry={() => void market.refresh()} />
-    ) : (
-      <Loading label="Loading" />
-    );
+    return <EntryStatusView error={market.error} onRetry={() => void market.refresh()} />;
 
   if (section === "agents") return <AgentEntry {...props} slug={id} />;
 
@@ -1077,8 +885,8 @@ function Entry({ section, id, ...page }: ServerPage & { section: string; id: str
 
     return server ? (
       <>
-        <Head
-          media={<Icon icon="tool" size={44} />}
+        <EntryHeadView
+          media={<EntryIconView icon="tool" />}
           title={server.name}
           detail={server.description}
         />
@@ -1120,7 +928,7 @@ function Entry({ section, id, ...page }: ServerPage & { section: string; id: str
       plugin={row.plugin}
     />
   ) : (
-    <Empty icon="artifact" title="Plug-in not found" />
+    <MissingEntryView kind="plugin" />
   );
 }
 
@@ -1133,14 +941,3 @@ export default function MarketplaceEntryScreen() {
     </ServerPageScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  head: { alignItems: "center", gap: 8, paddingHorizontal: 24, paddingBottom: 16 },
-  center: { textAlign: "center" },
-  about: { paddingHorizontal: 20, paddingBottom: 16 },
-  banner: { paddingHorizontal: 16, paddingBottom: 12 },
-  form: { paddingHorizontal: 16, gap: 12 },
-  words: { paddingHorizontal: 20, paddingBottom: 12 },
-  gap: { height: 14 },
-  logo: { width: 56, height: 56 },
-});

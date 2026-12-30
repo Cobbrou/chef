@@ -102,6 +102,8 @@ const legacyPullRequestsRoute = createRoute({
   },
 });
 
+const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: "inbox" });
+
 const draftsRoute = createRoute({ getParentRoute: () => rootRoute, path: "drafts" });
 
 const marketplaceRoute = createRoute({ getParentRoute: () => rootRoute, path: "marketplace" });
@@ -327,6 +329,7 @@ const routeTree = rootRoute.addChildren([
   newContributionRoute,
   contributionRoute,
   legacyPullRequestsRoute,
+  inboxRoute,
   draftsRoute,
   pluginPageRoute,
   pluginAddressRoute,

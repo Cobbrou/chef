@@ -53,10 +53,11 @@ import {
   type EngineEvent,
   type OpenSessionInput,
   type GenerateInput,
+  type ResumeToken,
 } from "../src/engines/engine";
 import { EngineOptionUnsupported } from "../src/engines/options";
 import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
-import { messagingGuidance } from "../src/engines/pi/chef-tools";
+import { messagingGuidance, messagingReminder } from "../src/engines/pi/chef-tools";
 import { piDriver } from "../src/engines/pi/driver";
 import { PiRuntime } from "../src/engines/pi/runtime";
 import { openPiSession, PiResultMissing, type PiSession } from "../src/engines/pi/session";
@@ -191,10 +192,12 @@ const thread = (call: ModelCall | undefined) =>
     return text === undefined ? [] : [`${message.role}: ${text}`];
   });
 
-const systemText = (call: ModelCall | undefined) =>
-  (call?.messages ?? [])
-    .flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : []))
-    .join("\n");
+const systemMessages = (call: ModelCall | undefined) =>
+  (call?.messages ?? []).flatMap((message) =>
+    message.role === "system" ? [getSystemMessageText(message)] : [],
+  );
+
+const systemText = (call: ModelCall | undefined) => systemMessages(call).join("\n");
 
 function activeTools(call: ModelCall | undefined): string[] {
   const tools = new Set<string>();
@@ -218,11 +221,11 @@ const toolResults = (call: ModelCall | undefined) =>
 
 type During = (session: PiSession, event: EngineEvent) => Effect.Effect<void, unknown>;
 
-const consume = (session: PiSession, prompt: string, during?: During) =>
+const consume = (session: PiSession, prompt: string, during?: During, standingContext?: string) =>
   Effect.gen(function* () {
     const events: EngineEvent[] = [];
 
-    yield* session.startTurn({ prompt });
+    yield* session.startTurn({ prompt, standingContext });
 
     const exit = yield* session.events.pipe(
       Stream.tap((event) =>
@@ -243,12 +246,12 @@ const allow: During = (session, event) =>
     ? session.respond(event.requestId, Effect.succeed({ decision: "allow" }))
     : Effect.void;
 
-const turn = (input: OpenSessionInput, prompt: string, during?: During) =>
+const turn = (input: OpenSessionInput, prompt: string, during?: During, standingContext?: string) =>
   runPromise(
     Effect.scoped(
       Effect.gen(function* () {
         const session = yield* openPiSession(input);
-        const result = yield* consume(session, prompt, during);
+        const result = yield* consume(session, prompt, during, standingContext);
 
         return { ...result, resumeToken: yield* session.resumeToken };
       }),
@@ -1664,7 +1667,77 @@ describe("Pi questions and delegation", () => {
       expect(toolResults(pi.calls[1])).toEqual([expect.stringContaining('"Which flour?"="Rye"')]);
     }));
 
-  test("a messaging session talks through send_message: one message per call, the guidance on its prompt and no progress nudge during a long silence", () =>
+  test("the messaging rules and the context reach the model once, again only when the context changed, and survive a resume, a compaction and a rewind", () =>
+    withPi(async (pi) => {
+      const carrying = (call: ModelCall | undefined, text: string) =>
+        systemMessages(call).filter((message) => message.includes(text)).length;
+
+      const send = async (
+        prompt: string,
+        context: string,
+        resumeToken?: ResumeToken,
+        compaction: FauxResponseStep[] = [],
+      ) => {
+        pi.faux.setResponses([answer(pi.calls, fauxAssistantMessage("Done.")), ...compaction]);
+
+        const sent = await turn(
+          pi.input({ messaging: true, resume: Option.fromNullishOr(resumeToken) }),
+          prompt,
+          undefined,
+          context,
+        );
+
+        expect(sent.failure).toBeUndefined();
+
+        const checkpoint = sent.events.flatMap((event) =>
+          event.type === "session.checkpoint" ? [event.checkpoint] : [],
+        )[0];
+
+        return { token: Option.getOrThrow(sent.resumeToken), checkpoint, call: pi.calls.at(-1) };
+      };
+
+      const first = await send("Taste one.", "The pantry is /pantry.");
+      const second = await send("Taste two.", "The pantry is /pantry.", first.token);
+
+      expect(thread(second.call)).toEqual([
+        `user: Taste one.\n\n${messagingReminder}`,
+        "assistant: Done.",
+        `user: Taste two.\n\n${messagingReminder}`,
+      ]);
+
+      expect(systemMessages(second.call)).toHaveLength(1);
+      expect(carrying(second.call, messagingGuidance)).toBe(1);
+      expect(carrying(second.call, "The pantry is /pantry.")).toBe(1);
+
+      const moved = await send("Taste three.", "The pantry is /cellar.", second.token);
+
+      expect(moved.call?.messages.slice(0, 3)).toEqual(second.call?.messages.slice(0, 3));
+      expect(systemMessages(moved.call)).toHaveLength(2);
+      expect(carrying(moved.call, messagingGuidance)).toBe(1);
+      expect(systemMessages(moved.call)[1]).toContain("The pantry is /cellar.");
+
+      const rewound = await send("Taste again.", "The pantry is /pantry.", {
+        ...moved.token,
+        resumeAt: second.checkpoint,
+      });
+
+      expect(systemMessages(rewound.call)).toHaveLength(1);
+      expect(carrying(rewound.call, "The pantry is /pantry.")).toBe(1);
+
+      const long = await send("x".repeat(500_000), "The pantry is /cellar.", moved.token, [
+        fauxAssistantMessage("They tasted things."),
+      ]);
+
+      const { call } = await send("Taste five.", "The pantry is /cellar.", long.token);
+
+      expect(thread(call).join("\n")).toContain("compacted into the following summary");
+      expect(thread(call).join("\n")).not.toContain("Taste one.");
+      expect(carrying(call, messagingGuidance)).toBe(1);
+      expect(carrying(call, "The pantry is /cellar.")).toBe(1);
+      expect(carrying(call, "The pantry is /pantry.")).toBe(0);
+    }));
+
+  test("a messaging session talks through send_message: one message per call, the guidance in its system prompt and no progress nudge during a long silence", () =>
     withPi(async (pi) => {
       await writeFile(path.join(pi.cwd, "pantry.txt"), "basil\n");
 
@@ -1687,7 +1760,8 @@ describe("Pi questions and delegation", () => {
 
       expect(failure).toBeUndefined();
       expect(activeTools(pi.calls[0])).toContain("send_message");
-      expect(thread(pi.calls[0]).at(-1)).toBe(`user: Check the shelves.\n\n${messagingGuidance}`);
+      expect(thread(pi.calls[0])).toEqual([`user: Check the shelves.\n\n${messagingReminder}`]);
+      expect(systemText(pi.calls[0])).toContain(messagingGuidance);
       expect(
         events.filter((event) => event.type === "message.sent" || event.type === "message.delta"),
       ).toEqual([
@@ -2012,7 +2086,7 @@ describe("Pi questions and delegation", () => {
 
         const asked: AgentApprovalRequest[] = [];
         const first = await turn(
-          pi.input({ agentManager: manager, missions }),
+          pi.input({ agentManager: manager, missions, messaging: true }),
           "Add a sommelier.",
           (session, event) =>
             event.type === "approval.requested"
@@ -2028,11 +2102,13 @@ describe("Pi questions and delegation", () => {
                   ),
                 )
               : Effect.void,
+          "The pantry is /pantry.",
         );
 
         expect(first.failure).toBeUndefined();
         expect(offeredManagement(pi.calls[0])).toEqual([loader]);
         expect(activeTools(pi.calls[1])).toEqual([...activeTools(pi.calls[0]), ...managed].sort());
+        expect(systemText(pi.calls[0])).toContain("The pantry is /pantry.");
         expect(systemText(pi.calls[1]).trim()).toBe(systemText(pi.calls[0]).trim());
 
         expect(asked.map((request) => request.toolName)).toEqual([
@@ -2063,7 +2139,12 @@ describe("Pi questions and delegation", () => {
         ]);
 
         const resumed = await turn(
-          pi.input({ agentManager: manager, missions, resume: first.resumeToken }),
+          pi.input({
+            agentManager: manager,
+            missions,
+            messaging: true,
+            resume: first.resumeToken,
+          }),
           "Anyone else?",
         );
 

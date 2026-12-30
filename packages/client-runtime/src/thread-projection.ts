@@ -40,6 +40,7 @@ export type ThreadMessage = {
   steered: boolean;
   context: MessageContext | null;
   images: ReadonlyArray<MessageImage>;
+  reactions: ReadonlyArray<string>;
 };
 
 type DelegatedTool = Pick<ToolActivity, "callId" | "toolName" | "status" | "operation">;
@@ -479,8 +480,33 @@ const sameStream = (left: StreamedDelta | undefined, right: StreamedDelta) =>
   (left.type !== "interface-delta" ||
     (right.type === "interface-delta" && left.callId === right.callId));
 
+type ToolEvent = Extract<ThreadEvent, { type: "tool-activity" }>;
+
+const toolUpdateSearch = 256;
+
+function dropSupersededPayload(log: ThreadEvent[], event: ToolEvent) {
+  const oldest = Math.max(0, log.length - toolUpdateSearch);
+
+  for (let index = log.length - 1; index >= oldest; index--) {
+    const earlier = log[index];
+
+    if (
+      earlier?.type !== "tool-activity" ||
+      earlier.callId !== event.callId ||
+      earlier.runId !== event.runId
+    )
+      continue;
+
+    log[index] = { ...earlier, input: undefined, output: undefined };
+
+    return;
+  }
+}
+
 // SAFETY: a run of consecutive deltas of one stream is kept as its first delta plus one delta holding the rest, carrying the last delta's time and sequence; `projectThread` folds that pair exactly as it folds every delta one by one, so the projection costs grow with the structure of the thread, not with how many chunks it streamed. Merged deltas are new objects; recorded events are never mutated.
 export function appendThreadEvent(log: ThreadEvent[], event: ThreadEvent) {
+  if (event.type === "tool-activity") dropSupersededPayload(log, event);
+
   const delta = streamedDelta(event);
   const last = streamedDelta(log.at(-1));
 
@@ -512,6 +538,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const parents = new Map<string, string>();
   const formerOwners = new Map<string, Asker>();
   const seenRuns = new Set<string>();
+  const reactions = new Map<string, Set<string>>();
   let agents = false;
 
   const askerOf = (runId: string): Asker => {
@@ -773,6 +800,16 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           }
         } else if (event.role === "user") steers.set(event.runId, 0);
 
+        const reaction = event.role === "user" ? event.context?.reaction : undefined;
+
+        if (reaction && segments.has(reaction.messageId)) {
+          const shown = reactions.get(reaction.messageId) ?? new Set();
+
+          reactions.set(reaction.messageId, shown.add(reaction.emoji));
+
+          break;
+        }
+
         const reply = replies.get(event.runId);
         const author = messageAuthor(event);
 
@@ -799,6 +836,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           steered,
           context: event.role === "user" ? (event.context ?? null) : null,
           images: [],
+          reactions: [],
         };
 
         segments.set(message.id, [message]);
@@ -1017,6 +1055,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           undone: false,
         });
         break;
+      case "reaction-removed":
+        reactions.get(event.messageId)?.delete(event.emoji);
+        break;
       case "agent-change-undone":
         for (const entry of entries)
           if (entry.kind === "agent-learned" && entry.changeId === event.changeId)
@@ -1051,6 +1092,12 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         });
         break;
     }
+  }
+
+  for (const [messageId, emojis] of reactions) {
+    const message = segments.get(messageId)?.at(-1);
+
+    if (message) message.reactions = [...emojis];
   }
 
   for (const approval of approvals.values()) {
