@@ -6,6 +6,7 @@ import { AgentPage } from "../pages/agent";
 import { ContributionsPage, ItemPage, NewPullRequestPage } from "../pages/contributions";
 import { DraftsPage } from "../pages/drafts";
 import { HomePage, NotFoundPage } from "../pages/home";
+import { InboxPage } from "../pages/inbox";
 import {
   MarketplaceAgentDetails,
   MarketplaceAgents,
@@ -87,6 +88,8 @@ export function renderPage(match: PageMatch) {
       return <NewPullRequestPage repositoryId={match.search.repositoryId} />;
     case "/contributions/$itemId":
       return <ItemPage itemId={match.params.itemId} />;
+    case "/inbox":
+      return <InboxPage />;
     case "/drafts":
       return <DraftsPage />;
     case "/plugins/$pluginId/$":
@@ -190,6 +193,7 @@ export function pageTitle(
   if (match.routeId === "/contributions") return "Contributions";
   if (match.routeId === "/contributions/new") return newRequestTitle(match, view);
   if (match.routeId === "/contributions/$itemId") return forgeItemTab(match.params.itemId).title;
+  if (match.routeId === "/inbox") return "Inbox";
   if (match.routeId === "/drafts") return "Drafts";
   if (match.routeId === "/plugins/$pluginId/$")
     return (
@@ -245,8 +249,10 @@ export function PageIcon({ match }: { match: PageMatch }) {
             forgeItemTab(match.params.itemId).kind === "issue"
             ? "issue"
             : "pull-request"
-          : match.routeId === "/drafts"
-            ? "drafts"
+          : match.routeId === "/inbox" || match.routeId === "/drafts"
+            ? match.routeId === "/inbox"
+              ? "inbox"
+              : "drafts"
             : match.routeId.startsWith("/marketplace")
               ? "marketplace"
               : match.routeId.startsWith("/settings")

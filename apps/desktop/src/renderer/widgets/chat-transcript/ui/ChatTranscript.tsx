@@ -88,7 +88,7 @@ export type ChatThread = ThreadProjection & {
 
 const plainAgent: AgentReference = { botId: null, name: unnamedAgent };
 
-function AssistantMarkdown({
+export function AssistantMarkdown({
   missionId,
   threadId,
   images,

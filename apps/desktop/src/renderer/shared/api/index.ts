@@ -105,6 +105,7 @@ import {
 export {
   busyMissionIds,
   DesktopStateContext,
+  listedServers,
   useBusyMissionIds,
   useDesktopState,
   type DesktopState,

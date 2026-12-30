@@ -29,6 +29,7 @@
     "./forge-repository": "./src/forge-repository.ts",
     "./format-bytes": "./src/format-bytes.ts",
     "./headline": "./src/headline.ts",
+    "./inbox": "./src/inbox.ts",
     "./listed-missions": "./src/listed-missions.ts",
     "./links": "./src/links.ts",
     "./marketplace-connectors": "./src/marketplace-connectors.ts",

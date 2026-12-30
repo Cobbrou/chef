@@ -18,6 +18,7 @@ import {
 } from "@chef/ui/components/sidebar";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconForward } from "@pixilui/icons/react/forward";
+import { IconInbox } from "@pixilui/icons/react/inbox";
 import { IconMore } from "@pixilui/icons/react/more";
 import { IconNote } from "@pixilui/icons/react/note";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
@@ -150,13 +151,15 @@ export function MoreNavigationView({
 export function MainNavigationView({
   disabled,
   current,
+  inbox,
   updates,
   pages,
   children,
   onNavigate,
 }: {
   disabled: boolean;
-  current?: "new-mission" | "contributions" | "drafts";
+  current?: "new-mission" | "inbox" | "contributions" | "drafts";
+  inbox: number;
   updates: number;
   pages?: ReactNode;
   children?: ReactNode;
@@ -185,6 +188,23 @@ export function MainNavigationView({
                 <IconEdit aria-hidden="true" />
                 <span>New mission</span>
               </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip="Inbox"
+                isActive={current === "inbox"}
+                render={<Link to="/inbox" onClick={onNavigate} />}
+              >
+                <IconInbox aria-hidden="true" />
+                <span>Inbox</span>
+              </SidebarMenuButton>
+              {inbox > 0 && (
+                <SidebarMenuBadge>
+                  <span className="sr-only">Waiting for you: </span>
+                  {inbox}
+                </SidebarMenuBadge>
+              )}
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
