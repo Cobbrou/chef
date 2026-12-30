@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { openDatabase } from "@chef/database";
+import { showsMenuBarItem } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 import { Effect, Exit, Option, Scope } from "effect";
 import { log } from "evlog";
@@ -28,6 +29,8 @@ import { ConnectorCatalog, readBundledConnectors } from "../marketplace/connecto
 import { HostedMarketplace } from "../marketplace/hosted";
 import { Marketplace } from "../marketplace/marketplace";
 import { McpServers } from "../mcp/servers";
+import { MenuBarItem } from "../menu-bar/menu-bar";
+import { menuBarStatus } from "../menu-bar/status";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
@@ -64,9 +67,18 @@ function watchInterval(value: string | undefined): number | undefined {
 
 const lockCheckIntervalMs = 10_000;
 
+const serviceRestart = 1012;
+
+export interface DaemonHost {
+  readonly desktopApp: string | undefined;
+  readonly desktopEntry: string | undefined;
+  readonly restart: (() => void) | null;
+}
+
 export const serve = (
   scope: Scope.Closeable,
   { dataDir, socketPath, projectsDir, listen: listenAddress, safeMode }: DaemonConfig,
+  host: DaemonHost,
 ) =>
   Effect.gen(function* () {
     const remoteAuth = remoteAuthConfig(process.env);
@@ -88,7 +100,37 @@ export const serve = (
     );
 
     const server = createServer();
-    const connections = openConnections(server);
+    let restarting = false;
+
+    const menuBar = new MenuBarItem({
+      ...host,
+      quit: () => process.kill(process.pid, "SIGTERM"),
+      restart:
+        host.restart &&
+        (() => {
+          restarting = true;
+
+          for (const client of sockets.clients) client.close(serviceRestart);
+          process.kill(process.pid, "SIGTERM");
+        }),
+    });
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => menuBar.close()),
+    );
+
+    menuBar.show(showsMenuBarItem(yield* attempt(() => database.threadSettings())));
+
+    let sharedRevision = 0;
+
+    const connections = openConnections(server, (snapshot) => {
+      if (snapshot.revision < sharedRevision) return;
+      sharedRevision = snapshot.revision;
+      menuBar.show(showsMenuBarItem(snapshot.threadSettings));
+      menuBar.update(menuBarStatus(snapshot));
+    });
+
     const { sockets, broadcast } = connections;
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
@@ -461,12 +503,19 @@ export const serve = (
       process.on(signal, () => {
         if (stopping) process.exit(process.exitCode ?? 1);
 
-        void shutdown().catch((cause: unknown) => {
-          reportError("daemon_shutdown_failed", cause);
-          process.exitCode = 1;
-        });
+        void shutdown()
+          .then(() => {
+            if (restarting) host.restart?.();
+          })
+          .catch((cause: unknown) => {
+            reportError("daemon_shutdown_failed", cause);
+            process.exitCode = 1;
+          });
       });
     }
+
+    menuBar.allowRestart();
+    void snapshots.changed().catch((cause: unknown) => reportError("menu_bar_failed", cause));
 
     const lockWatch = setInterval(() => {
       if (stopping || sockets.clients.size > 0 || threads.activity().length > 0) return;

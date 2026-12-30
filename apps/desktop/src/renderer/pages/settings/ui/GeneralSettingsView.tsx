@@ -98,11 +98,13 @@ export function MachineNameRow({
 export function GeneralSettingsView({
   machineId,
   announcement,
+  menuBar,
   updates,
   children,
 }: {
   machineId: string;
   announcement: string;
+  menuBar?: ReactNode;
   updates?: ReactNode;
   children: ReactNode;
 }) {
@@ -135,6 +137,7 @@ export function GeneralSettingsView({
           {announcement}
         </p>
       </SettingsSection>
+      {menuBar}
       {updates}
     </SettingsPage>
   );
