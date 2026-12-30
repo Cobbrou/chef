@@ -7,7 +7,7 @@ import {
   ProviderLoginOption,
   ProviderLoginPrompt,
   ProviderLoginView,
-} from "../../../../src/renderer/pages/settings/ui/ProviderLoginView";
+} from "../../../../src/renderer/features/connect-provider/ui/ProviderLoginView";
 
 const choose = fn();
 const submit = fn();

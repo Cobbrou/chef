@@ -17,6 +17,7 @@ export function LayoutView({
   navigation,
   tabs,
   children,
+  footer,
   onReconnect,
 }: {
   status: "loading" | "error" | "ready";
@@ -24,6 +25,7 @@ export function LayoutView({
   navigation: ReactNode;
   tabs: ReactNode;
   children: ReactNode;
+  footer?: ReactNode;
   onReconnect(): void;
 }) {
   return (
@@ -93,6 +95,7 @@ export function LayoutView({
           ) : (
             children
           )}
+          {status === "ready" && footer}
         </div>
       </SidebarInset>
     </SidebarProvider>

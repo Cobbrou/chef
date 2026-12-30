@@ -224,6 +224,7 @@ export const serve = (
       location: skillLocation(dataDir),
       hosted,
       connectors,
+      userPicksFirstAgent: process.env.CHEF_ONBOARDING === "1",
     });
 
     const mcpServers: McpServers = new McpServers({

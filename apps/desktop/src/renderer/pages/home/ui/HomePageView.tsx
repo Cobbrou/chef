@@ -47,16 +47,19 @@ export function NotFoundPageView() {
 export function HomePageView({
   hero,
   composer,
+  ideas,
   activity,
 }: {
   hero: ReactNode;
   composer: ReactNode;
+  ideas?: ReactNode;
   activity?: ReactNode;
 }) {
   return (
     <div className="relative flex flex-1 flex-col">
       {hero}
       {composer}
+      {ideas}
       {activity}
     </div>
   );

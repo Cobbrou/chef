@@ -1,6 +1,4 @@
-import { randomAvatar } from "@chef/avatars";
 import {
-  allSkills,
   botDescriptionLimit,
   botInstructionsLimit,
   botNameLimit,
@@ -30,6 +28,7 @@ import {
   type AgentEditor,
   type TextField,
 } from "../model/editor";
+import { useInitialDraft } from "../model/initial-draft";
 import { editorId, lastStep, stepFocus } from "../model/steps";
 import {
   AddAgentDialogView,
@@ -58,27 +57,6 @@ export function AddAgentDialog() {
   const visit = useAddAgentStore((state) => state.visit);
 
   return view.status === "ready" && visit > 0 ? <NewAgent key={visit} /> : null;
-}
-
-function useInitialDraft(): AgentDraft {
-  const taken = useTakenAvatars();
-  const { view } = useDesktopState();
-  const [initial] = useState<AgentDraft>(() => ({
-    name: "",
-    title: "",
-    description: "",
-    instructions: "",
-    avatar: randomAvatar(taken),
-    model: null,
-    effort: null,
-    approvalMode: "auto",
-    availability: { type: "everywhere" },
-    skills: allSkills,
-    mcpServers:
-      view.status === "ready" ? view.snapshot.mcpServers.map((server) => server.name) : [],
-  }));
-
-  return initial;
 }
 
 function useOpenWhenListed(created: string | undefined, close: () => void) {
