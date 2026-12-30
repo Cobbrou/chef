@@ -210,6 +210,7 @@ export function WorkspacePathView({
           size="sm"
           className="min-w-0 flex-1 justify-start"
           aria-label={`${folder ?? "Copy path"}: ${path}`}
+          data-sound={folder === undefined ? "off" : undefined}
           onClick={folder === undefined ? onCopy : onShow}
         >
           <IconKnowledge aria-hidden="true" />
@@ -232,7 +233,7 @@ export function WorkspacePathView({
               <IconKnowledge aria-hidden="true" />
               {folder}
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={onCopy}>
+            <DropdownMenuItem data-sound="off" onClick={onCopy}>
               <IconClipboard aria-hidden="true" />
               Copy path
             </DropdownMenuItem>

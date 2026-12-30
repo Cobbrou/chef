@@ -159,7 +159,7 @@ export function ItemTopBarView({
             </DropdownMenuItem>
           )}
           {url && (
-            <DropdownMenuItem onClick={() => copyText(url, "Link copied")}>
+            <DropdownMenuItem data-sound="off" onClick={() => copyText(url, "Link copied")}>
               <IconLink aria-hidden="true" />
               Copy link
             </DropdownMenuItem>

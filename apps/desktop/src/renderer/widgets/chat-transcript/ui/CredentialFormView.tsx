@@ -77,6 +77,7 @@ export function CredentialFieldView({
         <InputGroupInput
           id={id}
           ref={inputRef}
+          data-sound="off"
           type={visible ? "text" : "password"}
           value={value}
           disabled={busy}

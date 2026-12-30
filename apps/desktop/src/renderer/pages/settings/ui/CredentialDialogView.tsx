@@ -205,6 +205,7 @@ export function CredentialForm({
             <InputGroupInput
               id={`${id}-value`}
               ref={valueRef}
+              data-sound="off"
               type={shown ? "text" : "password"}
               autoComplete="off"
               autoCapitalize="none"
