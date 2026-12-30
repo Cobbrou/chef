@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
+import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
 import { IconGitFork } from "@pixilui/icons/react/git-fork";
 import { IconMore } from "@pixilui/icons/react/more";
@@ -180,12 +181,13 @@ export function MessageActions({
   }
 
   return (
-    <div
+    <Elevated
+      offset={2}
       role="toolbar"
       data-slot="message-actions"
       data-find-ignore
       aria-label="Message actions"
-      className={`flex items-center gap-0.5 ${menuOpen ? "opacity-100" : "opacity-0"} transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none ${align === "end" ? "flex-row-reverse self-end" : "self-start"}`}
+      className={`sticky top-2 flex items-center gap-0.5 rounded-control p-0.5 ${menuOpen ? "pointer-events-auto opacity-100" : "opacity-0"} transition-opacity group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 motion-reduce:transition-none`}
     >
       <Action
         label={copied ? "Copied" : "Copy message"}
@@ -286,6 +288,6 @@ export function MessageActions({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Elevated>
   );
 }

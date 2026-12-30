@@ -48,6 +48,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await responses.first().hover();
     await desktop.screenshot(test.info().outputPath("message-actions.png"), responses.first());
 
+    await prompts.first().hover();
     await prompts.first().getByRole("button", { name: "Copy message", exact: true }).click();
 
     await expect(
@@ -56,6 +57,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
 
     expect(await window.evaluate(() => navigator.clipboard.readText())).toBe("Where is the flour?");
 
+    await responses.first().hover();
     await firstResponse.getByRole("button", { name: "Reply", exact: true }).click();
 
     const chips = composer.locator('[data-slot="composer-mention"]');
@@ -74,8 +76,10 @@ test("message actions copy, quote, time and rewind prompts and responses", async
 
     await expect(chips).toHaveCount(0);
 
-    const more = (message: typeof responses) =>
-      message.getByRole("button", { name: "More actions", exact: true }).click();
+    const more = async (message: typeof responses) => {
+      await message.hover();
+      await message.getByRole("button", { name: "More actions", exact: true }).click();
+    };
 
     const rewindItem = window.getByRole("menuitem", { name: /^Rewind to here/ });
 

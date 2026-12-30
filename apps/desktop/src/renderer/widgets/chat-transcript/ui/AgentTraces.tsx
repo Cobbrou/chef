@@ -340,6 +340,7 @@ export function ThinkingBubble({
   agentName,
   named,
   followed,
+  actions,
   children,
 }: {
   activity: PrimaryActivity;
@@ -347,6 +348,7 @@ export function ThinkingBubble({
   agentName: string;
   named: boolean;
   followed: FollowedThinking;
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
   const view = useMemo(() => agentTrace(activity), [activity]);
@@ -369,6 +371,7 @@ export function ThinkingBubble({
       steps={<ThinkingSteps steps={view.steps} />}
       hasSteps={view.steps.length > 0}
       working={`${agentName} is working${view.current ? `: ${view.current.title}` : ""}`}
+      actions={actions}
     >
       {children}
     </ThinkingBubbleView>
