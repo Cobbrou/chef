@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
-import { unfoldThinking } from "./thinking";
+import { openAgentWork, unfoldThinking } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -86,7 +86,8 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
       timeout: 30_000,
     });
 
-    const trace = transcript.locator('[data-slot="run-trace"]');
+    const work = await openAgentWork(window);
+    const trace = work.locator('[data-slot="run-trace"]');
 
     await unfoldThinking(trace);
 
@@ -95,7 +96,7 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
     for (const title of ["Added a rule", "Saved a memory"])
       await steps.filter({ hasText: title }).getByRole("button").first().click();
 
-    const lines = transcript.locator('[data-slot="agent-learned"]');
+    const lines = work.locator('[data-slot="agent-learned"]');
 
     await expect(lines).toHaveCount(2);
     await expect(lines.nth(0)).toContainText(`Rule${rule}`);

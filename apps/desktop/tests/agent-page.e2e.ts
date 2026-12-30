@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -331,7 +332,11 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await expect(you.last()).toContainText(`older message ${olderRuns}`);
     await expect(transcript.getByText("warm up fixture:agent-warm-up")).toHaveCount(0);
 
-    const missionRow = transcript.getByRole("link", { name: mission.mission.name, exact: true });
+    const startedMission = { name: mission.mission.name, exact: true };
+
+    await expect(transcript.getByRole("link", startedMission)).toHaveCount(0);
+
+    const missionRow = (await openAgentWork(window)).getByRole("link", startedMission);
 
     await expect(missionRow).toBeVisible();
     await expect(window.getByRole("button", { name: "Load earlier messages" })).toBeVisible();
@@ -379,7 +384,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await desktop.screenshot(test.info().outputPath("agent-sidebar-activity.png"));
 
     await window
-      .getByRole("log", { name: "Messages", exact: true })
+      .getByRole("region", { name: "Agent work", exact: true })
       .getByRole("link", { name: mission.mission.name, exact: true })
       .click();
 

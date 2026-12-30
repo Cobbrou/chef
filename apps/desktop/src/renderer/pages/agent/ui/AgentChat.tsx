@@ -20,7 +20,7 @@ import {
   PromptSubmit,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { ChatTranscript, HeldMessages, useAgentChat } from "../../../widgets/chat-transcript";
+import { ChatTranscript, useAgentChat, type ThreadState } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
 import {
@@ -45,8 +45,6 @@ const statusLabels = {
 };
 
 const noRepositories: never[] = [];
-
-const noBots: ReadonlyArray<Bot> = [];
 
 const promptLimit = 16384;
 
@@ -113,9 +111,11 @@ function EarlierMessages({
 export function AgentChat({
   agent,
   onMoodChange,
+  onEntries,
 }: {
   agent: Bot;
   onMoodChange(mood: AgentMood | undefined): void;
+  onEntries(entries: ThreadState["entries"]): void;
 }) {
   const { view, connectionLost } = useDesktopState();
   const archived = agent.archivedAt !== null;
@@ -123,7 +123,6 @@ export function AgentChat({
   const shown = useLocation({ select: (location) => location.pathname === `/agents/${agent.id}` });
   const seededPrompt = useLocation({ select: (location) => location.state.agentPrompt });
   const seededMentions = useLocation({ select: (location) => location.state.agentMentions });
-  const bots = view.status === "ready" ? view.snapshot.bots : noBots;
   const record =
     view.status === "ready"
       ? view.snapshot.threads.find(
@@ -137,6 +136,12 @@ export function AgentChat({
   useEffect(() => {
     onMoodChange(mood);
   }, [mood, onMoodChange]);
+
+  const { entries } = chat;
+
+  useEffect(() => {
+    onEntries(entries);
+  }, [onEntries, entries]);
 
   const threadId = chat.threadId ?? record?.id ?? null;
   const active = ["preparing", "running", "awaiting-approval"].includes(chat.status);
@@ -422,7 +427,6 @@ export function AgentChat({
             active={active}
             connectionLost={connectionLost}
             account={account}
-            bots={bots}
             rootAgent={rootAgent}
             held={held}
             reactable={!archived && !connectionLost}
@@ -458,9 +462,6 @@ export function AgentChat({
           }}
           onDismissed={() => input.current?.focus()}
         />
-      )}
-      {threadId && (
-        <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />
       )}
       <PromptComposer
         ref={input}

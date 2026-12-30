@@ -1,4 +1,4 @@
-import { rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -59,6 +59,13 @@ if (import.meta.main) {
     env: "CHEF_GOOGLE_*",
     plugins: [overridableDaemon],
   });
+
+  const menuBar = path.join(path.dirname(values.outfile), "menu-bar");
+
+  await mkdir(menuBar, { recursive: true });
+
+  for (const file of ["status-item.js", "chef.svg"])
+    await cp(path.join(import.meta.dirname, "../src/menu-bar", file), path.join(menuBar, file));
 
   const plugins = path.join(path.dirname(values.outfile), "plugins");
 

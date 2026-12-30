@@ -135,9 +135,9 @@ These calls stay the same within a major version of the SDK. Make them while the
 | `chef.section("sidebar", { id, title, component })`           | A section in the sidebar, between **Agents** and **Missions**. The user can close it                                                        |
 | `chef.section("settings", { id, title, component })`          | A section on your plug-in's own page in **Settings**, which Chef adds with the first one                                                    |
 | `chef.missionBadge({ id, title, useBadge })`                  | A small status on a mission's row and in its details. See [Show a status on missions](#show-a-status-on-missions)                           |
-| `chef.toolCard({ tool, component })`                          | Draws the calls to a tool in the desktop app's conversations. `component` gets `{ call, missionId }`                                        |
+| `chef.toolCard({ tool, component })`                          | Draws the calls to a tool among the agent's thoughts in the desktop app. `component` gets `{ call, missionId }`                             |
 
-- A tool card shows under the agent's work in the conversation. See [Add a tool for agents](#add-a-tool-for-agents).
+- A tool card shows with the agent's thoughts: hover over the typing bubble, or open the sidebar's Activity tab. See [Add a tool for agents](#add-a-tool-for-agents).
 - `icon` is a component that gets a `className`. Put it on your `<svg>`, and draw with `currentColor`.
 - `sidebar: "more"` puts the link under **More** instead, for a page people open less often.
 - `address: "menu"` gives a page the short address `/menu`. If Chef or a plug-in higher in the order already has it, the page keeps its usual address, so read it from `chef.href` instead of writing it yourself.
