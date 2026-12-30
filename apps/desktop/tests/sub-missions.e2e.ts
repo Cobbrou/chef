@@ -5,7 +5,7 @@ import type { Page } from "playwright";
 import { missionTitle } from "./mission-sidebar";
 import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { firstUserText, submit } from "./pi-model-server";
-import { unfoldThinking } from "./thinking";
+import { openAgentWork, unfoldThinking } from "./thinking";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -95,8 +95,8 @@ test("a mission an agent starts with create_mission and hands to another agent n
     await expect(nested.getByRole("link", { name: /^Child task/ })).toBeVisible();
     await expect(nested.getByRole("link", { name: /^Split work/ })).toHaveCount(0);
 
-    const transcript = window.getByRole("log", { name: "Messages", exact: true });
-    const trace = transcript.locator('[data-slot="run-trace"]');
+    const work = await openAgentWork(window);
+    const trace = work.locator('[data-slot="run-trace"]');
 
     await unfoldThinking(trace);
 
@@ -104,8 +104,8 @@ test("a mission an agent starts with create_mission and hands to another agent n
 
     await started.click();
 
-    const entry = transcript.getByRole("link", { name: "Child task", exact: true });
-    const row = transcript.locator('[data-slot="started-mission"]');
+    const entry = work.getByRole("link", { name: "Child task", exact: true });
+    const row = work.locator('[data-slot="started-mission"]');
 
     await expect(entry).toBeVisible();
     await expect(

@@ -6,7 +6,7 @@ export function MessageBubble({
   actions,
   children,
 }: {
-  from: "user" | "assistant" | "system";
+  from: "user" | "assistant";
   wide?: boolean;
   actions?: ReactNode;
   children: ReactNode;
@@ -34,83 +34,42 @@ export function MessageBubble({
   );
 }
 
-// SAFETY: an embedded message sits inside a folded conversation between agents; it keeps the bubble but stays out of the thread's message navigation, whose entries must not come and go as folds open.
+export function BubbleRow({ from, children }: { from: "user" | "assistant"; children: ReactNode }) {
+  return (
+    <div
+      className={`offscreen-entry flex w-full min-w-0 flex-col ${from === "user" ? "items-end" : "items-start"}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function Message({
   from,
   label,
-  author,
-  context,
   reactions,
   actions,
-  embedded = false,
-  thinking,
   children,
 }: {
-  from: "user" | "assistant" | "system";
+  from: "user" | "assistant";
   label: string;
-  embedded?: boolean;
-  author?: {
-    readonly name: string;
-    readonly heading?: ReactNode;
-    readonly avatar: ReactNode;
-    readonly continued?: boolean;
-  };
-  context?: ReactNode;
   reactions?: ReactNode;
   actions?: ReactNode;
-  thinking?: (answer: ReactNode, actions: ReactNode) => ReactNode;
-  children?: ReactNode;
+  children: ReactNode;
 }) {
-  const bubble = thinking ? (
-    thinking(children, actions)
-  ) : (
-    <MessageBubble from={from} actions={actions}>
-      <div
-        data-slot="message-content"
-        className={`min-w-0 ${from === "user" ? "" : "flex flex-col gap-2"}`}
-      >
-        {children}
-      </div>
-    </MessageBubble>
-  );
-
-  const spoken = Boolean(children);
-
   return (
     <article
-      data-slot={embedded ? "embedded-message" : spoken ? "message" : "thinking"}
-      data-from={spoken ? from : undefined}
-      aria-label={spoken ? `${label} message` : `${label} thinking`}
-      className={`flex w-full flex-col gap-1 ${embedded ? "" : "offscreen-entry"} ${from === "user" ? "items-end" : "items-start"}`}
+      data-slot="message"
+      data-from={from}
+      aria-label={`${label} message`}
+      className={`offscreen-entry flex w-full flex-col gap-1 ${from === "user" ? "items-end" : "items-start"}`}
     >
-      {context}
-      {author ? (
-        <div className="flex w-full min-w-0 items-start gap-2.5">
-          <span
-            aria-hidden="true"
-            className={`mt-0.5 shrink-0 ${author.continued ? "invisible" : ""}`}
-          >
-            {author.avatar}
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-            {author.continued ? null : (
-              <p
-                data-slot="message-author"
-                className="text-caption weight-semibold text-muted-foreground"
-              >
-                {author.heading ?? author.name}
-              </p>
-            )}
-            {bubble}
-            {reactions}
-          </div>
+      <MessageBubble from={from} actions={actions}>
+        <div data-slot="message-content" className="flex min-w-0 flex-col gap-2">
+          {children}
         </div>
-      ) : (
-        <>
-          {bubble}
-          {reactions}
-        </>
-      )}
+      </MessageBubble>
+      {reactions}
     </article>
   );
 }

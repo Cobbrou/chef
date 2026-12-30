@@ -147,7 +147,6 @@
   "apps/desktop/src/renderer/widgets/chat-transcript/ui/GenerativeUi.tsx": 2,
   "apps/desktop/src/renderer/widgets/chat-transcript/ui/GenerativeUiBlock.tsx": 1,
   "apps/desktop/src/renderer/widgets/chat-transcript/ui/MessageActions.tsx": 1,
-  "apps/desktop/src/renderer/widgets/chat-transcript/ui/thread-transcript.tsx": 1,
   "apps/desktop/tests/approval-mode.e2e.ts": 1,
   "apps/desktop/tests/auto-effort-default.e2e.ts": 2,
   "apps/desktop/tests/auto-effort-disabled.e2e.ts": 1,

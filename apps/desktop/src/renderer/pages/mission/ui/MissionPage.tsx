@@ -150,41 +150,42 @@ function MissionScreen({
   }
 
   return (
-    <MissionScreenView
-      header={
-        <MissionHeaderArea
-          mission={mission}
-          project={project}
-          usage={usage}
-          sidebarId={sidebarId}
-          sidebarOpen={sidebar}
-          onSidebarOpenChange={setSidebar}
-        />
-      }
-      sidebar={
-        sidebar && (
-          <MissionSidebar
-            id={sidebarId}
+    <ActivityLinkContext value={openActivity}>
+      <MissionScreenView
+        header={
+          <MissionHeaderArea
             mission={mission}
             project={project}
-            sessions={sessions}
-            tab={tab}
-            onTabChange={setTab}
-            terminal={terminal}
-            onTerminalChange={setTerminal}
-            activity={handOffs}
-            selected={handOff}
-            onSelect={setHandOff}
-            changed={changed}
-            explorer={explorer}
-            revision={revision}
-            threadId={threadId}
-            onPromptSent={() => setSidebar(false)}
+            usage={usage}
+            sidebarId={sidebarId}
+            sidebarOpen={sidebar}
+            onSidebarOpenChange={setSidebar}
           />
-        )
-      }
-    >
-      <ActivityLinkContext value={openActivity}>
+        }
+        sidebar={
+          sidebar && (
+            <MissionSidebar
+              id={sidebarId}
+              mission={mission}
+              project={project}
+              sessions={sessions}
+              tab={tab}
+              onTabChange={setTab}
+              terminal={terminal}
+              onTerminalChange={setTerminal}
+              activity={handOffs}
+              entries={entries}
+              selected={handOff}
+              onSelect={setHandOff}
+              changed={changed}
+              explorer={explorer}
+              revision={revision}
+              threadId={threadId}
+              onPromptSent={() => setSidebar(false)}
+            />
+          )
+        }
+      >
         <MissionContentView
           covered={explorer.opened !== null}
           file={
@@ -214,8 +215,8 @@ function MissionScreen({
             <NoConversationView archived={archived} />
           )}
         </MissionContentView>
-      </ActivityLinkContext>
-    </MissionScreenView>
+      </MissionScreenView>
+    </ActivityLinkContext>
   );
 }
 

@@ -11,6 +11,7 @@ import { withPiDesktop } from "./pi-fixture";
 import { lastToolResult, type PiModelServer } from "./pi-model-server";
 import { install, writePlugin } from "./plugin-fixture";
 import { type Server, standaloneServer, startRemoteMission } from "./server-fixture";
+import { openAgentWork } from "./thinking";
 
 declare global {
   var loadedFrom: ReadonlyArray<string> | undefined;
@@ -211,7 +212,8 @@ test("one package's Pi tool updates its open page through its daemon part, and d
     await expect(window.getByRole("heading", { name: "Pot: 3" })).toBeVisible();
 
     await goTo(window, mission);
-    const card = transcript.getByRole("region", { name: "Pot: stir_pot", exact: true });
+    const work = await openAgentWork(window);
+    const card = work.getByRole("region", { name: "Pot: stir_pot", exact: true });
 
     await expect(card).toHaveText("Stir by 3completed · Stirred 3 times");
     await expect(transcript.getByText("The tool said: Stirred 3 times")).toBeVisible();

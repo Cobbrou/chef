@@ -98,6 +98,7 @@ export function AgentSidebarView({
   tab,
   onTabChange,
   missions,
+  log,
   activity,
   details,
 }: {
@@ -109,6 +110,7 @@ export function AgentSidebarView({
   tab: AgentSidebarTab;
   onTabChange(tab: AgentSidebarTab): void;
   missions: ReactNode;
+  log?: ReactNode;
   activity: ReactNode;
   details: ReactNode;
 }) {
@@ -145,7 +147,10 @@ export function AgentSidebarView({
           <ScrollArea className="min-h-0 flex-1">{missions}</ScrollArea>
         </TabsContent>
         <TabsContent value="activity" className="flex min-h-0 flex-col">
-          <ScrollArea className="min-h-0 flex-1">{activity}</ScrollArea>
+          <ScrollArea className="min-h-0 flex-1">
+            {log && <div className="p-3 empty:hidden">{log}</div>}
+            {activity}
+          </ScrollArea>
         </TabsContent>
         <TabsContent value="details" className="flex min-h-0 flex-col">
           {details}

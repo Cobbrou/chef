@@ -3,7 +3,7 @@ import { isHeldReaction } from "@chef/client-runtime/reactions";
 import type { HeldMessage, Repository } from "@chef/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { HeldMessagesView, HeldMessageView } from "./HeldMessagesView";
+import { HeldAnnouncementView, HeldMessageView } from "./HeldMessagesView";
 import { mentionedText } from "./UserMessageText";
 
 function preview(held: HeldMessage, repositories: ReadonlyArray<Repository>): ReactNode[] {
@@ -45,12 +45,11 @@ export function HeldMessages({
   }, [messages.length]);
 
   return (
-    <HeldMessagesView count={messages.length} announcement={announcement}>
+    <>
       {messages.map((held) => (
-        <HeldMessageView key={held.id} prompt={held.prompt}>
-          {preview(held, repositories)}
-        </HeldMessageView>
+        <HeldMessageView key={held.id}>{preview(held, repositories)}</HeldMessageView>
       ))}
-    </HeldMessagesView>
+      <HeldAnnouncementView text={announcement} />
+    </>
   );
 }

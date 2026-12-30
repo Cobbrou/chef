@@ -2,21 +2,15 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, type ReactNode } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { AgentAvatar } from "../../../../src/renderer/shared/ui/agent-avatar";
-import { AgentNameView } from "../../../../src/renderer/widgets/chat-transcript/ui/AgentTracesView";
 import {
-  AuthorInitialView,
   ChatTranscriptView,
   ChefNoticeView,
   EmptyTranscriptView,
   ErrorNoticeView,
   ExtensionNoticeView,
-  InterfaceView,
-  InterlocutorDividerView,
   NoAnswerTextView,
   ResponseIssueView,
   RestoringView,
-  StatusMessageView,
   WithdrawnInterfaceView,
 } from "../../../../src/renderer/widgets/chat-transcript/ui/ChatTranscriptView";
 import { MessageActions } from "../../../../src/renderer/widgets/chat-transcript/ui/MessageActions";
@@ -47,28 +41,11 @@ const meta = {
     busy: false,
     children: (
       <>
-        <Message
-          from="user"
-          label="Ada"
-          author={{ name: "Ada", avatar: <AuthorInitialView name="Ada" /> }}
-        >
+        <Message from="user" label="Ada">
           <p className="text-body">Keep the sidebar where it was.</p>
         </Message>
         <Message from="assistant" label="Chef">
           <p className="text-body">The sidebar keeps its scroll position now.</p>
-        </Message>
-        <InterlocutorDividerView name="Dev">
-          <AgentNameView name="Dev" avatar="toque-fba634-crown" />
-        </InterlocutorDividerView>
-        <Message
-          from="assistant"
-          label="Dev"
-          author={{
-            name: "Dev",
-            avatar: <AgentAvatar avatar="toque-fba634-crown" className="size-5.5" />,
-          }}
-        >
-          <p className="text-body">The tests pass.</p>
         </Message>
       </>
     ),
@@ -85,8 +62,6 @@ export const Conversation: Story = {
       "aria-busy",
       "false",
     );
-
-    await expect(canvas.getByRole("separator", { name: "Now talking with Dev" })).toBeVisible();
   },
 };
 
@@ -194,14 +169,6 @@ export const Empty: Story = {
   },
 };
 
-export const Preparing: Story = {
-  args: { busy: true, children: <StatusMessageView text="Creating the worktree…" preparing /> },
-};
-
-export const Status: Story = {
-  args: { children: <StatusMessageView text="You stopped the response." preparing={false} /> },
-};
-
 export const NoAnswer: Story = {
   args: {
     children: (
@@ -213,22 +180,8 @@ export const NoAnswer: Story = {
   },
 };
 
-export const Interface: Story = {
-  args: {
-    children: (
-      <>
-        <InterfaceView title="Test results" continued={false} expandable>
-          <p className="h-160 text-body">Two suites ran.</p>
-        </InterfaceView>
-        <WithdrawnInterfaceView title="Release plan" />
-      </>
-    ),
-  },
-  play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Expand" }));
-    await expect(canvas.getByRole("button", { name: "Collapse" })).toBeVisible();
-    await expect(canvas.getByText("“Release plan” couldn't be shown.")).toBeInTheDocument();
-  },
+export const WithdrawnInterface: Story = {
+  args: { children: <WithdrawnInterfaceView title="Release plan" /> },
 };
 
 export const Notices: Story = {

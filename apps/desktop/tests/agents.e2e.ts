@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -267,8 +268,9 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       timeout: 30_000,
     });
 
-    await expect(reply.first().locator('[data-slot="message-author"]')).toHaveCount(0);
+    await expect(reply.last()).toContainText("Thanks, Dev.", { timeout: 30_000 });
 
+    await openAgentWork(window);
     const collaborator = window.getByRole("button", { name: "Message from Dev", exact: true });
 
     await expect(collaborator).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
