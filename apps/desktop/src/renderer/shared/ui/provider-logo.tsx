@@ -4,6 +4,7 @@ import azure from "@lobehub/icons-static-svg/icons/azure.svg";
 import baseten from "@lobehub/icons-static-svg/icons/baseten.svg";
 import bedrock from "@lobehub/icons-static-svg/icons/bedrock.svg";
 import cerebras from "@lobehub/icons-static-svg/icons/cerebras.svg";
+import claude from "@lobehub/icons-static-svg/icons/claude.svg";
 import cloudflare from "@lobehub/icons-static-svg/icons/cloudflare.svg";
 import deepseek from "@lobehub/icons-static-svg/icons/deepseek.svg";
 import fireworks from "@lobehub/icons-static-svg/icons/fireworks.svg";
@@ -39,6 +40,7 @@ const logos: Readonly<Record<string, string>> = {
   azure,
   baseten,
   cerebras,
+  "claude-bridge": claude,
   "cloudflare-ai-gateway": cloudflare,
   "cloudflare-workers-ai": cloudflare,
   deepseek,

@@ -33,6 +33,7 @@ import {
   useMarketplaceUpdates,
 } from "../pages/marketplace";
 import { observeWorkspaceRefreshes } from "../pages/mission";
+import { SetupCard } from "../pages/onboarding";
 import { SettingsNavigation } from "../pages/settings";
 import { type DesktopView, listedServers, type ServerView, useDesktopState } from "../shared/api";
 import { useMinuteClock } from "../shared/lib/relative-time";
@@ -740,7 +741,7 @@ export function Navigation({ view }: { view: DesktopView }) {
   const inSettings = pathname === "/settings" || pathname.startsWith("/settings/");
 
   return (
-    <NavigationView header={<ChefHeader />}>
+    <NavigationView header={<ChefHeader />} footer={!inMarketplace && !inSettings && <SetupCard />}>
       {inMarketplace ? (
         <MarketplaceNavigation pathname={pathname} />
       ) : inSettings ? (

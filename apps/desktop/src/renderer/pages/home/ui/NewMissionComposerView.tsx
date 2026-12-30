@@ -112,13 +112,28 @@ export function ProviderProblem({
   refreshing,
   local,
   onRefresh,
+  onConnect,
 }: {
   id: string;
   message: string;
   refreshing: boolean;
   local: boolean;
   onRefresh(): void;
+  onConnect?(): void;
 }) {
+  if (onConnect)
+    return (
+      <Alert id={id} variant="warning">
+        <AlertTitle>Connect a provider to start</AlertTitle>
+        <AlertDescription>
+          <p>Your first mission needs a model. What you wrote stays here while you connect one.</p>
+          <Button type="button" size="sm" variant="outline" onClick={onConnect}>
+            Connect a provider
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+
   return (
     <Alert id={id}>
       <AlertTitle>Provider needs attention</AlertTitle>

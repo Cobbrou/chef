@@ -89,7 +89,13 @@ function playGifPausedWhenHiddenOrReducedMotion(
   };
 }
 
-export function DitherHero({ wallpaper }: { wallpaper: Wallpaper | undefined }) {
+export function DitherHero({
+  wallpaper,
+  cover = false,
+}: {
+  wallpaper: Wallpaper | undefined;
+  cover?: boolean;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
 
@@ -148,7 +154,7 @@ export function DitherHero({ wallpaper }: { wallpaper: Wallpaper | undefined }) 
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-0 h-104 mask-b-from-25% mask-b-to-90%"
+      className={`pointer-events-none absolute inset-x-0 top-0 ${cover ? "h-full" : "h-104 mask-b-from-25% mask-b-to-90%"}`}
     >
       <canvas
         ref={canvas}

@@ -85,6 +85,7 @@ watchZoom();
 
 contextBridge.exposeInMainWorld("chef", {
   platform: process.platform,
+  onboarding: !process.argv.includes("--chef-no-onboarding"),
   request: (command: Command): Promise<Reply> => ipcRenderer.invoke("chef:command", command),
   requestServer: (serverId: string, command: Command): Promise<Reply> =>
     ipcRenderer.invoke("chef:server-command", serverId, command),
