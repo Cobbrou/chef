@@ -3194,6 +3194,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
             missionId: waiting.lastMissionId,
             threadId: waiting.lastMissionId,
             status: "running",
+            startedAt: waiting.activity[0]?.startedAt,
           },
         ],
         [],
