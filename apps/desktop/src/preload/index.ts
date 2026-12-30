@@ -163,6 +163,9 @@ contextBridge.exposeInMainWorld("chef", {
 
     return () => ipcRenderer.removeListener("chef:notification-clicked", handler);
   },
+  capsLightSupported: (): Promise<boolean> => ipcRenderer.invoke("chef:caps-light-supported"),
+  setCapsLight: (mode: "blink" | "test" | "off"): void =>
+    ipcRenderer.send("chef:set-caps-light", mode),
   connectionState: (): Promise<ConnectionState> => ipcRenderer.invoke("chef:connection-state"),
   onSnapshotChange: (listener: (snapshot: Snapshot) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: Snapshot) => listener(snapshot);

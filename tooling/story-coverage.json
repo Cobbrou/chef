@@ -27,6 +27,7 @@
   "apps/mobile/src/ui/felt-studio.dom.tsx": "Draws avatar stills in the background; renders nothing.",
   "apps/desktop/src/renderer/app/main.tsx": "Entry point.",
   "apps/desktop/src/renderer/app/router.tsx": "Route definitions.",
+  "apps/desktop/src/renderer/app/CapsLight.tsx": "Blinks the Caps Lock light; renders nothing.",
   "apps/desktop/src/renderer/app/Notifications.tsx": "Sends system notifications; renders nothing.",
   "apps/desktop/src/renderer/app/ServerScope.tsx": "Provider and helpers; renders only its children.",
   "apps/desktop/src/renderer/app/SoundEffects.tsx": "Plays sounds; renders nothing.",

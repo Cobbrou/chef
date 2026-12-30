@@ -17,6 +17,7 @@ import {
   withoutPendingDeletions,
 } from "../shared/model";
 import { AddAgentDialog } from "../widgets/agent-form";
+import { CapsLight } from "./CapsLight";
 import { LayoutView } from "./LayoutView";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
@@ -222,6 +223,7 @@ export function Layout() {
     >
       <UpdateSounds />
       <Notifications />
+      <CapsLight />
       <ReleaseToasts />
       <LayoutView
         status={visibleView.status}
