@@ -7,11 +7,14 @@ import {
   agentTaskTitleLimit,
   type AgentTask,
   ApprovalQuestion,
+  askMentionedAgentToolName,
   EffortDirection,
   effortNoteLimit,
   interfaceProgramLimit,
   interfaceTitleLimit,
+  listCredentialsToolName,
   openuiReferenceToolName,
+  requestCredentialToolName,
   showUiToolName,
   subagentToolName,
   updateTasksToolName,
@@ -29,6 +32,7 @@ import type {
 import { runPromise } from "../../shared/errors";
 import { inside } from "../../threads/approvals/path-guards";
 import { listAgentsToolName } from "./agent-tools";
+import { loadToolsName } from "./deferred-tools";
 import type { PiExtension, PiTool } from "./sdk";
 import { text, toolReply } from "./tool-reply";
 
@@ -72,6 +76,8 @@ const searchTools: ReadonlySet<string> = new Set(["grep", "find", "antigravity_s
 // SAFETY: showing an interface only adds to the thread, so, like the reference, it never waits on an approval. Starting sub-agents doesn't either: each sub-agent's own commands and edits ask under the chat's approval mode.
 const answeredTools: ReadonlySet<string> = new Set([
   questionToolName,
+  requestCredentialToolName,
+  listCredentialsToolName,
   resultToolName,
   effortToolName,
   messageToolName,
@@ -79,9 +85,10 @@ const answeredTools: ReadonlySet<string> = new Set([
   showUiToolName,
   subagentToolName,
   updateTasksToolName,
+  loadToolsName,
 ]);
 
-const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName]);
+const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName, askMentionedAgentToolName]);
 
 const fileTools: ReadonlySet<string> = new Set([...editTools, ...lookupTools, ...searchTools]);
 
@@ -154,7 +161,11 @@ function gate(
   return Option.some(undefined);
 }
 
-const verdict = (bridge: ChefBridge, decision: AgentApprovalDecision, abort: () => void) => {
+export const verdict = (
+  bridge: Pick<ChefBridge, "stop">,
+  decision: AgentApprovalDecision,
+  abort: () => void,
+) => {
   if (decision.decision === "allow") return undefined;
 
   const reason = denial(decision);
@@ -170,8 +181,22 @@ const verdict = (bridge: ChefBridge, decision: AgentApprovalDecision, abort: () 
 const unaborted = () => new AbortController().signal;
 
 export const chefExtension =
-  (bridge: ChefBridge): PiExtension =>
+  (bridge: ChefBridge, promptSections: () => Readonly<Record<string, string>>): PiExtension =>
   (pi) => {
+    pi.on("before_agent_start", ({ systemPromptOptions }) => {
+      const sections = promptSections();
+
+      Object.assign(systemPromptOptions.sections, sections);
+
+      if (systemPromptOptions.forceSystemPrompt === undefined) return undefined;
+
+      return {
+        systemPrompt: [systemPromptOptions.forceSystemPrompt, ...Object.values(sections)]
+          .filter(Boolean)
+          .join("\n\n"),
+      };
+    });
+
     pi.on("tool_call", async (event, ctx) => {
       if (answeredTools.has(event.toolName) || readOnlyTools.has(event.toolName)) return undefined;
 
@@ -329,6 +354,7 @@ export interface InterfaceCalls {
   readonly show: (callId: string, title: string, program: string) => boolean;
   // SAFETY: takes back an interface that streamed in but was refused, so the thread never keeps a program Chef did not accept.
   readonly withdraw: (callId: string) => void;
+  readonly refusal: () => string | undefined;
 }
 
 export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): PiTool => ({
@@ -368,7 +394,7 @@ export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): Pi
       };
     }
 
-    const invalid = interfaces.validate(shown.program);
+    const invalid = calls.refusal() ?? interfaces.validate(shown.program);
 
     if (invalid) {
       calls.withdraw(toolCallId);
@@ -469,12 +495,13 @@ export const tasksTool = (
 });
 
 export interface ChefMessenger {
-  readonly send: (text: string) => string | undefined;
+  readonly send: (text: string, workDone?: boolean) => string | undefined;
 }
 
 const SentMessage = Schema.Struct({
   text: Schema.String,
   final: Schema.optional(Schema.Boolean),
+  workDone: Schema.optional(Schema.Boolean),
 });
 
 const decodeSentMessage = Schema.decodeUnknownEffect(SentMessage);
@@ -495,26 +522,31 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
         minLength: 1,
         maxLength: sentMessageLimit,
         description:
-          "The message, in Markdown. To show a local image, such as a screenshot, embed it as Markdown with its absolute path.",
+          "The message, in Markdown. To show a local file, such as a screenshot, a video or a PDF, embed it as a Markdown image with its absolute path.",
       },
       final: {
         type: "boolean",
         description:
           "true for your last message of this reply; the run ends right after it. Leave it out for an acknowledgement or a message mid-task.",
       },
+      workDone: {
+        type: "boolean",
+        description:
+          "true, together with final, when you consider the work you were assigned finished: Chef then suggests opening or merging its pull request. Keep setting it on later replies while the work stays finished. Leave it out when work remains, you are blocked, or you need an answer from the user.",
+      },
     },
   },
   execute: (_toolCallId, params) =>
     runPromise(
       Effect.gen(function* () {
-        const { text: message } = yield* decodeSentMessage(params);
+        const { text: message, workDone } = yield* decodeSentMessage(params);
         const trimmed = message.trim();
 
         const refusal = !trimmed
           ? "The message is empty, so nothing was sent. Write the message in text."
           : trimmed.length > sentMessageLimit
             ? `The message is longer than ${sentMessageLimit} characters, so nothing was sent. Split it into several ${messageToolName} calls, one topic each.`
-            : messenger.send(trimmed);
+            : messenger.send(trimmed, workDone);
 
         // SAFETY: final is read where the batch finishes (openPiSession), which ends the run once every message of the batch is delivered.
         return refusal === undefined
@@ -524,16 +556,25 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
     ),
 });
 
-export const messagingGuidance = `<system_reminder>
-## Talking to the user
-${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
+export const messagingGuidance = `${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
 - Calling ${messageToolName} is how you reply, not a tool use: call it even when you are told not to use tools.
 - When the request needs work (reading files, running commands, several steps), send a short acknowledgement of what you'll do in the same response as your first other tool call, not as a step of its own. When you can answer at once, skip it and send only the answer.
 - While you work, do not report progress. Message the user only when you need their attention: a blocker you cannot resolve yourself, or something they must see or do.
 - Finish with your result in ${messageToolName}. Split a long result into a few messages, one topic each. Never repeat what an earlier message already said.
-- Send your last message with final set to true: the run ends right after it, so nothing you write afterwards is read.
-- To ask the user for a decision, use ${questionToolName} instead.
+- Send your last message with final set to true: the run ends right after it, so nothing you write afterwards is read. Add workDone when you consider the work you were assigned finished.
+- To ask the user for a decision, use ${questionToolName} instead.`;
+
+export const messagingGuidanceInMessage = `<system_reminder>
+## Talking to the user
+${messagingGuidance}
 </system_reminder>`;
+
+export const messagingReminder = `<system_reminder>Reply to the user only by calling ${messageToolName}, with final set to true on your last message.</system_reminder>`;
+
+export const silentTurnRefusal =
+  "The user isn't reading this turn, so nothing was shown to them. Each mission's result is already in its own conversation. Do any follow-up work with your other tools, then end your turn.";
+
+export const silentTurnReminder = `<system_reminder>Chef started this turn, and you can't message the user in it: ${messageToolName} and ${showUiToolName} are refused. The user already has each mission's result in its own conversation. Do any follow-up work with your other tools, such as starting the next mission, then end your turn. Call ${questionToolName} only when you can't go on without the user's decision.</system_reminder>`;
 
 export const steeringGuidance = `## Messages while you work
 The user, other agents and Chef can send you messages while you work. Each one reaches you between your steps, wherever you are in the task. When one arrives, decide what it asks for:

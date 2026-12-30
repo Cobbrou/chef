@@ -12,6 +12,7 @@ import {
   isResumed,
   lastUserText,
   type PiModelDefinition,
+  type PiModelRequest,
   type PiModelServer,
 } from "./pi-model-server";
 
@@ -459,6 +460,105 @@ test("The title model setting names new Missions with its own model", async () =
   );
 });
 
+test("The exploration model setting runs only the sub-agents that read", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(
+    async (desktop, pi) => {
+      const { window, account } = await pi.launch();
+
+      await window.emulateMedia({ reducedMotion: "reduce" });
+      await openModelSettings(window, "models");
+      const exploration = window.getByRole("button", { name: /^Exploration model / });
+
+      await expect(exploration).toHaveAccessibleName(/Same as the agent/);
+
+      await exploration.click();
+      await window
+        .getByRole("dialog", { name: "Choose model", exact: true })
+        .getByRole("option", { name: "Fixture Haiku", exact: true })
+        .click();
+
+      await expect(exploration).toHaveAccessibleName(/Fixture Haiku/);
+
+      await expect(window.getByRole("dialog", { name: "Choose model" })).toHaveCount(0);
+
+      await desktop.screenshot(test.info().outputPath("exploration-model.png"));
+
+      const project = await request(window, {
+        type: "create-project",
+        name: "Exploration",
+        sources: [],
+      });
+
+      if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+
+      const asked = (tag: string) => (item: PiModelRequest) =>
+        item.kind === "conversation" && lastUserText(item).includes(tag);
+
+      pi.server.script(asked("[task:find]"), () => ({ text: "On the top shelf." }));
+      pi.server.script(asked("[task:move]"), () => ({ text: "Moved." }));
+      pi.server.script(asked("Tidy the salt"), (_request, step) =>
+        step === 0
+          ? {
+              toolCall: {
+                name: "run_subagents",
+                arguments: {
+                  tasks: [
+                    { task: "Find the salt. [task:find]", readOnly: true },
+                    { task: "Move the salt. [task:move]", readOnly: false },
+                  ],
+                },
+              },
+            }
+          : { text: "Tidied." },
+      );
+
+      const started = await request(window, {
+        type: "start-mission",
+        projectId: project.projectId,
+        agentAccountId: account.id,
+        mode: "checkout",
+        prompt: "Tidy the salt",
+        context: { mentions: [], attachmentIds: [] },
+        model: null,
+        effort: null,
+        approvalMode: "auto",
+      });
+
+      if (started.type !== "mission-started") throw new Error("Expected a started Mission");
+
+      await expect
+        .poll(() => completedRuns(window, started.missionId), { timeout: 20_000 })
+        .toBe(3);
+
+      const used = (tag: string) => pi.server.requests.filter(asked(tag)).map((item) => item.model);
+
+      expect(used("[task:find]")).toEqual(["fixture-haiku"]);
+      expect(used("[task:move]")).toEqual(["fixture-opus"]);
+      expect(new Set(used("Tidy the salt"))).toEqual(new Set(["fixture-opus"]));
+
+      await openModelSettings(window, "models");
+      await exploration.click();
+      await window
+        .getByRole("dialog", { name: "Choose model", exact: true })
+        .getByRole("option", { name: /^Same as the agent/ })
+        .click();
+
+      await expect(exploration).toHaveAccessibleName(/Same as the agent/);
+
+      const reply = await request(window, { type: "snapshot" });
+
+      if (reply.type !== "snapshot") throw new Error("Expected authoritative snapshot");
+
+      expect(
+        reply.snapshot.agentAccountSettings.find((item) => item.agentAccountId === account.id)
+          ?.explorationModel,
+      ).toBeUndefined();
+    },
+    { models },
+  );
+});
+
 test("Model and effort chosen per message reach each Run of the Mission", async () => {
   test.setTimeout(90_000);
   await withPiDesktop(
@@ -650,7 +750,11 @@ test("The composer picks model and effort, then locks the provider for follow-up
           Promise.all(
             document
               .getAnimations()
-              .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+              .filter(
+                (animation) =>
+                  animation.timeline instanceof DocumentTimeline &&
+                  animation.effect?.getTiming().iterations !== Infinity,
+              )
               // SAFETY: a resize can cancel an in-flight transition; a cancelled animation has settled for the screenshot.
               .map((animation) => animation.finished.catch(() => undefined)),
           ),

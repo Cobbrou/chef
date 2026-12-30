@@ -1,0 +1,29 @@
+{
+  "pages": [
+    "---Get started---",
+    "index",
+    "install",
+    "first-mission",
+    "---Use Chef---",
+    "projects",
+    "missions",
+    "review",
+    "agents",
+    "models",
+    "marketplace",
+    "plugins",
+    "---Other machines---",
+    "devices",
+    "server",
+    "---Build plug-ins---",
+    "build-a-plugin",
+    "plugin-interface",
+    "plugin-daemon",
+    "plugin-agents",
+    "publish-a-plugin",
+    "---Reference---",
+    "settings",
+    "keyboard-shortcuts",
+    "data"
+  ]
+}

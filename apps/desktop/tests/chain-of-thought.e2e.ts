@@ -7,6 +7,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { steps } from "./pi-model-server";
+import { openAgentWork, peekedThoughts, typingBubble } from "./thinking";
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -35,27 +36,7 @@ async function commitRepository(repository: string, files: Record<string, string
   git("-c", "user.name=Chef", "-c", "user.email=chef@example.com", "commit", "-m", "Initial");
 }
 
-async function textStart(locator: Locator): Promise<number> {
-  return locator.evaluate((node) => {
-    const range = document.createRange();
-
-    range.selectNodeContents(node);
-
-    return range.getClientRects()[0]?.left ?? Number.NaN;
-  });
-}
-
-async function expectLinedUp(trace: Locator, bubble: Locator) {
-  const label = trace.getByText(/^Worked for /);
-  const text = bubble.locator('[data-slot="message-content"] p').first();
-
-  await expect(label).toBeVisible();
-  await expect(text).toBeVisible();
-
-  expect(Math.abs((await textStart(label)) - (await textStart(text)))).toBeLessThanOrEqual(1);
-}
-
-test("the chain of thought shows only the action in progress while the agent works, then folds every action into its own collapsible, above the agent's messages and lined up with their text", async () => {
+test("the chat shows only bubbles while an agent works: hovering over the typing bubble, or over an answer's thoughts button, peeks at the thinking, and the sidebar keeps every step", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(
     async (desktop, pi) => {
@@ -119,12 +100,11 @@ test("the chain of thought shows only the action in progress while the agent wor
 
       const piLog = window.getByRole("log", { name: "Messages", exact: true });
       const piReply = piLog.locator('article[data-from="assistant"]').last();
-      const piTrace = piLog.locator('[data-slot="run-trace"]');
 
       await expect(piReply).toContainText("Pi checked.", { timeout: 30_000 });
-      await expect(piTrace).toHaveAttribute("data-indent", "bubble");
 
-      await expectLinedUp(piTrace, piReply);
+      await expect(piLog.getByText(/^Thought for /)).toHaveCount(0);
+
       await desktop.screenshot(test.info().outputPath("chain-of-thought-bubble.png"));
 
       const lead = project.snapshot.bots.find((bot) => bot.name === "Lead");
@@ -153,98 +133,89 @@ test("the chain of thought shows only the action in progress while the agent wor
       }, started.missionId);
 
       const log = window.getByRole("log", { name: "Messages", exact: true });
-      const trace = log.locator('[data-slot="run-trace"]');
-      const live = trace.locator('[data-slot="agent-trace-live"]');
+      const typing = typingBubble(log);
+      const peek = peekedThoughts(window);
 
       await pi.server.waiting("cot");
 
-      await expect(live).toBeVisible();
-      await expect(live.getByRole("status")).toContainText(/^\S[^…]*…/);
-
-      const kinds = live.getByRole("img", { name: /^Actions: / });
-
-      for (const kind of [
-        "effort changes",
-        "thinking",
-        "file reads",
-        "commands",
-        "tool calls",
-        "messages to agents",
-      ])
-        await expect(kinds).toHaveAccessibleName(new RegExp(kind));
-
-      const current = live.locator('[data-slot="agent-trace-step"]');
-
-      await expect(current).toHaveCount(1);
-      await expect(current).toContainText("Thinking");
-      await expect(live.locator('[data-slot="thinking-preview"]')).toContainText(
-        "Tell the user what is stocked.",
-      );
-
-      const liveToggle = live.locator('[data-slot="agent-trace-trigger"]');
-
-      await expect(liveToggle).toHaveAttribute("aria-expanded", "false");
-
-      await liveToggle.click();
-
-      await expect(liveToggle).toHaveAttribute("aria-expanded", "true");
-      await expect(current.nth(1)).toBeVisible();
-      await expect(current.last()).toContainText("Thinking");
-
-      await liveToggle.click();
-
-      await expect(liveToggle).toHaveAttribute("aria-expanded", "false");
-      await expect(current).toHaveCount(1);
-      await expect(current).toContainText("Thinking");
-
-      await expect(live).toContainText(/\d+\.\ds/);
-      await expect(trace.getByRole("button", { name: /^Worked for / })).toHaveCount(0);
+      await expect(typing).toHaveAccessibleName("Lead is working: Thinking. Show thoughts");
+      await expect(log).not.toContainText("Thinking");
+      await expect(log.locator('[data-slot="message-bubble"]')).toHaveCount(2);
 
       await desktop.screenshot(test.info().outputPath("chain-of-thought-live.png"));
 
+      await typing.hover();
+
+      await expect(peek).toContainText("Tell the user what is stocked.");
+      await expect(peek).toContainText(/Thinking\s*\d+s/);
+
+      await window.mouse.move(0, 0);
+
+      await expect(peek).toHaveCount(0);
+
+      await typing.focus();
+      await window.keyboard.press("Enter");
+
+      await expect(peek).toContainText("Tell the user what is stocked.");
+
+      await desktop.screenshot(test.info().outputPath("chain-of-thought-peek.png"));
+      await window.keyboard.press("Escape");
+
+      await expect(peek).toHaveCount(0);
+
       pi.server.release("cot");
 
-      const worked = trace.getByRole("button", { name: /^Worked for / });
+      const entries = log.locator(":scope > article");
 
-      await expect(worked).toBeVisible({ timeout: 30_000 });
-      await expect(worked).toHaveAttribute("aria-expanded", "false");
-      await expect(worked).toContainText("+3");
-      await expect(worked.locator('[data-slot="agent-trace-kinds"] svg')).toHaveCount(4);
+      await expect(entries).toHaveCount(2, { timeout: 30_000 });
+      await expect(entries.nth(0)).toHaveAttribute("data-from", "user");
+      await expect(entries.nth(1)).toContainText("The shelf is stocked.");
+      await expect(typing).toHaveCount(0);
+      await expect(log).not.toContainText("Tell the user what is stocked.");
 
-      await desktop.screenshot(test.info().outputPath("chain-of-thought-kinds.png"), worked);
+      await entries.nth(1).hover();
+      await entries.nth(1).getByRole("button", { name: "Show thoughts", exact: true }).hover();
 
-      const entries = log.locator(
-        ':scope > article[data-slot="message"], :scope > section[data-slot="run-trace"]',
+      await expect(peek).toContainText(
+        /Thought for [^]*Check the shelf list first\.[^]*Tell the user what is stocked\./,
       );
 
-      await expect(entries).toHaveCount(3);
-      await expect(entries.nth(0)).toHaveAttribute("data-from", "user");
-      await expect(entries.nth(1)).toHaveAttribute("data-slot", "run-trace");
-      await expect(entries.nth(2)).toContainText("The shelf is stocked.");
+      await window.mouse.move(0, 0);
 
-      await expect(trace).toHaveAttribute("data-indent", "avatar");
+      await expect(peek).toHaveCount(0);
 
-      await expectLinedUp(trace, entries.nth(2));
+      const work = await openAgentWork(window);
+      const trace = work.locator('[data-slot="run-trace"]');
+      const worked = trace.getByRole("button", { name: /^Thought for / });
+
+      await expect(worked).toHaveAttribute("aria-expanded", "false");
 
       await worked.click();
 
       const rows = trace.locator('[data-slot="agent-trace-step"]');
       const row = (index: number) => rows.nth(index).getByRole("button").first();
 
-      await expect(rows).toHaveCount(8);
+      await expect(rows).toHaveCount(1);
+
+      await trace
+        .getByRole("button", {
+          name: "Read 1 file, ran 1 command, used 1 tool, sent 1 message",
+          exact: true,
+        })
+        .click();
+
+      await expect(rows).toHaveCount(5);
 
       for (const item of await rows.all())
         await expect(item.getByRole("button").first()).toHaveAttribute("aria-expanded", "false");
 
       const effort = row(0);
-      const thought = row(1);
-      const read = row(2);
-      const command = row(3);
-      const tool = row(4);
-      const message = row(5);
+      const read = row(1);
+      const command = row(2);
+      const tool = row(3);
+      const message = row(4);
 
       await expect(effort).toHaveAccessibleName(/^Changed effort/);
-      await expect(thought).toHaveAccessibleName(/^Thought\s*Check the shelf list first\./);
       await expect(read).toHaveAccessibleName(/^Read shelf\.txt/);
       await expect(command).toHaveAccessibleName(/^Ran a command\s*true/);
       await expect(tool).toHaveAccessibleName(/^Used list_agents/);
@@ -252,25 +223,13 @@ test("the chain of thought shows only the action in progress while the agent wor
 
       await expect(read.locator('[data-slot="agent-trace-step-summary"]')).toHaveText(shelf);
 
-      const transcript = window.getByRole("region", {
-        name: "Conversation transcript",
-        exact: true,
-      });
-
-      for (const opened of [effort, thought, read, command, tool, message]) {
+      for (const opened of [effort, read, command, tool, message]) {
         await opened.click();
 
         await expect(opened).toHaveAttribute("aria-expanded", "true");
-        await expect
-          .poll(() =>
-            transcript.evaluate(
-              (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
-            ),
-          )
-          .toBeLessThan(2);
       }
 
-      for (const opened of [effort, thought, read, command, tool, message]) {
+      for (const opened of [effort, read, command, tool, message]) {
         await expect(opened).toHaveAttribute("aria-expanded", "true");
         await expect(opened.locator('[data-slot="agent-trace-step-summary"]')).toBeHidden();
       }
@@ -280,7 +239,6 @@ test("the chain of thought shows only the action in progress while the agent wor
 
       await expect(details(effort)).toContainText(/New level\s*High/);
       await expect(details(effort)).toContainText(/Auto chose High effort\./);
-      await expect(details(thought)).toContainText("Check the shelf list first.");
       await expect(details(read)).toContainText(`"path": "${shelf}"`);
       await expect(details(read)).toContainText("sugar");
       await expect(details(command)).toContainText(/Command\s*true/);

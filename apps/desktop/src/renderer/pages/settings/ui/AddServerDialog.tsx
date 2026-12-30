@@ -1,175 +1,225 @@
-import { Button } from "@chef/ui/components/button";
+import { useRef, useState } from "react";
+
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@chef/ui/components/dialog";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@chef/ui/components/field";
-import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconServer } from "@pixilui/icons/react/server";
-import { useId, useState } from "react";
+  desktop,
+  type ServerInfo,
+  type ServerPreview,
+  useDesktopState,
+  userMessage,
+} from "../../../shared/api";
+import { accessSummary, thisComputer } from "../model/devices";
+import {
+  connectionLabel,
+  isPairLink,
+  needsAddress,
+  privateHttpHost,
+} from "../model/server-address";
+import { AddServerDialogView, ServerCheckForm, ServerLinkForm } from "./AddServerDialogView";
+import { ServerSetup } from "./ServerSetup";
 
-import { desktop, type ServerInfo, userMessage } from "../../../shared/api";
-import { CommandError } from "../../../shared/ui/command-error";
-import { Mono } from "./device-parts";
+type FoundServer = Extract<ServerPreview, { type: "found" }>;
 
-const headerTile =
-  "grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 text-foreground [&_svg]:size-5";
+type Problem = { readonly field: "code" | "address" | null; readonly message: string };
 
-function isLink(value: string): boolean {
-  return value.trim().startsWith("chef://pair");
-}
+type Step =
+  | { readonly name: "link" }
+  | { readonly name: "setup" }
+  | { readonly name: "check"; readonly found: FoundServer };
+
+const platformNames: Partial<Record<string, string>> = {
+  darwin: "macOS",
+  linux: "Linux",
+  win32: "Windows",
+};
 
 export function AddServerDialog({
   open,
   onOpenChange,
+  pairAgain,
   onAdded,
 }: {
   open: boolean;
   onOpenChange(open: boolean): void;
+  pairAgain: ServerInfo | null;
   onAdded(server: ServerInfo): void;
 }) {
-  const id = useId();
-  const [address, setAddress] = useState("");
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const linked = isLink(code);
-
-  const reset = () => {
-    setAddress("");
-    setCode("");
-    setName("");
-    setError(null);
-  };
-
-  const submit = async () => {
-    if (!linked && address.trim() === "") {
-      setError("Enter the server's address, or paste the link from chef-daemon pair.");
-
-      return;
-    }
-
-    if (code.trim() === "") {
-      setError("Enter the pairing code from chef-daemon pair.");
-
-      return;
-    }
-
-    setPending(true);
-    setError(null);
-
-    try {
-      const added = await desktop.addServer({
-        address: linked ? "" : address,
-        code,
-        name,
-      });
-
-      reset();
-      onAdded(added);
-      onOpenChange(false);
-    } catch (cause) {
-      setError(userMessage(cause));
-    } finally {
-      setPending(false);
-    }
-  };
+  const busy = useRef(false);
 
   return (
-    <Dialog
+    <AddServerDialogView
       open={open}
       onOpenChange={(next) => {
-        if (pending) return;
-        if (!next) reset();
-        onOpenChange(next);
+        if (!busy.current) onOpenChange(next);
       }}
     >
-      <DialogContent className="sm:max-w-lg">
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <DialogHeader>
-            <div className="flex items-start gap-3">
-              <span aria-hidden="true" className={headerTile}>
-                <IconServer />
-              </span>
-              <div className="min-w-0">
-                <DialogTitle>Add server</DialogTitle>
-                <DialogDescription>
-                  On the server, run <Mono>chef-daemon pair</Mono>, then enter the address and the
-                  code it prints, or paste its link.
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor={`${id}-code`}>Pairing code or link</FieldLabel>
-              <Input
-                id={`${id}-code`}
-                autoFocus
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="7KQM-4XPD"
-                value={code}
-                disabled={pending}
-                onChange={(event) => setCode(event.target.value)}
-              />
-            </Field>
-            <Field data-disabled={linked || undefined}>
-              <FieldLabel htmlFor={`${id}-address`}>Address</FieldLabel>
-              <Input
-                id={`${id}-address`}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="https://chef.example.com"
-                aria-describedby={`${id}-address-hint`}
-                value={linked ? "" : address}
-                disabled={pending || linked}
-                onChange={(event) => setAddress(event.target.value)}
-              />
-              <FieldDescription id={`${id}-address-hint`}>
-                {linked
-                  ? "The link carries the address."
-                  : "Use https, or http on this computer or a private network like Tailscale."}
-              </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={`${id}-name`}>Name (optional)</FieldLabel>
-              <Input
-                id={`${id}-name`}
-                autoComplete="off"
-                maxLength={64}
-                placeholder="The address's host"
-                value={name}
-                disabled={pending}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </Field>
-          </FieldGroup>
-          {error && <CommandError message={error} />}
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
-              Cancel
-            </DialogClose>
-            <Button type="submit" disabled={pending}>
-              {pending && <Spinner data-icon="inline-start" aria-hidden />}
-              {pending ? "Pairing…" : "Add server"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      <AddServer
+        pairAgain={pairAgain}
+        onBusy={(next) => {
+          busy.current = next;
+        }}
+        onAdded={(server) => {
+          onAdded(server);
+          onOpenChange(false);
+        }}
+      />
+    </AddServerDialogView>
+  );
+}
+
+function AddServer({
+  pairAgain,
+  onBusy,
+  onAdded,
+}: {
+  pairAgain: ServerInfo | null;
+  onBusy(busy: boolean): void;
+  onAdded(server: ServerInfo): void;
+}) {
+  const { view } = useDesktopState();
+  const [step, setStep] = useState<Step>({ name: "link" });
+  const [code, setCode] = useState("");
+  const [address, setAddress] = useState(pairAgain?.address ?? "");
+  const [name, setName] = useState("");
+  const [netbirdHost, setNetbirdHost] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const linked = isPairLink(code);
+  const typed = needsAddress(code);
+  const confirmable = linked ? privateHttpHost(code) : typed ? privateHttpHost(address) : null;
+  const confirmed = confirmable !== null && confirmable === netbirdHost;
+  const here = thisComputer(view.status === "ready" ? view.snapshot.machine.platform : "");
+
+  const target = {
+    address: linked ? "" : address,
+    code,
+    netbirdHost: confirmed ? confirmable : undefined,
+  };
+
+  const run = async (work: () => Promise<void>) => {
+    setPending(true);
+    onBusy(true);
+    setProblem(null);
+
+    try {
+      await work();
+    } catch (cause) {
+      setProblem({ field: null, message: userMessage(cause) });
+    } finally {
+      setPending(false);
+      onBusy(false);
+    }
+  };
+
+  const check = () => {
+    if (code.trim() === "") {
+      setProblem({ field: "code", message: "Paste the link, or type the code." });
+
+      return;
+    }
+
+    if (!linked && address.trim() === "") {
+      setProblem({ field: "address", message: "Enter the server's address." });
+
+      return;
+    }
+
+    if (confirmable && !confirmed) {
+      setProblem({
+        field: null,
+        message: `Confirm that ${confirmable} is the server's NetBird address, or use https.`,
+      });
+
+      return;
+    }
+
+    void run(async () => {
+      const preview = await desktop.previewServer(target);
+
+      if (preview.type === "refused") {
+        setProblem({ field: preview.field, message: preview.message });
+
+        return;
+      }
+
+      setName(preview.name);
+      setStep({ name: "check", found: preview });
+    });
+  };
+
+  const add = () => {
+    if (name.trim() === "") {
+      setProblem({ field: null, message: "Enter a name between 1 and 64 characters." });
+
+      return;
+    }
+
+    void run(async () => onAdded(await desktop.addServer({ ...target, name })));
+  };
+
+  const show = (next: Step) => {
+    setProblem(null);
+    setStep(next);
+  };
+
+  if (step.name === "setup")
+    return (
+      <ServerSetup onBack={() => show({ name: "link" })} onDone={() => show({ name: "link" })} />
+    );
+
+  if (step.name === "check") {
+    const { found } = step;
+
+    return (
+      <ServerCheckForm
+        known={found.known}
+        knownName={found.name}
+        machineName={found.machineName}
+        computer={`${found.machineName}, ${platformNames[found.platform] ?? found.platform}`}
+        url={found.url}
+        connection={connectionLabel(found.url)}
+        here={here}
+        access={accessSummary(found.scopes)}
+        name={name}
+        pending={pending}
+        problem={problem?.message ?? null}
+        onNameChange={setName}
+        onBack={() => show({ name: "link" })}
+        onSubmit={add}
+      />
+    );
+  }
+
+  const addressProblem = typed && problem?.field === "address" ? problem.message : null;
+  const codeProblem =
+    problem?.field === "code" || (problem?.field === "address" && !typed) ? problem.message : null;
+
+  return (
+    <ServerLinkForm
+      pairAgain={pairAgain?.name ?? null}
+      code={code}
+      address={address}
+      typed={typed}
+      confirmable={confirmable}
+      confirmed={confirmed}
+      pending={pending}
+      retrying={problem?.field === "address"}
+      codeProblem={codeProblem}
+      addressProblem={addressProblem}
+      problem={problem?.field === null ? problem.message : null}
+      onCodeChange={(next) => {
+        setCode(next);
+        setProblem(null);
+      }}
+      onAddressChange={(next) => {
+        setAddress(next);
+        setProblem(null);
+      }}
+      onConfirmedChange={(checked) => {
+        setNetbirdHost(checked ? confirmable : null);
+        setProblem(null);
+      }}
+      onSetup={() => show({ name: "setup" })}
+      onSubmit={check}
+    />
   );
 }

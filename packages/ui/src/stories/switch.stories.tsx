@@ -16,7 +16,7 @@ function AirplaneMode(args: ComponentProps<typeof Switch>) {
         <Switch {...args} id={id} checked={checked} onCheckedChange={setChecked} />
         <Label htmlFor={id}>Airplane mode</Label>
       </div>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {checked ? "Airplane mode on" : "Airplane mode off"}
       </p>
     </div>
@@ -72,22 +72,37 @@ export const Disabled: Story = {
 
 export const DragToToggle: Story = {
   play: async ({ canvas }) => {
+    const user = userEvent.setup();
     const toggle = canvas.getByRole("switch", { name: "Airplane mode" });
-    await userEvent.pointer([
-      { keys: "[MouseLeft>]", target: toggle, coords: { clientX: 0, clientY: 0 } },
-      { target: toggle, coords: { clientX: 12, clientY: 0 } },
-      { target: toggle, coords: { clientX: 30, clientY: 0 } },
-      { keys: "[/MouseLeft]", target: toggle, coords: { clientX: 30, clientY: 0 } },
-    ]);
+    await user.pointer({
+      keys: "[MouseLeft>]",
+      target: toggle,
+      coords: { clientX: 0, clientY: 0 },
+    });
+
+    await user.pointer({ target: toggle, coords: { clientX: 12, clientY: 0 } });
+    await user.pointer({ target: toggle, coords: { clientX: 30, clientY: 0 } });
+    await user.pointer({
+      keys: "[/MouseLeft]",
+      target: toggle,
+      coords: { clientX: 30, clientY: 0 },
+    });
 
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await expect(canvas.getByRole("status")).toHaveTextContent("Airplane mode on");
 
-    await userEvent.pointer([
-      { keys: "[MouseLeft>]", target: toggle, coords: { clientX: 30, clientY: 0 } },
-      { target: toggle, coords: { clientX: 26, clientY: 0 } },
-      { keys: "[/MouseLeft]", target: toggle, coords: { clientX: 26, clientY: 0 } },
-    ]);
+    await user.pointer({
+      keys: "[MouseLeft>]",
+      target: toggle,
+      coords: { clientX: 30, clientY: 0 },
+    });
+
+    await user.pointer({ target: toggle, coords: { clientX: 26, clientY: 0 } });
+    await user.pointer({
+      keys: "[/MouseLeft]",
+      target: toggle,
+      coords: { clientX: 26, clientY: 0 },
+    });
 
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await expect(canvas.getByRole("status")).toHaveTextContent("Airplane mode on");
@@ -101,10 +116,13 @@ export const DragWhileThumbMoves: Story = {
     await expect(toggle).toHaveAttribute("aria-checked", "true");
 
     const user = userEvent.setup();
-    await user.pointer([
-      { keys: "[MouseLeft>]", target: toggle, coords: { clientX: 30, clientY: 0 } },
-      { target: toggle, coords: { clientX: 0, clientY: 0 } },
-    ]);
+    await user.pointer({
+      keys: "[MouseLeft>]",
+      target: toggle,
+      coords: { clientX: 30, clientY: 0 },
+    });
+
+    await user.pointer({ target: toggle, coords: { clientX: 0, clientY: 0 } });
 
     await nextFrame();
     await nextFrame();

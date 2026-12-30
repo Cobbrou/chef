@@ -1,14 +1,4 @@
 import { botAvatar, type Mission } from "@chef/domain";
-import {
-  Command,
-  CommandDialog,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandShortcut,
-} from "@chef/ui/components/command";
 import { useKeyboardShortcut } from "@chef/ui/components/kbd";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArchive } from "@pixilui/icons/react/archive";
@@ -16,18 +6,24 @@ import { IconChat } from "@pixilui/icons/react/chat";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconHome } from "@pixilui/icons/react/home";
 import { IconNote } from "@pixilui/icons/react/note";
-import { IconPieChart } from "@pixilui/icons/react/pie-chart";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 
 import { ArchiveMissionDialog } from "../features/archive-mission";
 import { settingsItems } from "../pages/settings";
-import { useDesktopState } from "../shared/api";
+import { listedServers, useDesktopState } from "../shared/api";
+import { PluginPartIcon, usePluginHost } from "../shared/plugins";
 import { AgentAvatar } from "../shared/ui/agent-avatar";
 import { RenameMissionDialog } from "../widgets/mission-actions";
 import { matchingEntries, type PaletteEntry, useCommandPaletteStore } from "./command-palette";
-import { InServer, listedServers } from "./ServerScope";
+import {
+  CommandPaletteGroupView,
+  CommandPaletteItemView,
+  CommandPaletteSearchView,
+  CommandPaletteView,
+} from "./CommandPaletteView";
+import { InServer } from "./ServerScope";
 
 type MissionDialog = "rename" | "archive";
 
@@ -101,15 +97,13 @@ export function CommandPalette() {
 
   return (
     <>
-      <CommandDialog
+      <CommandPaletteView
         open={open}
         onOpenChange={(next) => (next ? show() : close())}
         onOpenChangeComplete={(opened) => {
           if (!opened && dialogAfterClose.current) setDialog(dialogAfterClose.current);
           dialogAfterClose.current = null;
         }}
-        title="Command palette"
-        description="Search missions, agents, pages and actions"
         finalFocus={() => {
           const origin = caret.current;
 
@@ -131,7 +125,7 @@ export function CommandPalette() {
             close();
           }}
         />
-      </CommandDialog>
+      </CommandPaletteView>
       {mission && (
         <InServer id={mission.id}>
           <RenameMissionDialog mission={mission} {...dialogProps("rename")} />
@@ -156,36 +150,28 @@ function PaletteContent({
   const listed = query.trim() || suggested.length === 0 ? groups : suggested;
 
   return (
-    <Command label="Search commands" shouldFilter={false} vimBindings={false}>
-      <CommandInput
-        placeholder="Search missions, agents, pages and actions…"
-        onValueChange={setQuery}
-      />
-      <CommandList label="Commands" className="max-h-none flex-1">
-        <CommandEmpty>No results for “{query.trim()}”</CommandEmpty>
-        {listed.map(({ heading, items }) => {
-          const matches = matchingEntries(items, query);
+    <CommandPaletteSearchView query={query} onQueryChange={setQuery}>
+      {listed.map(({ heading, items }) => {
+        const matches = matchingEntries(items, query);
 
-          return (
-            matches.length > 0 && (
-              <CommandGroup key={heading} heading={heading}>
-                {matches.map((item) => (
-                  <CommandItem key={item.id} value={item.id} onSelect={item.run}>
-                    {item.icon}
-                    <span className="min-w-0 truncate">{item.label}</span>
-                    {item.detail && (
-                      <CommandShortcut className="max-w-2/5 shrink-0">
-                        <span className="block truncate">{item.detail}</span>
-                      </CommandShortcut>
-                    )}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            )
-          );
-        })}
-      </CommandList>
-    </Command>
+        return (
+          matches.length > 0 && (
+            <CommandPaletteGroupView key={heading} heading={heading}>
+              {matches.map((item) => (
+                <CommandPaletteItemView
+                  key={item.id}
+                  value={item.id}
+                  label={item.label}
+                  detail={item.detail}
+                  icon={item.icon}
+                  onSelect={item.run}
+                />
+              ))}
+            </CommandPaletteGroupView>
+          )
+        );
+      })}
+    </CommandPaletteSearchView>
   );
 }
 
@@ -194,6 +180,7 @@ function usePaletteGroups(
   onMissionDialog: (request: MissionDialogRequest) => void,
 ): readonly [PaletteGroup, PaletteGroup, ...PaletteGroup[]] {
   const { view, servers } = useDesktopState();
+  const { pages } = usePluginHost((state) => state.additions);
   const navigateTo = useNavigate();
   const navigate: typeof navigateTo = (options) => {
     onNavigate();
@@ -302,12 +289,14 @@ function usePaletteGroups(
           icon: <IconNote aria-hidden="true" />,
           run: () => void navigate({ to: "/drafts" }),
         },
-        {
-          id: "page:analytics",
-          label: "Analytics",
-          icon: <IconPieChart aria-hidden="true" />,
-          run: () => void navigate({ to: "/analytics" }),
-        },
+        ...pages
+          .filter((page) => page.path === "/analytics")
+          .map((page) => ({
+            id: "page:analytics",
+            label: page.title,
+            icon: <PluginPartIcon part={page} />,
+            run: () => void navigate({ to: page.path }),
+          })),
         ...settingsItems.map((item) => ({
           id: `page:${item.to}`,
           label: item.label,

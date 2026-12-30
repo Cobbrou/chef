@@ -65,13 +65,19 @@ jobs:
       - name: Client runtime tests
         run: bun run --cwd packages/client-runtime test
 
+      - name: Plug-in SDK tests
+        run: bun run --cwd packages/plugin-sdk test
+
+      - name: Avatar tests
+        run: bun run --cwd packages/avatars test
+
       - name: Mobile tests
         run: bun run --cwd apps/mobile test
 
       - name: Desktop unit tests
         run: bun test apps/desktop/tests
 
-  # Renders every @chef/ui story in headless Chromium and runs its play function.
+  # Renders every story of each platform in headless Chromium and runs its play function.
   storybook:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -102,4 +108,7 @@ jobs:
         run: bunx playwright install --with-deps chromium
 
       - name: Story tests
-        run: bun run --cwd packages/ui test:storybook
+        run: bun run test:storybook --concurrency=1
+
+      - name: Component tests
+        run: bun run test:components
