@@ -8,6 +8,7 @@ import { IconTablet } from "@pixilui/icons/react/tablet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { writeClipboard } from "../../../shared/lib/clipboard";
 import type { DeviceKind } from "../model/devices";
 
 export type StatusTone = "online" | "offline" | "warning" | "blocked";
@@ -59,7 +60,7 @@ function useCopy(value: string) {
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const copy = () =>
-    navigator.clipboard.writeText(value).then(
+    writeClipboard(value).then(
       () => {
         setCopied(true);
         window.clearTimeout(timer.current);
@@ -77,7 +78,14 @@ export function CopyButton({ label, value }: { label: string; value: string }) {
 
   return (
     <WithTooltip label={action}>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={action} onClick={copy}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={action}
+        data-sound="off"
+        onClick={copy}
+      >
         {copied ? <IconCheck aria-hidden="true" /> : <IconCopyCheck aria-hidden="true" />}
       </Button>
     </WithTooltip>
@@ -88,7 +96,14 @@ export function CopyLinkButton({ link }: { link: string | null }) {
   const { copied, copy } = useCopy(link ?? "");
 
   return (
-    <Button type="button" variant="outline" size="sm" disabled={link === null} onClick={copy}>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={link === null}
+      data-sound="off"
+      onClick={copy}
+    >
       {copied ? (
         <IconCheck data-icon="inline-start" aria-hidden="true" />
       ) : (

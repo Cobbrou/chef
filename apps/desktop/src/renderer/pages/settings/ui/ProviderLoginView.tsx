@@ -7,6 +7,8 @@ import { LoadingText } from "@chef/ui/components/spinner";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { useId, type ReactNode, type Ref } from "react";
 
+import { playSound } from "../../../shared/lib/sound";
+
 export function CancelSignIn({
   autoFocus,
   busy,
@@ -107,6 +109,8 @@ export function ProviderLoginView({
             label="Verification code"
             value={userCode}
             className="max-w-64"
+            data-sound="off"
+            onCopy={() => playSound("copy")}
           />
           <div className="flex flex-wrap items-center gap-2">
             <Button

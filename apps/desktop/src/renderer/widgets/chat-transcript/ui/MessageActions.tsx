@@ -27,6 +27,7 @@ import { IconReply } from "@pixilui/icons/react/reply";
 import { IconUndo } from "@pixilui/icons/react/undo";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { writeClipboard } from "../../../shared/lib/clipboard";
 import { ReactionPicker } from "./ReactionPicker";
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -50,6 +51,7 @@ function Action({
   label,
   tooltip = label,
   state,
+  sound,
   disabled = false,
   onClick,
   children,
@@ -57,6 +59,7 @@ function Action({
   label: string;
   tooltip?: string;
   state?: "copied";
+  sound?: "off";
   disabled?: boolean;
   onClick(): void;
   children: ReactNode;
@@ -84,6 +87,7 @@ function Action({
         size="icon-xs"
         aria-label={label}
         data-state={state}
+        data-sound={sound}
         onClick={onClick}
       >
         {children}
@@ -163,7 +167,7 @@ export function MessageActions({
   );
 
   async function copy() {
-    await navigator.clipboard?.writeText(text);
+    await writeClipboard(text);
     setCopied(true);
 
     if (copyTimer.current) window.clearTimeout(copyTimer.current);
@@ -202,6 +206,7 @@ export function MessageActions({
       <Action
         label={copied ? "Copied" : "Copy message"}
         state={copied ? "copied" : undefined}
+        sound="off"
         onClick={() => void copy()}
       >
         <IconCopyCheck aria-hidden="true" />
