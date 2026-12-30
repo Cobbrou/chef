@@ -20,10 +20,9 @@ import {
   PromptSubmit,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { ChatTranscript, HeldMessages } from "../../../widgets/chat-transcript";
+import { ChatTranscript, HeldMessages, useAgentChat } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
-import { useAgentChat } from "../model/use-agent-chat";
 import {
   AgentChatView,
   AgentIntroView,

@@ -107,6 +107,7 @@ export function CredentialFormView({
   approvalId,
   label,
   reason,
+  bare = false,
   audience,
   pending,
   error,
@@ -119,6 +120,7 @@ export function CredentialFormView({
   approvalId: string;
   label: string;
   reason?: ReactNode;
+  bare?: boolean;
   audience: CredentialAudience;
   pending?: "allow" | "deny";
   error?: string;
@@ -129,62 +131,75 @@ export function CredentialFormView({
 }) {
   const busy = pending !== undefined;
 
-  return (
+  const section = {
+    id: `approval-${approvalId}`,
+    tabIndex: -1,
+    "aria-label": label,
+    "aria-busy": busy,
+  };
+
+  const form = (
+    <form noValidate autoComplete="off" onSubmit={onSubmit} className="flex flex-col gap-2">
+      {reason}
+      {children}
+      {error !== undefined && (
+        <p id={`${id}-error`} role="alert" className="text-caption leading-5 text-destructive">
+          {error}
+        </p>
+      )}
+      <footer className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-caption leading-5 text-muted-foreground">
+          <span id={`${id}-audience`}>Available to</span>{" "}
+          <Select
+            items={audiences}
+            value={audience}
+            disabled={busy}
+            onValueChange={(value) => {
+              if (value !== null) onAudienceChange(value);
+            }}
+          >
+            <InlineSelectTrigger aria-labelledby={`${id}-audience ${id}-audience-value`}>
+              <SelectValue id={`${id}-audience-value`} />
+            </InlineSelectTrigger>
+            <SelectContent>
+              {audiences.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </p>
+        <div className="ml-auto flex gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            loading={pending === "deny"}
+            disabled={busy}
+            onClick={onDeny}
+          >
+            Deny
+          </Button>
+          <Button type="submit" size="sm" loading={pending === "allow"} disabled={busy}>
+            Save
+          </Button>
+        </div>
+      </footer>
+    </form>
+  );
+
+  return bare ? (
+    <section {...section} className="outline-none">
+      {form}
+    </section>
+  ) : (
     <Elevated
       offset={2}
-      render={
-        <section id={`approval-${approvalId}`} tabIndex={-1} aria-label={label} aria-busy={busy} />
-      }
+      render={<section {...section} />}
       className="rounded-container p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
-      <form noValidate autoComplete="off" onSubmit={onSubmit} className="flex flex-col gap-2">
-        {reason}
-        {children}
-        {error !== undefined && (
-          <p id={`${id}-error`} role="alert" className="text-caption leading-5 text-destructive">
-            {error}
-          </p>
-        )}
-        <footer className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-caption leading-5 text-muted-foreground">
-            <span id={`${id}-audience`}>Available to</span>{" "}
-            <Select
-              items={audiences}
-              value={audience}
-              disabled={busy}
-              onValueChange={(value) => {
-                if (value !== null) onAudienceChange(value);
-              }}
-            >
-              <InlineSelectTrigger aria-labelledby={`${id}-audience ${id}-audience-value`}>
-                <SelectValue id={`${id}-audience-value`} />
-              </InlineSelectTrigger>
-              <SelectContent>
-                {audiences.map(({ value, label }) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </p>
-          <div className="ml-auto flex gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              loading={pending === "deny"}
-              disabled={busy}
-              onClick={onDeny}
-            >
-              Deny
-            </Button>
-            <Button type="submit" size="sm" loading={pending === "allow"} disabled={busy}>
-              Save
-            </Button>
-          </div>
-        </footer>
-      </form>
+      {form}
     </Elevated>
   );
 }
