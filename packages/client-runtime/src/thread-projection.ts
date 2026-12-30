@@ -40,6 +40,7 @@ export type ThreadMessage = {
   steered: boolean;
   context: MessageContext | null;
   images: ReadonlyArray<MessageImage>;
+  reactions: ReadonlyArray<string>;
 };
 
 type DelegatedTool = Pick<ToolActivity, "callId" | "toolName" | "status" | "operation">;
@@ -537,6 +538,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const parents = new Map<string, string>();
   const formerOwners = new Map<string, Asker>();
   const seenRuns = new Set<string>();
+  const reactions = new Map<string, Set<string>>();
   let agents = false;
 
   const askerOf = (runId: string): Asker => {
@@ -798,6 +800,16 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           }
         } else if (event.role === "user") steers.set(event.runId, 0);
 
+        const reaction = event.role === "user" ? event.context?.reaction : undefined;
+
+        if (reaction && segments.has(reaction.messageId)) {
+          const shown = reactions.get(reaction.messageId) ?? new Set();
+
+          reactions.set(reaction.messageId, shown.add(reaction.emoji));
+
+          break;
+        }
+
         const reply = replies.get(event.runId);
         const author = messageAuthor(event);
 
@@ -824,6 +836,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           steered,
           context: event.role === "user" ? (event.context ?? null) : null,
           images: [],
+          reactions: [],
         };
 
         segments.set(message.id, [message]);
@@ -1042,6 +1055,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           undone: false,
         });
         break;
+      case "reaction-removed":
+        reactions.get(event.messageId)?.delete(event.emoji);
+        break;
       case "agent-change-undone":
         for (const entry of entries)
           if (entry.kind === "agent-learned" && entry.changeId === event.changeId)
@@ -1076,6 +1092,12 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         });
         break;
     }
+  }
+
+  for (const [messageId, emojis] of reactions) {
+    const message = segments.get(messageId)?.at(-1);
+
+    if (message) message.reactions = [...emojis];
   }
 
   for (const approval of approvals.values()) {

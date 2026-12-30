@@ -1,5 +1,6 @@
 import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention } from "@chef/client-runtime/mentions";
+import { quickReactions } from "@chef/client-runtime/reactions";
 import type { ThreadMessage } from "@chef/client-runtime/thread-projection";
 import { botAvatar, missionActivityStatuses, replyExcerptLimit } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
@@ -17,6 +18,7 @@ import { useSend } from "../../../../../model/remote";
 import { useAgentChat } from "../../../../../model/use-agent-chat";
 import { allows, useEnvironment } from "../../../../../model/use-environments";
 import { openMission } from "../../../../../model/use-mission-actions";
+import { useReactions } from "../../../../../model/use-reactions";
 import {
   AgentChatView,
   AgentHelloView,
@@ -30,6 +32,7 @@ import { AvatarImage, BotAvatar } from "../../../../../ui/avatar";
 import { Compacting } from "../../../../../ui/compacting";
 import { Composer } from "../../../../../ui/composer";
 import { HeldMessages } from "../../../../../ui/held-messages";
+import { ReactionBarView, ReactionOptionView } from "../../../../../ui/reactions-view";
 import { toast } from "../../../../../ui/toast";
 import { Transcript, type TranscriptRowBlock } from "../../../../../ui/transcript";
 
@@ -64,6 +67,10 @@ export default function AgentChatScreen() {
       .catch(() => undefined);
   }, [connected, key, operates, readAt, threadId]);
 
+  const queued = (snapshot?.heldMessages ?? []).filter((entry) => entry.threadId === threadId);
+  const reactions = useReactions(key, null, threadId, queued);
+  const reacts = operates && connected;
+
   if (!environment || !bot) return <MissingAgentChatView />;
 
   const active = ["preparing", "running", "awaiting-approval"].includes(chat.status);
@@ -74,7 +81,6 @@ export default function AgentChatScreen() {
 
   const [first] = waiting;
   const [approval] = chat.approvals;
-  const queued = (snapshot?.heldMessages ?? []).filter((entry) => entry.threadId === threadId);
   const usage = chat.contextUsage;
 
   const deliver = (text: string, context: PromptContext = { mentions: [], attachmentIds: [] }) =>
@@ -120,6 +126,9 @@ export default function AgentChatScreen() {
           owner={{ botId: bot.id, name: bot.name }}
           active={active}
           onHold={setHeld}
+          picked={reactions.picked}
+          onCelebrated={reactions.celebrated}
+          onReact={reacts ? reactions.react : undefined}
           onPrompt={(text) => void deliver(text)}
           onOpenMission={(id) => openMission(params.environmentId, id)}
           onOpenRun={() => undefined}
@@ -140,6 +149,25 @@ export default function AgentChatScreen() {
       menu={
         <AgentMessageMenuView
           open={held !== null}
+          reactions={
+            reacts && held?.complete && held.text.trim() ? (
+              <ReactionBarView>
+                {quickReactions.map(({ emoji, label }, index) => (
+                  <ReactionOptionView
+                    key={emoji}
+                    emoji={emoji}
+                    label={label}
+                    index={index}
+                    reacted={held ? reactions.has(held, emoji) : false}
+                    onPress={() => {
+                      if (held) reactions.react(held, emoji);
+                      setHeld(null);
+                    }}
+                  />
+                ))}
+              </ReactionBarView>
+            ) : null
+          }
           onCopy={() => {
             if (held) void Clipboard.setStringAsync(held.text).then(() => toast("Copied"));
             setHeld(null);

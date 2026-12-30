@@ -18,6 +18,7 @@ import {
   type ThreadStatus,
   type MessageAttachment,
   messageContext,
+  type MessageReaction,
   type Project,
   type Mission,
   type AgentChatActivity,
@@ -27,10 +28,13 @@ import {
   nameList,
   type PendingHandOff,
   pullRequestWakeUpBatch,
+  reactionRun,
   threadApprovalMode,
 } from "@chef/domain";
 import type {
   MessageDelivery,
+  ReactToMessageCommand,
+  RemoveReactionCommand,
   SendAgentMessageCommand,
   SendMessageCommand,
   StartMissionCommand,
@@ -82,12 +86,15 @@ import {
   waitingDetail,
 } from "./mission-reports";
 import { chatMessages, PromptAssembler } from "./prompt-assembler";
+import { reactionPrompt } from "./reactions";
 import {
   type MissionStarter,
   type OwnerCaller,
   type OwnerRequest,
   RunService,
 } from "./run-service";
+
+const alreadyReacted = "You already reacted to this message with this emoji.";
 
 // SAFETY: a Mission whose Project is gone has no scope; a Mission outside any Project has a null one.
 function scopeOf(
@@ -182,6 +189,7 @@ export class ThreadManager {
   private readonly prompts: PromptAssembler;
   private readonly messenger: AgentMessenger;
   private readonly releasing = new Map<string, Promise<void>>();
+  private readonly reacting = new Set<string>();
   private readonly reports: MissionReports;
   private readonly reporting = new Set<Promise<void>>();
 
@@ -670,6 +678,101 @@ export class ThreadManager {
   ): Promise<{ threadId: string; delivery: MessageDelivery }> {
     return this.sending({ type: "agent", agentId: command.botId }, command, author, (changed) =>
       this.sendToAgentNow(changed, author),
+    );
+  }
+
+  async react(command: ReactToMessageCommand): Promise<MessageDelivery> {
+    const { messageId, emoji } = command;
+    const reaction = { messageId, emoji };
+    const threadId = await this.target(command.missionId, command.threadId);
+    const key = `${threadId}:${messageId}:${emoji}`;
+
+    if (this.reacting.has(key)) throw new ThreadError(alreadyReacted);
+    this.reacting.add(key);
+
+    try {
+      const events = await this.prompts.replay(threadId);
+
+      if (
+        reactionRun(events, reaction) !== null ||
+        (await this.heldReactions(threadId, reaction)).length > 0
+      )
+        throw new ThreadError(alreadyReacted);
+
+      const { messages } = chatMessages(events);
+      const context = { mentions: [], attachmentIds: [], reaction };
+
+      if (command.missionId === null) {
+        const botId = (await this.database.thread(threadId))?.botId;
+
+        if (!botId) throw new ThreadError("This agent chat no longer exists.");
+
+        const { delivery } = await this.sendToAgent({
+          type: "send-agent-message",
+          botId,
+          prompt: reactionPrompt(messages, reaction, botId),
+          context,
+        });
+
+        return delivery;
+      }
+
+      const mission = this.namedMission(
+        (await this.database.snapshot()).missions,
+        command.missionId,
+      );
+
+      return await this.send({
+        type: "send-message",
+        missionId: mission.id,
+        threadId,
+        prompt: reactionPrompt(messages, reaction, mission.ownerBotId),
+        model: mission.model,
+        effort: mission.effort,
+        effortAuto: mission.effortAuto,
+        approvalMode: threadApprovalMode(await this.database.threadSettings()),
+        context,
+      });
+    } finally {
+      this.reacting.delete(key);
+    }
+  }
+
+  async removeReaction(command: RemoveReactionCommand): Promise<void> {
+    const { missionId, messageId, emoji } = command;
+    const reaction = { messageId, emoji };
+    const threadId = await this.target(missionId, command.threadId);
+
+    if (missionId !== null)
+      assertWritable(this.namedMission((await this.database.snapshot()).missions, missionId));
+
+    let released = false;
+
+    for (const id of await this.heldReactions(threadId, reaction))
+      released = (await this.database.releaseHeldMessage(id)) || released;
+
+    if (released) await this.callbacks.snapshotChanged();
+
+    const runId = reactionRun(await this.prompts.replay(threadId), reaction);
+
+    if (runId !== null)
+      this.callbacks.publish(
+        await this.database.removeReaction(missionId, threadId, runId, reaction),
+        threadId,
+      );
+  }
+
+  private async heldReactions(
+    threadId: string,
+    { messageId, emoji }: MessageReaction,
+  ): Promise<string[]> {
+    return (await this.database.snapshot()).heldMessages.flatMap(
+      ({ id, threadId: held, context }) =>
+        held === threadId &&
+        context.reaction?.messageId === messageId &&
+        context.reaction.emoji === emoji
+          ? [id]
+          : [],
     );
   }
 

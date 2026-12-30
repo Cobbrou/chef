@@ -27,6 +27,7 @@ import {
   AgentAvatarId,
   type Author,
   type MessageContext,
+  type MessageReaction,
   messageContext,
   Project,
   ProjectId,
@@ -654,6 +655,12 @@ export interface Database {
   heldRequests(threadId: string): Promise<ReadonlyArray<{ id: string; request: string }>>;
   heldThreads(): Promise<ReadonlyArray<string>>;
   releaseHeldMessage(id: string): Promise<boolean>;
+  removeReaction(
+    missionId: string | null,
+    threadId: string,
+    runId: string,
+    reaction: MessageReaction,
+  ): Promise<ThreadEvent>;
   sendAgentMessage(input: AgentMessageInput): Promise<AgentMessageOutcome>;
   agentMessage(id: string): Promise<StoredAgentMessage | null>;
   pendingAsks(threadId?: string): Promise<ReadonlyArray<StoredAgentMessage>>;
@@ -3137,7 +3144,8 @@ export async function openDatabase(filename: string): Promise<Database> {
         context.mentions.length ||
         context.attachments.length ||
         context.reports ||
-        context.pullRequests
+        context.pullRequests ||
+        context.reaction
           ? { type: "message-start" as const, messageId, role: "user" as const, context }
           : { type: "message-start" as const, messageId, role: "user" as const },
         { type: "message-delta" as const, messageId, text: prompt },
@@ -5119,6 +5127,19 @@ export async function openDatabase(filename: string): Promise<Database> {
           const released = yield* sql`DELETE FROM held_messages WHERE id = ${id} RETURNING id`;
 
           return released.length > 0;
+        }),
+      ),
+    removeReaction: (missionId, threadId, runId, { messageId, emoji }) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            writeThreadEvent(
+              { type: "reaction-removed", missionId, runId, messageId, emoji },
+              threadId,
+            ),
+          );
         }),
       ),
     sendAgentMessage: (input) =>

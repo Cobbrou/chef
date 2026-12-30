@@ -25,6 +25,7 @@ export function Message({
   label,
   author,
   context,
+  reactions,
   actions,
   embedded = false,
   thinking,
@@ -40,6 +41,7 @@ export function Message({
     readonly continued?: boolean;
   };
   context?: ReactNode;
+  reactions?: ReactNode;
   actions?: ReactNode;
   thinking?: (answer: ReactNode) => ReactNode;
   children?: ReactNode;
@@ -91,12 +93,14 @@ export function Message({
               </p>
             )}
             {bubble}
+            {reactions}
             {actionRow}
           </div>
         </div>
       ) : (
         <>
           {bubble}
+          {reactions}
           {actionRow}
         </>
       )}

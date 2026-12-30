@@ -424,6 +424,8 @@ export function AgentChat({
             account={account}
             bots={bots}
             rootAgent={rootAgent}
+            held={held}
+            reactable={!archived && !connectionLost}
             onReply={reply}
             onPrompt={sendFromInterface}
             onFollowChange={setFollowing}
