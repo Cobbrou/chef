@@ -27,6 +27,8 @@ import { IconReply } from "@pixilui/icons/react/reply";
 import { IconUndo } from "@pixilui/icons/react/undo";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { ReactionPicker } from "./ReactionPicker";
+
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 const dayAndTime = new Intl.DateTimeFormat(undefined, {
@@ -120,12 +122,18 @@ export type MessageFork = {
   onFork(): Promise<void>;
 };
 
+export type MessageReact = {
+  reacted: ReadonlyArray<string>;
+  onPick(emoji: string): void;
+};
+
 export function MessageActions({
   text,
   createdAt,
   align,
   rewind,
   fork,
+  react,
   pluginItems,
   onReply,
 }: {
@@ -134,6 +142,7 @@ export function MessageActions({
   align: "start" | "end";
   rewind?: MessageRewind;
   fork?: MessageFork;
+  react?: MessageReact;
   pluginItems?: ReactNode;
   onReply?: () => void;
 }) {
@@ -142,6 +151,7 @@ export function MessageActions({
   const [rewinding, setRewinding] = useState(false);
   const [forking, setForking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
   const time = sentTime(createdAt);
 
@@ -187,7 +197,7 @@ export function MessageActions({
       data-slot="message-actions"
       data-find-ignore
       aria-label="Message actions"
-      className={`sticky top-2 flex items-center gap-0.5 rounded-control p-0.5 ${menuOpen ? "pointer-events-auto opacity-100" : "opacity-0"} transition-opacity group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 motion-reduce:transition-none`}
+      className={`sticky top-2 flex items-center gap-0.5 rounded-control p-0.5 ${menuOpen || picking ? "pointer-events-auto opacity-100" : "opacity-0"} transition-opacity group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 motion-reduce:transition-none`}
     >
       <Action
         label={copied ? "Copied" : "Copy message"}
@@ -196,6 +206,15 @@ export function MessageActions({
       >
         <IconCopyCheck aria-hidden="true" />
       </Action>
+      {react && (
+        <ReactionPicker
+          open={picking}
+          align={align}
+          reacted={react.reacted}
+          onOpenChange={setPicking}
+          onPick={react.onPick}
+        />
+      )}
       {onReply && (
         <Action label="Reply" tooltip="Reply to this message" onClick={onReply}>
           <IconReply aria-hidden="true" />

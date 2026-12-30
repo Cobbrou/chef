@@ -1355,6 +1355,7 @@ export const MissionActivity = Schema.Struct({
   missionId: MissionId,
   threadId: ThreadId,
   status: Schema.Literals(["preparing", "running", "awaiting-approval"]),
+  startedAt: Schema.optional(Schema.String),
 });
 
 export type MissionActivity = typeof MissionActivity.Type;
@@ -1363,6 +1364,7 @@ export const AgentChatActivity = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
   status: MissionActivity.fields.status,
+  startedAt: MissionActivity.fields.startedAt,
 });
 
 export type AgentChatActivity = typeof AgentChatActivity.Type;
@@ -1885,6 +1887,17 @@ export const MissionReport = Schema.Struct({
 
 export type MissionReport = typeof MissionReport.Type;
 
+export const ReactionEmoji = Schema.String.check(
+  Schema.isPattern(/^[^\s\w]+$/),
+  Schema.isMaxLength(16),
+);
+
+export type ReactionEmoji = typeof ReactionEmoji.Type;
+
+export const MessageReaction = Schema.Struct({ messageId: UUID, emoji: ReactionEmoji });
+
+export type MessageReaction = typeof MessageReaction.Type;
+
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
@@ -1894,15 +1907,19 @@ export const MessageContext = Schema.Struct({
   pullRequests: Schema.optional(
     Schema.Array(PullRequestWakeUp).check(Schema.isMaxLength(pullRequestWakeUpBatch)),
   ),
+  reaction: Schema.optional(MessageReaction),
 });
 
 export type MessageContext = typeof MessageContext.Type;
 
 export function messageContext(
-  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests">,
+  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests" | "reaction">,
   attachments: MessageContext["attachments"],
 ): MessageContext {
-  const context = { mentions: requested.mentions, attachments };
+  const context = requested.reaction
+    ? { mentions: requested.mentions, attachments, reaction: requested.reaction }
+    : { mentions: requested.mentions, attachments };
+
   const reported = requested.reports?.length ? { ...context, reports: requested.reports } : context;
 
   return requested.pullRequests?.length
@@ -2447,6 +2464,11 @@ export const ThreadEvent = Schema.Union([
   }),
   Schema.Struct({
     ...ThreadIdentity,
+    type: Schema.Literal("reaction-removed"),
+    ...MessageReaction.fields,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
     type: Schema.Literal("tasks-updated"),
     tasks: AgentTasks,
   }),
@@ -2467,6 +2489,23 @@ export function withoutRewoundRuns(events: ReadonlyArray<ThreadEvent>): Readonly
   return rewound.size === 0
     ? events
     : events.filter((event) => event.type !== "thread-rewound" && !rewound.has(event.runId));
+}
+
+const reactionKey = ({ messageId, emoji }: MessageReaction) => `${messageId}:${emoji}`;
+
+export function reactionRun(
+  events: ReadonlyArray<ThreadEvent>,
+  reaction: MessageReaction,
+): string | null {
+  const wanted = reactionKey(reaction);
+  let runId: string | null = null;
+
+  for (const event of withoutRewoundRuns(events))
+    if (event.type === "message-start" && event.context?.reaction) {
+      if (reactionKey(event.context.reaction) === wanted) runId = event.runId;
+    } else if (event.type === "reaction-removed" && reactionKey(event) === wanted) runId = null;
+
+  return runId;
 }
 
 export const TerminalSession = Schema.Struct({

@@ -1,4 +1,5 @@
 import { unmentionedAttachments } from "@chef/client-runtime/mentions";
+import { isHeldReaction } from "@chef/client-runtime/reactions";
 import type { HeldMessage, Repository } from "@chef/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -18,13 +19,14 @@ function preview(held: HeldMessage, repositories: ReadonlyArray<Repository>): Re
 
 export function HeldMessages({
   threadId,
-  messages,
+  messages: held,
   repositories,
 }: {
   threadId: string;
   messages: ReadonlyArray<HeldMessage>;
   repositories: ReadonlyArray<Repository>;
 }) {
+  const messages = held.filter((message) => !isHeldReaction(message));
   const [announcement, setAnnouncement] = useState("");
   const count = useRef(messages.length);
 

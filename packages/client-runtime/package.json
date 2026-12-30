@@ -43,6 +43,7 @@
     "./patch-lines": "./src/patch-lines.ts",
     "./pi-package-name": "./src/pi-package-name.ts",
     "./plural": "./src/plural.ts",
+    "./reactions": "./src/reactions.ts",
     "./relative-time": "./src/relative-time.ts",
     "./repository-web-url": "./src/repository-web-url.ts",
     "./reuse-equal": "./src/reuse-equal.ts",

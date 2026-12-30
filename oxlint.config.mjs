@@ -115,6 +115,19 @@ export default defineConfig({
       rules: { "ff/skeletons": "off" },
     },
     {
+      files: [
+        "packages/client-runtime/src/reactions.ts",
+        "packages/client-runtime/tests/thread-projection.test.ts",
+        "apps/daemon/tests/fixtures/message-reactions.ts",
+        "apps/desktop/tests/message-reactions.e2e.ts",
+        "**/reactions*.stories.tsx",
+        "**/Reaction*.stories.tsx",
+        "**/MessageReaction.stories.tsx",
+        "**/chat-view.stories.tsx",
+      ],
+      rules: { "oxslop/no-emoji": "off" },
+    },
+    {
       files: ["apps/desktop/src/renderer/**/index.ts"],
       rules: { "oxslop/no-reexport-only-modules": "off" },
     },
