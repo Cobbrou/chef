@@ -225,7 +225,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
 
       const atticId = await addServer(window, attic, "Attic");
 
-      await expect(home.server).toHaveText("This computer");
+      await expect(home.server).toHaveText("this computer");
       await expect(home.project).toHaveText("Workshop");
       await expect
         .poll(() => home.options("Server"))
@@ -239,7 +239,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
 
       expect(localMissions).toHaveLength(1);
       expect((await serverSnapshot(kitchen)).missions).toHaveLength(0);
-      await expect(window.getByTitle("This mission runs on", { exact: false })).toHaveCount(0);
+      await expect(window.getByText("This mission runs on", { exact: false })).toHaveCount(0);
 
       await attic.stop();
       await home.open();
@@ -263,7 +263,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
 
       await expect
         .poll(() => home.options("Server"), { timeout: 20_000 })
-        .toEqual(["This computer Connected", "Kitchen Connected", "Attic Incompatible"]);
+        .toEqual(["This computer Connected", "Kitchen Connected", "Attic Can't connect"]);
 
       await home.server.click();
 
@@ -307,7 +307,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
       );
 
       await expect(window).toHaveURL(new RegExp(`${kitchenId}~${remoteMission?.id}$`));
-      await expect(window.getByTitle("This mission runs on Kitchen")).toHaveText("Kitchen");
+      await expect(window.getByText("This mission runs on Kitchen", { exact: true })).toBeVisible();
 
       await capture("mission-on-kitchen");
 
@@ -387,7 +387,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
 
       await reopened.evaluate((id) => globalThis.window.chef.removeServer(id), kitchenId);
 
-      await expect(again.server).toHaveText("This computer");
+      await expect(again.server).toHaveText("this computer");
       await expect(again.project).toHaveText("Workshop");
       await expect(again.start).toBeEnabled();
 

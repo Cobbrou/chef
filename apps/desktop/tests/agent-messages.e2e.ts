@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
+import { openAgentWork, unfoldThinking } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -86,11 +87,14 @@ test("an agent messages another agent's chat and asks for an answer: the message
       timeout: 30_000,
     });
 
-    const trace = transcript.locator('[data-slot="run-trace"]').first();
+    const work = await openAgentWork(window);
+    const trace = work.locator('[data-slot="run-trace"]').first();
 
     await expect(transcript.locator('[data-slot="agent-message-stopped"]')).toHaveCount(0);
 
-    await trace.getByRole("button", { name: /^Worked for / }).click();
+    await expect(trace.getByRole("button", { name: /^Thought for / })).toBeVisible();
+
+    await unfoldThinking(trace);
 
     const rows = trace.locator('[data-slot="agent-trace-step"]');
     const asked = rows.filter({ hasText: "Asked Reviewer" });
@@ -105,7 +109,7 @@ test("an agent messages another agent's chat and asks for an answer: the message
       "Chef stopped Lead messaging Reviewer: the same message was already sent in this exchange. A message from you starts fresh.",
     );
 
-    const answerLine = transcript.getByRole("button", {
+    const answerLine = work.getByRole("button", {
       name: "Reviewer messaged Lead",
       exact: true,
     });
@@ -114,7 +118,7 @@ test("an agent messages another agent's chat and asks for an answer: the message
 
     await answerLine.click();
 
-    const answer = transcript.getByRole("list", { name: "Reviewer messaged Lead", exact: true });
+    const answer = work.getByRole("list", { name: "Reviewer messaged Lead", exact: true });
 
     await expect(answer).toContainText("The hinge is safe: both screws are tight.");
 
@@ -126,7 +130,12 @@ test("an agent messages another agent's chat and asks for an answer: the message
     await expect(sent).toContainText("Asked for an answer.");
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("agent-messages-sender.png"));
@@ -136,7 +145,11 @@ test("an agent messages another agent's chat and asks for an answer: the message
     await expect(window).toHaveURL(new RegExp(`#/agents/${reviewer.id}`));
 
     const receiverLog = window.getByRole("log", { name: "Messages", exact: true });
-    const receivedLine = receiverLog.getByRole("button", {
+
+    await expect(receiverLog).not.toContainText(question);
+
+    const receiverWork = await openAgentWork(window);
+    const receivedLine = receiverWork.getByRole("button", {
       name: "Lead messaged Reviewer",
       exact: true,
     });
@@ -145,7 +158,7 @@ test("an agent messages another agent's chat and asks for an answer: the message
 
     await receivedLine.click();
 
-    const received = receiverLog.getByRole("list", {
+    const received = receiverWork.getByRole("list", {
       name: "Lead messaged Reviewer",
       exact: true,
     });
@@ -156,7 +169,12 @@ test("an agent messages another agent's chat and asks for an answer: the message
     ).toContainText("The hinge is safe: both screws are tight.");
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("agent-messages-receiver.png"));
@@ -167,7 +185,7 @@ test("an agent messages another agent's chat and asks for an answer: the message
   });
 });
 
-test("an agent the user mentions in a mission it doesn't own answers read-only as a collaborator, under its name, and the mission's agent receives its message", async () => {
+test("an agent the user mentions in a mission it doesn't own, asked by the mission's agent, answers read-only as a collaborator, under its name, and the mission's agent receives its message", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -175,7 +193,10 @@ test("an agent the user mentions in a mission it doesn't own answers read-only a
         sent.kind === "conversation" &&
         !speaks("Dev")(sent) &&
         lastPrompt(sent).includes("fixture:collaborate"),
-      () => ({ text: "I'll wait for Dev's look at the shelves." }),
+      (_sent, step) =>
+        step === 0
+          ? { toolCall: { name: "ask_mentioned_agent", arguments: { agent: "Dev" } } }
+          : { text: "I'll wait for Dev's look at the shelves." },
     );
 
     pi.server.script(
@@ -231,7 +252,13 @@ test("an agent the user mentions in a mission it doesn't own answers read-only a
     }, started.missionId);
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
-    const collaboratorLine = transcript.getByRole("button", {
+
+    await expect(
+      transcript.getByRole("article", { name: "Agent message", exact: true }).last(),
+    ).toContainText("Thanks, Dev. The shelves are fine.", { timeout: 30_000 });
+
+    const work = await openAgentWork(window);
+    const collaboratorLine = work.getByRole("button", {
       name: "Message from Dev",
       exact: true,
     });
@@ -240,12 +267,12 @@ test("an agent the user mentions in a mission it doesn't own answers read-only a
 
     await collaboratorLine.click();
 
-    await expect(
-      transcript.getByRole("list", { name: "Message from Dev", exact: true }),
-    ).toContainText("The shelves are level.");
+    await expect(work.getByRole("list", { name: "Message from Dev", exact: true })).toContainText(
+      "The shelves are level.",
+    );
 
     await expect(
-      transcript.getByRole("article", { name: "Pi message", exact: true }).last(),
+      transcript.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Thanks, Dev. The shelves are fine.", { timeout: 30_000 });
 
     expect(
@@ -266,7 +293,12 @@ test("an agent the user mentions in a mission it doesn't own answers read-only a
     ).toBeNull();
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("agent-messages-collaborator.png"));

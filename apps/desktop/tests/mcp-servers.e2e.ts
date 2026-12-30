@@ -183,7 +183,7 @@ test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls 
 
     await expect(approval).toHaveCount(0);
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Plated with MCP.", { timeout: 30_000 });
 
     await expect(

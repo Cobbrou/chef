@@ -40,6 +40,7 @@ export type ThreadMessage = {
   steered: boolean;
   context: MessageContext | null;
   images: ReadonlyArray<MessageImage>;
+  reactions: ReadonlyArray<string>;
 };
 
 type DelegatedTool = Pick<ToolActivity, "callId" | "toolName" | "status" | "operation">;
@@ -80,8 +81,6 @@ export type ActivityStep =
   | { kind: "entry"; id: string; entry: FoldedEntry }
   | { kind: "narration"; id: string; text: string }
   | { kind: "thinking"; id: string; text: string; startedAt: string; endedAt: string }
-  | { kind: "sent"; id: string; text: string }
-  | { kind: "steered"; id: string; text: string }
   | ({ kind: "effort"; id: string } & EffortChange);
 
 export type PrimaryActivity = {
@@ -92,6 +91,7 @@ export type PrimaryActivity = {
   status: ThreadStatus;
   settled: boolean;
   agent: AgentReference | null;
+  agentReply: boolean;
   tools: Array<
     {
       -readonly [Key in Exclude<keyof ToolActivity, "input" | "output">]: ToolActivity[Key];
@@ -174,7 +174,13 @@ export type ThreadTasks = {
   tasks: ReadonlyArray<AgentTask>;
 };
 
-type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
+export type ConnectionLoss = { message: string | null; resuming: boolean };
+
+type ApprovalRequested = Extract<ThreadEvent, { type: "approval-requested" }>;
+
+type Asker = AgentReference | "pi" | "current-owner";
+
+type Approval = ApprovalRequested & { readonly asker: Asker };
 
 export type ThreadProjection = {
   entries: Array<
@@ -192,6 +198,7 @@ export type ThreadProjection = {
   approvals: Approval[];
   status: ThreadStatus | "idle";
   statusMessage: string | null;
+  connectionLoss: ConnectionLoss | null;
   workDoneMessageId: string | null;
   usage: MissionUsageSummary;
   contextUsage: ContextUsage | null;
@@ -200,6 +207,11 @@ export type ThreadProjection = {
 
 const terminal = (status: ThreadStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
+
+const answers = (event: ThreadEvent) =>
+  event.type === "tool-activity" ||
+  event.type === "thinking-delta" ||
+  (event.type === "message-start" && event.role === "assistant");
 
 const draftKey = (runId: string, callId: string) => `${runId}:${callId}`;
 
@@ -253,9 +265,10 @@ function foldedEntry(entry: ThreadProjection["entries"][number]): FoldedEntry | 
   return entry.kind === "notice" && entry.level !== "error" ? entry : null;
 }
 
-function foldWorkIntoOneActivityPerRun(
-  entries: ThreadProjection["entries"],
-): ThreadProjection["entries"] {
+const finished = (tool: ToolActivity | PrimaryActivity["tools"][number]) =>
+  tool.status === "completed" || tool.status === "failed";
+
+function foldWorkIntoThinking(entries: ThreadProjection["entries"]): ThreadProjection["entries"] {
   const turnsThatWorked = new Set(
     entries.flatMap((entry) =>
       entry.kind === "activity" && entry.steps.length > 0 ? [entry.turn] : [],
@@ -263,16 +276,48 @@ function foldWorkIntoOneActivityPerRun(
   );
 
   const sending = turnsThatSent(entries);
-  const folded = new Map<string, PrimaryActivity>();
-  const sentBefore = new Map<string, ActivityStep[]>();
+  const thinking = new Map<string, PrimaryActivity[]>();
+  const open = new Map<string, PrimaryActivity>();
+  const spoken = new Map<string, ThreadMessage>();
+  const unplaced = new Map<string, ActivityStep[]>();
   const runTurns = new Map<string, string>();
-  const result: ThreadProjection["entries"] = [];
+  const latestWork = new Map<string, PrimaryActivity>();
+  const placed = new Map<PrimaryActivity, number>();
+  const shown: ThreadProjection["entries"] = [];
 
-  const fold = (turn: string, step: ActivityStep) => {
-    const working = folded.get(`${turn}:activity`);
+  const think = (
+    turn: string,
+    from: Pick<PrimaryActivity, "runId" | "agent" | "agentReply" | "status">,
+  ) => {
+    const working = open.get(turn);
 
-    if (working) working.steps.push(step);
-    else sentBefore.set(turn, [...(sentBefore.get(turn) ?? []), step]);
+    if (working) return working;
+
+    const earlier = thinking.get(turn) ?? [];
+    const since = spoken.get(turn)?.createdAt;
+
+    const activity: PrimaryActivity = {
+      kind: "activity",
+      id: earlier.length === 0 ? `${turn}:activity` : `${turn}:activity:${earlier.length}`,
+      runId: from.runId,
+      turn,
+      status: from.status,
+      settled: true,
+      agent: from.agent,
+      agentReply: from.agentReply,
+      tools: [],
+      steps: unplaced.get(turn) ?? [],
+      startedAt: since ?? "",
+      updatedAt: since ?? "",
+      endedAt: null,
+    };
+
+    unplaced.delete(turn);
+    open.set(turn, activity);
+    thinking.set(turn, [...earlier, activity]);
+    placed.set(activity, shown.length);
+
+    return activity;
   };
 
   for (const entry of entries) {
@@ -284,103 +329,134 @@ function foldWorkIntoOneActivityPerRun(
       folding && runTurns.get(folding.kind === "delegation" ? folding.parentRunId : folding.runId);
 
     if (folding && foldedTurn && turnsThatWorked.has(foldedTurn)) {
-      fold(foldedTurn, { kind: "entry", id: `${folding.id}:folded`, entry: folding });
+      const step: ActivityStep = { kind: "entry", id: `${folding.id}:folded`, entry: folding };
+      const working = open.get(foldedTurn);
+
+      if (working) working.steps.push(step);
+      else unplaced.set(foldedTurn, [...(unplaced.get(foldedTurn) ?? []), step]);
+
+      continue;
+    }
+
+    if (entry.kind === "activity") {
+      const activity = think(entry.turn, entry);
+
+      latestWork.set(entry.turn, entry);
+      activity.startedAt ||= entry.startedAt;
+      activity.status = entry.status;
+      activity.settled &&= entry.settled;
+      activity.updatedAt = entry.updatedAt;
+      activity.endedAt = entry.endedAt;
+      activity.tools.push(...entry.tools);
+      activity.steps.push(...entry.steps);
+      placed.set(activity, shown.length);
+
+      continue;
+    }
+
+    if (entry.kind !== "message") {
+      shown.push(entry);
 
       continue;
     }
 
     const isWorkLog =
-      entry.kind === "message" &&
       entry.role === "assistant" &&
       !entry.sent &&
       sending.turns.has(entry.turn) &&
       !sending.trailingRepliesAfterTools.has(entry.id);
 
-    const part =
-      isWorkLog ||
-      ((entry.kind === "activity" || (entry.kind === "message" && entry.interim)) &&
-        turnsThatWorked.has(entry.turn))
-        ? entry
-        : undefined;
-
-    if (!part) {
-      if (entry.kind === "message" && entry.steered && turnsThatWorked.has(entry.turn)) {
-        fold(entry.turn, { kind: "steered", id: `${entry.id}:steered`, text: entry.text });
-
-        const steering = folded.get(`${entry.turn}:activity`);
-
-        if (steering) steering.settled = false;
-      }
-
-      if (entry.kind === "message" && entry.sent && turnsThatWorked.has(entry.turn)) {
-        fold(entry.turn, { kind: "sent", id: `${entry.id}:sent`, text: entry.text });
-      }
-
-      result.push(entry);
-
-      continue;
-    }
-
-    const key = `${part.turn}:activity`;
-    let activity = folded.get(key);
-
-    if (!activity) {
-      activity = {
-        kind: "activity",
-        id: key,
-        runId: part.runId,
-        turn: part.turn,
-        status: part.kind === "activity" ? part.status : "running",
-        settled: true,
+    if (isWorkLog || (entry.interim && turnsThatWorked.has(entry.turn))) {
+      const activity = think(entry.turn, {
+        runId: entry.runId,
+        status: "running",
         agent:
-          part.kind === "activity"
-            ? part.agent
-            : part.author.type === "bot"
-              ? { botId: part.author.botId, name: part.author.name }
-              : null,
-        tools: [],
-        steps: [...(sentBefore.get(part.turn) ?? [])],
-        startedAt: part.kind === "activity" ? part.startedAt : part.createdAt,
-        updatedAt: part.kind === "activity" ? part.updatedAt : part.createdAt,
-        endedAt: part.kind === "activity" ? part.endedAt : null,
-      };
+          entry.author.type === "bot"
+            ? { botId: entry.author.botId, name: entry.author.name }
+            : null,
+        agentReply: entry.agentReply,
+      });
 
-      folded.set(key, activity);
-
-      result.push(activity);
-    }
-
-    if (part.kind === "message") {
-      activity.steps.push({ kind: "narration", id: part.id, text: part.text });
-      activity.settled &&= part.complete;
+      activity.startedAt ||= entry.createdAt;
+      activity.updatedAt ||= entry.createdAt;
+      activity.steps.push({ kind: "narration", id: entry.id, text: entry.text });
+      activity.settled &&= entry.complete;
+      placed.set(activity, shown.length);
 
       continue;
     }
 
-    activity.status = part.status;
-    activity.settled &&= part.settled;
-    activity.updatedAt = part.updatedAt;
-    activity.endedAt = part.endedAt;
-    activity.tools.push(...part.tools);
-    activity.steps.push(...part.steps);
+    if ((entry.role === "assistant" || entry.steered) && (entry.text || entry.complete)) {
+      const activity = open.get(entry.turn);
+
+      if (activity) {
+        activity.settled = true;
+        activity.endedAt = entry.createdAt;
+        placed.set(activity, shown.length);
+        open.delete(entry.turn);
+      }
+
+      spoken.set(entry.turn, entry);
+    }
+
+    shown.push(entry);
   }
 
-  // SAFETY: a turn keeps one chain of thought, right under the message it answers: every message the agent sends in that turn follows it, never comes before it.
-  for (const activity of folded.values()) {
-    const first = result.findIndex(
-      (entry) =>
-        entry === activity ||
-        (entry.kind === "message" &&
-          (entry.role === "assistant" || entry.steered) &&
-          entry.turn === activity.turn),
-    );
+  for (const [turn, work] of latestWork) {
+    const last = spoken.get(turn);
+    const working = !terminal(work.status);
 
-    if (result[first] === activity) continue;
-    result.splice(result.indexOf(activity), 1);
-    result.splice(first, 0, activity);
+    if (!open.has(turn) && !(working && (last?.sent || last?.steered))) continue;
+    const activity = think(turn, work);
+
+    activity.status = work.status;
+
+    if (working) {
+      activity.settled = false;
+      placed.set(activity, shown.length);
+    }
   }
 
-  return result;
+  for (const [turn, chain] of thinking) {
+    const last = chain.at(-1);
+    const previous = chain.at(-2);
+
+    if (
+      last &&
+      previous &&
+      open.get(turn) === last &&
+      last.status === "completed" &&
+      last.tools.length === 0
+    ) {
+      previous.steps.push(...last.steps);
+      last.steps = [];
+    }
+
+    chain.at(-1)?.steps.push(...(unplaced.get(turn) ?? []));
+
+    for (const activity of chain)
+      if (activity !== open.get(turn) && activity.tools.every(finished))
+        activity.status = "completed";
+  }
+
+  const before = Map.groupBy(placed.keys(), (activity) => placed.get(activity) ?? 0);
+
+  const thinkingBefore = (index: number) => {
+    const next = shown[index];
+    const rank = (activity: PrimaryActivity) =>
+      next?.kind === "message" && next.role === "assistant" && next.turn === activity.turn
+        ? 2
+        : activity.agentReply
+          ? 0
+          : 1;
+
+    return (before.get(index) ?? []).toSorted((left, right) => rank(left) - rank(right));
+  };
+
+  return [
+    ...shown.flatMap((entry, index) => [...thinkingBefore(index), entry]),
+    ...thinkingBefore(shown.length),
+  ];
 }
 
 type StreamedDelta = Extract<
@@ -404,8 +480,33 @@ const sameStream = (left: StreamedDelta | undefined, right: StreamedDelta) =>
   (left.type !== "interface-delta" ||
     (right.type === "interface-delta" && left.callId === right.callId));
 
+type ToolEvent = Extract<ThreadEvent, { type: "tool-activity" }>;
+
+const toolUpdateSearch = 256;
+
+function dropSupersededPayload(log: ThreadEvent[], event: ToolEvent) {
+  const oldest = Math.max(0, log.length - toolUpdateSearch);
+
+  for (let index = log.length - 1; index >= oldest; index--) {
+    const earlier = log[index];
+
+    if (
+      earlier?.type !== "tool-activity" ||
+      earlier.callId !== event.callId ||
+      earlier.runId !== event.runId
+    )
+      continue;
+
+    log[index] = { ...earlier, input: undefined, output: undefined };
+
+    return;
+  }
+}
+
 // SAFETY: a run of consecutive deltas of one stream is kept as its first delta plus one delta holding the rest, carrying the last delta's time and sequence; `projectThread` folds that pair exactly as it folds every delta one by one, so the projection costs grow with the structure of the thread, not with how many chunks it streamed. Merged deltas are new objects; recorded events are never mutated.
 export function appendThreadEvent(log: ThreadEvent[], event: ThreadEvent) {
+  if (event.type === "tool-activity") dropSupersededPayload(log, event);
+
   const delta = streamedDelta(event);
   const last = streamedDelta(log.at(-1));
 
@@ -424,7 +525,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const segments = new Map<string, ThreadMessage[]>();
   const delegations = new Map<string, Delegation>();
   const delegatedCalls = new Set<string>();
-  const approvals = new Map<string, Approval>();
+  const approvals = new Map<string, ApprovalRequested>();
   const activities = new Map<string, PrimaryActivity[]>();
   const latest = new Map<string, ThreadMessage | PrimaryActivity>();
   const tools = new Map<string, PrimaryActivity["tools"][number]>();
@@ -434,7 +535,21 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const answerers = new Map<string, AgentReference>();
   // SAFETY: agents consulting each other privately (ask_agent) was removed; those runs in older threads stay hidden.
   const consults = new Set<string>();
+  const parents = new Map<string, string>();
+  const formerOwners = new Map<string, Asker>();
+  const seenRuns = new Set<string>();
+  const reactions = new Map<string, Set<string>>();
   let agents = false;
+
+  const askerOf = (runId: string): Asker => {
+    const known = replies.get(runId)?.agent ?? answerers.get(runId);
+
+    if (known) return known;
+    const parent = parents.get(runId);
+
+    return parent === undefined ? (formerOwners.get(runId) ?? "current-owner") : askerOf(parent);
+  };
+
   const turnOf = (runId: string) => {
     const steered = steers.get(runId) ?? 0;
 
@@ -442,7 +557,6 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   };
 
   function follow(segment: ThreadMessage | PrimaryActivity) {
-    // SAFETY: sending a message is a step of the chain of thought, not its end, so the work before it stays live until the agent actually moves on.
     if (segment.kind === "message" && segment.sent) {
       entries.push(segment);
 
@@ -479,6 +593,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       status: groups.at(-1)?.status ?? "running",
       settled: false,
       agent: replies.get(runId)?.agent ?? null,
+      agentReply: replies.has(runId),
       tools: [],
       steps: [],
       startedAt: at,
@@ -516,11 +631,15 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
   let status: ThreadProjection["status"] = "idle";
   let statusMessage: string | null = null;
+  let lostConnection: Pick<ConnectionLoss, "message"> | null = null;
   let workDoneMessageId: string | null = null;
 
   for (const event of withoutRewoundRuns(events)) {
     if (consults.has(event.runId)) continue;
     const delegation = delegations.get(event.runId);
+    seenRuns.add(event.runId);
+
+    if (answers(event)) lostConnection = null;
 
     switch (event.type) {
       case "tool-activity": {
@@ -624,6 +743,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "run-started": {
+        parents.set(event.runId, event.parentRunId);
+
         if (event.kind === "reply" && event.agent) {
           replies.set(event.runId, { agent: event.agent, parentRunId: event.parentRunId });
           agents = true;
@@ -670,10 +791,24 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         const steered = event.role === "user" && steers.has(event.runId);
 
         if (steered) {
-          const previous = latest.get(turnOf(event.runId));
+          const turn = turnOf(event.runId);
+          const previous = latest.get(turn);
 
-          if (previous?.kind === "message") previous.complete = true;
+          if (previous?.kind === "message") {
+            previous.complete = true;
+            latest.delete(turn);
+          }
         } else if (event.role === "user") steers.set(event.runId, 0);
+
+        const reaction = event.role === "user" ? event.context?.reaction : undefined;
+
+        if (reaction && segments.has(reaction.messageId)) {
+          const shown = reactions.get(reaction.messageId) ?? new Set();
+
+          reactions.set(reaction.messageId, shown.add(reaction.emoji));
+
+          break;
+        }
 
         const reply = replies.get(event.runId);
         const author = messageAuthor(event);
@@ -701,6 +836,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           steered,
           context: event.role === "user" ? (event.context ?? null) : null,
           images: [],
+          reactions: [],
         };
 
         segments.set(message.id, [message]);
@@ -801,6 +937,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         settleRun(event.runId, event.status, event.createdAt);
 
         if (terminal(event.status)) {
+          lostConnection = event.reason === "connection" ? { message: event.message } : null;
           approvals.clear();
 
           for (const draft of drafts.values())
@@ -866,6 +1003,10 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "owner-changed":
+        if (event.changedMissionId === event.missionId)
+          for (const runId of seenRuns)
+            if (!formerOwners.has(runId)) formerOwners.set(runId, event.from ?? "pi");
+
         entries.push({
           kind: "owner-changed",
           id: `${event.runId}:owner:${event.sequence}`,
@@ -914,6 +1055,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           undone: false,
         });
         break;
+      case "reaction-removed":
+        reactions.get(event.messageId)?.delete(event.emoji);
+        break;
       case "agent-change-undone":
         for (const entry of entries)
           if (entry.kind === "agent-learned" && entry.changeId === event.changeId)
@@ -950,6 +1094,12 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     }
   }
 
+  for (const [messageId, emojis] of reactions) {
+    const message = segments.get(messageId)?.at(-1);
+
+    if (message) message.reactions = [...emojis];
+  }
+
   for (const approval of approvals.values()) {
     if (!approval.callId) continue;
     const tool = tools.get(`${approval.runId}:${approval.callId}`);
@@ -962,15 +1112,22 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     for (const activity of activities.get(runId) ?? []) activity.agent ??= agent;
 
   return {
-    entries: foldWorkIntoOneActivityPerRun(entries).filter(
+    entries: foldWorkIntoThinking(entries).filter(
       (entry) =>
         entry.kind !== "activity" ||
         entry.steps.length > 0 ||
         (!entry.settled && !terminal(entry.status)),
     ),
-    approvals: [...approvals.values()],
+    approvals: [...approvals.values()].map((approval) => ({
+      ...approval,
+      asker: askerOf(approval.runId),
+    })),
     status,
     statusMessage,
+    connectionLoss: lostConnection && {
+      ...lostConnection,
+      resuming: status !== "idle" && !terminal(status),
+    },
     workDoneMessageId: status === "completed" ? workDoneMessageId : null,
     usage: projectMissionUsage(events),
     contextUsage: projectContextUsage(events),

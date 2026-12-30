@@ -36,7 +36,7 @@ function NavigationContent() {
     <>
       <Sidebar collapsible="icon">
         <SidebarHeader>
-          <span className="px-2 py-2 font-semibold">Workshop</span>
+          <span className="px-2 py-2 weight-semibold">Workshop</span>
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
@@ -70,18 +70,18 @@ function NavigationContent() {
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
-          <span className="px-2 py-2 text-xs text-muted-foreground">Local workspace</span>
+          <span className="px-2 py-2 text-caption text-muted-foreground">Local workspace</span>
         </SidebarFooter>
       </Sidebar>
       <SidebarInset className="min-h-115">
         <header className="flex items-center gap-3 border-b p-4">
           <SidebarTrigger aria-label="Toggle sidebar" />
-          <span role="status" className="text-sm text-muted-foreground">
+          <span role="status" className="text-body text-muted-foreground">
             Sidebar {state === "expanded" ? "expanded" : "collapsed"}
           </span>
         </header>
         <div className="p-8">
-          <h1 className="text-xl font-semibold">{section}</h1>
+          <h1 className="text-display weight-bold">{section}</h1>
           <p className="mt-3 text-muted-foreground">
             {section === "Projects" ? "Your work folders." : "Your recent actions."}
           </p>
@@ -173,7 +173,7 @@ function NestedNavigation() {
         </Sidebar>
         <SidebarInset className="min-h-115">
           <div className="p-8">
-            <h1 className="text-xl font-semibold">{page}</h1>
+            <h1 className="text-display weight-bold">{page}</h1>
           </div>
         </SidebarInset>
       </SidebarProvider>

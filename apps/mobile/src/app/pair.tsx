@@ -17,10 +17,10 @@ import {
   readPairingLink,
 } from "../model/pairing-input";
 import { PairingSessions } from "../model/pairing-session";
-import { Loading } from "../ui/feedback";
+import { CheckingStepView } from "../screens/pair-view";
 import { EntryStep } from "../ui/pairing/entry-step";
 import { ScanStep } from "../ui/pairing/scan-step";
-import { ConfirmStep, FailureStep, Heading, StepScreen, SuccessStep } from "../ui/pairing/steps";
+import { ConfirmStep, FailureStep, SuccessStep } from "../ui/pairing/steps";
 
 type Step =
   | { readonly name: "scan" }
@@ -153,6 +153,7 @@ export default function PairScreen() {
   if (step.name === "manual")
     return (
       <EntryStep
+        key={`${step.address} ${step.code}`}
         initialAddress={step.address}
         initialCode={step.code}
         busy={busy}
@@ -162,15 +163,7 @@ export default function PairScreen() {
     );
 
   if (step.name === "checking")
-    return (
-      <StepScreen onBack={toScan}>
-        <Heading
-          title={`Asking ${hostAndPort(step.target.url).host}`}
-          lead="Checking the code before anything is stored."
-        />
-        <Loading label="Waiting for an answer" />
-      </StepScreen>
-    );
+    return <CheckingStepView host={hostAndPort(step.target.url).host} onBack={toScan} />;
 
   if (step.name === "confirm")
     return (

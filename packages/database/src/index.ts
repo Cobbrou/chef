@@ -5,6 +5,8 @@ import {
   AgentAccount,
   AgentAccountSettings,
   AgentChange,
+  AgentCredential,
+  CredentialHolder,
   ModelFallbacks,
   ProviderUsage,
   ApprovalRule,
@@ -14,6 +16,8 @@ import {
   defaultMissionName,
   DiffSession,
   Draft,
+  type EndedRun,
+  EndedRunStatus,
   type EffortLevel,
   ForgeHost,
   HeldMessage,
@@ -23,6 +27,7 @@ import {
   AgentAvatarId,
   type Author,
   type MessageContext,
+  type MessageReaction,
   messageContext,
   Project,
   ProjectId,
@@ -53,6 +58,7 @@ import {
   type AgentMessageStop,
   agentMessageLimits,
   MissionWorkspace,
+  PluginPart,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
 import { SqlClient, SqlError, type Statement } from "effect/sql";
@@ -394,7 +400,26 @@ export type StoredMcpOAuthCredential = {
   readonly sealed: string;
 };
 
+const StoredCredential = Schema.Struct({
+  ...Struct.omit(AgentCredential.fields, ["holderIds"]),
+  sharedId: AgentCredential.fields.id,
+  holderId: CredentialHolder,
+  sealed: Schema.String,
+});
+
+export type StoredCredential = typeof StoredCredential.Type;
+
 // SAFETY: only explicit user toggles are stored; a discovered extension without a row is enabled.
+export type PluginDataKind = "value" | "secret";
+
+export type StoredPlugin = {
+  readonly id: string;
+  readonly source: string;
+  readonly root: string;
+  readonly enabled: boolean;
+  readonly parts: ReadonlyArray<PluginPart> | null;
+};
+
 export type StoredPiExtension = {
   readonly path: string;
   readonly enabled: boolean;
@@ -488,6 +513,7 @@ export interface Database {
     agentAccountId: string,
     model: AgentAccountSettings["titleModel"],
   ): Promise<boolean>;
+  setAgentAccountExplorationModel(agentAccountId: string, model: string | null): Promise<boolean>;
   setAgentAccountAutoEffortCeiling(
     agentAccountId: string,
     ceiling: EffortLevel | null,
@@ -532,7 +558,20 @@ export interface Database {
   mcpOAuthCredentials(): Promise<ReadonlyArray<StoredMcpOAuthCredential>>;
   saveMcpOAuthCredential(credential: StoredMcpOAuthCredential): Promise<boolean>;
   deleteMcpOAuthCredential(serverName: string): Promise<void>;
+  credentials(): Promise<ReadonlyArray<StoredCredential>>;
+  saveCredentials(
+    credentials: ReadonlyArray<StoredCredential>,
+    supersedes: CredentialHolder | null,
+  ): Promise<void>;
+  deleteCredential(sharedId: string): Promise<boolean>;
   piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
+  plugins(): Promise<ReadonlyArray<StoredPlugin>>;
+  savePlugins(plugins: ReadonlyArray<StoredPlugin>): Promise<void>;
+  pluginData(plugin: string, kind: PluginDataKind, key: string): Promise<string | undefined>;
+  pluginDataKeys(plugin: string, kind: PluginDataKind): Promise<ReadonlyArray<string>>;
+  savePluginData(plugin: string, kind: PluginDataKind, key: string, value: string): Promise<void>;
+  deletePluginData(plugin: string, entry?: { kind: PluginDataKind; key: string }): Promise<void>;
+  pluginsWithData(): Promise<ReadonlySet<string>>;
   setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
   skillStates(): Promise<ReadonlyMap<string, boolean>>;
   setSkillEnabled(directory: string, enabled: boolean): Promise<void>;
@@ -622,6 +661,12 @@ export interface Database {
   heldRequests(threadId: string): Promise<ReadonlyArray<{ id: string; request: string }>>;
   heldThreads(): Promise<ReadonlyArray<string>>;
   releaseHeldMessage(id: string): Promise<boolean>;
+  removeReaction(
+    missionId: string | null,
+    threadId: string,
+    runId: string,
+    reaction: MessageReaction,
+  ): Promise<ThreadEvent>;
   sendAgentMessage(input: AgentMessageInput): Promise<AgentMessageOutcome>;
   agentMessage(id: string): Promise<StoredAgentMessage | null>;
   pendingAsks(threadId?: string): Promise<ReadonlyArray<StoredAgentMessage>>;
@@ -631,8 +676,12 @@ export interface Database {
     readonly source: string;
     readonly kind: MissionReportKind;
     readonly detail: string | null;
+  }): Promise<ReadonlyArray<string>>;
+  undeliveredReports(filter: {
+    readonly wakes: boolean;
+    readonly botId?: string;
   }): Promise<ReadonlyArray<MissionReport>>;
-  undeliveredReports(botId?: string): Promise<ReadonlyArray<MissionReport>>;
+  exchangeStarter(threadId: string, exchangeId: string): Promise<Author["type"] | null>;
   setMissionWatchPullRequests(missionId: string, watch: boolean | null): Promise<boolean>;
   pullRequestWatch(missionId: string, repositoryId: string): Promise<StoredPullRequestWatch | null>;
   savePullRequestWatch(update: PullRequestWatchUpdate): Promise<boolean>;
@@ -654,7 +703,9 @@ export interface Database {
   changeMissionOwner(change: MissionOwnerChange): Promise<ReadonlyArray<RecordedEvent> | null>;
   pendingHandOff(missionId: string): Promise<PendingHandOff | null>;
   pendingHandOffs(): Promise<ReadonlyArray<string>>;
-  dropHandOff(missionId: string): Promise<boolean>;
+  failHandOff(missionId: string, message: string): Promise<RecordedEvent | null>;
+  failCollaboration(heldId: string, message: string): Promise<RecordedEvent | null>;
+  missionContinues(missionId: string): Promise<boolean>;
   agentChatPage(
     threadId: string,
     before?: number,
@@ -809,6 +860,8 @@ const decodeMarketplaceInstall = Schema.decodeUnknownSync(
   Schema.fromJsonString(StoredMarketplaceInstall),
 );
 
+const decodePluginParts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(PluginPart)));
+
 const decodeStoredBot = Schema.decodeUnknownSync(StoredBot);
 const isAgentAvatarId = Schema.is(AgentAvatarId);
 
@@ -902,6 +955,8 @@ const storedMcpServer = ({
   sealed,
   connector: connector === null ? null : Schema.decodeUnknownSync(ConnectorLinkJson)(connector),
 });
+
+const decodeStoredCredentials = Schema.decodeUnknownSync(Schema.Array(StoredCredential));
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
 
@@ -1060,7 +1115,27 @@ export const schemaVersion = 30;
 
 export const agentChatPageRuns = 20;
 
+const agentChatPageLeastRuns = 5;
+
+const agentChatPageEvents = 1500;
+
+const threadReplayEvents = 512;
+
 const recentMessageRuns = 4;
+
+const isEndedRunStatus = Schema.is(EndedRunStatus);
+
+const endedRunOf = (event: ThreadEvent): EndedRun | null =>
+  event.type === "run-status" && isEndedRunStatus(event.status)
+    ? { status: event.status, endedAt: event.createdAt }
+    : null;
+
+const lastEndedRun = (
+  events: ReadonlyArray<ThreadEvent>,
+  runIds: ReadonlySet<string>,
+): EndedRun | null =>
+  events.flatMap((event) => (runIds.has(event.runId) ? (endedRunOf(event) ?? []) : [])).at(-1) ??
+  null;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -1700,6 +1775,27 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`CREATE TABLE IF NOT EXISTS pi_packages (
           source TEXT PRIMARY KEY,
           installed_at TEXT NOT NULL
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS plugins (
+          id TEXT PRIMARY KEY,
+          source TEXT NOT NULL,
+          root TEXT NOT NULL,
+          enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+          position INTEGER NOT NULL
+        )`;
+
+              const pluginColumns = yield* sql<{ name: string }>`PRAGMA table_info(plugins)`;
+
+              if (!pluginColumns.some((column) => column.name === "parts_json"))
+                yield* sql`ALTER TABLE plugins ADD COLUMN parts_json TEXT`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS plugin_data (
+          plugin_id TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('value', 'secret')),
+          key TEXT NOT NULL,
+          value TEXT NOT NULL,
+          PRIMARY KEY (plugin_id, kind, key)
         )`;
 
               yield* sql`CREATE TABLE IF NOT EXISTS marketplace_installs (
@@ -2532,6 +2628,13 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 30`;
             }
 
+            const accountSettingsColumns = yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(agent_account_settings)`;
+
+            if (!accountSettingsColumns.some((column) => column.name === "exploration_model"))
+              yield* sql`ALTER TABLE agent_account_settings ADD COLUMN exploration_model TEXT`;
+
             // SAFETY: YOLO is stored beside approval_mode as a boolean, with approval_mode kept at 'auto', so the column's CHECK (ask, auto) stays as it is and a build without YOLO reads the mission as auto. Idempotent and outside user_version, so it never competes for a version number with another branch.
             const missionColumns = (yield* sql<{
               name: string;
@@ -2566,6 +2669,26 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             if (!threadNameColumns.includes("bot_id"))
               yield* sql`ALTER TABLE threads ADD COLUMN bot_id TEXT`;
+
+            if (!threadNameColumns.includes("ended_run_status")) {
+              yield* sql`ALTER TABLE threads ADD COLUMN ended_run_status TEXT`;
+              yield* sql`ALTER TABLE threads ADD COLUMN ended_run_at TEXT`;
+              yield* sql`UPDATE threads SET ended_run_status = ended.status, ended_run_at = ended.at
+                FROM (
+                  SELECT e.thread_id AS threadId, json_extract(e.event, '$.status') AS status,
+                    json_extract(e.event, '$.createdAt') AS at,
+                    ROW_NUMBER() OVER (PARTITION BY e.thread_id ORDER BY e.sequence DESC) AS position
+                  FROM thread_events e JOIN thread_runs r ON r.id = e.run_id
+                  WHERE json_extract(e.event, '$.type') = 'run-status'
+                    AND json_extract(e.event, '$.status') IN ${sql.in(EndedRunStatus.literals)}
+                    AND r.parent_run_id IS NULL
+                    AND e.run_id NOT IN (
+                      SELECT dropped.value FROM thread_events rewind,
+                        json_each(rewind.event, '$.runIds') AS dropped
+                      WHERE json_extract(rewind.event, '$.type') = 'thread-rewound')
+                ) AS ended
+                WHERE ended.threadId = threads.id AND ended.position = 1`;
+            }
 
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS missions_number ON missions (number)`;
 
@@ -2643,8 +2766,32 @@ export async function openDatabase(filename: string): Promise<Database> {
               UNIQUE (source, bot_id)
             )`;
 
+            const reportTableColumns = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(mission_reports)`).map((column) => column.name);
+
+            if (!reportTableColumns.includes("wakes"))
+              yield* sql`ALTER TABLE mission_reports ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0`;
+
             yield* sql`CREATE INDEX IF NOT EXISTS mission_reports_undelivered
               ON mission_reports (bot_id) WHERE delivered_at IS NULL`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS agent_credentials (
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL,
+              label TEXT NOT NULL,
+              holder TEXT NOT NULL,
+              sealed TEXT NOT NULL,
+              updated_at TEXT NOT NULL,
+              UNIQUE (holder, name)
+            )`;
+
+            const credentialColumns = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(agent_credentials)`).map((column) => column.name);
+
+            if (!credentialColumns.includes("shared_id"))
+              yield* sql`ALTER TABLE agent_credentials ADD COLUMN shared_id TEXT`;
 
             yield* sql`DROP TABLE IF EXISTS user_invites`;
 
@@ -2761,6 +2908,13 @@ export async function openDatabase(filename: string): Promise<Database> {
       LIMIT 1`;
 
       return row?.missionId ?? null;
+    });
+
+  const setEndedRun = (threadId: string, ended: EndedRun | null) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE threads SET ended_run_status = ${ended?.status ?? null},
+        ended_run_at = ${ended?.endedAt ?? null} WHERE id = ${threadId}`;
     });
 
   const threadCut = (threadId: string, messageId: string, action: "rewind" | "fork") =>
@@ -2893,6 +3047,55 @@ export async function openDatabase(filename: string): Promise<Database> {
       return event;
     });
 
+  const exchangeStarter = (threadId: string, exchangeId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [started] = yield* sql<{ author: Author["type"] }>`SELECT
+          COALESCE(json_extract(event, '$.author.type'), 'person') AS author
+        FROM thread_events
+        WHERE thread_id = ${threadId}
+          AND json_extract(event, '$.type') = 'message-start'
+          AND json_extract(event, '$.role') = 'user'
+          AND json_extract(event, '$.messageId') = ${exchangeId}`;
+
+      return started?.author ?? null;
+    });
+
+  const runAnswersUser = (runId: string, threadId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const messages = yield* sql<{ author: Author["type"]; exchangeId: string | null }>`SELECT
+          COALESCE(json_extract(event, '$.author.type'), 'person') AS author,
+          agent_messages.exchange_id AS exchangeId
+        FROM thread_events LEFT JOIN agent_messages
+          ON agent_messages.message_id = json_extract(event, '$.messageId')
+            AND agent_messages.kind = 'answer'
+        WHERE thread_events.run_id = ${runId}
+          AND json_extract(event, '$.type') = 'message-start'
+          AND json_extract(event, '$.role') = 'user'`;
+
+      if (messages.some(({ author }) => author === "person")) return true;
+
+      for (const { exchangeId } of messages)
+        if (exchangeId !== null && (yield* exchangeStarter(threadId, exchangeId)) === "person")
+          return true;
+
+      return false;
+    });
+
+  const missionContinues = (missionId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const waiting = yield* sql`SELECT id FROM missions
+          WHERE id = ${missionId} AND handoff_json IS NOT NULL
+        UNION ALL
+        SELECT held_messages.id FROM held_messages
+          JOIN agent_messages ON agent_messages.id = held_messages.id
+          WHERE held_messages.mission_id = ${missionId} AND agent_messages.kind = 'collaboration'`;
+
+      return waiting.length > 0;
+    });
+
   const insertThreadEvent = (input: ThreadEventInput) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -2914,24 +3117,19 @@ export async function openDatabase(filename: string): Promise<Database> {
       if (event.type === "run-status") {
         yield* sql`UPDATE thread_runs SET status = ${event.status} WHERE id = ${event.runId}`;
 
-        // SAFETY: activity marks a thread unread and drives the update sound and notification, so only a finished root run's output or a pending decision counts; starting, thinking, cancelling and child runs ending stay silent.
+        const endedRun = run.parentRunId === null ? endedRunOf(event) : null;
+
+        if (endedRun) yield* setEndedRun(run.threadId, endedRun);
+
+        // SAFETY: activity marks a thread unread and drives the update sound and notification, so only a finished root run's output or a pending decision counts; starting, thinking, cancelling and child runs ending stay silent. So do a turn that hands its Mission to an agent about to continue it, a turn about to continue with a mentioned agent's answer, and an agent chat's turn nobody but Chef or another agent asked for.
         const ended =
           run.parentRunId === null && (event.status === "completed" || event.status === "failed");
 
-        const [silent] =
-          ended && event.status === "completed" && event.missionId === null
-            ? yield* sql<{ silent: number }>`SELECT EXISTS (
-                SELECT 1 FROM thread_events WHERE run_id = ${event.runId}
-                  AND json_extract(event, '$.type') = 'message-start'
-                  AND json_extract(event, '$.role') = 'user'
-                  AND json_extract(event, '$.author.type') = 'chef')
-              AND NOT EXISTS (
-                SELECT 1 FROM thread_events WHERE run_id = ${event.runId}
-                  AND json_extract(event, '$.type') = 'message-start'
-                  AND json_extract(event, '$.role') = 'assistant') AS silent`
-            : [];
-
-        const produced = ended && !silent?.silent;
+        const produced =
+          ended &&
+          (event.missionId === null
+            ? yield* runAnswersUser(event.runId, run.threadId)
+            : event.status === "failed" || !(yield* missionContinues(event.missionId)));
 
         if (produced)
           yield* sql`UPDATE missions SET last_activity_at = ${event.createdAt} WHERE id = ${event.missionId}`;
@@ -2941,6 +3139,26 @@ export async function openDatabase(filename: string): Promise<Database> {
       }
 
       return event;
+    });
+
+  const insertFailedTurn = (missionId: string, message: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const runId = randomUUID();
+
+      yield* ensurePrimaryThread(missionId);
+      yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status)
+        VALUES (${runId}, ${missionId}, ${missionId}, 'preparing')`;
+
+      const event = yield* insertThreadEvent({
+        missionId,
+        runId,
+        type: "run-status",
+        status: "failed",
+        message,
+      });
+
+      return { threadId: missionId, event };
     });
 
   const insertUserMessage = (
@@ -3012,7 +3230,8 @@ export async function openDatabase(filename: string): Promise<Database> {
         context.mentions.length ||
         context.attachments.length ||
         context.reports ||
-        context.pullRequests
+        context.pullRequests ||
+        context.reaction
           ? { type: "message-start" as const, messageId, role: "user" as const, context }
           : { type: "message-start" as const, messageId, role: "user" as const },
         { type: "message-delta" as const, messageId, text: prompt },
@@ -3046,35 +3265,28 @@ export async function openDatabase(filename: string): Promise<Database> {
         WHERE missions.id = ${report.missionId}`;
 
       if (!mission?.ownerBotId) return [];
+      const { ownerBotId, starterBotId } = mission;
+      const wakes = (botId: string) => botId !== ownerBotId;
       const candidates = [
-        mission.ownerBotId,
-        ...(report.kind !== "waiting" && mission.starterBotId ? [mission.starterBotId] : []),
+        ownerBotId,
+        ...(report.kind !== "waiting" && starterBotId ? [starterBotId] : []),
       ];
 
       const recipients = (yield* sql<{ id: string }>`SELECT id FROM bots
         WHERE id IN ${sql.in(candidates)} AND archived_at IS NULL`).map((bot) => bot.id);
 
       const createdAt = new Date().toISOString();
-      const ids: string[] = [];
 
-      for (const botId of recipients) {
-        const id = randomUUID();
-        const inserted = yield* sql`INSERT OR IGNORE INTO mission_reports
-            (id, mission_id, bot_id, source, kind, detail, created_at)
-          VALUES (${id}, ${report.missionId}, ${botId}, ${report.source}, ${report.kind},
-            ${report.detail}, ${createdAt})
-          RETURNING id`;
+      yield* sql`DELETE FROM mission_reports
+        WHERE mission_id = ${report.missionId} AND wakes = 0 AND delivered_at IS NULL`;
 
-        if (inserted.length > 0) ids.push(id);
-      }
+      for (const botId of recipients)
+        yield* sql`INSERT OR IGNORE INTO mission_reports
+            (id, mission_id, bot_id, source, kind, detail, created_at, wakes)
+          VALUES (${randomUUID()}, ${report.missionId}, ${botId}, ${report.source}, ${report.kind},
+            ${report.detail}, ${createdAt}, ${wakes(botId) ? 1 : 0})`;
 
-      if (ids.length === 0) return [];
-
-      return Schema.decodeUnknownSync(Schema.Array(MissionReport))(
-        yield* sql`SELECT ${sql.unsafe(reportColumns)} FROM mission_reports
-          JOIN missions ON missions.id = mission_reports.mission_id
-          WHERE mission_reports.id IN ${sql.in(ids)} ORDER BY mission_reports.rowid`,
-      );
+      return recipients.filter(wakes);
     });
 
   const readAgentAccountSettings = (agentAccountIds: ReadonlyArray<string>) =>
@@ -3087,11 +3299,12 @@ export async function openDatabase(filename: string): Promise<Database> {
         defaultEffortAuto: number;
         autoEffortCeiling: string | null;
         titleModel: string | null;
+        explorationModel: string | null;
         fallbacks: string | null;
       }>`SELECT agent_account_id AS agentAccountId, default_model AS defaultModel,
           default_effort AS defaultEffort, default_effort_auto AS defaultEffortAuto,
           auto_effort_ceiling AS autoEffortCeiling, title_model AS titleModel,
-          fallbacks
+          exploration_model AS explorationModel, fallbacks
         FROM agent_account_settings`;
 
       const models = yield* sql<{
@@ -3121,6 +3334,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             ...ceiling,
             ...(row?.fallbacks ? { fallbacks: decodeFallbacks(row.fallbacks) } : undefined),
             titleModel: row?.titleModel ?? null,
+            ...(row?.explorationModel ? { explorationModel: row.explorationModel } : undefined),
             models: models
               .filter((model) => model.agentAccountId === agentAccountId)
               .map((model) => ({
@@ -3264,8 +3478,12 @@ export async function openDatabase(filename: string): Promise<Database> {
               started_from_bot_id AS startedFromBotId, watch_pull_requests AS watchPullRequests
             FROM missions ORDER BY name, id`;
 
-          const threads = yield* sql`SELECT id, mission_id AS missionId, bot_id AS botId,
-              created_at AS createdAt, last_activity_at AS lastActivityAt, last_read_at AS lastReadAt
+          const threads = yield* sql<{
+            endedRunStatus: string | null;
+            endedRunAt: string | null;
+          }>`SELECT id, mission_id AS missionId, bot_id AS botId,
+              created_at AS createdAt, last_activity_at AS lastActivityAt, last_read_at AS lastReadAt,
+              ended_run_status AS endedRunStatus, ended_run_at AS endedRunAt
             FROM threads ORDER BY mission_id, created_at, id`;
 
           const workspaces = yield* sql<{
@@ -3403,7 +3621,13 @@ export async function openDatabase(filename: string): Promise<Database> {
                 }),
               ),
             ),
-            threads: Schema.decodeUnknownSync(Schema.Array(Thread))(threads),
+            threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
+              threads.map(({ endedRunStatus, endedRunAt, ...thread }) => ({
+                ...thread,
+                lastEndedRun:
+                  endedRunStatus === null ? null : { status: endedRunStatus, endedAt: endedRunAt },
+              })),
+            ),
             sessions: Schema.decodeUnknownSync(Schema.Array(Session))([
               ...sessions,
               ...diffSessions.map(({ path, staged, ...session }) => ({
@@ -3490,6 +3714,19 @@ export async function openDatabase(filename: string): Promise<Database> {
           const rows = yield* sql`INSERT INTO agent_account_settings (agent_account_id, title_model)
             SELECT id, ${model} FROM agent_accounts WHERE id = ${agentAccountId}
             ON CONFLICT(agent_account_id) DO UPDATE SET title_model = excluded.title_model
+            RETURNING agent_account_id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setAgentAccountExplorationModel: (agentAccountId, model) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`INSERT INTO agent_account_settings (agent_account_id, exploration_model)
+            SELECT id, ${model} FROM agent_accounts WHERE id = ${agentAccountId}
+            ON CONFLICT(agent_account_id) DO UPDATE SET exploration_model = excluded.exploration_model
             RETURNING agent_account_id`;
 
           return rows.length !== 0;
@@ -3712,7 +3949,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           const [row] = yield* sql`SELECT 1 FROM pi_credentials
             UNION ALL SELECT 1 FROM mcp_servers WHERE secrets_sealed IS NOT NULL
-            UNION ALL SELECT 1 FROM mcp_oauth_credentials LIMIT 1`;
+            UNION ALL SELECT 1 FROM mcp_oauth_credentials
+            UNION ALL SELECT 1 FROM plugin_data WHERE kind = 'secret'
+            UNION ALL SELECT 1 FROM agent_credentials LIMIT 1`;
 
           return row !== undefined;
         }),
@@ -3852,6 +4091,62 @@ export async function openDatabase(filename: string): Promise<Database> {
           yield* sql`DELETE FROM mcp_oauth_credentials WHERE server_name = ${serverName}`;
         }),
       ),
+    credentials: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`SELECT id, COALESCE(shared_id, id) AS sharedId, name, label,
+            holder AS holderId, sealed,
+            updated_at AS updatedAt
+            FROM agent_credentials ORDER BY name, holder`;
+
+          return decodeStoredCredentials(rows);
+        }),
+      ),
+    saveCredentials: (credentials, supersedes) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              for (const sharedId of new Set(credentials.map((credential) => credential.sharedId)))
+                yield* sql`DELETE FROM agent_credentials
+                  WHERE COALESCE(shared_id, id) = ${sharedId}`;
+
+              for (const {
+                id,
+                sharedId,
+                name,
+                label,
+                holderId,
+                sealed,
+                updatedAt,
+              } of credentials) {
+                yield* sql`INSERT INTO agent_credentials
+                  (id, shared_id, name, label, holder, sealed, updated_at)
+                  VALUES (${id}, ${sharedId}, ${name}, ${label}, ${holderId}, ${sealed}, ${updatedAt})
+                  ON CONFLICT(holder, name) DO UPDATE SET label = excluded.label,
+                    shared_id = excluded.shared_id, sealed = excluded.sealed, updated_at = excluded.updated_at`;
+
+                if (supersedes !== null && supersedes !== holderId)
+                  yield* sql`DELETE FROM agent_credentials
+                    WHERE holder = ${supersedes} AND name = ${name}`;
+              }
+            }),
+          );
+        }),
+      ),
+    deleteCredential: (sharedId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`DELETE FROM agent_credentials
+            WHERE COALESCE(shared_id, id) = ${sharedId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
     piExtensions: () =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -3870,6 +4165,90 @@ export async function openDatabase(filename: string): Promise<Database> {
             VALUES (${path}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
             ON CONFLICT(path) DO UPDATE SET enabled = excluded.enabled,
               updated_at = excluded.updated_at`;
+        }),
+      ),
+    plugins: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{
+            id: string;
+            source: string;
+            root: string;
+            enabled: number;
+            parts_json: string | null;
+          }>`SELECT id, source, root, enabled, parts_json FROM plugins ORDER BY position, id`;
+
+          return rows.map(({ parts_json: parts, ...row }) => ({
+            ...row,
+            enabled: row.enabled !== 0,
+            parts: parts === null ? null : decodePluginParts(parts),
+          }));
+        }),
+      ),
+    savePlugins: (plugins) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`DELETE FROM plugins`;
+
+              for (const [position, { id, source, root, enabled, parts }] of plugins.entries())
+                yield* sql`INSERT INTO plugins (id, source, root, enabled, parts_json, position)
+                  VALUES (${id}, ${source}, ${root}, ${enabled ? 1 : 0},
+                    ${parts === null ? null : JSON.stringify(parts)}, ${position})`;
+            }),
+          );
+        }),
+      ),
+    pluginData: (plugin, kind, key) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{ value: string }>`SELECT value FROM plugin_data
+            WHERE plugin_id = ${plugin} AND kind = ${kind} AND key = ${key}`;
+
+          return row?.value;
+        }),
+      ),
+    pluginDataKeys: (plugin, kind) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ key: string }>`SELECT key FROM plugin_data
+            WHERE plugin_id = ${plugin} AND kind = ${kind} ORDER BY key`;
+
+          return rows.map((row) => row.key);
+        }),
+      ),
+    savePluginData: (plugin, kind, key, value) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO plugin_data (plugin_id, kind, key, value)
+            VALUES (${plugin}, ${kind}, ${key}, ${value})
+            ON CONFLICT(plugin_id, kind, key) DO UPDATE SET value = excluded.value`;
+        }),
+      ),
+    deletePluginData: (plugin, entry) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          if (entry)
+            yield* sql`DELETE FROM plugin_data
+              WHERE plugin_id = ${plugin} AND kind = ${entry.kind} AND key = ${entry.key}`;
+          else yield* sql`DELETE FROM plugin_data WHERE plugin_id = ${plugin}`;
+        }),
+      ),
+    pluginsWithData: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ id: string }>`SELECT DISTINCT plugin_id AS id FROM plugin_data`;
+
+          return new Set(rows.map((row) => row.id));
         }),
       ),
     skillStates: () =>
@@ -4618,7 +4997,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(insertMissionReports(report));
         }),
       ),
-    undeliveredReports: (botId) =>
+    undeliveredReports: ({ wakes, botId }) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -4626,12 +5005,14 @@ export async function openDatabase(filename: string): Promise<Database> {
           return Schema.decodeUnknownSync(Schema.Array(MissionReport))(
             yield* sql`SELECT ${sql.unsafe(reportColumns)} FROM mission_reports
               JOIN missions ON missions.id = mission_reports.mission_id
-              WHERE mission_reports.delivered_at IS NULL
+              WHERE mission_reports.delivered_at IS NULL AND mission_reports.wakes = ${wakes ? 1 : 0}
                 AND (${botId ?? null} IS NULL OR mission_reports.bot_id = ${botId ?? null})
               ORDER BY mission_reports.created_at, mission_reports.rowid`,
           );
         }),
       ),
+    exchangeStarter: (threadId, exchangeId) =>
+      runtime.runPromise(exchangeStarter(threadId, exchangeId)),
     setMissionWatchPullRequests: (missionId, watch) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -4848,6 +5229,19 @@ export async function openDatabase(filename: string): Promise<Database> {
           const released = yield* sql`DELETE FROM held_messages WHERE id = ${id} RETURNING id`;
 
           return released.length > 0;
+        }),
+      ),
+    removeReaction: (missionId, threadId, runId, { messageId, emoji }) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            writeThreadEvent(
+              { type: "reaction-removed", missionId, runId, messageId, emoji },
+              threadId,
+            ),
+          );
         }),
       ),
     sendAgentMessage: (input) =>
@@ -5233,16 +5627,39 @@ export async function openDatabase(filename: string): Promise<Database> {
             WHERE handoff_json IS NOT NULL`).map((row) => row.id);
         }),
       ),
-    dropHandOff: (missionId) =>
+    failHandOff: (missionId, message) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const dropped = yield* sql`UPDATE missions SET handoff_json = NULL
-            WHERE id = ${missionId} AND handoff_json IS NOT NULL RETURNING id`;
 
-          return dropped.length > 0;
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const dropped = yield* sql`UPDATE missions SET handoff_json = NULL
+                WHERE id = ${missionId} AND handoff_json IS NOT NULL RETURNING id`;
+
+              return dropped.length === 0 ? null : yield* insertFailedTurn(missionId, message);
+            }),
+          );
         }),
       ),
+    failCollaboration: (heldId, message) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [dropped] = yield* sql<{ missionId: string | null }>`DELETE FROM held_messages
+                WHERE id = ${heldId} RETURNING mission_id AS missionId`;
+
+              return dropped?.missionId
+                ? yield* insertFailedTurn(dropped.missionId, message)
+                : null;
+            }),
+          );
+        }),
+      ),
+    missionContinues: (missionId) => runtime.runPromise(missionContinues(missionId)),
     agentChatPage: (threadId, before) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -5271,7 +5688,14 @@ export async function openDatabase(filename: string): Promise<Database> {
                 WHERE e.thread_id = ${threadId} AND r.parent_run_id IS NULL AND e.sequence < ${end}
                 GROUP BY e.run_id ORDER BY start DESC LIMIT ${agentChatPageRuns}`;
 
-              const cursor = starts.at(-1)?.start ?? end;
+              const oldest = starts
+                .filter(
+                  ({ start }, index) =>
+                    index < agentChatPageLeastRuns || end - start <= agentChatPageEvents,
+                )
+                .at(-1);
+
+              const cursor = oldest?.start ?? end;
               const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
                 WHERE thread_id = ${threadId} AND sequence >= ${cursor} AND sequence < ${end}
                 ORDER BY sequence`;
@@ -5347,7 +5771,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 return yield* Effect.fail(new Error("Invalid thread replay cursor"));
 
               const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
-          WHERE thread_id = ${threadId} AND sequence > ${after} ORDER BY sequence LIMIT 128`;
+          WHERE thread_id = ${threadId} AND sequence > ${after} ORDER BY sequence LIMIT ${threadReplayEvents}`;
 
               const events = rows.map((row) =>
                 Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(row.event),
@@ -5479,7 +5903,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             return yield* sql.withTransaction(
               Effect.gen(function* () {
-                const { missionId, runs, roots, cut, resume } = yield* threadCut(
+                const { missionId, runs, events, roots, cut, resume } = yield* threadCut(
                   threadId,
                   messageId,
                   "rewind",
@@ -5515,6 +5939,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (event.type !== "thread-rewound")
                   return yield* Effect.die(new Error("Unexpected rewind event"));
+
+                yield* setEndedRun(threadId, lastEndedRun(events, new Set(roots.slice(0, cut))));
 
                 yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
                   VALUES (${missionId}, ${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
@@ -5593,6 +6019,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 yield* saveWorkspaces(fork);
                 yield* ensurePrimaryThread(fork.id);
+                yield* setEndedRun(fork.id, lastEndedRun(events, new Set(roots.slice(0, cut))));
 
                 if (resume)
                   yield* sql`UPDATE threads SET resume_token = json_object(
@@ -6256,6 +6683,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM threads WHERE id = ${chatThreadId}`;
               yield* sql`UPDATE brigade_settings SET default_bot_id = NULL WHERE default_bot_id = ${botId}`;
               yield* sql`UPDATE missions SET started_from_bot_id = NULL WHERE started_from_bot_id = ${botId}`;
+              yield* sql`DELETE FROM agent_credentials WHERE holder = ${botId}`;
               yield* sql`DELETE FROM bots WHERE id = ${botId}`;
 
               return { chatThreadId, attachmentIds };

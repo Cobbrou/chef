@@ -1,46 +1,38 @@
+import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { forgeCopy, forgeKindOf } from "@chef/client-runtime/forge-copy";
-import { forgeItemReference, forgeItemTarget } from "@chef/client-runtime/forge-item-id";
 import { formatByteSize } from "@chef/client-runtime/format-bytes";
+import {
+  projectMention,
+  repositoryMention,
+  fileMention,
+  folderMention,
+  missionMention,
+  skillMention,
+  connectorMention,
+  agentMention,
+  attachmentMention,
+  payloadOf,
+  foundForgeItem,
+} from "@chef/client-runtime/mentions";
 import {
   attachmentByteLimit,
   attachmentCountLimit,
   botAvailableIn,
-  defaultAgentName,
   type Bot,
   type ContextUsage,
-  type FileReference,
-  type ForgeItem,
   type ForgeItemKind,
   type ForgeItems,
-  type MentionTarget,
   type MessageAttachment,
   type Project,
   type Repository,
-  type McpServer,
   type Skill,
-  type Mission,
-  type PromptMention,
   type WorkspaceEntry,
   botAvatar,
-  piAvatar,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
-import { Button } from "@chef/ui/components/button";
 import {
-  Composer,
-  ComposerControl,
-  ComposerDropOverlay,
-  ComposerFooter,
-  ComposerFooterEnd,
-  ComposerFooterStart,
-  ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
-  ComposerMenuNote,
-  ComposerMenuPopover,
-  ComposerWave,
-  ComposerSubmit,
-  ComposerUsage,
   type ComposerMentionData,
   type ComposerSubmitProps,
 } from "@chef/ui/components/composer";
@@ -50,21 +42,15 @@ import {
   type ComposerEditorValue,
   type ComposerTrigger,
 } from "@chef/ui/components/composer-editor";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Dialog } from "@chef/ui/components/dialog";
+import { ForgeItemIcon } from "@chef/ui/components/forge-item-icon";
 import { IconAi } from "@pixilui/icons/react/ai";
-import { IconAttach } from "@pixilui/icons/react/attach";
 import { IconChat } from "@pixilui/icons/react/chat";
 import { IconConnector } from "@pixilui/icons/react/connector";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
-import { IconFolders } from "@pixilui/icons/react/folders";
-import { IconGitMerge } from "@pixilui/icons/react/git-merge";
-import { IconIssue } from "@pixilui/icons/react/issue";
 import { IconKnowledge } from "@pixilui/icons/react/knowledge";
-import { IconPullRequest } from "@pixilui/icons/react/pull-request";
-import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed";
-import { IconStop } from "@pixilui/icons/react/stop";
 import {
   useCallback,
   useEffect,
@@ -80,279 +66,47 @@ import {
 } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../api";
-import { ellipsize } from "../lib/ellipsize";
 import { playSound } from "../lib/sound";
+import { PluginPartIcon, pressPluginButton, usePluginHost } from "../plugins";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
 import { FindBar, isFindShortcut } from "./find";
+import { ImageDialogContent } from "./image-dialog";
+import { type FileOpener, useMentionOpener } from "./mention-opener";
+import {
+  AttachButtonView,
+  ComposerButtonView,
+  ProjectMentionIconView,
+  PromptComposerView,
+  PromptContextUsageView,
+  PromptMenuView,
+  PromptSubmitView,
+  RephraseButtonView,
+  RephrasedNoteView,
+} from "./prompt-composer-view";
 
 export type ComposerAttachment = {
   key: string;
   name: string;
   mediaType: string;
   size: number;
+  file: File;
   status: "pending" | "ready";
   attachment: MessageAttachment | null;
 };
 
 export type PromptComposerHandle = { focus(): void; focusEnd(): void };
 
-type MentionPayload = { target: MentionTarget; projectScoped: boolean; attachmentKey?: string };
+export const noAttachments: ReadonlyArray<ComposerAttachment> = [];
 
 export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
 
 const noBots: ReadonlyArray<Bot> = [];
 const noProjects: ReadonlyArray<Project> = [];
 
-function payloadOf(mention: ComposerMentionData) {
-  // SAFETY: every mention in the editor is built by the mention constructors below.
-  return mention.payload as MentionPayload;
-}
-
-function basename(path: string) {
-  return path.slice(path.lastIndexOf("/") + 1);
-}
-
-export function projectMention(project: Pick<Project, "id" | "name">): ComposerMentionData {
-  return {
-    key: `project:${project.id}`,
-    kind: "project",
-    text: `@${project.name}`,
-    label: project.name,
-    title: project.name,
-    description: "Project",
-    payload: {
-      target: { type: "project", projectId: project.id },
-      projectScoped: false,
-    } satisfies MentionPayload,
-  };
-}
-
-function ProjectMentionIcon({ project }: { project: Pick<Project, "image"> | undefined }) {
-  return project?.image ? (
-    <img src={project.image} alt="" className="size-4 shrink-0 rounded-sm object-cover" />
-  ) : (
-    <IconFolders aria-hidden="true" />
-  );
-}
-
-export function repositoryMention(repository: Repository): ComposerMentionData {
-  return {
-    key: `repository:${repository.id}`,
-    kind: "repository",
-    text: `@${repository.name}`,
-    label: repository.name,
-    title: repository.name,
-    description: repository.repositoryPath,
-    payload: {
-      target: { type: "repository", repositoryId: repository.id },
-      projectScoped: true,
-    } satisfies MentionPayload,
-  };
-}
-
-export function fileMention(file: FileReference, repository: Repository): ComposerMentionData {
-  return {
-    key: `file:${file.repositoryId}:${file.path}`,
-    kind: "file",
-    text: `@${basename(file.path)}`,
-    label: basename(file.path),
-    title: repository.name,
-    description: file.path,
-    payload: {
-      target: { type: "file", repositoryId: file.repositoryId, path: file.path },
-      projectScoped: true,
-    } satisfies MentionPayload,
-  };
-}
-
-export function folderMention(folder: FileReference, repository: Repository): ComposerMentionData {
-  return {
-    key: `folder:${folder.repositoryId}:${folder.path}`,
-    kind: "folder",
-    text: `@${basename(folder.path)}`,
-    label: basename(folder.path),
-    title: repository.name,
-    description: folder.path,
-    payload: {
-      target: { type: "folder", repositoryId: folder.repositoryId, path: folder.path },
-      projectScoped: true,
-    } satisfies MentionPayload,
-  };
-}
-
-export function missionMention(mission: Pick<Mission, "id" | "name">): ComposerMentionData {
-  return {
-    key: `mission:${mission.id}`,
-    kind: "mission",
-    text: `#${mission.name}`,
-    label: mission.name,
-    title: mission.name,
-    description: "Mission",
-    payload: {
-      target: { type: "mission", missionId: mission.id },
-      projectScoped: true,
-    } satisfies MentionPayload,
-  };
-}
-
-export function skillMention(skill: Skill): ComposerMentionData {
-  return {
-    key: `skill:${skill.name}`,
-    kind: "skill",
-    text: `/${skill.name}`,
-    label: skill.name,
-    title: skill.name,
-    description: skill.description || undefined,
-    payload: {
-      target: { type: "skill", name: skill.name },
-      projectScoped: false,
-    } satisfies MentionPayload,
-  };
-}
-
-export function connectorMention(
-  connector: Pick<McpServer, "name" | "description">,
-): ComposerMentionData {
-  return {
-    key: `connector:${connector.name}`,
-    kind: "connector",
-    text: `@${connector.name}`,
-    label: connector.name,
-    title: connector.name,
-    description: connector.description || "Connector",
-    payload: {
-      target: { type: "connector", name: connector.name },
-      projectScoped: false,
-    } satisfies MentionPayload,
-  };
-}
-
-export function agentMention(
-  agent: Pick<Bot, "id" | "name" | "title"> | null,
-): ComposerMentionData {
-  const name = agent?.name ?? defaultAgentName;
-
-  return {
-    key: `agent:${agent?.id ?? "pi"}`,
-    kind: "agent",
-    text: `@${name}`,
-    label: name,
-    title: name,
-    description: agent?.title,
-    payload: {
-      target: agent ? { type: "bot", botId: agent.id } : { type: "pi" },
-      projectScoped: false,
-    } satisfies MentionPayload,
-  };
-}
-
-type ForgeItemMentionTarget = Extract<MentionTarget, { type: "forge-item" }>;
-
-const forgeStateLabels: Record<ForgeItemMentionTarget["state"], string> = {
-  open: "Open",
-  merged: "Merged",
-  closed: "Closed",
-};
-
-export function forgeItemMention(target: ForgeItemMentionTarget): ComposerMentionData {
-  const { kind, provider, hostname, repository, title, state, draft } = target;
-  const reference = forgeItemReference(target);
-  const text = `${reference} ${title}`;
-  const noun = kind === "issue" ? "issue" : forgeCopy(provider).request;
-
-  return {
-    key: `forge-item:${kind}:${hostname}/${repository}#${target.number}`,
-    kind,
-    text,
-    label: text,
-    title: `${repository}${reference}`,
-    description: `${draft && state === "open" ? "Draft" : forgeStateLabels[state]} ${noun}`,
-    payload: { target, projectScoped: true } satisfies MentionPayload,
-  };
-}
-
-export function ForgeItemIcon({
-  item: { kind, state, draft },
-}: {
-  item: Pick<ForgeItemMentionTarget, "kind" | "state" | "draft">;
-}) {
-  if (kind === "issue")
-    return (
-      <IconIssue
-        aria-hidden="true"
-        className={state === "open" ? "text-diff-added-foreground" : "text-muted-foreground"}
-      />
-    );
-
-  if (state === "merged") return <IconGitMerge aria-hidden="true" className="text-chart-2" />;
-
-  if (state === "closed")
-    return <IconPullRequestClosed aria-hidden="true" className="text-destructive" />;
-
-  return (
-    <IconPullRequest
-      aria-hidden="true"
-      className={draft ? "text-muted-foreground" : "text-diff-added-foreground"}
-    />
-  );
-}
-
 export function mentionIcon(mention: ComposerMentionData): ReactNode | undefined {
   const { target } = payloadOf(mention);
 
   return target.type === "forge-item" ? <ForgeItemIcon item={target} /> : undefined;
-}
-
-const forgeTitleLimit = 1024;
-
-function foundForgeItem(item: ForgeItem): ComposerMentionData {
-  return forgeItemMention({
-    type: "forge-item",
-    ...forgeItemTarget(item),
-    title: item.title.slice(0, forgeTitleLimit),
-    state: item.state,
-    draft: item.draft,
-  });
-}
-
-const messageLabelLimit = 32;
-
-export function messageMention(
-  target: Extract<MentionTarget, { type: "message" }>,
-  author: string,
-): ComposerMentionData {
-  const label = ellipsize(target.excerpt.replace(/\s+/g, " ").trim(), messageLabelLimit);
-
-  return {
-    key: `message:${target.messageId}`,
-    kind: "message",
-    text: `↩ ${label}`,
-    label,
-    title: `Reply to ${author}`,
-    description: target.excerpt,
-    payload: { target, projectScoped: true } satisfies MentionPayload,
-  };
-}
-
-export function attachmentMention(
-  entry: Pick<ComposerAttachment, "key" | "name" | "mediaType" | "size">,
-  attachmentId = "",
-): ComposerMentionData {
-  return {
-    key: `attachment:${entry.key}`,
-    kind: entry.mediaType.startsWith("image/") ? "image" : "file",
-    text: entry.name,
-    label: entry.name,
-    title: entry.name,
-    description: attachmentId
-      ? formatByteSize(entry.size)
-      : `Attaching · ${formatByteSize(entry.size)}`,
-    payload: {
-      target: { type: "attachment", attachmentId },
-      projectScoped: true,
-      attachmentKey: entry.key,
-    } satisfies MentionPayload,
-  };
 }
 
 function withMention(value: ComposerEditorValue, mention: ComposerMentionData) {
@@ -383,99 +137,6 @@ export function withoutMention(value: ComposerEditorValue, key: string): Compose
               : item,
           ],
     ),
-  };
-}
-
-export const withoutAtSign = (text: string) => text.replace(/^@/, "");
-
-export function sentMention(
-  target: MentionTarget,
-  text: string,
-  repositories: ReadonlyArray<Repository>,
-): ComposerMentionData {
-  if (target.type === "attachment")
-    return attachmentMention(
-      { key: target.attachmentId, name: text, mediaType: "application/octet-stream", size: 0 },
-      target.attachmentId,
-    );
-
-  if (target.type === "skill")
-    return {
-      key: `skill:${target.name}`,
-      kind: "skill",
-      text,
-      label: target.name,
-      payload: { target, projectScoped: false } satisfies MentionPayload,
-    };
-
-  if (target.type === "connector") return connectorMention({ name: target.name, description: "" });
-
-  if (target.type === "mission")
-    return missionMention({ id: target.missionId, name: text.replace(/^#/, "") || "Mission" });
-
-  if (target.type === "project")
-    return projectMention({ id: target.projectId, name: withoutAtSign(text) || "Project" });
-
-  if (target.type === "forge-item") {
-    const mention = forgeItemMention(target);
-
-    return text ? { ...mention, text, label: text } : mention;
-  }
-
-  if (target.type === "message")
-    return messageMention(target, target.role === "user" ? "you" : "the agent");
-
-  if (target.type === "pi") return agentMention(null);
-
-  if (target.type === "bot")
-    return {
-      ...agentMention({
-        id: target.botId,
-        name: withoutAtSign(text) || "Agent",
-        title: "Agent",
-      }),
-      description: undefined,
-    };
-
-  const repository = repositories.find((item) => item.id === target.repositoryId);
-
-  if (target.type === "repository")
-    return repository
-      ? repositoryMention(repository)
-      : {
-          key: `repository:${target.repositoryId}`,
-          kind: "repository",
-          text,
-          label: withoutAtSign(text),
-          description: "No longer in this project",
-          payload: { target, projectScoped: true } satisfies MentionPayload,
-        };
-
-  return repository
-    ? (target.type === "folder" ? folderMention : fileMention)(target, repository)
-    : {
-        key: `${target.type}:${target.repositoryId}:${target.path}`,
-        kind: target.type,
-        text,
-        label: basename(target.path),
-        title: target.path,
-        description: "No longer in this project",
-        payload: { target, projectScoped: true } satisfies MentionPayload,
-      };
-}
-
-export function sentValue(
-  text: string,
-  mentions: ReadonlyArray<PromptMention>,
-  repositories: ReadonlyArray<Repository>,
-): ComposerEditorValue {
-  return {
-    text,
-    mentions: mentions.map(({ start, end, target }) => ({
-      start,
-      end,
-      mention: sentMention(target, text.slice(start, end), repositories),
-    })),
   };
 }
 
@@ -535,6 +196,29 @@ function withoutMentions(
   }
 
   return { text: text + value.text.slice(cursor), mentions };
+}
+
+function withText(value: ComposerEditorValue, text: string): ComposerEditorValue {
+  const shorter = Math.min(value.text.length, text.length);
+  let start = 0;
+  let end = 0;
+
+  while (start < shorter && value.text[start] === text[start]) start++;
+
+  while (end < shorter - start && value.text.at(-1 - end) === text.at(-1 - end)) end++;
+
+  const shift = text.length - value.text.length;
+
+  return {
+    text,
+    mentions: value.mentions.flatMap((item) => {
+      if (item.end <= start) return [item];
+
+      return item.start >= value.text.length - end
+        ? [{ ...item, start: item.start + shift, end: item.end + shift }]
+        : [];
+    }),
+  };
 }
 
 function sameValue(a: ComposerEditorValue, b: ComposerEditorValue) {
@@ -650,26 +334,30 @@ type ForgeResults = {
 };
 
 export function PromptSubmit(props: ComposerSubmitProps) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<ComposerSubmit {...props} />} />
-      <TooltipContent>{props.label}</TooltipContent>
-    </Tooltip>
-  );
+  return <PromptSubmitView {...props} />;
 }
 
-const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+function AttachedImage({ image, onClose }: { image: ComposerAttachment | null; onClose(): void }) {
+  const [shown, setShown] = useState<ComposerAttachment | null>(null);
+  const [src, setSrc] = useState<string>();
+  const file = shown?.file;
 
-const tokens = (count: number) => compact.format(count).replace("K", "k");
+  if (image && image !== shown) setShown(image);
 
-function PromptContextUsage({ usage: { usedTokens, contextWindow } }: { usage: ContextUsage }) {
-  const percent = Math.round((usedTokens / contextWindow) * 100);
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
   return (
-    <ComposerUsage
-      percent={percent}
-      label={`Context used: ${tokens(usedTokens)} of ${tokens(contextWindow)} tokens, ${percent}%`}
-    />
+    <Dialog open={image !== null} onOpenChange={(open) => !open && onClose()}>
+      {shown && (
+        <ImageDialogContent title={shown.name} description={formatByteSize(shown.size)} src={src} />
+      )}
+    </Dialog>
   );
 }
 
@@ -684,6 +372,7 @@ export function PromptComposer({
   chatBotId = null,
   agentAccountId,
   repositories,
+  fileOpener,
   onSubmit,
   formLabel,
   label,
@@ -708,6 +397,7 @@ export function PromptComposer({
   chatBotId?: string | null;
   agentAccountId: string | null;
   repositories: ReadonlyArray<Repository>;
+  fileOpener?: FileOpener;
   onSubmit(): void;
   formLabel: string;
   label: string;
@@ -907,6 +597,22 @@ export function PromptComposer({
     return () => clearTimeout(timer);
   }, [landed]);
 
+  const pluginButtons = usePluginHost((state) => state.additions.buttons.composer);
+  const pluginDraft = {
+    get text() {
+      return shown.current.text;
+    },
+    setText(text: string) {
+      const next = withText(shown.current, text);
+
+      shown.current = next;
+      editor.current?.setValue(next);
+      setRephrased(null);
+      onValueChange(next);
+      setRefocused((count) => count + 1);
+    },
+  };
+
   const rephraseAvailable =
     view.status === "ready" && view.snapshot.rephraseSettings.enabled && agentAccountId !== null;
 
@@ -934,11 +640,14 @@ export function PromptComposer({
       : [];
 
   const projects = view.status === "ready" ? view.snapshot.projects : noProjects;
-  const mentionableProjects = projects.filter(
-    (project) => project.archivedAt === null && project.id !== projectId,
-  );
-
   const bots = view.status === "ready" ? view.snapshot.bots : noBots;
+  const chatBot = bots.find((bot) => bot.id === chatBotId);
+  const attached = (project: Project) =>
+    chatBot !== undefined && botAvailableIn(chatBot, project.id);
+
+  const mentionableProjects = projects
+    .filter((project) => project.archivedAt === null && project.id !== projectId)
+    .toSorted((a, b) => Number(attached(b)) - Number(attached(a)));
 
   const answererId =
     chatBotId ??
@@ -975,17 +684,33 @@ export function PromptComposer({
     (mention: ComposerMentionData) => {
       const { target } = payloadOf(mention);
 
-      if (target.type === "pi") return <AgentAvatar avatar={piAvatar} />;
       if (target.type === "bot") return <AgentAvatar avatar={botAvatarById(bots, target.botId)} />;
       if (target.type === "project")
         return (
-          <ProjectMentionIcon project={projects.find((item) => item.id === target.projectId)} />
+          <ProjectMentionIconView
+            image={projects.find((item) => item.id === target.projectId)?.image}
+          />
         );
 
       return mentionIcon(mention);
     },
     [bots, projects],
   );
+
+  const [viewedImage, setViewedImage] = useState<ComposerAttachment | null>(null);
+
+  const attachmentOpener = useCallback(
+    (key: string) => {
+      const image = attachments.find(
+        (item) => item.key === key && item.mediaType.startsWith("image/"),
+      );
+
+      return image && (() => setViewedImage(image));
+    },
+    [attachments],
+  );
+
+  const mentionOpener = useMentionOpener({ attachmentOpener, fileOpener });
 
   function forgeSearch(current: NonNullable<ComposerTrigger>) {
     const results = forgeResults?.scope === forgeScope ? forgeResults : undefined;
@@ -1067,7 +792,7 @@ export function PromptComposer({
           items.push(
             mentionItem(
               "Agents",
-              <AgentAvatarBadge avatar={agent ? botAvatar(agent) : piAvatar} className="size-5" />,
+              <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5" />,
               mention.description ?? "",
               "end",
               mention,
@@ -1127,7 +852,7 @@ export function PromptComposer({
           items.push(
             mentionItem(
               "Projects",
-              <ProjectMentionIcon project={project} />,
+              <ProjectMentionIconView image={project.image} />,
               project.repositories.map((repository) => repository.name).join(", "),
               "end",
               mention,
@@ -1395,6 +1120,7 @@ export function PromptComposer({
             name,
             mediaType,
             size: file.size,
+            file,
             status: "pending",
             attachment: null,
           },
@@ -1430,29 +1156,28 @@ export function PromptComposer({
   const issue = error ?? notice;
 
   return (
-    <form
-      ref={form}
-      aria-label={formLabel}
-      className="w-full"
-      onSubmit={(event) => {
-        event.preventDefault();
+    <>
+      <PromptComposerView
+        id={id}
+        ref={form}
+        formLabel={formLabel}
+        onSubmit={(event) => {
+          event.preventDefault();
 
-        if (disabled || blocked || rephrasing) return;
+          if (disabled || blocked || rephrasing) return;
 
-        const pending = attachmentIssue(attachments);
+          const pending = attachmentIssue(attachments);
 
-        if (pending) {
-          setNotice(pending);
-          editor.current?.focus();
+          if (pending) {
+            setNotice(pending);
+            editor.current?.focus();
 
-          return;
-        }
+            return;
+          }
 
-        playSound("submit");
-        onSubmit();
-      }}
-    >
-      <Composer
+          playSound("submit");
+          onSubmit();
+        }}
         onKeyDown={(event) => {
           const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
 
@@ -1482,28 +1207,26 @@ export function PromptComposer({
           attach(Array.from(event.dataTransfer.files));
           editor.current?.focus();
         }}
-      >
-        {findRequest > 0 && (
-          <div className="px-2 pt-2">
+        find={
+          findRequest > 0 && (
             <FindBar
               label="Find in message"
               request={findRequest}
               getTarget={promptInput}
               onClose={closeFind}
             />
-          </div>
-        )}
-        {header}
-        <ComposerMenuPopover
-          open={listed || notes.length > 0}
-          getAnchorRect={() => trigger?.getAnchorRect() ?? null}
-        >
-          {listed && (
-            <ComposerMenu
-              id={`${id}-menu`}
-              aria-label={trigger ? menuLabels[trigger.character] : undefined}
-            >
-              {groups.map(({ group, entries }) => (
+          )
+        }
+        header={header}
+        menu={
+          <PromptMenuView
+            id={`${id}-menu`}
+            label={trigger ? menuLabels[trigger.character] : undefined}
+            notes={notes}
+            getAnchorRect={() => trigger?.getAnchorRect() ?? null}
+          >
+            {listed &&
+              groups.map(({ group, entries }) => (
                 <ComposerMenuGroup key={group} label={group}>
                   {entries.map(({ item, index }) => (
                     <ComposerMenuItem
@@ -1519,137 +1242,111 @@ export function PromptComposer({
                   ))}
                 </ComposerMenuGroup>
               ))}
-            </ComposerMenu>
-          )}
-          {notes.map((note) => (
-            <ComposerMenuNote key={note}>{note}</ComposerMenuNote>
-          ))}
-        </ComposerMenuPopover>
-        <ComposerEditor
-          ref={editor}
-          id={`${id}-prompt`}
-          value={value}
-          onChange={(next) => {
-            if (sameValue(next, shown.current)) return;
-            shown.current = next;
-            setNotice(undefined);
-            setRephrased(null);
-            onValueChange(next);
-          }}
-          onTriggerChange={(next) => {
-            latestTrigger.current = next;
-            setTrigger(next);
-            setCursor(null);
+          </PromptMenuView>
+        }
+        editor={
+          <ComposerEditor
+            ref={editor}
+            id={`${id}-prompt`}
+            value={value}
+            onChange={(next) => {
+              if (sameValue(next, shown.current)) return;
+              shown.current = next;
+              setNotice(undefined);
+              setRephrased(null);
+              onValueChange(next);
+            }}
+            onTriggerChange={(next) => {
+              latestTrigger.current = next;
+              setTrigger(next);
+              setCursor(null);
 
-            if (next === null) setDismissed(undefined);
-          }}
-          onMenuKey={menuKey}
-          onSubmit={() => form.current?.requestSubmit()}
-          onPasteFiles={attach}
-          placeholder={placeholder}
-          suggestion={disabled || rephrasing ? undefined : (suggestion ?? undefined)}
-          renderMentionIcon={renderMentionIcon}
-          disabled={disabled}
-          busy={rephrasing}
-          autoFocus={autoFocus}
-          aria-label={label}
-          aria-invalid={!!issue}
-          aria-describedby={issue ? `${id}-error` : `${id}-help`}
-          aria-expanded={listed}
-          aria-controls={listed ? `${id}-menu` : undefined}
-          aria-activedescendant={listed ? `${id}-option-${active}` : undefined}
-        />
-        {issue && (
-          <p id={`${id}-error`} role="alert" className="px-4 pb-1 text-sm text-destructive">
-            {issue}
-          </p>
-        )}
-        <ComposerFooter>
-          <ComposerFooterStart>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <ComposerControl
-                    icon={<IconAttach />}
-                    aria-label="Attach files"
-                    disabled={disabled}
-                    onClick={() => picker.current?.click()}
-                  />
+              if (next === null) setDismissed(undefined);
+            }}
+            onMenuKey={menuKey}
+            onSubmit={() => form.current?.requestSubmit()}
+            onPasteFiles={attach}
+            placeholder={placeholder}
+            suggestion={disabled || rephrasing ? undefined : (suggestion ?? undefined)}
+            renderMentionIcon={renderMentionIcon}
+            mentionOpener={mentionOpener}
+            disabled={disabled}
+            busy={rephrasing}
+            autoFocus={autoFocus}
+            aria-label={label}
+            aria-invalid={!!issue}
+            aria-describedby={issue ? `${id}-error` : `${id}-help`}
+            aria-expanded={listed}
+            aria-controls={listed ? `${id}-menu` : undefined}
+            aria-activedescendant={listed ? `${id}-option-${active}` : undefined}
+          />
+        }
+        issue={issue}
+        actions={
+          <>
+            <AttachButtonView disabled={disabled} onAttach={() => picker.current?.click()} />
+            {rephraseAvailable && (
+              <RephraseButtonView
+                id={`${id}-rephrase`}
+                rephrasing={rephrasing}
+                disabled={rephraseBlocked}
+                onRephrase={() => void rephrase()}
+                onStop={stopRephrasing}
+              />
+            )}
+            {pluginButtons.map((button) => (
+              <ComposerButtonView
+                key={button.key}
+                label={button.label}
+                icon={<PluginPartIcon part={button} className="size-3.5" />}
+                disabled={disabled || rephrasing}
+                onClick={() =>
+                  pressPluginButton(button, {
+                    draft: pluginDraft,
+                    projectId,
+                    missionId,
+                    agentId: chatBotId,
+                  })
                 }
               />
-              <TooltipContent>Attach files</TooltipContent>
-            </Tooltip>
-            {rephraseAvailable && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <ComposerControl
-                      id={`${id}-rephrase`}
-                      icon={rephrasing ? <IconStop fill="currentColor" /> : <IconEnhance />}
-                      aria-label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
-                      disabled={!rephrasing && rephraseBlocked}
-                      onClick={() => (rephrasing ? stopRephrasing() : void rephrase())}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape" && rephrasing) {
-                          event.preventDefault();
-                          stopRephrasing();
-                        }
-                      }}
-                    />
-                  }
-                />
-                <TooltipContent>
-                  {rephrasing ? "Stop rephrasing (Esc)" : "Rephrase prompt with AI"}
-                </TooltipContent>
-              </Tooltip>
-            )}
+            ))}
             {controls}
-          </ComposerFooterStart>
-          <ComposerFooterEnd>
-            {rephrased && !issue && (
-              <span className="flex items-center gap-1 ps-1.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
-                <IconAi aria-hidden="true" className="size-4 text-chart-2" />
-                Rephrased
-                <Button type="button" variant="ghost" size="sm" onClick={undoRephrase}>
-                  Undo
-                </Button>
-              </span>
+          </>
+        }
+        end={
+          <>
+            {rephrased && !issue && <RephrasedNoteView onUndo={undoRephrase} />}
+            {contextUsage && (
+              <PromptContextUsageView
+                usedTokens={contextUsage.usedTokens}
+                contextWindow={contextUsage.contextWindow}
+              />
             )}
-            {contextUsage && <PromptContextUsage usage={contextUsage} />}
             {submit}
-          </ComposerFooterEnd>
-        </ComposerFooter>
-        <ComposerWave state={rephrasing ? "working" : landed ? "landed" : "idle"} />
-        <ComposerDropOverlay visible={dragging} />
-      </Composer>
-      <input
-        ref={picker}
-        type="file"
-        multiple
-        hidden
-        tabIndex={-1}
-        aria-hidden
-        onChange={(event) => {
+          </>
+        }
+        wave={rephrasing ? "working" : landed ? "landed" : "idle"}
+        dragging={dragging}
+        pickerRef={picker}
+        onPick={(event) => {
           attach(Array.from(event.currentTarget.files ?? []));
           event.currentTarget.value = "";
           editor.current?.focus();
         }}
+        hasRepositories={repositories.length > 0}
+        suggesting={Boolean(suggestion && !value.text)}
+        rephraseAvailable={rephraseAvailable}
+        status={
+          rephrasing
+            ? "Rephrasing your prompt…"
+            : notes.length > 0
+              ? notes.join(" ")
+              : rephrased
+                ? "Prompt rephrased."
+                : ""
+        }
       />
-      <p id={`${id}-help`} className="sr-only">
-        {`Type @ to mention an agent, a project, a mission, a skill, a connector, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for issues and missions, ! for issues and pull requests, or / for skills and connectors. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
-        {suggestion && !value.text && " Press Tab to use the suggested message."}
-        {rephraseAvailable &&
-          " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
-      </p>
-      <p role="status" className="sr-only">
-        {rephrasing
-          ? "Rephrasing your prompt…"
-          : notes.length > 0
-            ? notes.join(" ")
-            : rephrased
-              ? "Prompt rephrased."
-              : ""}
-      </p>
-    </form>
+      <AttachedImage image={viewedImage} onClose={() => setViewedImage(null)} />
+    </>
   );
 }

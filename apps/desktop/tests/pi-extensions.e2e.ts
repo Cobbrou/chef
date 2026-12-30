@@ -7,6 +7,7 @@ import type { Page } from "playwright";
 
 import { openInstalled } from "./desktop-fixture";
 import { choosePi, withPiDesktop } from "./pi-fixture";
+import { openAgentWork } from "./thinking";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -52,7 +53,10 @@ test("Marketplace > Plug-ins lists and toggles Pi extensions, and a conversation
     const installed = window.getByRole("tabpanel", { name: "Marketplace" });
     const quiet = installed.getByRole("switch", { name: "Enable quiet", exact: true });
 
-    await expect(installed.getByRole("listitem")).toHaveCount(2);
+    await expect(
+      installed.getByRole("list", { name: "Added by you", exact: true }).getByRole("listitem"),
+    ).toHaveCount(2);
+
     await expect(
       installed.getByRole("switch", { name: "Enable kitchen", exact: true }),
     ).toBeChecked();
@@ -69,7 +73,7 @@ test("Marketplace > Plug-ins lists and toggles Pi extensions, and a conversation
 
     await desktop.screenshot(test.info().outputPath("extensions-settings.png"));
 
-    await window.getByRole("button", { name: "Extension folders", exact: true }).click();
+    await window.getByRole("button", { name: "More plug-in actions", exact: true }).click();
 
     await expect(
       window.getByRole("menuitem", { name: "Show Pi settings folder", exact: true }),
@@ -111,23 +115,26 @@ test("Marketplace > Plug-ins lists and toggles Pi extensions, and a conversation
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
 
-    const note = transcript.getByRole("button", { name: "Kitchen reported a note", exact: true });
-    const warning = transcript.getByRole("button", {
+    await expect(transcript.getByRole("button", { name: /reported a/ })).toHaveCount(0);
+
+    const work = await openAgentWork(window);
+    const note = work.getByRole("button", { name: "Kitchen reported a note", exact: true });
+    const warning = work.getByRole("button", {
       name: "An extension reported a warning",
       exact: true,
     });
 
     await expect(note).toBeVisible();
-    await expect(transcript.getByText("Brigade", { exact: true })).toBeHidden();
+    await expect(work.getByText("Brigade", { exact: true })).toBeHidden();
 
     await note.press("Enter");
 
     await expect(note).toHaveAttribute("aria-expanded", "true");
-    await expect(transcript.getByText("Brigade", { exact: true })).toBeVisible();
+    await expect(work.getByText("Brigade", { exact: true })).toBeVisible();
 
     await warning.click();
 
-    await expect(transcript.getByText("Tallied 12 orders", { exact: true })).toBeVisible();
+    await expect(work.getByText("Tallied 12 orders", { exact: true })).toBeVisible();
     await expect(approval).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("extensions-conversation.png"));
@@ -288,7 +295,7 @@ test("A model provider registered by a Pi extension shows in the model picker an
 
     await expect(window).toHaveURL(/#\/missions\//);
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toContainText(
       "Bridged reply.",
       { timeout: 20_000 },
     );

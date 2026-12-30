@@ -1,9 +1,10 @@
-import type { MessageAttachment, MessageContext, PromptMention, Repository } from "@chef/domain";
+import { sentMention } from "@chef/client-runtime/mentions";
+import type { MessageAttachment, PromptMention, Repository } from "@chef/domain";
 import type { ReactNode } from "react";
 
-import { sentMention } from "../../../shared/ui/prompt-composer";
 import { SentAttachment } from "./MessageAttachments";
 import { AgentMention, SentMention } from "./SentMention";
+import { UserMessageTextView } from "./UserMessageTextView";
 
 type MentionedTextProps = {
   missionId?: string | null;
@@ -13,18 +14,6 @@ type MentionedTextProps = {
   mentions: ReadonlyArray<PromptMention>;
   repositories: ReadonlyArray<Repository>;
 };
-
-export function unmentionedAttachments({
-  attachments,
-  mentions,
-}: MessageContext): MessageAttachment[] {
-  return attachments.filter(
-    (attachment) =>
-      !mentions.some(
-        ({ target }) => target.type === "attachment" && target.attachmentId === attachment.id,
-      ),
-  );
-}
 
 export function mentionedText({
   missionId,
@@ -68,7 +57,5 @@ export function mentionedText({
 }
 
 export function UserMessageText(props: MentionedTextProps & { missionId: string | null }) {
-  return (
-    <p className="text-sm leading-6 whitespace-pre-wrap break-words">{mentionedText(props)}</p>
-  );
+  return <UserMessageTextView>{mentionedText(props)}</UserMessageTextView>;
 }

@@ -1,16 +1,20 @@
+import { agentLine } from "@chef/client-runtime/agent-line";
 import type { ThreadProjection } from "@chef/client-runtime/thread-projection";
+import type { CredentialAudience, CredentialRequest } from "@chef/domain";
 import type { Command } from "@chef/protocol";
-import { Option, Schema } from "effect";
-import { type ReactNode, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Option as Maybe, Schema } from "effect";
+import { type ComponentRef, type ReactNode, useRef, useState } from "react";
+import type { ScrollView } from "react-native";
 
-import { themed } from "../lib/theme";
 import { useSend } from "../model/remote";
-import { Button } from "./controls";
-import { Field } from "./field";
-import { Icon } from "./icon";
-import { Txt } from "./text";
-import { toastError } from "./toast";
+import {
+  ApprovalOptionView,
+  ApprovalPanelView,
+  CredentialFieldsView,
+  CredentialFieldView,
+  QuestionView,
+  ToolRequestView,
+} from "./approval-panel-view";
 
 export type Approval = ThreadProjection["approvals"][number];
 
@@ -39,69 +43,118 @@ const titles: Readonly<Record<string, string>> = {
 
 type Answers = Readonly<Record<string, ReadonlyArray<string>>>;
 
+const isAnswered = (answers: ReadonlyArray<string> | undefined) =>
+  answers?.some((answer) => answer.trim()) ?? false;
+
 function Question({
   question,
   answers,
   onAnswer,
+  onWriting,
 }: {
   readonly question: NonNullable<Approval["questions"]>[number];
   readonly answers: ReadonlyArray<string>;
   readonly onAnswer: (answers: ReadonlyArray<string>) => void;
+  readonly onWriting: () => void;
 }) {
-  const styles = useStyles();
-  const labels = question.options.map((option) => option.label);
+  const { multiSelect: multiple, options } = question;
+  const labels = options.map((option) => option.label);
+  const picked = answers.filter((answer) => labels.includes(answer));
   const other = answers.filter((answer) => !labels.includes(answer)).join(", ");
+  const [writing, setWriting] = useState(other !== "" || options.length === 0);
+  const kept = multiple ? picked : [];
 
   return (
-    <View style={styles.question}>
-      <Txt variant="title">{question.question}</Txt>
-      {question.options.map((option) => {
-        const chosen = answers.includes(option.label);
+    <QuestionView
+      question={question.question}
+      other={other}
+      writing={writing}
+      autoFocus={options.length > 0 && other === ""}
+      onOther={(text) => onAnswer(text ? [...kept, text] : kept)}
+      onWriting={onWriting}
+    >
+      {options.map(({ label, description }) => {
+        const chosen = answers.includes(label);
 
         return (
-          <Pressable
-            key={option.label}
-            accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
-            accessibilityState={{ checked: chosen }}
-            onPress={() =>
+          <ApprovalOptionView
+            key={label}
+            label={label}
+            description={description}
+            chosen={chosen}
+            multiple={multiple}
+            onPress={() => {
+              if (!multiple) setWriting(false);
               onAnswer(
-                question.multiSelect
+                multiple
                   ? chosen
-                    ? answers.filter((answer) => answer !== option.label)
-                    : [...answers, option.label]
-                  : [option.label],
-              )
-            }
-            style={[styles.option, chosen && styles.optionChosen]}
-          >
-            <View
-              style={[
-                styles.mark,
-                question.multiSelect && styles.markSquare,
-                chosen && (question.multiSelect ? styles.markOn : styles.markDot),
-              ]}
-            >
-              {chosen && question.multiSelect ? (
-                <Icon icon="check" size={14} tone="primaryForeground" />
-              ) : null}
-            </View>
-            <View style={styles.fill}>
-              <Txt variant="item">{option.label}</Txt>
-              {option.description ? (
-                <Txt variant="caption" tone="mutedForeground">
-                  {option.description}
-                </Txt>
-              ) : null}
-            </View>
-          </Pressable>
+                    ? answers.filter((answer) => answer !== label)
+                    : [...answers, label]
+                  : [label],
+              );
+            }}
+          />
         );
       })}
-      <Field
-        placeholder="Other answer"
-        value={other}
-        onChangeText={(text) => onAnswer(text ? [text] : [])}
-      />
-    </View>
+      {options.length > 0 ? (
+        <ApprovalOptionView
+          label="Other"
+          chosen={writing}
+          multiple={multiple}
+          onPress={() => {
+            setWriting(!(multiple && writing));
+            onAnswer(kept);
+          }}
+        />
+      ) : null}
+    </QuestionView>
+  );
+}
+
+const audiences: ReadonlyArray<{ value: CredentialAudience; label: string }> = [
+  { value: "agent", label: "This agent only" },
+  { value: "all", label: "All agents" },
+];
+
+function CredentialFields({
+  request,
+  values,
+  audience,
+  busy,
+  onChange,
+  onAudience,
+}: {
+  readonly request: CredentialRequest;
+  readonly values: Readonly<Record<string, string>>;
+  readonly audience: CredentialAudience;
+  readonly busy: boolean;
+  readonly onChange: (name: string, value: string) => void;
+  readonly onAudience: (audience: CredentialAudience) => void;
+}) {
+  return (
+    <CredentialFieldsView
+      reason={request.reason}
+      fields={request.fields.map(({ name, label, saved }) => (
+        <CredentialFieldView
+          key={name}
+          label={label}
+          saved={saved}
+          value={values[name] ?? ""}
+          busy={busy}
+          onChange={(value) => onChange(name, value)}
+        />
+      ))}
+    >
+      {audiences.map(({ value, label }) => (
+        <ApprovalOptionView
+          key={value}
+          label={label}
+          chosen={audience === value}
+          multiple={false}
+          onPress={() => onAudience(value)}
+        />
+      ))}
+    </CredentialFieldsView>
   );
 }
 
@@ -118,18 +171,24 @@ export function ApprovalPanel({
   readonly missionId: string | null;
   readonly threadId: string;
   readonly approval: Approval;
-  readonly agent: string;
+  readonly agent: string | null;
   readonly avatar: ReactNode;
   readonly waiting: number;
 }) {
-  const styles = useStyles();
-  const { height } = useWindowDimensions();
   const { pending, busy, send } = useSend(environmentKey);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [answers, setAnswers] = useState<Answers>({});
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const [audience, setAudience] = useState<CredentialAudience>("agent");
+  const [step, setStep] = useState(0);
+  const [folded, setFolded] = useState(false);
   const [details, setDetails] = useState(false);
+  const { credentials } = approval;
   const questions = approval.questions ?? [];
+  const question = questions[step];
   const asks = questions.length > 0;
-  const input = Option.getOrUndefined(Schema.decodeUnknownOption(ToolInput)(approval.input));
+  const last = step >= questions.length - 1;
+  const input = Maybe.getOrUndefined(Schema.decodeUnknownOption(ToolInput)(approval.input));
   const target =
     input?.command ??
     input?.file_path ??
@@ -139,19 +198,25 @@ export function ApprovalPanel({
     input?.query ??
     input?.task;
 
-  const always = asks ? undefined : approval.alwaysAllow;
+  const always = asks || credentials ? undefined : approval.alwaysAllow;
+  const unfilled = credentials?.fields.some(({ name }) => !values[name]?.trim()) ?? false;
+  const title = credentials
+    ? agentLine(agent, `needs ${credentials.fields.length > 1 ? "credentials" : "a credential"}`)
+    : asks
+      ? agentLine(
+          agent,
+          `has ${questions.length > 1 ? `${questions.length} questions` : "a question"}`,
+        )
+      : (titles[approval.toolName] ?? `Use ${approval.toolName}`);
+
+  const progress = [
+    questions.length > 1 && !folded ? `${step + 1} of ${questions.length}` : null,
+    waiting > 1 ? `${waiting} waiting` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const respond = async (decision: "allow" | "deny", scope: "once" | "always" = "once") => {
-    const missing = questions.some(
-      ({ question }) => !answers[question]?.some((answer) => answer.trim()),
-    );
-
-    if (decision === "allow" && missing) {
-      toastError("Answer each question before continuing, or deny this request.");
-
-      return;
-    }
-
     const command: Command = {
       type: "respond-approval",
       missionId,
@@ -161,158 +226,71 @@ export function ApprovalPanel({
       scope,
       answers: asks
         ? Object.fromEntries(
-            Object.entries(answers).map(([question, values]) => [question, values.join(", ")]),
+            Object.entries(answers).map(([asked, values]) => [asked, values.join(", ")]),
           )
         : undefined,
+      credentials: credentials && decision === "allow" ? { values, audience } : undefined,
     };
 
     await send(command, "thread-ack", { tag: decision === "deny" ? "deny" : scope });
   };
 
   return (
-    <View style={styles.panel}>
-      <ScrollView
-        style={{ maxHeight: height * 0.52 }}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        alwaysBounceVertical={false}
-      >
-        <View style={styles.head}>
-          {avatar}
-          <View style={styles.fill}>
-            <Txt
-              variant={asks ? "caption" : "title"}
-              tone={asks ? "mutedForeground" : "foreground"}
-            >
-              {asks
-                ? `${agent} has a question`
-                : (titles[approval.toolName] ?? `Use ${approval.toolName}`)}
-            </Txt>
-            {asks ? null : (
-              <Txt variant="caption" tone="mutedForeground">
-                {input?.description ?? `${agent} is waiting for you`}
-              </Txt>
-            )}
-          </View>
-          {waiting > 1 ? (
-            <Txt variant="caption" tone="mutedForeground">
-              1 of {waiting}
-            </Txt>
-          ) : null}
-        </View>
-        {approval.reason && !asks ? (
-          <View style={styles.reason}>
-            <Icon icon="warning" size={16} tone="removed" />
-            <Txt variant="caption" tone="removed" style={styles.fill}>
-              {approval.reason}
-            </Txt>
-          </View>
-        ) : null}
-        {target && !asks ? (
-          <Txt variant="mono" selectable style={styles.target}>
-            {target}
-          </Txt>
-        ) : null}
-        {questions.map((question) => (
-          <Question
-            key={question.question}
-            question={question}
-            answers={answers[question.question] ?? []}
-            onAnswer={(next) =>
-              setAnswers((current) => ({ ...current, [question.question]: next }))
-            }
-          />
-        ))}
-        {asks ? null : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: details }}
-            hitSlop={10}
-            onPress={() => setDetails((open) => !open)}
-            style={styles.toggle}
-          >
-            <Txt variant="label">Request details</Txt>
-            <Icon icon={details ? "disclosure" : "forward"} size={15} />
-          </Pressable>
-        )}
-        {details ? (
-          <Txt variant="mono" selectable style={styles.target}>
-            {approval.input}
-          </Txt>
-        ) : null}
-        {always ? (
-          <Txt variant="caption" tone="mutedForeground">
-            Always allow remembers {always.label.replaceAll("`", "")}.
-          </Txt>
-        ) : null}
-      </ScrollView>
-      <View style={styles.actions}>
-        <Button
-          label={asks ? (questions.length > 1 ? "Send answers" : "Send answer") : "Allow once"}
-          busy={pending === "once"}
-          disabled={busy}
-          onPress={() => void respond("allow")}
+    <ApprovalPanelView
+      title={title}
+      progress={progress}
+      avatar={avatar}
+      quiet={asks}
+      folded={folded}
+      step={step}
+      scrollerRef={scroller}
+      pending={pending}
+      busy={busy}
+      incomplete={unfilled || (question !== undefined && !isAnswered(answers[question.question]))}
+      confirmLabel={
+        credentials
+          ? "Save"
+          : asks
+            ? last
+              ? questions.length > 1
+                ? "Send answers"
+                : "Send answer"
+              : "Next"
+            : "Allow once"
+      }
+      onFold={() => setFolded((hidden) => !hidden)}
+      onDeny={() => void respond("deny")}
+      onBack={step > 0 ? () => setStep(step - 1) : undefined}
+      onAlways={always ? () => void respond("allow", "always") : undefined}
+      onConfirm={() => (last ? void respond("allow") : setStep(step + 1))}
+    >
+      {credentials ? (
+        <CredentialFields
+          request={credentials}
+          values={values}
+          audience={audience}
+          busy={busy}
+          onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
+          onAudience={setAudience}
         />
-        <View style={styles.pair}>
-          <Button
-            label="Deny"
-            tone="secondary"
-            busy={pending === "deny"}
-            disabled={busy}
-            onPress={() => void respond("deny")}
-            style={styles.fill}
-          />
-          {always ? (
-            <Button
-              label="Always allow"
-              tone="secondary"
-              busy={pending === "always"}
-              disabled={busy}
-              onPress={() => void respond("allow", "always")}
-              style={styles.fill}
-            />
-          ) : null}
-        </View>
-      </View>
-    </View>
+      ) : question ? (
+        <Question
+          question={question}
+          answers={answers[question.question] ?? []}
+          onWriting={() => scroller.current?.scrollToEnd({ animated: true })}
+          onAnswer={(next) => setAnswers((current) => ({ ...current, [question.question]: next }))}
+        />
+      ) : (
+        <ToolRequestView
+          description={input?.description ?? agentLine(agent, "is waiting for you")}
+          reason={approval.reason}
+          target={target}
+          always={always?.label.replaceAll("`", "")}
+          input={approval.input}
+          details={details}
+          onDetails={() => setDetails((shown) => !shown)}
+        />
+      )}
+    </ApprovalPanelView>
   );
 }
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    fill: { flex: 1, minWidth: 0 },
-    panel: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.background },
-    content: { padding: 16, gap: 12 },
-    head: { flexDirection: "row", alignItems: "center", gap: 10 },
-    reason: { flexDirection: "row", gap: 7 },
-    target: { padding: 12, borderRadius: 12, overflow: "hidden", backgroundColor: colors.active },
-    toggle: { flexDirection: "row", alignItems: "center", gap: 4 },
-    question: { gap: 10 },
-    option: {
-      flexDirection: "row",
-      gap: 12,
-      paddingVertical: 12,
-      paddingHorizontal: 14,
-      borderRadius: 14,
-      borderWidth: 1.5,
-      borderColor: colors.border,
-      backgroundColor: colors.card,
-    },
-    optionChosen: { borderColor: colors.foreground },
-    mark: {
-      width: 20,
-      height: 20,
-      marginTop: 1,
-      borderRadius: 10,
-      borderWidth: 1.5,
-      borderColor: colors.mutedForeground,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    markSquare: { borderRadius: 6 },
-    markDot: { borderWidth: 6, borderColor: colors.foreground },
-    markOn: { backgroundColor: colors.foreground, borderColor: colors.foreground },
-    actions: { paddingHorizontal: 16, gap: 10 },
-    pair: { flexDirection: "row", gap: 10 },
-  }),
-);

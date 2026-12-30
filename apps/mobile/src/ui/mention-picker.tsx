@@ -1,19 +1,23 @@
-import { forgeItemReference, forgeItemTarget } from "@chef/client-runtime/forge-item-id";
-import { botAvailableIn, type Mission, type PromptMention } from "@chef/domain";
+import { forgeItemReference } from "@chef/client-runtime/forge-item-id";
+import {
+  agentMention,
+  connectorMention,
+  foundForgeItem,
+  type MentionData,
+  missionMention,
+  sentMention,
+  skillMention,
+} from "@chef/client-runtime/mentions";
+import { botAvailableIn, type Mission } from "@chef/domain";
 import { useDeferredValue } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
 
-import { themed } from "../lib/theme";
 import type { EnvironmentView } from "../model/environments";
 import type { MentionQuery } from "../model/prompt";
 import { useRemote } from "../model/remote";
 import { liveBots } from "../model/use-environments";
 import { BotAvatar } from "./avatar";
-import { Icon } from "./icon";
-import { PlainRows, Row } from "./list";
-import { Txt } from "./text";
-
-export type Mentioned = { readonly label: string; readonly target: PromptMention["target"] };
+import { Row } from "./list";
+import { MentionPickerView } from "./mention-picker-view";
 
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const nameOf = (path: string) => path.split("/").at(-1) ?? path;
@@ -29,11 +33,11 @@ export function MentionPicker({
   readonly projectId: string | null;
   readonly mission: Mission | null;
   readonly query: MentionQuery;
-  readonly onPick: (mentioned: Mentioned) => void;
+  readonly onPick: (mention: MentionData) => void;
 }) {
-  const styles = useStyles();
   const { snapshot, key } = environment;
   const text = useDeferredValue(query.query);
+  const repositories = snapshot?.projects.flatMap((project) => project.repositories) ?? [];
   const needle = text.toLowerCase();
   const { trigger } = query;
   const has = (value: string) => value.toLowerCase().includes(needle);
@@ -80,16 +84,11 @@ export function MentionPicker({
     .map((server) => (
       <Row
         key={server.name}
-        icon="tool"
+        icon="connector"
         title={server.name}
         detail={server.description}
         detailLines={1}
-        onPress={() =>
-          onPick({
-            label: `@${server.name}`,
-            target: { type: "connector", name: server.name },
-          })
-        }
+        onPress={() => onPick(connectorMention(server))}
       />
     ));
 
@@ -103,18 +102,7 @@ export function MentionPicker({
         title={item.title}
         detail={`${item.repository} ${forgeItemReference(item)}`}
         detailLines={1}
-        onPress={() =>
-          onPick({
-            label: `${forgeItemReference(item)} ${item.title}`,
-            target: {
-              type: "forge-item",
-              ...forgeItemTarget(item),
-              title: item.title.slice(0, 1024),
-              state: item.state,
-              draft: item.draft,
-            },
-          })
-        }
+        onPress={() => onPick(foundForgeItem(item))}
       />
     ));
 
@@ -127,12 +115,7 @@ export function MentionPicker({
         key={other.id}
         icon="chat"
         title={other.name}
-        onPress={() =>
-          onPick({
-            label: `#${other.name}`,
-            target: { type: "mission", missionId: other.id },
-          })
-        }
+        onPress={() => onPick(missionMention(other))}
       />
     ));
 
@@ -145,21 +128,24 @@ export function MentionPicker({
           media={<BotAvatar bot={bot} size={26} />}
           title={bot.name}
           detail={bot.title}
-          onPress={() => onPick({ label: `@${bot.name}`, target: { type: "bot", botId: bot.id } })}
+          onPress={() => onPick(agentMention(bot))}
         />
       )),
     ...(files.value?.files ?? []).map((file) => (
       <Row
         key={`${file.repositoryId}/${file.path}`}
-        icon={file.kind === "folder" ? "folder-open" : "file-code"}
+        icon={file.kind === "folder" ? "folder-open" : "file"}
         title={nameOf(file.path)}
         detail={folderOf(file.path) || null}
         detailLines={1}
         onPress={() =>
-          onPick({
-            label: `@${file.path}`,
-            target: { type: file.kind, repositoryId: file.repositoryId, path: file.path },
-          })
+          onPick(
+            sentMention(
+              { type: file.kind, repositoryId: file.repositoryId, path: file.path },
+              `@${nameOf(file.path)}`,
+              repositories,
+            ),
+          )
         }
       />
     )),
@@ -171,16 +157,11 @@ export function MentionPicker({
     .map((skill) => (
       <Row
         key={skill.name}
-        icon="skill"
+        icon="ai"
         title={skill.name}
         detail={skill.description}
         detailLines={1}
-        onPress={() =>
-          onPick({
-            label: `/${skill.name}`,
-            target: { type: "skill", name: skill.name },
-          })
-        }
+        onPress={() => onPick(skillMention(skill))}
       />
     ));
 
@@ -194,32 +175,16 @@ export function MentionPicker({
   const problem = files.error ?? items.error ?? skills.error;
 
   return (
-    <View style={styles.panel}>
-      <ScrollView keyboardShouldPersistTaps="always">
-        {rows.length > 0 ? (
-          <PlainRows>{rows}</PlainRows>
-        ) : (
-          <View style={styles.empty}>
-            <Icon icon="search" size={18} tone="mutedForeground" />
-            <Txt variant="small" tone="mutedForeground">
-              {loading ? "Searching…" : (problem ?? "Nothing matches. Keep typing.")}
-            </Txt>
-          </View>
-        )}
-      </ScrollView>
-    </View>
+    <MentionPickerView
+      empty={
+        rows.length > 0
+          ? null
+          : loading
+            ? "Searching…"
+            : (problem ?? "Nothing matches. Keep typing.")
+      }
+    >
+      {rows}
+    </MentionPickerView>
   );
 }
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    panel: {
-      maxHeight: 264,
-      borderTopWidth: 1,
-      borderBottomWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.background,
-    },
-    empty: { flexDirection: "row", alignItems: "center", gap: 8, padding: 16 },
-  }),
-);
