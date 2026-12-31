@@ -40,6 +40,8 @@ import { FolderWatch } from "../plugins/folder-watch";
 import { connectPi } from "../plugins/pi-host";
 import { PluginChanges } from "../plugins/plugin-changes";
 import { Plugins } from "../plugins/plugins";
+import { KeepAwake } from "../power/keep-awake";
+import { systemSleep } from "../power/system-sleep";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
@@ -306,13 +308,33 @@ export const serve = (
       broadcast({ type: "agent-account-login-changed", login }),
     );
 
-    const threads = new ThreadManager(
+    const keepAwake = new KeepAwake({
+      system: systemSleep(),
+      settings: () => store.threadSettings(),
+      working: () =>
+        [...threads.activity(), ...threads.chatActivity()].some(
+          (run) => run.status !== "awaiting-approval",
+        ),
+      reportError: (cause) => reportError("keep_awake_failed", cause),
+    });
+
+    yield* attempt(() => keepAwake.open());
+
+    const threads: ThreadManager = new ThreadManager(
       store,
       dataDir,
       accounts,
       {
-        publish: (event, threadId) => broadcast({ type: "thread-event", threadId, event }),
-        snapshotChanged: () => snapshots.changed(),
+        publish: (event, threadId) => {
+          broadcast({ type: "thread-event", threadId, event });
+
+          if (event.type === "run-status") void keepAwake.refresh();
+        },
+        snapshotChanged: () => {
+          void keepAwake.refresh();
+
+          return snapshots.changed();
+        },
         reportError: (cause) => reportError("thread_failed", cause),
       },
       { sessions, credentials },
@@ -348,6 +370,7 @@ export const serve = (
       credentials,
       connectors,
       hosted,
+      keepAwake,
       projectsDirectory: displayedProjectsDirectory(projectsDir),
     });
 
@@ -385,6 +408,7 @@ export const serve = (
       ),
       refreshMission: missionRefresher(store, shutdownController.signal),
       pullRequestWatcher,
+      keepAwake,
       broadcast,
       snapshotChanged: () => snapshots.changed(),
       readSnapshot,
@@ -398,6 +422,11 @@ export const serve = (
     yield* Scope.addFinalizer(
       scope,
       Effect.sync(() => registry.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => keepAwake.close()),
     );
 
     yield* Scope.addFinalizer(

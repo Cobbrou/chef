@@ -20,6 +20,7 @@ import type { PullRequestWatcher } from "../missions/pull-request-watcher";
 import type { MissionRefresher } from "../missions/refresh";
 import type { DaemonParts } from "../plugins/daemon-parts";
 import type { Plugins } from "../plugins/plugins";
+import type { KeepAwake } from "../power/keep-awake";
 import type { TerminalManager } from "../terminals/terminal-manager";
 import type { ThreadManager } from "../threads/thread-manager";
 import type { RemoteEndpoint } from "./remote-endpoint";
@@ -53,6 +54,7 @@ export interface Services {
   readonly deletion: MissionDeletion;
   readonly refreshMission: MissionRefresher;
   readonly pullRequestWatcher: Pick<PullRequestWatcher, "poke">;
+  readonly keepAwake: Pick<KeepAwake, "refresh">;
   readonly broadcast: (push: Push) => void;
   // SAFETY: publishes a snapshot read after this call, shared with every change made meanwhile; use it when a reply doesn't carry its own snapshot.
   readonly snapshotChanged: () => Promise<void>;

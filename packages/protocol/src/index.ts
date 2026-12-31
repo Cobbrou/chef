@@ -152,6 +152,7 @@ export const Snapshot = Schema.Struct({
   credentials: Schema.optional(Schema.Array(AgentCredential)),
   connectorUpdates: Schema.optional(ConnectorUpdates),
   marketplaceRevision: Schema.optional(Schema.String),
+  keepAwakeUnavailable: Schema.optional(Schema.String),
 });
 
 export type Snapshot = typeof Snapshot.Type;

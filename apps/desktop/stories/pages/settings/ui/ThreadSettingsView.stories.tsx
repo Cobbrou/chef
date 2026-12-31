@@ -20,6 +20,9 @@ const meta = {
     backgroundCompaction: true,
     watchPullRequests: true,
     suggestPrompts: true,
+    keepAwake: false,
+    keepAwakeOnBattery: false,
+    keepAwakeUnavailable: undefined,
     error: undefined,
     announcement: "",
     onApprovalModeChange: fn(),
@@ -28,6 +31,8 @@ const meta = {
     onBackgroundCompactionChange: fn(),
     onWatchPullRequestsChange: fn(),
     onSuggestPromptsChange: fn(),
+    onKeepAwakeChange: fn(),
+    onKeepAwakeOnBatteryChange: fn(),
   },
 } satisfies Meta<typeof ThreadSettingsView>;
 
@@ -54,6 +59,18 @@ export const AsksAndStaysQuiet: Story = {
 };
 
 export const NeverAsks: Story = { args: { approvalMode: "yolo", interfaceMode: "auto" } };
+
+export const KeepsAwake: Story = {
+  args: { keepAwake: true },
+  play: async ({ args, canvas }) => {
+    await userEvent.click(canvas.getByRole("switch", { name: "Only when plugged in" }));
+    await expect(args.onKeepAwakeOnBatteryChange).toHaveBeenCalledWith(true);
+  },
+};
+
+export const CannotKeepAwake: Story = {
+  args: { keepAwakeUnavailable: "Chef can't keep this system awake." },
+};
 
 export const NotSaved: Story = {
   args: { error: "Chef couldn’t save this setting. Try again." },
