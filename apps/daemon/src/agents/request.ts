@@ -43,6 +43,8 @@ export interface AgentResult {
   structuredOutput?: unknown;
 }
 
+export type ResultReply = { readonly status: "refused" | "next"; readonly text: string };
+
 export interface AgentToolReply {
   readonly text: string;
   readonly isError: boolean;
@@ -167,10 +169,12 @@ export interface AgentRequest {
   images?: ReadonlyArray<AgentImage>;
   cwd: string;
   protectedDirectories?: readonly string[];
+  untrustedWorkspace?: boolean;
   resume: string | null;
   resumeAt?: string | null;
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
+  onResult?(result: Json): ResultReply | undefined;
   systemPrompt?: string;
   instructions?: string;
   onSession?(sessionId: string): Promise<void>;

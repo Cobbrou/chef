@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 
 import {
+  AiReview,
+  ReadingGuide,
   AgentAccount,
   AgentAccountSettings,
   AgentChange,
@@ -86,6 +88,8 @@ export const GenerationUsageKind = Schema.Literals([
   "commit-message",
   "cook-assistant",
   "prompt-suggestion",
+  "ai-review",
+  "reading-guide",
 ]);
 
 export type GenerationUsageKind = typeof GenerationUsageKind.Type;
@@ -815,6 +819,13 @@ export interface Database {
     changeId: string,
     instructions: InstructionsChange | null,
   ): Promise<RecordedEvent | null>;
+  aiReviews(itemKey: string): Promise<ReadonlyArray<AiReview>>;
+  aiReview(reviewId: string): Promise<AiReview | null>;
+  runningAiReviews(): Promise<ReadonlyArray<AiReview>>;
+  saveAiReview(itemKey: string, review: AiReview): Promise<void>;
+  readingGuide(itemKey: string): Promise<ReadingGuide | null>;
+  unfinishedReadingGuides(): Promise<ReadonlyArray<ReadingGuide>>;
+  saveReadingGuide(itemKey: string, guide: ReadingGuide, unfinished: boolean): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -1179,6 +1190,10 @@ const readThreadSettings = Effect.gen(function* () {
       )
     : defaultThreadSettings;
 });
+
+const decodeReadingGuide = Schema.decodeUnknownSync(Schema.fromJsonString(ReadingGuide));
+
+const decodeAiReview = Schema.decodeUnknownSync(Schema.fromJsonString(AiReview));
 
 export async function openDatabase(filename: string): Promise<Database> {
   const runtime = ManagedRuntime.make(SqliteClient.layer(filename));
@@ -2804,6 +2819,22 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             if (!credentialColumns.includes("shared_id"))
               yield* sql`ALTER TABLE agent_credentials ADD COLUMN shared_id TEXT`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS ai_reviews (
+              id TEXT PRIMARY KEY,
+              item_key TEXT NOT NULL,
+              status TEXT NOT NULL,
+              review_json TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            )`;
+
+            yield* sql`CREATE INDEX IF NOT EXISTS ai_reviews_item ON ai_reviews (item_key)`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS reading_guides (
+              item_key TEXT PRIMARY KEY,
+              unfinished INTEGER NOT NULL,
+              guide_json TEXT NOT NULL
+            )`;
 
             yield* sql`DROP TABLE IF EXISTS user_invites`;
 
@@ -6506,6 +6537,80 @@ export async function openDatabase(filename: string): Promise<Database> {
               };
             }),
           );
+        }),
+      ),
+    aiReviews: (itemKey) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ review: string }>`SELECT review_json AS review FROM ai_reviews
+            WHERE item_key = ${itemKey} ORDER BY created_at DESC, rowid DESC`;
+
+          return rows.map(({ review }) => decodeAiReview(review));
+        }),
+      ),
+    aiReview: (reviewId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{ review: string }>`SELECT review_json AS review FROM ai_reviews
+            WHERE id = ${reviewId}`;
+
+          return row ? decodeAiReview(row.review) : null;
+        }),
+      ),
+    runningAiReviews: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ review: string }>`SELECT review_json AS review FROM ai_reviews
+            WHERE status = 'running'`;
+
+          return rows.map(({ review }) => decodeAiReview(review));
+        }),
+      ),
+    saveAiReview: (itemKey, review) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const encoded = JSON.stringify(Schema.encodeSync(AiReview)(review));
+
+          yield* sql`INSERT INTO ai_reviews (id, item_key, status, review_json, created_at)
+            VALUES (${review.id}, ${itemKey}, ${review.status}, ${encoded}, ${review.createdAt})
+            ON CONFLICT (id) DO UPDATE SET status = excluded.status,
+              review_json = excluded.review_json`;
+        }),
+      ),
+    readingGuide: (itemKey) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{ guide: string }>`SELECT guide_json AS guide
+            FROM reading_guides WHERE item_key = ${itemKey}`;
+
+          return row ? decodeReadingGuide(row.guide) : null;
+        }),
+      ),
+    unfinishedReadingGuides: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ guide: string }>`SELECT guide_json AS guide
+            FROM reading_guides WHERE unfinished = 1`;
+
+          return rows.map(({ guide }) => decodeReadingGuide(guide));
+        }),
+      ),
+    saveReadingGuide: (itemKey, guide, unfinished) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const encoded = JSON.stringify(Schema.encodeSync(ReadingGuide)(guide));
+
+          yield* sql`INSERT INTO reading_guides (item_key, unfinished, guide_json)
+            VALUES (${itemKey}, ${unfinished ? 1 : 0}, ${encoded})
+            ON CONFLICT (item_key) DO UPDATE SET unfinished = excluded.unfinished,
+              guide_json = excluded.guide_json`;
         }),
       ),
     addApprovalRule: (repositoryId, rule) =>

@@ -5,7 +5,7 @@ import type { Snapshot } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "playwright";
 
-import { openMoreLink } from "./desktop-fixture";
+import { openFooterLink } from "./desktop-fixture";
 import { openMissionTool } from "./mission-sidebar";
 import { withPiDesktop } from "./pi-fixture";
 import { remoteProject, standaloneServer, startRemoteMission } from "./server-fixture";
@@ -58,7 +58,7 @@ function sidebar(window: Page) {
 }
 
 async function openServers(window: Page) {
-  await openMoreLink(window, "Settings");
+  await openFooterLink(window, "Settings");
   await window.getByRole("link", { name: "Connections", exact: true }).click();
 
   await expect(window.getByRole("heading", { name: "Connections", level: 1 })).toBeVisible();

@@ -2,7 +2,9 @@ import {
   type ActivityDay,
   AgentAccountLogin,
   type AgentChange,
+  AiReview,
   type AgentMemoryFile,
+  ReadingGuide,
   type Bot,
   TerminalEvent,
   ThreadEvent,
@@ -225,6 +227,8 @@ declare global {
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
       onThreadEvent(listener: (push: { threadId: string; event: ThreadEvent }) => void): () => void;
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
+      onAiReviewChange(listener: (review: typeof AiReview.Encoded) => void): () => void;
+      onReadingGuideChange(listener: (guide: typeof ReadingGuide.Encoded) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
       appUpdate(): Promise<typeof AppUpdate.Encoded>;
@@ -236,6 +240,27 @@ declare global {
     };
   }
 }
+
+export type AiReviewCommand = Extract<
+  Command,
+  {
+    type:
+      | "start-ai-review"
+      | "stop-ai-review"
+      | "answer-ai-review"
+      | "dismiss-ai-finding"
+      | "publish-ai-review"
+      | "mark-ai-findings-published"
+      | "assign-ai-findings";
+  }
+>;
+
+export type ReadingGuideCommand = Extract<
+  Command,
+  {
+    type: "reading-guide" | "write-reading-guide" | "stop-reading-guide" | "ask-reading-guide";
+  }
+>;
 
 async function send(
   command: Command,
@@ -606,6 +631,36 @@ export const desktop = {
 
     if (response.type !== "ack") throw new Error("Unexpected response from the local service");
   },
+  aiReviews: async (item: ForgeItemTarget): Promise<ReadonlyArray<AiReview>> => {
+    const response = await send({ type: "ai-reviews", item });
+
+    if (response.type !== "ai-reviews")
+      throw new Error("Unexpected response from the local service");
+
+    return response.reviews;
+  },
+  aiReview: async (command: AiReviewCommand): Promise<AiReview> => {
+    const response = await send(command);
+
+    if (response.type !== "ai-review")
+      throw new Error("Unexpected response from the local service");
+
+    return response.review;
+  },
+  onAiReviewChange: (listener: (review: AiReview) => void): (() => void) =>
+    window.chef.onAiReviewChange((review) => listener(Schema.decodeUnknownSync(AiReview)(review))),
+  readingGuide: async (command: ReadingGuideCommand): Promise<ReadingGuide | null> => {
+    const response = await send(command);
+
+    if (response.type !== "reading-guide")
+      throw new Error("Unexpected response from the local service");
+
+    return response.guide;
+  },
+  onReadingGuideChange: (listener: (guide: ReadingGuide) => void): (() => void) =>
+    window.chef.onReadingGuideChange((guide) =>
+      listener(Schema.decodeUnknownSync(ReadingGuide)(guide)),
+    ),
   forgeRepositoryChoices: async (
     repository: ForgeRepositoryTarget,
   ): Promise<ForgeRepositoryChoices> => {
