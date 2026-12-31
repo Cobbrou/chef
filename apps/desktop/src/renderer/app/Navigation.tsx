@@ -56,6 +56,8 @@ import {
 } from "./MissionsSectionView";
 import {
   ChefHeaderView,
+  FooterLinkView,
+  FooterNavigationView,
   MainNavigationView,
   MoreNavigationView,
   MorePageLinkView,
@@ -576,6 +578,8 @@ function ChefHeader() {
 const atPage = ({ path }: AddedPage, pathname: string) =>
   pathname === path || pathname.startsWith(`${path}/`);
 
+const isAnalytics = (page: AddedPage) => page.pluginId === "analytics";
+
 // SAFETY: the pages used less often sit under More, which expands in place in the sidebar rather than in a popover.
 function MoreNavigation({ pages }: { pages: ReadonlyArray<AddedPage> }) {
   const { state, isMobile, setOpen: setSidebarOpen, setOpenMobile } = useSidebar();
@@ -591,7 +595,6 @@ function MoreNavigation({ pages }: { pages: ReadonlyArray<AddedPage> }) {
           setOpen(true);
         } else setOpen(next);
       }}
-      onNavigate={() => setOpenMobile(false)}
     >
       {pages.map((page) => (
         <MorePageLinkView
@@ -621,6 +624,27 @@ function PluginPageLink({ page, pathname }: { page: AddedPage; pathname: string 
   );
 }
 
+function FooterNavigation({ pathname }: { pathname: string }) {
+  const { setOpenMobile } = useSidebar();
+  const updates = useMarketplaceUpdates();
+  const { pages } = usePluginHost((state) => state.additions);
+
+  return (
+    <FooterNavigationView updates={updates} onNavigate={() => setOpenMobile(false)}>
+      {pages.filter(isAnalytics).map((page) => (
+        <FooterLinkView
+          key={page.key}
+          title={page.title}
+          path={page.path}
+          icon={<PluginPartIcon part={page} />}
+          active={atPage(page, pathname)}
+          onNavigate={() => setOpenMobile(false)}
+        />
+      ))}
+    </FooterNavigationView>
+  );
+}
+
 function MainNavigation({
   view,
   openProjects,
@@ -632,9 +656,9 @@ function MainNavigation({
 }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const updates = useMarketplaceUpdates();
   const inbox = useInbox();
   const { pages } = usePluginHost((state) => state.additions);
+  const morePages = pages.filter((page) => page.sidebar === "more" && !isAnalytics(page));
   const { servers } = useDesktopState();
   const activity = missionActivityStatuses([
     ...(view.status === "ready" ? view.snapshot.activity : []),
@@ -657,7 +681,6 @@ function MainNavigation({
       disabled={view.status !== "ready"}
       current={current}
       inbox={inbox.length}
-      updates={updates}
       onNavigate={() => setOpenMobile(false)}
       onSearch={() => {
         setOpenMobile(false);
@@ -670,7 +693,7 @@ function MainNavigation({
             .map((page) => (
               <PluginPageLink key={page.key} page={page} pathname={pathname} />
             ))}
-          <MoreNavigation pages={pages.filter((page) => page.sidebar === "more")} />
+          {morePages.length > 0 && <MoreNavigation pages={morePages} />}
         </>
       }
     >
@@ -760,6 +783,7 @@ export function Navigation({ view }: { view: DesktopView }) {
               onProjectOpenChange={setProjectOpen}
             />
             <ArchivedMissions view={view} />
+            <FooterNavigation pathname={pathname} />
           </SidebarSelection>
         </ReplaceableArea>
       )}
