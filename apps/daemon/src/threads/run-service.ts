@@ -642,6 +642,7 @@ export class RunService {
     ]);
 
     if (bot?.approvalMode === "ask") return "ask";
+    if (run.mission?.approvalFromProject) return run.approvalMode;
 
     return strictestApprovalMode(run.approvalMode, threadApprovalMode(settings));
   }
