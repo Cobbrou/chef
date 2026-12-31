@@ -26,6 +26,7 @@ import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { chatBubbles } from "../lib/chat-bubbles";
 import { useGradualHistory } from "../model/use-gradual-history";
 import { useMessageReactions } from "../model/use-message-reactions";
+import { type SoughtMessage, useRevealedMessage } from "../model/use-sought-message";
 import { FinishedLabel, LiveLabel, ThinkingSteps } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import {
@@ -260,6 +261,7 @@ function TypingBubble({
 }
 
 const TranscriptMessage = memo(function TranscriptMessage({
+  highlighted,
   message,
   thoughts,
   missionId,
@@ -277,6 +279,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   onRewind,
   onFork,
 }: MessageHandlers & {
+  highlighted: boolean;
   reactable: boolean;
   waiting: ReadonlyArray<string> | undefined;
   message: ThreadMessage;
@@ -307,6 +310,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
     <Message
       from={message.role}
       label={label}
+      bubble={message.id}
+      highlighted={highlighted}
       reactions={
         <Reactions align={message.role === "user" ? "end" : "start"}>
           {reactions.map(({ emoji, waiting, picked }) => (
@@ -384,6 +389,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   rootAgent,
   start,
   empty,
+  sought = null,
   onChooseModel,
 }: {
   rootAgent: AgentReference | null;
@@ -404,11 +410,13 @@ export const ChatTranscript = memo(function ChatTranscript({
   viewportRef: RefObject<HTMLElement | null>;
   start?: ReactNode;
   empty?: ReactNode;
+  sought?: SoughtMessage | null;
   onChooseModel?: () => void;
 }) {
   const leaveLiveEdge = useRef<(() => void) | null>(null);
   const { bubbles, unanswered } = useMemo(() => chatBubbles(thread.entries), [thread.entries]);
   const waiting = useGradualHistory(bubbles.length);
+  const highlighted = useRevealedMessage({ sought, bubbles, waiting, viewportRef, leaveLiveEdge });
   const last = bubbles.at(-1);
   const answering =
     last?.kind === "message" && last.message.role === "assistant" && !last.message.complete;
@@ -456,6 +464,7 @@ export const ChatTranscript = memo(function ChatTranscript({
         return (
           <TranscriptMessage
             key={bubble.id}
+            highlighted={bubble.id === highlighted}
             message={message}
             thoughts={bubble.thoughts.length > 0 ? bubble.thoughts : noThoughts}
             missionId={missionId}

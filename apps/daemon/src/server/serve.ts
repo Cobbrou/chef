@@ -518,6 +518,13 @@ export const serve = (
 
     pullRequestWatcher.start();
 
+    yield* attempt(() => database.indexStoredMessages()).pipe(
+      Effect.tap(() => Effect.sleep("5 millis")),
+      Effect.repeat({ while: (indexed) => indexed }),
+      Effect.catch((cause) => Effect.sync(() => reportError("message_indexing_failed", cause))),
+      Effect.forkIn(scope),
+    );
+
     const remotesRefresh = refreshRepositoryRemotes(store, shutdownController.signal)
       .then((updated) => (updated ? snapshots.changed() : undefined))
       .catch((cause: unknown) => reportError("repository_remotes_refresh_failed", cause));

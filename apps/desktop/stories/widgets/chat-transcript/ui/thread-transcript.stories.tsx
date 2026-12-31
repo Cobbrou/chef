@@ -40,6 +40,16 @@ export const User: Story = {
   },
 };
 
+export const Highlighted: Story = {
+  args: { highlighted: true },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("article", { name: "Chef message" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  },
+};
+
 export const WithThoughts: Story = {
   args: {
     actions: (

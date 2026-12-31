@@ -24,6 +24,7 @@ import {
   Machine,
   PendingHandOff,
   MessageAttachment,
+  type MessageMatch,
   AgentAvatarId,
   type Author,
   type MessageContext,
@@ -63,6 +64,12 @@ import {
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
 import { SqlClient, SqlError, type Statement } from "effect/sql";
 
+import {
+  createMessageIndex,
+  indexBacklog,
+  indexThreadEvent,
+  searchMessages,
+} from "./message-search";
 import * as SqliteClient from "./sqlite-client";
 
 type RunUsageEvent = Extract<ThreadEvent, { type: "run-usage" }>;
@@ -741,6 +748,11 @@ export interface Database {
     after: number,
   ): Promise<{ events: ReadonlyArray<ThreadEvent>; cursor: number; watermark: number }>;
   recentMessages(threadId: string): Promise<ReadonlyArray<RecentMessage>>;
+  searchMessages(
+    query: string,
+    missionsOnly?: boolean,
+  ): Promise<{ messages: ReadonlyArray<MessageMatch>; indexing: boolean }>;
+  indexStoredMessages(): Promise<boolean>;
   threadSession(
     threadId: string,
   ): Promise<{ sessionId: string; cwd: string | null; resumeAt: string | null } | null>;
@@ -2836,6 +2848,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             yield* sql`DROP TABLE IF EXISTS users`;
 
+            yield* createMessageIndex;
+
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
 
@@ -3043,6 +3057,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
       yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
       VALUES (${event.missionId}, ${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+
+      yield* indexThreadEvent(threadId, event);
 
       return event;
     });
@@ -5824,6 +5840,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           return [...messages.values()];
         }),
       ),
+    searchMessages: (query, missionsOnly = false) =>
+      runtime.runPromise(searchMessages(query, missionsOnly)),
+    indexStoredMessages: () => runtime.runPromise(indexBacklog),
     threadSession: (threadId) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -5945,6 +5964,8 @@ export async function openDatabase(filename: string): Promise<Database> {
                 yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
                   VALUES (${missionId}, ${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
 
+                yield* indexThreadEvent(threadId, event);
+
                 return event;
               }),
             );
@@ -6054,6 +6075,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                   yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
                     VALUES (${fork.id}, ${fork.id}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+
+                  yield* indexThreadEvent(fork.id, event);
                 }
 
                 return forked.map((attachment) => ({ from: attachment.id, to: attachment.to }));

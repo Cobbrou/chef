@@ -11,6 +11,7 @@ declare module "@tanstack/history" {
     agentPrompt?: string;
     agentMentions?: ReadonlyArray<PromptMention>;
     newMissionDraftId?: string;
+    soughtMessageId?: string;
   }
 }
 

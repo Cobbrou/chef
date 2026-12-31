@@ -24,6 +24,7 @@ import {
   type ForgeStatus,
   type LocalTool,
   type MessageAttachment,
+  type MessageMatch,
   type MarketplaceCatalog,
   type DaemonSafeMode,
   type InstalledPlugin,
@@ -418,6 +419,20 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response;
+  },
+  searchMessages: async (
+    query: string,
+    serverId: string,
+  ): Promise<{ messages: ReadonlyArray<MessageMatch>; indexing: boolean }> => {
+    const response = await send(
+      { type: "search-messages", query, missionsOnly: serverId !== localServerId },
+      serverId,
+    );
+
+    if (response.type !== "message-matches")
+      throw new Error("Unexpected response from the local service");
+
+    return { messages: response.messages, indexing: response.indexing };
   },
   sendAgentMessage: async (
     command: SendAgentMessageCommand,

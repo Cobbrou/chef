@@ -5,6 +5,7 @@ import {
   attachmentCountLimit,
   WorkspaceEntry,
   MessageAttachment,
+  MessageMatch,
   MessageContext,
   MessageReaction,
   Skill,
@@ -472,6 +473,8 @@ export const PromptContext = Schema.Struct({
 
 export type PromptContext = typeof PromptContext.Type;
 
+export const messageQueryLimit = 256;
+
 export const requestPayloadLimit = Math.ceil((attachmentByteLimit * 4) / 3) + 64 * 1024;
 
 export const StartMissionCommand = Schema.Struct({
@@ -565,6 +568,11 @@ export const ThreadCommand = Schema.Union([
     type: Schema.Literal("agent-chat"),
     botId: BotId,
     before: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("search-messages"),
+    query: Schema.String.check(Schema.isMaxLength(messageQueryLimit)),
+    missionsOnly: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), ...RunTarget }),
   Schema.Struct({ type: Schema.Literal("rewind-thread"), ...ThreadTarget, messageId: UUID }),
@@ -1366,6 +1374,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "cancel-run": "operate",
   "send-agent-message": "operate",
   "agent-chat": "read",
+  "search-messages": "read",
   "rewind-thread": "operate",
   "fork-mission": "operate",
   "respond-approval": "operate",
@@ -1576,6 +1585,12 @@ export const Response = Schema.Union([
     cursor: Schema.Int,
     watermark: Schema.Int,
     more: Schema.Boolean,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("message-matches"),
+    messages: Schema.Array(MessageMatch),
+    indexing: Schema.Boolean,
   }),
   Schema.Struct({
     id: Schema.String,
