@@ -115,6 +115,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
   env.CHEF_MARKETPLACE_URL = "http://127.0.0.1:9/marketplace.json";
   env.CHEF_UPDATE_URL = "http://127.0.0.1:9/releases";
   env.CHEF_HIDE_WINDOW = "1";
+  env.CHEF_ONBOARDING = "0";
   env.CHEF_PROJECTS_DIR = path.join(testDir, "projects");
   env.GH_CONFIG_DIR = path.join(testDir, "gh");
   env.GLAB_CONFIG_DIR = path.join(testDir, "glab");

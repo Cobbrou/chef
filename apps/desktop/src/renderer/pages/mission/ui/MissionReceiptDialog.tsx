@@ -1,31 +1,22 @@
-import { botAvatar, piAvatar, type Mission } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@chef/ui/components/dialog";
-import { Field, FieldLabel } from "@chef/ui/components/field";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Skeleton } from "@chef/ui/components/skeleton";
-import { Switch } from "@chef/ui/components/switch";
-import { IconClipboard } from "@pixilui/icons/react/clipboard";
-import { IconDownload } from "@pixilui/icons/react/download";
-import { useEffect, useId, useState } from "react";
+import { missionOwner } from "@chef/client-runtime/mission-owner";
+import { reuseEqual } from "@chef/client-runtime/reuse-equal";
+import { botAvatar, type Mission } from "@chef/domain";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { useAccountModels } from "../../../features/select-model";
-import { missionOwner } from "../../../features/select-owner";
 import { useDesktopState } from "../../../shared/api";
-import { reuseEqual } from "../../../shared/lib/reuse-equal";
 import { receiptImage, receiptWidth } from "../lib/receipt-image";
 import { missionReceipt, type MissionReceipt } from "../model/mission-receipt";
 import { useMissionUsageTotal, type MissionThreadUsage } from "../model/mission-thread-usage";
 import { useMissionLineChanges } from "../model/use-mission-line-changes";
 import { useMissionPullRequests } from "../model/use-mission-pull-requests";
+import {
+  MissionReceiptDialogView,
+  ReceiptRowView,
+  ReceiptTextView,
+  ReceiptView,
+} from "./MissionReceiptDialogView";
 
 type ReceiptDialogProps = {
   mission: Mission;
@@ -36,15 +27,9 @@ type ReceiptDialogProps = {
 
 export function MissionReceiptDialog({ mission, usage, open, onOpenChange }: ReceiptDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-full flex-col">
-        <DialogHeader>
-          <DialogTitle>Mission receipt</DialogTitle>
-          <DialogDescription>Made on your computer. Nothing is uploaded.</DialogDescription>
-        </DialogHeader>
-        <Receipt mission={mission} usage={usage} />
-      </DialogContent>
-    </Dialog>
+    <MissionReceiptDialogView open={open} onOpenChange={onOpenChange}>
+      <Receipt mission={mission} usage={usage} />
+    </MissionReceiptDialogView>
   );
 }
 
@@ -55,9 +40,8 @@ function Receipt({ mission, usage }: Pick<ReceiptDialogProps, "mission" | "usage
   const lookup = useMissionPullRequests(mission);
   const lineChanges = useMissionLineChanges(mission, lookup);
   const [hideNames, setHideNames] = useState(false);
-  const hide = useId();
   const owner = view.status === "ready" ? missionOwner(mission, view.snapshot.bots) : undefined;
-  const avatar = owner ? botAvatar(owner) : piAvatar;
+  const avatar = owner && botAvatar(owner);
 
   const latest = missionReceipt({
     mission,
@@ -122,60 +106,20 @@ function Receipt({ mission, usage }: Pick<ReceiptDialogProps, "mission" | "usage
   }
 
   return (
-    <>
-      <ScrollArea
-        className="flex min-h-0 flex-col"
-        viewportProps={{ role: "region", "aria-label": "Receipt" }}
-      >
-        {failed ? (
-          <p role="alert" className="text-destructive">
-            Couldn't draw the receipt.
-          </p>
-        ) : drawn ? (
-          <img
-            src={drawn.url}
-            alt=""
-            width={receiptWidth}
-            className="mx-auto h-auto max-w-full rounded-xl"
-          />
-        ) : (
-          <Skeleton className="h-120 w-full" />
-        )}
-        <ReceiptText receipt={receipt} />
-      </ScrollArea>
-      <Field orientation="horizontal">
-        <FieldLabel htmlFor={hide}>Hide names</FieldLabel>
-        <Switch id={hide} checked={hideNames} onCheckedChange={setHideNames} />
-      </Field>
-      <DialogFooter>
-        <Button type="button" variant="outline" disabled={!currentBlob} onClick={save}>
-          <IconDownload aria-hidden="true" />
-          Save image
-        </Button>
-        <Button type="button" disabled={!currentBlob} onClick={copy}>
-          <IconClipboard aria-hidden="true" />
-          Copy image
-        </Button>
-      </DialogFooter>
-    </>
-  );
-}
-
-function ReceiptText({ receipt }: { receipt: MissionReceipt }) {
-  return (
-    <div className="sr-only">
-      {receipt.name !== null && <p>{receipt.name}</p>}
-      {receipt.servedBy !== null && <p>Served by {receipt.servedBy}</p>}
-      <p>{receipt.date}</p>
-      <dl>
+    <ReceiptView
+      image={drawn?.url}
+      width={receiptWidth}
+      failed={failed}
+      hideNames={hideNames}
+      onHideNamesChange={setHideNames}
+      onSave={currentBlob && save}
+      onCopy={currentBlob && copy}
+    >
+      <ReceiptTextView name={receipt.name} servedBy={receipt.servedBy} date={receipt.date}>
         {[...receipt.sections.flat(), receipt.total].map(({ label, value }, index) => (
-          <div key={`${index}:${label}`}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
+          <ReceiptRowView key={`${index}:${label}`} label={label} value={value} />
         ))}
-      </dl>
-      <p>API-equivalent estimate in USD, not an invoice.</p>
-    </div>
+      </ReceiptTextView>
+    </ReceiptView>
   );
 }

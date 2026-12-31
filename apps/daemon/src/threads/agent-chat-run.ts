@@ -33,6 +33,7 @@ import {
   messagingLine,
   participantOf,
 } from "./agent-service";
+import { embedGuidance } from "./attachment-service";
 import { makeEventProjector, type EventProjector } from "./event-projector";
 import { generativeUi } from "./generative-ui";
 import { type LiveRun, type RunHost, runFailure } from "./live-run";
@@ -59,7 +60,7 @@ function chatInstructions(
     "This is your own chat in Chef: one ongoing conversation between you and the user, outside any mission. Your messages answer the user directly, and the chat never ends, so earlier messages may be summarized.",
     agentRoster(bot, others, missions),
     messagingLine,
-    "The missions you own report here: when a turn ends with the work done, when one fails and when one has waited on the user for a while. So do the missions you started for another agent, when they end. Chef sends these reports, not the user, and the user doesn't see them as messages from you: decide what the user needs to hear and tell them only that, act on a failure if you can, or end your turn without replying when nothing matters.",
+    "The user follows each mission in its own conversation, never here, so don't announce or repeat a mission's result in this chat. When a mission you started for another agent is done or fails, Chef starts a turn of yours with its outcome: do the follow-up work it calls for, such as starting the next mission or acting on a failure. You can't message the user in that turn. The latest outcome of each mission you own comes with the user's next message, so you can answer when they ask about it.",
     "You work in a folder of your own, outside every repository. You may read the Projects' repositories, but don't change them from this chat: work that changes a repository belongs in a mission. Start one with create_mission, owned by you or by the agent best suited to the work.",
     learning,
     bot.instructions.trim() ? `Your instructions:\n${bot.instructions.trim()}` : "",
@@ -102,6 +103,7 @@ export async function executeChatRun(
   request: MessageContext,
   skills: readonly LocatedSkill[],
   heading: string,
+  outcomes = "",
 ): Promise<void> {
   const { bot, account } = chat;
   let projector: EventProjector | undefined;
@@ -166,6 +168,7 @@ export async function executeChatRun(
           attempt(() => host.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
         end: (id, text) => attempt(() => host.endResponse(run, id, text)),
         coalescing: host.coalescing,
+        silent: () => run.silent === true,
       });
 
       projector = projection;
@@ -196,6 +199,7 @@ export async function executeChatRun(
           resumeAt: session?.resumeAt ?? null,
           signal: run.controller.signal,
           mcp,
+          credentials: host.credentials?.forAgent(bot.id),
           skills: bot.skills,
           agentManager: agentManagerFor(bot.skills, host.agentManager, bot.id),
           rules: host.rules(run, bot.id),
@@ -214,7 +218,13 @@ export async function executeChatRun(
             skills: bot.skills,
           }),
           messaging: true,
-          keep: { sessions: host.sessions, threadId: run.threadId, missionId: null },
+          silent: () => run.silent === true,
+          keep: {
+            sessions: host.sessions,
+            threadId: run.threadId,
+            missionId: null,
+            compacted: () => host.compacted(run),
+          },
           instructions: [
             chatInstructions(
               bot,
@@ -227,7 +237,9 @@ export async function executeChatRun(
             .filter(Boolean)
             .join("\n\n"),
           interfaces: interfaces?.interfaces,
-          prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path; Chef displays it inline.${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`,
+          standingContext: `${context}\n${embedGuidance}`,
+          prompt:
+            `${chatSection(chat, true)}${attached.section}\n\n${outcomes ? `${outcomes}\n\n` : ""}${heading}\n${prompt}`.trimStart(),
           userPrompt: prompt,
           images: attached.images,
         },

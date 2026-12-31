@@ -85,6 +85,7 @@ export interface ResolvedAgentAccount {
   defaultEffortAuto: boolean;
   autoEffortCeiling: EffortLevel;
   titleModel: string | null;
+  explorationModel?: string;
 }
 
 export class AgentAccountManager {
@@ -100,6 +101,7 @@ export class AgentAccountManager {
         backend: "file",
         hasSealedSecrets: () => database.hasSealedSecrets(),
       }),
+      threadSettings: () => database.threadSettings(),
     }),
   ) {}
 
@@ -115,6 +117,11 @@ export class AgentAccountManager {
 
   async setTitleModel(id: string, model: string | null): Promise<void> {
     if (!(await this.database.setAgentAccountTitleModel(id, model)))
+      throw new AgentAccountError("This agent account no longer exists.");
+  }
+
+  async setExplorationModel(id: string, model: string | null): Promise<void> {
+    if (!(await this.database.setAgentAccountExplorationModel(id, model)))
       throw new AgentAccountError("This agent account no longer exists.");
   }
 
@@ -180,6 +187,7 @@ export class AgentAccountManager {
       defaultEffortAuto: settings.defaultEffortAuto ?? false,
       autoEffortCeiling: settings.autoEffortCeiling ?? defaultAutoEffortCeiling,
       titleModel: settings.titleModel,
+      explorationModel: settings.explorationModel,
     };
   }
 

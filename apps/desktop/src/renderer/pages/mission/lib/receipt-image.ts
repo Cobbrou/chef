@@ -1,6 +1,6 @@
+import { lookOf, stillOf } from "@chef/avatars";
 import type { AgentAvatarId } from "@chef/domain";
 
-import { lookOf, stillOf } from "../../../shared/lib/avatars";
 import type { MissionReceipt, ReceiptRow } from "../model/mission-receipt";
 
 export const receiptWidth = 352;
@@ -17,6 +17,7 @@ const headroom = 10;
 const dash = 4;
 const dashes = 32;
 const paper = "#fdfcf7";
+const table = "#d9d3c5";
 const ink = "#23211f";
 const faded = "#6f6b64";
 const mono = 'ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace';
@@ -128,13 +129,16 @@ function paperShape(context: CanvasRenderingContext2D, height: number) {
   context.closePath();
 }
 
-export async function receiptImage(receipt: MissionReceipt, avatar: AgentAvatarId): Promise<Blob> {
+export async function receiptImage(
+  receipt: MissionReceipt,
+  avatar: AgentAvatarId | undefined,
+): Promise<Blob> {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
 
   if (!context) throw new Error("This window can't draw the receipt.");
   const [face] = await Promise.all([
-    printedPortrait(avatar).catch(() => null),
+    avatar === undefined ? null : printedPortrait(avatar).catch(() => null),
     document.fonts.load('700 26px "Allo"'),
   ]);
 
@@ -226,7 +230,7 @@ export async function receiptImage(receipt: MissionReceipt, avatar: AgentAvatarI
   canvas.height = Math.ceil(height * sharpness);
   context.scale(sharpness, sharpness);
   context.textBaseline = "middle";
-  context.fillStyle = lookOf(avatar).color;
+  context.fillStyle = avatar === undefined ? table : lookOf(avatar).color;
   context.fillRect(0, 0, receiptWidth, height);
 
   context.save();

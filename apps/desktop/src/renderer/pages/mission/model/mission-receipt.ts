@@ -1,8 +1,8 @@
+import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
+import type { MissionUsageSummary } from "@chef/client-runtime/mission-usage";
+import { formatFullDate } from "@chef/client-runtime/relative-time";
 import type { Mission, WorkspaceComparison, WorkspacePullRequest } from "@chef/domain";
 
-import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
-import { formatFullDate } from "../../../shared/lib/relative-time";
-import type { MissionUsageSummary } from "../../../widgets/chat-transcript";
 import { costLabel } from "./usage-format";
 
 export type ReceiptRow = { label: string; value: string };

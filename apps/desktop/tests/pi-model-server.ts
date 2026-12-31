@@ -57,7 +57,11 @@ export interface PiReply {
 }
 
 export interface PiHttpFailure {
-  readonly httpFailure: { readonly status: number; readonly body: string };
+  readonly httpFailure: {
+    readonly status: number;
+    readonly body: string;
+    readonly headers?: Readonly<Record<string, string>>;
+  };
 }
 
 export type PiTurn = PiReply | PiHttpFailure;
@@ -74,11 +78,12 @@ export type PiRequestKind =
   | "commit-message"
   | "draft"
   | "rephrase"
-  | "suggestion";
+  | "suggestion"
+  | "compaction";
 
 export type PiGenerationKind = Extract<
   PiRequestKind,
-  "title" | "commit-message" | "draft" | "rephrase" | "suggestion"
+  "title" | "commit-message" | "draft" | "rephrase" | "suggestion" | "compaction"
 >;
 
 const ContentPart = Schema.Struct({
@@ -222,6 +227,7 @@ interface Chunk {
 }
 
 const titleMarkers = ["CHEF_TITLE_REQUEST", "You name software conversations"];
+const compactionMarker = "You are a context summarization assistant";
 const resultTool = "submit_result";
 const defaultUsage: PiUsage = { input: 11, output: 7 };
 
@@ -233,6 +239,13 @@ export function messageText(message: PiChatMessage | undefined): string {
   if (Schema.is(Schema.String)(content)) return content;
 
   return content.map((part) => part.text ?? "").join("");
+}
+
+export function systemText(request: PiModelRequest): string {
+  return request.messages
+    .filter((message) => message.role === "system" || message.role === "developer")
+    .map(messageText)
+    .join("\n");
 }
 
 export function firstUserText(request: PiModelRequest): string {
@@ -323,6 +336,9 @@ export const echo = (request: PiModelRequest): PiTurn =>
 function requestKind(messages: readonly PiChatMessage[]): PiRequestKind {
   const first = messageText(messages.find((message) => message.role === "user"));
 
+  if (messages.some((message) => messageText(message).startsWith(compactionMarker)))
+    return "compaction";
+
   if (
     messages.some((message) => titleMarkers.some((marker) => messageText(message).includes(marker)))
   )
@@ -347,6 +363,7 @@ const generationDefaults: Record<PiGenerationKind, (request: PiModelRequest) => 
   draft: (request) => submit({ markdown: tagged(request, "draft") || "Pi draft" }),
   rephrase: (request) => submit({ prompt: tagged(request, "prompt") || "Pi prompt" }),
   suggestion: () => submit({ prompt: "" }, { usage: { input: 0, output: 0 } }),
+  compaction: () => ({ text: "Earlier messages, summarized." }),
 };
 
 function named(map: Map<string, PromiseWithResolvers<void>>, name: string) {
@@ -396,7 +413,11 @@ const ReasoningChunk = Schema.Struct({ reasoning: Schema.String });
 const DelayChunk = Schema.Struct({ delayMs: Schema.Number });
 
 const HttpFailure = Schema.Struct({
-  httpFailure: Schema.Struct({ status: Schema.Number, body: Schema.String }),
+  httpFailure: Schema.Struct({
+    status: Schema.Number,
+    body: Schema.String,
+    headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  }),
 });
 
 const isText = Schema.is(Schema.String);
@@ -605,7 +626,11 @@ export async function startPiModelServer(
 
       if (Schema.is(HttpFailure)(turn)) {
         recorded.status = turn.httpFailure.status;
-        response.writeHead(turn.httpFailure.status, { "content-type": "text/plain" });
+        response.writeHead(turn.httpFailure.status, {
+          "content-type": "text/plain",
+          ...turn.httpFailure.headers,
+        });
+
         response.end(turn.httpFailure.body);
 
         return;

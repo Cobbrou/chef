@@ -60,6 +60,7 @@ const pullRequest = {
 };
 
 const issue = { __typename: "Issue", ...listed(7, "Crash on empty config"), state: "OPEN" };
+const otherIssue = { ...issue, ...listed(9, "Keep names short") };
 
 const shared = {
   createdAt: "2026-10-01T09:00:00Z",
@@ -220,7 +221,7 @@ const save = () => fs.writeFileSync(statePath, JSON.stringify(state));
 const reply = (body) => process.stdout.write(JSON.stringify(body));
 const valueOf = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const text = args.join("\\n");
-const fixtures = ${JSON.stringify({ pullRequest, issue, issueItem, pullRequestItem, choices, files, pullRequestFields, checks })};
+const fixtures = ${JSON.stringify({ pullRequest, issue, otherIssue, issueItem, pullRequestItem, choices, files, pullRequestFields, checks })};
 const repository = (extra) => ({
   data: { viewer: { login: "ada" }, repository: { nameWithOwner: "${repositoryName}", viewerPermission: "WRITE", isArchived: false, ...extra } },
 });
@@ -250,7 +251,7 @@ if (args[0] === "--version") {
     const wanted = text.includes("is:closed")
       ? []
       : issues
-        ? [fixtures.issue]
+        ? [fixtures.issue, fixtures.otherIssue]
         : [fixtures.pullRequest];
     const mine = text.includes("repo:") || text.includes("review-requested:@me") || (issues && text.includes("assignee:@me"));
     reply({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: mine || !text.includes("@me") ? wanted : [] } } });
@@ -387,7 +388,16 @@ test("a pull request is found, read, commented on, reviewed on a line and merged
     );
 
     await desktop.screenshot(test.info().outputPath("contributions-pull-request.png"));
-    await window.getByRole("textbox", { name: "Comment", exact: true }).fill("Yes, both caches.");
+    const comment = window.getByRole("textbox", { name: "Comment", exact: true });
+
+    await comment.fill("docs");
+    await comment.press("ControlOrMeta+a");
+    await comment.press("ControlOrMeta+k");
+
+    await expect(comment).toHaveValue("[docs](url)");
+    await expect(window.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+
+    await comment.fill("Yes, both caches.");
     await window.getByRole("button", { name: "Comment", exact: true }).click();
 
     await expect(
@@ -502,6 +512,19 @@ test("an issue starts a mission with the issue tagged, shows it, hands off to an
     for (let index = 0; index < "@cache".length; index += 1)
       await window.keyboard.press("Backspace");
 
+    await window.keyboard.type("#");
+    const issues = window.getByRole("listbox", { name: "Issues and missions", exact: true });
+
+    await expect(
+      issues
+        .getByRole("group", { name: "Issues", exact: true })
+        .getByRole("option", { name: /Keep names short/ }),
+    ).toBeVisible();
+
+    await expect(issues.getByRole("option", { name: /Fix cache invalidation/ })).toHaveCount(0);
+
+    await desktop.screenshot(test.info().outputPath("issue-menu.png"));
+    await window.keyboard.press("Backspace");
     await window.keyboard.type("!cache");
 
     await window.getByRole("option", { name: /Fix cache invalidation/ }).click();
@@ -509,6 +532,23 @@ test("an issue starts a mission with the issue tagged, shows it, hands off to an
     await expect(composer).toContainText("#12 Fix cache invalidation");
 
     await desktop.screenshot(test.info().outputPath("contributions-new-mission.png"));
+
+    await composer.getByRole("button", { name: /#12 Fix cache invalidation/ }).click();
+
+    await expect(
+      window.getByRole("heading", { name: /Fix cache invalidation/ }).first(),
+    ).toBeVisible();
+
+    const pages = window.getByRole("tablist", { name: "Open pages", exact: true });
+
+    await expect(
+      pages.getByRole("tab", { name: /#12 Fix cache invalidation/, selected: true }),
+    ).toBeVisible();
+
+    await pages.getByRole("tab", { name: "New mission", exact: true }).last().click();
+
+    await expect(composer).toContainText("#12 Fix cache invalidation");
+
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByText("Fixture streamed reply.")).toBeVisible();

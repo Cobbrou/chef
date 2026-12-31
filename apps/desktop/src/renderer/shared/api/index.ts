@@ -14,6 +14,7 @@ import {
   type ForgeItemAction,
   type ForgeItemDetail,
   type ForgeItemFile,
+  type ForgeItemKind,
   type ForgeItems,
   type ForgeItemScope,
   type ForgeItemTarget,
@@ -24,12 +25,14 @@ import {
   type LocalTool,
   type MessageAttachment,
   type MarketplaceCatalog,
+  type DaemonSafeMode,
+  type InstalledPlugin,
+  type PluginUpdate,
   type PiExtensionCatalog,
   type PullRequest,
   type Skill,
   type SkillCatalog,
   type SkillDocument,
-  type Spending,
   type TerminalSession,
   type WorkspacePullRequest,
   type WorkspaceChanges,
@@ -66,6 +69,8 @@ import {
   type RephrasedMention,
   type RephrasePromptCommand,
   type StartMissionCommand,
+  type ReactToMessageCommand,
+  type RemoveReactionCommand,
   type SendMessageCommand,
   type SendAgentMessageCommand,
   type MessageDelivery,
@@ -89,16 +94,19 @@ import { requestCache } from "../lib/request-cache";
 import { AppUpdate, decodeAppUpdate, decodeUpdatedRelease, UpdatedRelease } from "./app-update";
 import {
   decodeServer,
+  decodeServerPreview,
   decodeServers,
   localServerId,
   qualify,
   ServerInfo,
+  ServerPreview,
   unqualify,
 } from "./servers";
 
 export {
   busyMissionIds,
   DesktopStateContext,
+  listedServers,
   useBusyMissionIds,
   useDesktopState,
   type DesktopState,
@@ -111,6 +119,7 @@ export {
   serverOf,
   serverStatusLabels,
   type ServerInfo,
+  type ServerPreview,
   type ServerStatus,
 } from "./servers";
 
@@ -123,6 +132,8 @@ export type ConnectionState = {
   incompatible: string | null;
 };
 
+export type SafeMode = "requested" | "failed-start";
+
 export class RequestError extends Error {
   constructor(
     message: string,
@@ -134,6 +145,21 @@ export class RequestError extends Error {
     super(message);
   }
 }
+
+export const isPluginUnavailable = (cause: unknown): cause is RequestError =>
+  cause instanceof RequestError && cause.code === "plugin-unavailable";
+
+export type PluginEvent = {
+  readonly serverId: string;
+  readonly plugin: string;
+  readonly event: string;
+  readonly data: string;
+};
+
+export type ServerPlugins = {
+  readonly plugins: ReadonlyArray<InstalledPlugin>;
+  readonly allOff: boolean;
+};
 
 export type RemoteAccessPush = Extract<
   Push,
@@ -152,13 +178,20 @@ declare global {
   interface Window {
     chef: {
       platform: NodeJS.Platform;
+      onboarding: boolean;
       request(command: Command): Promise<Reply>;
       requestServer(serverId: string, command: Command): Promise<Reply>;
       servers(): Promise<ReadonlyArray<typeof ServerInfo.Encoded>>;
+      previewServer(input: {
+        address: string;
+        code: string;
+        netbirdHost?: string;
+      }): Promise<typeof ServerPreview.Encoded>;
       addServer(input: {
         address: string;
         code: string;
         name: string;
+        netbirdHost?: string;
       }): Promise<typeof ServerInfo.Encoded>;
       renameServer(id: string, name: string): Promise<void>;
       removeServer(id: string): Promise<void>;
@@ -168,10 +201,25 @@ declare global {
         listener: (servers: ReadonlyArray<typeof ServerInfo.Encoded>) => void,
       ): () => void;
       onServerPush(listener: (push: { serverId: string; push: Push }) => void): () => void;
+      plugins(): Promise<{
+        safeMode: SafeMode | null;
+        daemonSafeMode: DaemonSafeMode | null;
+        plugins: ReadonlyArray<InstalledPlugin>;
+      }>;
+      pluginsReady(): void;
+      onPluginEvent(
+        listener: (event: { plugin: string; event: string; data: string }) => void,
+      ): () => void;
+      onPluginsChanged(listener: () => void): () => void;
+      setSafeMode(on: boolean): void;
+      onManagePlugins(listener: () => void): () => void;
+      onInspect(listener: () => void): () => void;
       chooseDirectory(): Promise<string | null>;
       showInFolder(target: string): Promise<boolean>;
       notify(notification: { missionId: string; title: string; body: string }): void;
       onNotificationClick(listener: (missionId: string) => void): () => void;
+      capsLightSupported(): Promise<boolean>;
+      setCapsLight(mode: "blink" | "test" | "off"): void;
       connectionState(): Promise<ConnectionState>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
@@ -189,7 +237,10 @@ declare global {
   }
 }
 
-async function send(command: Command, serverId: string = localServerId): Promise<Reply> {
+async function send(
+  command: Command,
+  serverId: string = localServerId,
+): Promise<Exclude<Reply, { type: "error" }>> {
   const unwrapped = unqualify(command);
   const routed = unwrapped.serverId === localServerId ? { ...unwrapped, serverId } : unwrapped;
 
@@ -299,9 +350,9 @@ export const desktop = {
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
     return response.snapshot;
   },
-  request: async (command: SnapshotCommand): Promise<Snapshot> => {
+  request: async (command: SnapshotCommand, serverId?: string): Promise<Snapshot> => {
     selectedMissionId = undefined;
-    const response = await send(command);
+    const response = await send(command, serverId);
 
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
     return response.snapshot;
@@ -378,6 +429,11 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return { threadId: response.threadId, delivery: response.delivery };
+  },
+  reactToMessage: (reaction: Omit<ReactToMessageCommand, "type">): Promise<MessageDelivery> =>
+    acknowledge({ type: "react-to-message", ...reaction }),
+  removeReaction: async (reaction: Omit<RemoveReactionCommand, "type">): Promise<void> => {
+    await acknowledge({ type: "remove-reaction", ...reaction });
   },
   cancelRun: async (missionId: string | null, threadId: string): Promise<void> => {
     await acknowledge({ type: "cancel-run", missionId, threadId });
@@ -484,13 +540,6 @@ export const desktop = {
 
     return response.branches;
   },
-  spending: async (): Promise<Spending> => {
-    const response = await send({ type: "spending" });
-
-    if (response.type !== "spending") throw new Error("Unexpected response from the local service");
-
-    return response.spending;
-  },
   forgeItems: async (scope?: ForgeItemScope): Promise<ForgeItems> => {
     const response = await send({ type: "forge-items", scope });
 
@@ -502,9 +551,10 @@ export const desktop = {
   searchForgeItems: async (
     projectId: string | null,
     query: string,
+    kind?: ForgeItemKind,
     serverId?: string,
   ): Promise<ForgeItems> => {
-    const response = await send({ type: "search-forge-items", projectId, query }, serverId);
+    const response = await send({ type: "search-forge-items", projectId, query, kind }, serverId);
 
     if (response.type !== "forge-items")
       throw new Error("Unexpected response from the local service");
@@ -838,6 +888,112 @@ export const desktop = {
   },
   setPiExtensionEnabled: (path: string, enabled: boolean): Promise<PiExtensionCatalog> =>
     piPackageCommand({ type: "set-pi-extension-enabled", path, enabled }),
+  interfacePlugins: () => window.chef.plugins(),
+  pluginsReady: () => window.chef.pluginsReady(),
+  setSafeMode: (on: boolean) => window.chef.setSafeMode(on),
+  onManagePlugins: (listener: () => void) => window.chef.onManagePlugins(listener),
+  onInspect: (listener: () => void) => window.chef.onInspect(listener),
+  onPluginsChanged: (listener: () => void) => window.chef.onPluginsChanged(listener),
+  onAnyPluginsChanged: (listener: () => void): (() => void) => {
+    const local = window.chef.onPluginsChanged(listener);
+    const remote = onServerPush(({ push }) => {
+      if (push.type === "plugins-changed") listener();
+    });
+
+    return () => {
+      local();
+      remote();
+    };
+  },
+  pluginUpdates: async (sources: ReadonlyArray<string>): Promise<ReadonlyArray<PluginUpdate>> => {
+    const response = await send({ type: "plugin-updates", sources });
+
+    if (response.type !== "plugin-updates")
+      throw new Error("The local service returned an unexpected response");
+
+    return response.updates;
+  },
+  onPluginEvent: (listener: (event: PluginEvent) => void): (() => void) => {
+    const local = window.chef.onPluginEvent((event) =>
+      listener({ ...event, serverId: localServerId }),
+    );
+
+    const remote = onServerPush(({ serverId, push }) => {
+      if (push.type === "plugin-event") listener({ ...push, serverId });
+    });
+
+    return () => {
+      local();
+      remote();
+    };
+  },
+  callPlugin: async (
+    serverId: string,
+    call: { id: string; method: string; input: string; version: string | null },
+  ): Promise<string> => {
+    const { version, ...command } = call;
+
+    if (serverId === localServerId) {
+      const { environment } = await window.chef.connectionState();
+
+      if (environment && !environment.capabilities["plugin-calls"])
+        throw new Error("Chef’s local service is older than the app. Restart Chef to update it.");
+    }
+
+    const response = await send(
+      {
+        type: "call-plugin",
+        ...command,
+        version: serverId === localServerId ? undefined : (version ?? undefined),
+      },
+      serverId,
+    ).catch(async (cause: unknown) => {
+      if (serverId === localServerId || !isPluginUnavailable(cause)) throw cause;
+      const name = (await desktop.servers()).find((server) => server.id === serverId)?.name;
+
+      throw new RequestError(
+        `On ${name ?? "the server"}: ${cause.message}`,
+        undefined,
+        undefined,
+        cause.code,
+      );
+    });
+
+    if (response.type !== "plugin-result")
+      throw new Error("The local service returned an unexpected response");
+
+    return response.output;
+  },
+  serverPlugins: async (serverId: string): Promise<ServerPlugins> => {
+    const response = await send({ type: "plugins" }, serverId);
+
+    if (response.type !== "plugins") throw new Error("The server returned an unexpected response");
+
+    return { plugins: response.plugins, allOff: response.daemonSafeMode != null };
+  },
+  startDaemonParts: async (): Promise<void> => {
+    const response = await send({ type: "set-plugin-safe-mode", on: false }, localServerId);
+
+    if (response.type !== "plugins")
+      throw new Error("The local service returned an unexpected response");
+  },
+  setPluginEnabled: async (id: string, enabled: boolean): Promise<void> => {
+    const response = await send({ type: "set-plugin-enabled", id, enabled });
+
+    if (response.type !== "plugins")
+      throw new Error("The local service returned an unexpected response");
+  },
+  setPluginOrder: async (ids: ReadonlyArray<string>): Promise<void> => {
+    const response = await send({ type: "set-plugin-order", ids });
+
+    if (response.type !== "plugins")
+      throw new Error("The local service returned an unexpected response");
+  },
+  command: (command: Command, serverId?: string) => {
+    selectedMissionId = undefined;
+
+    return send(command, serverId);
+  },
   changePiPackages: (
     command: Exclude<
       PiExtensionCommand,
@@ -1091,8 +1247,17 @@ export const desktop = {
   servers: async (): Promise<ReadonlyArray<ServerInfo>> =>
     decodeServers(await window.chef.servers()),
   onServersChange,
-  addServer: async (input: { address: string; code: string; name: string }): Promise<ServerInfo> =>
-    decodeServer(await window.chef.addServer(input)),
+  previewServer: async (input: {
+    address: string;
+    code: string;
+    netbirdHost?: string;
+  }): Promise<ServerPreview> => decodeServerPreview(await window.chef.previewServer(input)),
+  addServer: async (input: {
+    address: string;
+    code: string;
+    name: string;
+    netbirdHost?: string;
+  }): Promise<ServerInfo> => decodeServer(await window.chef.addServer(input)),
   renameServer: (id: string, name: string): Promise<void> => window.chef.renameServer(id, name),
   removeServer: (id: string): Promise<void> => window.chef.removeServer(id),
   setServerEnabled: (id: string, enabled: boolean): Promise<void> =>

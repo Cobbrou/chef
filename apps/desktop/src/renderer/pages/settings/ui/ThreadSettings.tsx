@@ -1,86 +1,54 @@
 import {
   threadApprovalMode,
+  threadBackgroundCompaction,
+  threadCompactionWindow,
   threadGenerativeUi,
+  threadKeepAwake,
+  threadKeepAwakeOnBattery,
   threadSuggestPrompts,
   threadWatchPullRequests,
   type ApprovalMode,
+  type CompactionWindow,
   type GenerativeUiMode,
   type ThreadSettings as Settings,
 } from "@chef/domain";
-import { Switch } from "@chef/ui/components/switch";
-import { IconAiVision } from "@pixilui/icons/react/ai-vision";
-import { IconBlocked } from "@pixilui/icons/react/blocked";
-import { IconBolt } from "@pixilui/icons/react/bolt";
-import { IconChart } from "@pixilui/icons/react/chart";
-import { IconEnhance } from "@pixilui/icons/react/enhance";
-import { IconGuardrail } from "@pixilui/icons/react/guardrail";
-import { IconPullRequest } from "@pixilui/icons/react/pull-request";
-import { IconQuestion } from "@pixilui/icons/react/question";
-import { IconRaiseHand } from "@pixilui/icons/react/raise-hand";
 import { useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { SettingsRow, SettingsSection, SettingsCard, SettingsChoice } from "./SettingsLayout";
+import { ThreadSettingsView } from "./ThreadSettingsView";
 
-const approvals = [
-  {
-    value: "ask",
-    label: "Ask",
-    icon: IconRaiseHand,
-    description: "Agents wait for your approval before running commands or editing files.",
-    announcement: "Agents now ask before acting.",
-  },
-  {
-    value: "auto",
-    label: "Auto",
-    icon: IconGuardrail,
-    description: "Agents run commands and edit files without asking, except for risky actions.",
-    announcement: "Agents now act without asking for approval.",
-  },
-  {
-    value: "yolo",
-    label: "YOLO",
-    icon: IconBolt,
-    description: "Agents never ask for permission, even for dangerous commands. Use with care.",
-    announcement: "Agents now act without ever asking for permission.",
-  },
-] as const;
+const approvalAnnouncements: Record<ApprovalMode, string> = {
+  ask: "Agents now ask before acting.",
+  auto: "Agents now act without asking for approval.",
+  yolo: "Agents now act without ever asking for permission.",
+};
 
-const interfaces = [
-  {
-    value: "off",
-    label: "Off",
-    icon: IconBlocked,
-    description: "Agents reply in text only and can't show interfaces.",
-    announcement: "Agents no longer show interfaces.",
-  },
-  {
-    value: "when-asked",
-    label: "When asked",
-    icon: IconQuestion,
-    description:
-      "Agents show charts, forms and other interfaces only when you ask to see something.",
-    announcement: "Agents now show interfaces only when you ask.",
-  },
-  {
-    value: "auto",
-    label: "Auto",
-    icon: IconAiVision,
-    description:
-      "Agents also show an interface on their own when it says more than text, such as a trend in data or a choice to make.",
-    announcement: "Agents now show interfaces when they help.",
-  },
-] as const;
+const interfaceAnnouncements: Record<GenerativeUiMode, string> = {
+  off: "Agents no longer show interfaces.",
+  "when-asked": "Agents now show interfaces only when you ask.",
+  auto: "Agents now show interfaces when they help.",
+};
 
-export function ThreadSettings({ settings }: { settings: Settings }) {
+const compactionAnnouncements: Record<CompactionWindow, string> = {
+  "200k": "Conversations now compact within 200k tokens.",
+  "400k": "Conversations now compact within 400k tokens.",
+  "model-max": "Conversations now use each model's whole context.",
+};
+
+export function ThreadSettings({
+  settings,
+  keepAwakeUnavailable,
+}: {
+  settings: Settings;
+  keepAwakeUnavailable?: string;
+}) {
   const [error, setError] = useState<string>();
   const [announcement, setAnnouncement] = useState("");
   const saving = useRef(false);
   const approvalMode = threadApprovalMode(settings);
-  const approval = approvals.find((item) => item.value === approvalMode)!;
   const interfaceMode = threadGenerativeUi(settings);
-  const generativeUi = interfaces.find((item) => item.value === interfaceMode)!;
-  const watchPullRequests = threadWatchPullRequests(settings);
+  const compactionWindow = threadCompactionWindow(settings);
+  const keepAwake = keepAwakeUnavailable === undefined && threadKeepAwake(settings);
 
   async function save(next: Settings, message: string) {
     if (saving.current) return;
@@ -100,116 +68,77 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
   function chooseApproval(next: ApprovalMode) {
     if (next === approvalMode) return;
 
-    void save(
-      { ...settings, approvalMode: next },
-      approvals.find((item) => item.value === next)!.announcement,
-    );
+    void save({ ...settings, approvalMode: next }, approvalAnnouncements[next]);
   }
 
   function chooseInterfaces(next: GenerativeUiMode) {
     if (next === interfaceMode) return;
 
-    void save(
-      { ...settings, generativeUi: next },
-      interfaces.find((item) => item.value === next)!.announcement,
-    );
+    void save({ ...settings, generativeUi: next }, interfaceAnnouncements[next]);
+  }
+
+  function chooseCompactionWindow(next: CompactionWindow) {
+    if (next === compactionWindow) return;
+
+    void save({ ...settings, compactionWindow: next }, compactionAnnouncements[next]);
   }
 
   return (
-    <>
-      <SettingsSection
-        title="Permissions"
-        description="How much agents can do without asking you first."
-      >
-        <SettingsCard>
-          <SettingsRow
-            icon={<IconGuardrail />}
-            title="Approve agent actions"
-            description={approval.description}
-          >
-            <SettingsChoice
-              label="Approve agent actions"
-              value={approvalMode}
-              options={approvals}
-              onChoose={chooseApproval}
-            />
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection
-        title="Interfaces"
-        description="Whether agents can answer with charts, tables, forms and other interactive interfaces."
-      >
-        <SettingsCard>
-          <SettingsRow
-            icon={<IconChart />}
-            title="Show interfaces"
-            description={generativeUi.description}
-          >
-            <SettingsChoice
-              label="Show interfaces"
-              value={interfaceMode}
-              options={interfaces}
-              onChoose={chooseInterfaces}
-            />
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection
-        title="Pull requests"
-        description="Whether Chef keeps an eye on the GitHub pull requests of your missions."
-      >
-        <SettingsCard>
-          <SettingsRow
-            icon={<IconPullRequest />}
-            title="Watch pull requests"
-            description="Every 2 minutes, Chef checks each mission's open pull request and wakes its agent when a check fails, a reviewer leaves comments or the branch conflicts. Each mission can override this."
-          >
-            <Switch
-              aria-label="Watch pull requests"
-              checked={watchPullRequests}
-              onCheckedChange={(watch) =>
-                void save(
-                  { ...settings, watchPullRequests: watch },
-                  watch
-                    ? "Chef now watches the pull requests of your missions."
-                    : "Chef no longer watches pull requests, except in missions that override it.",
-                )
-              }
-            />
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Composer" description="How Chef helps you write your next message.">
-        <SettingsCard>
-          <SettingsRow
-            icon={<IconEnhance />}
-            title="Suggest next prompts"
-            description="After an agent replies, Chef suggests your next message in the empty composer. Press Tab to use it. Each suggestion is a short request to your title model."
-          >
-            <Switch
-              aria-label="Suggest next prompts"
-              checked={threadSuggestPrompts(settings)}
-              onCheckedChange={(suggestPrompts) =>
-                void save(
-                  { ...settings, suggestPrompts },
-                  suggestPrompts
-                    ? "Chef now suggests your next prompts."
-                    : "Chef no longer suggests your next prompts.",
-                )
-              }
-            />
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
-    </>
+    <ThreadSettingsView
+      approvalMode={approvalMode}
+      interfaceMode={interfaceMode}
+      compactionWindow={compactionWindow}
+      backgroundCompaction={threadBackgroundCompaction(settings)}
+      watchPullRequests={threadWatchPullRequests(settings)}
+      suggestPrompts={threadSuggestPrompts(settings)}
+      keepAwake={keepAwake}
+      keepAwakeOnBattery={threadKeepAwakeOnBattery(settings)}
+      keepAwakeUnavailable={keepAwakeUnavailable}
+      error={error}
+      announcement={announcement}
+      onApprovalModeChange={chooseApproval}
+      onInterfaceModeChange={chooseInterfaces}
+      onCompactionWindowChange={chooseCompactionWindow}
+      onBackgroundCompactionChange={(backgroundCompaction) =>
+        void save(
+          { ...settings, backgroundCompaction },
+          backgroundCompaction
+            ? "Chef now compacts conversations in the background."
+            : "Chef no longer compacts conversations in the background.",
+        )
+      }
+      onWatchPullRequestsChange={(watch) =>
+        void save(
+          { ...settings, watchPullRequests: watch },
+          watch
+            ? "Chef now watches the pull requests of your missions."
+            : "Chef no longer watches pull requests, except in missions that override it.",
+        )
+      }
+      onSuggestPromptsChange={(suggestPrompts) =>
+        void save(
+          { ...settings, suggestPrompts },
+          suggestPrompts
+            ? "Chef now suggests your next prompts."
+            : "Chef no longer suggests your next prompts.",
+        )
+      }
+      onKeepAwakeChange={(next) =>
+        void save(
+          { ...settings, keepAwake: next },
+          next
+            ? "Chef now keeps the computer awake while agents work."
+            : "Chef no longer keeps the computer awake.",
+        )
+      }
+      onKeepAwakeOnBatteryChange={(keepAwakeOnBattery) =>
+        void save(
+          { ...settings, keepAwakeOnBattery },
+          keepAwakeOnBattery
+            ? "Chef now keeps the computer awake on battery too."
+            : "Chef now keeps the computer awake only when it is plugged in.",
+        )
+      }
+    />
   );
 }

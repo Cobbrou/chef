@@ -6,6 +6,7 @@ import {
   WorkspaceEntry,
   MessageAttachment,
   MessageContext,
+  MessageReaction,
   Skill,
   SkillCatalog,
   SkillContent,
@@ -19,6 +20,10 @@ import {
   ConnectorUpdate,
   ConnectorUpdates,
   PiExtensionCatalog,
+  DaemonSafeMode,
+  InstalledPlugin,
+  PluginId,
+  PluginUpdate,
   PiPackageSource,
   ThreadEvent,
   ThreadId,
@@ -52,6 +57,7 @@ import {
   ForgeItemDetail,
   ForgeItemFile,
   ForgeItems,
+  ForgeItemKind,
   ForgeItemScope,
   ForgeItemTarget,
   ForgeRepositoryChoices,
@@ -86,6 +92,11 @@ import {
   UUID,
   MissionActivity,
   WaitingApproval,
+  AgentCredential,
+  CredentialAudience,
+  CredentialHolders,
+  CredentialLabel,
+  CredentialName,
   AgentChatActivity,
   MissionId,
   PullRequest,
@@ -126,6 +137,7 @@ export const Snapshot = Schema.Struct({
   activity: Schema.Array(MissionActivity),
   chatActivity: Schema.Array(AgentChatActivity),
   waitingApprovals: Schema.Array(WaitingApproval),
+  compactingThreadIds: Schema.optional(Schema.Array(ThreadId)),
   lastProjectId: Schema.NullOr(ProjectId),
   lastMissionId: Schema.NullOr(MissionId),
   projectsDirectory: Schema.String,
@@ -138,8 +150,10 @@ export const Snapshot = Schema.Struct({
   bots: Schema.Array(Bot),
   defaultBotId: Schema.NullOr(BotId),
   mcpServers: Schema.Array(McpServer),
+  credentials: Schema.optional(Schema.Array(AgentCredential)),
   connectorUpdates: Schema.optional(ConnectorUpdates),
   marketplaceRevision: Schema.optional(Schema.String),
+  keepAwakeUnavailable: Schema.optional(Schema.String),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -306,6 +320,22 @@ export const SnapshotCommand = Schema.Union([
     archived: Schema.Boolean,
   }),
   Schema.Struct({ type: Schema.Literal("delete-project"), projectId: ProjectId }),
+  Schema.Struct({
+    type: Schema.Literal("save-credential"),
+    name: CredentialName,
+    label: CredentialLabel,
+    value: Schema.String,
+    holderIds: CredentialHolders,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("update-credential"),
+    credentialId: UUID,
+    name: CredentialName,
+    label: CredentialLabel,
+    value: Schema.NullOr(Schema.String),
+    holderIds: CredentialHolders,
+  }),
+  Schema.Struct({ type: Schema.Literal("delete-credential"), credentialId: UUID }),
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
   Schema.Struct({
     type: Schema.Literal("rename-mission"),
@@ -389,6 +419,11 @@ export const SnapshotCommand = Schema.Union([
     model: AgentAccountSettings.fields.titleModel,
   }),
   Schema.Struct({
+    type: Schema.Literal("set-agent-account-exploration-model"),
+    agentAccountId: UUID,
+    model: Schema.NullOr(ModelId),
+  }),
+  Schema.Struct({
     type: Schema.Literal("set-agent-account-auto-effort-ceiling"),
     agentAccountId: UUID,
     ceiling: Schema.NullOr(EffortLevel),
@@ -433,6 +468,7 @@ const ThreadPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLen
 export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
   attachmentIds: Schema.Array(UUID).check(Schema.isMaxLength(attachmentCountLimit)),
+  reaction: MessageContext.fields.reaction,
 });
 
 export type PromptContext = typeof PromptContext.Type;
@@ -499,7 +535,25 @@ export const MessageDelivery = Schema.Literals(["started", "steered", "held"]);
 
 export type MessageDelivery = typeof MessageDelivery.Type;
 
+export const ReactToMessageCommand = Schema.Struct({
+  type: Schema.Literal("react-to-message"),
+  ...RunTarget,
+  ...MessageReaction.fields,
+});
+
+export type ReactToMessageCommand = typeof ReactToMessageCommand.Type;
+
+export const RemoveReactionCommand = Schema.Struct({
+  type: Schema.Literal("remove-reaction"),
+  ...RunTarget,
+  ...MessageReaction.fields,
+});
+
+export type RemoveReactionCommand = typeof RemoveReactionCommand.Type;
+
 export const ThreadCommand = Schema.Union([
+  ReactToMessageCommand,
+  RemoveReactionCommand,
   StartMissionCommand,
   SendMessageCommand,
   SendAgentMessageCommand,
@@ -522,6 +576,12 @@ export const ThreadCommand = Schema.Union([
     approvalId: Schema.String,
     decision: Schema.Literals(["allow", "deny"]),
     answers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+    credentials: Schema.optional(
+      Schema.Struct({
+        values: Schema.Record(Schema.String, Schema.String),
+        audience: CredentialAudience,
+      }),
+    ),
     scope: Schema.optional(Schema.Literals(["once", "always"])),
   }),
   Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: UUID }),
@@ -766,7 +826,11 @@ export const PiExtensionCommand = Schema.Union([
     enabled: Schema.Boolean,
   }),
   Schema.Struct({ type: Schema.Literal("install-pi-package"), source: PiPackageSource }),
-  Schema.Struct({ type: Schema.Literal("remove-pi-package"), source: PiPackageSource }),
+  Schema.Struct({
+    type: Schema.Literal("remove-pi-package"),
+    source: PiPackageSource,
+    deleteData: Schema.optional(Schema.Boolean),
+  }),
   Schema.Struct({
     type: Schema.Literal("update-pi-packages"),
     sources: Schema.Array(PiPackageSource).check(Schema.isMaxLength(200)),
@@ -775,6 +839,39 @@ export const PiExtensionCommand = Schema.Union([
 ]);
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
+
+export const PluginCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("plugins") }),
+  Schema.Struct({
+    type: Schema.Literal("set-plugin-enabled"),
+    id: PluginId,
+    enabled: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-plugin-order"),
+    ids: Schema.Array(PluginId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("plugin-file"),
+    id: PluginId,
+    digest: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+    path: Schema.NonEmptyString.check(Schema.isMaxLength(1024)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("call-plugin"),
+    id: PluginId,
+    method: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+    input: Schema.String,
+    version: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  }),
+  Schema.Struct({ type: Schema.Literal("set-plugin-safe-mode"), on: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("plugin-updates"),
+    sources: Schema.Array(PiPackageSource).check(Schema.isMaxLength(200)),
+  }),
+]);
+
+export type PluginCommand = typeof PluginCommand.Type;
 
 const MarketplaceTarget = { kind: MarketplaceKind, slug: MarketplaceSlug };
 
@@ -835,7 +932,7 @@ export const WritePullRequestCommand = Schema.Struct({
 
 export type WritePullRequestCommand = typeof WritePullRequestCommand.Type;
 
-export const protocolVersion = 10;
+export const protocolVersion = 11;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -852,6 +949,7 @@ export const HelloCommand = Schema.Struct({
     kind: ClientKind,
     version: Schema.String.check(Schema.isMaxLength(64)),
   }),
+  accepts: Schema.optional(Schema.Array(Schema.String)),
 });
 
 export type HelloCommand = typeof HelloCommand.Type;
@@ -1031,6 +1129,7 @@ export const ErrorCode = Schema.Literals([
   "env-override",
   "invalid-url",
   "name-taken",
+  "plugin-unavailable",
 ]);
 
 export type ErrorCode = typeof ErrorCode.Type;
@@ -1054,6 +1153,7 @@ export const Command = Schema.Union([
   RemoteAccessCommand,
   SkillCommand,
   PiExtensionCommand,
+  PluginCommand,
   MarketplaceCommand,
   CreateProjectCommand,
   BotCommand,
@@ -1186,6 +1286,7 @@ export const Command = Schema.Union([
     type: Schema.Literal("search-forge-items"),
     projectId: Schema.NullOr(ProjectId),
     query: Schema.String.check(Schema.isMaxLength(512)),
+    kind: Schema.optional(ForgeItemKind),
   }),
   Schema.Struct({ type: Schema.Literal("forge-item"), item: ForgeItemTarget }),
   Schema.Struct({ type: Schema.Literal("forge-item-files"), item: ForgeItemTarget }),
@@ -1242,6 +1343,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "read-skill": "read",
   "pi-extension-catalog": "read",
   "check-pi-package-updates": "read",
+  plugins: "read",
+  "call-plugin": "read",
   marketplace: "read",
   "read-marketplace-file": "read",
   tools: "read",
@@ -1265,6 +1368,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "write-workspace-file": "operate",
   "start-mission": "operate",
   "send-message": "operate",
+  "react-to-message": "operate",
+  "remove-reaction": "operate",
   "cancel-run": "operate",
   "send-agent-message": "operate",
   "agent-chat": "read",
@@ -1318,6 +1423,9 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-project-image": "admin",
   "set-project-archived": "admin",
   "delete-project": "admin",
+  "save-credential": "admin",
+  "update-credential": "admin",
+  "delete-credential": "admin",
   "create-bot": "admin",
   "update-bot": "admin",
   "archive-bot": "admin",
@@ -1345,6 +1453,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-agent-account-models": "admin",
   "set-agent-account-default": "admin",
   "set-agent-account-title-model": "admin",
+  "set-agent-account-exploration-model": "admin",
   "set-agent-account-auto-effort-ceiling": "admin",
   "set-agent-account-fallbacks": "admin",
   "set-rephrase-settings": "admin",
@@ -1365,6 +1474,11 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-skill-enabled": "admin",
   "set-pi-extension-enabled": "admin",
   "install-pi-package": "admin",
+  "set-plugin-enabled": "admin",
+  "set-plugin-order": "admin",
+  "plugin-file": "admin",
+  "set-plugin-safe-mode": "admin",
+  "plugin-updates": "admin",
   "remove-pi-package": "admin",
   "update-pi-packages": "admin",
   "add-skill-folder": "admin",
@@ -1664,6 +1778,35 @@ export const Response = Schema.Union([
   }),
   Schema.Struct({
     id: Schema.String,
+    type: Schema.Literal("plugins"),
+    plugins: Schema.Array(InstalledPlugin),
+    daemonSafeMode: Schema.optional(Schema.NullOr(DaemonSafeMode)),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("plugin-result"),
+    output: Schema.String,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("plugin-updates"),
+    updates: Schema.Array(PluginUpdate),
+  }),
+  Schema.Struct({ type: Schema.Literal("plugins-changed") }),
+  Schema.Struct({
+    type: Schema.Literal("plugin-event"),
+    plugin: Schema.String,
+    event: Schema.String,
+    data: Schema.String,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("plugin-file"),
+    mediaType: Schema.String,
+    content: Schema.String,
+  }),
+  Schema.Struct({
+    id: Schema.String,
     type: Schema.Literal("marketplace"),
     catalog: MarketplaceCatalog,
   }),
@@ -1781,7 +1924,9 @@ export type Reply = Exclude<
       | "agent-account-login-changed"
       | "pairing-changed"
       | "devices-changed"
-      | "remote-listener-changed";
+      | "remote-listener-changed"
+      | "plugin-event"
+      | "plugins-changed";
   }
 >;
 
@@ -1795,6 +1940,8 @@ export const pushScopes: { readonly [Type in Push["type"]]: CommandScope } = {
   "pairing-changed": "admin",
   "devices-changed": "admin",
   "remote-listener-changed": "admin",
+  "plugin-event": "admin",
+  "plugins-changed": "admin",
 };
 
 export function isPush(response: Response): response is Push {
@@ -1837,6 +1984,10 @@ function matchesDomain(host: string, domain: string): boolean {
     .replace(/^\*?\./, "");
 
   return suffix !== "" && (host === suffix || host.endsWith(`.${suffix}`));
+}
+
+export function isPrivateIpv4(host: string): boolean {
+  return /^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}$/.test(host);
 }
 
 export function isPrivateOverlayHost(

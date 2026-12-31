@@ -67,6 +67,7 @@ export const fixtureGenerations: Record<PiGenerationKind, (request: PiModelReque
       prompt: `Rephrased with ${images(request).length} image(s): ${tagged(request, "prompt").replace("tidy", "clean up")}`,
     }),
   suggestion: () => submit({ prompt: "" }, { usage: { input: 0, output: 0 } }),
+  compaction: () => ({ text: "Earlier messages, summarized." }),
 };
 
 export function fixtureReply(request: PiModelRequest): PiTurn {
