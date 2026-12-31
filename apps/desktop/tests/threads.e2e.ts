@@ -5,7 +5,11 @@ import path from "node:path";
 import type { SnapshotAgentAccount } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { expectReachableWithoutScrolling, setApprovalMode, openMoreLink } from "./desktop-fixture";
+import {
+  expectReachableWithoutScrolling,
+  setApprovalMode,
+  openFooterLink,
+} from "./desktop-fixture";
 import {
   backToActivity,
   closeMissionSidebar,
@@ -275,7 +279,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     const missionRoute = await window.evaluate(() => location.hash);
 
     for (const theme of ["Light", "Dark"]) {
-      await openMoreLink(window, "Settings");
+      await openFooterLink(window, "Settings");
       await window.getByRole("link", { name: "Appearance", exact: true }).click();
       await window
         .getByRole("group", { name: "Color theme" })
@@ -459,7 +463,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     }
 
     await desktop.resize(1280, 900);
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
       .getByRole("group", { name: "Color theme" })
@@ -710,7 +714,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     expect(state.snapshot.missions).toEqual([]);
 
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await window.goBack();
 
     await expect(prompt).toContainText("Review");
@@ -1319,7 +1323,7 @@ test("Analytics totals mission replies, titles and rephrases, and links the pric
 
       await expect(message).toContainText("clean up the readme");
 
-      await openMoreLink(window, "Analytics");
+      await openFooterLink(window, "Analytics");
       const page = window.getByRole("region", { name: "Analytics", exact: true });
       const row = (label: string) => page.getByRole("listitem").filter({ hasText: label });
 
@@ -1672,7 +1676,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       "mailto:reviewer@example.invalid",
     ]);
 
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
       .getByRole("group", { name: "Color theme" })
@@ -1695,7 +1699,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     await desktop.screenshot(test.info().outputPath("thread-formatted-answer.png"));
     await table.scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("thread-formatted-table-and-links.png"));
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
       .getByRole("group", { name: "Color theme" })
@@ -2014,7 +2018,7 @@ test("a sub-agent exposes working, completed and stopped output, usable approval
 
     for (const theme of ["Light", "Dark"]) {
       await desktop.resize(1280, 900);
-      await openMoreLink(window, "Settings");
+      await openFooterLink(window, "Settings");
       await window.getByRole("link", { name: "Appearance", exact: true }).click();
       await window
         .getByRole("group", { name: "Color theme" })
@@ -2588,7 +2592,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await desktop.screenshot(proof("primary-tools-live.png"));
 
     const missionRoute = await window.evaluate(() => location.hash);
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
       .getByRole("group", { name: "Color theme" })

@@ -25,7 +25,7 @@ import {
   expectNoPaneScrollAbove,
   expectReachableWithoutScrolling,
   withDesktop,
-  openMoreLink,
+  openFooterLink,
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
 import {
@@ -3971,7 +3971,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
 
     for (const theme of ["Light", "Dark"]) {
       await desktop.resize(1280, 900);
-      await openMoreLink(window, "Settings");
+      await openFooterLink(window, "Settings");
       await window.getByRole("link", { name: "Appearance", exact: true }).click();
       await window
         .getByRole("group", { name: "Color theme" })
