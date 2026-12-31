@@ -381,7 +381,12 @@ export const openPiSession = (
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
-              submitted = Option.some(value);
+              const reply = input.onResult?.(value);
+
+              if (reply === undefined) submitted = Option.some(value);
+              else if (reply.status === "next") rejected = 0;
+
+              return reply;
             }),
           ]
         : []),
@@ -391,6 +396,7 @@ export const openPiSession = (
       attempt(() =>
         pi.createSession({
           cwd: input.workspace.cwd,
+          untrusted: input.workspace.untrusted,
           resume: Option.getOrNull(Option.map(input.resume, (token) => token.value)),
           resumeAt: Option.getOrUndefined(input.resume)?.resumeAt,
           environment: input.environment,

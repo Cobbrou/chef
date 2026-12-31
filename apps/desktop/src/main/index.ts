@@ -394,6 +394,24 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
+      if (response.type === "ai-review-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:ai-review-changed", response.review);
+        }
+
+        return;
+      }
+
+      if (response.type === "reading-guide-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:reading-guide-changed", response.guide);
+        }
+
+        return;
+      }
+
       if (isPush(response)) return;
 
       if (
