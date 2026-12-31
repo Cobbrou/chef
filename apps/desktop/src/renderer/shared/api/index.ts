@@ -177,6 +177,7 @@ declare global {
   interface Window {
     chef: {
       platform: NodeJS.Platform;
+      onboarding: boolean;
       request(command: Command): Promise<Reply>;
       requestServer(serverId: string, command: Command): Promise<Reply>;
       servers(): Promise<ReadonlyArray<typeof ServerInfo.Encoded>>;

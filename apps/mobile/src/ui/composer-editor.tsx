@@ -38,6 +38,7 @@ export function ComposerEditor({
   readonly attachments: ReadonlyArray<Attachment>;
   readonly snapshot: Snapshot | null;
   readonly placeholder: string;
+  readonly suggestion: string | null;
   readonly open: boolean;
   readonly disabled: boolean;
   readonly autoFocus: boolean;

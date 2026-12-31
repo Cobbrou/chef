@@ -30,6 +30,7 @@ export function Composer({
   onPrompt,
   attachments,
   placeholder,
+  suggestion = null,
   model,
   onModel,
   context,
@@ -50,6 +51,7 @@ export function Composer({
   readonly onPrompt: (prompt: Prompt) => void;
   readonly attachments: Attachments;
   readonly placeholder: string;
+  readonly suggestion?: string | null;
   readonly model: string;
   readonly onModel?: () => void;
   readonly context?: string | null;
@@ -83,6 +85,12 @@ export function Composer({
     account !== undefined &&
     environment?.snapshot?.rephraseSettings.enabled === true &&
     allows(environment, "operate");
+
+  const suggested = prompt.text === "" && !disabled && !sending ? suggestion : null;
+
+  useEffect(() => {
+    if (suggested) AccessibilityInfo.announceForAccessibility(`Suggested message: ${suggested}`);
+  }, [suggested]);
 
   const insert = (mention: MentionData) => setInserts((current) => [...current, mention]);
 
@@ -249,6 +257,7 @@ export function Composer({
         attachments={attachments.items}
         snapshot={environment?.snapshot ?? null}
         placeholder={placeholder}
+        suggestion={suggested}
         open={open}
         disabled={disabled}
         autoFocus={autoFocus}

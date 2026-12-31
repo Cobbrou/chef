@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
 
-import { AddAccountDialogView } from "../../../../src/renderer/pages/settings/ui/AddAccountDialogView";
+import { AddAccountDialogView } from "../../../../src/renderer/features/connect-provider/ui/AddAccountDialogView";
 import {
   CancelSignIn,
   ProviderLoginView,
-} from "../../../../src/renderer/pages/settings/ui/ProviderLoginView";
+} from "../../../../src/renderer/features/connect-provider/ui/ProviderLoginView";
 
 const meta = {
   title: "Settings/Add account",

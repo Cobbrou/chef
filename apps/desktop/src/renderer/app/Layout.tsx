@@ -2,7 +2,9 @@ import { reuseEqual } from "@chef/client-runtime/reuse-equal";
 import type { Snapshot } from "@chef/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useSetupStore } from "../features/setup";
 import { forgetWorkspaceRefreshes } from "../pages/mission";
+import { isFirstLaunch, Onboarding, SetupBar } from "../pages/onboarding";
 import {
   desktop,
   DesktopStateContext,
@@ -22,6 +24,7 @@ import { CommandPalette } from "./CommandPalette";
 import { LayoutView } from "./LayoutView";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
+import { usePageTabsStore } from "./page-tabs";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
 import { ReleaseToasts } from "./ReleaseToasts";
 import { UpdateSounds } from "./UpdateSounds";
@@ -122,6 +125,8 @@ export function Layout() {
       .getState()
       .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
 
+    if (window.chef.onboarding) useSetupStore.getState().meet(isFirstLaunch(snapshot));
+
     setView((current) => ({
       status: "ready",
       snapshot: current.status === "ready" ? reuseEqual(current.snapshot, snapshot) : snapshot,
@@ -209,6 +214,15 @@ export function Layout() {
     return changed ? next : servers;
   }, [servers, pendingDeletions]);
 
+  const activeTab = usePageTabsStore((state) => state.activeId);
+  const setup = useSetupStore(({ phase, step }) =>
+    !window.chef.onboarding || phase !== "running"
+      ? "off"
+      : step === "mission"
+        ? "mission"
+        : "steps",
+  );
+
   usePageTabsSync(visibleView, visibleServers);
 
   return (
@@ -226,21 +240,26 @@ export function Layout() {
       <Notifications />
       <CapsLight />
       <ReleaseToasts />
-      <LayoutView
-        status={visibleView.status}
-        connectionLost={connectionLost}
-        navigation={
-          <>
-            <Navigation view={visibleView} />
-            <AddAgentDialog />
-            <CommandPalette />
-          </>
-        }
-        tabs={<PageTabBar view={visibleView} servers={visibleServers} />}
-        onReconnect={() => void refresh()}
-      >
-        <PageTabPanels />
-      </LayoutView>
+      {visibleView.status === "ready" && setup === "steps" ? (
+        <Onboarding />
+      ) : (
+        <LayoutView
+          status={visibleView.status}
+          connectionLost={connectionLost}
+          navigation={
+            <>
+              <Navigation view={visibleView} />
+              <AddAgentDialog />
+              <CommandPalette />
+            </>
+          }
+          tabs={<PageTabBar view={visibleView} servers={visibleServers} />}
+          footer={setup === "mission" && <SetupBar tab={activeTab} />}
+          onReconnect={() => void refresh()}
+        >
+          <PageTabPanels />
+        </LayoutView>
+      )}
     </DesktopStateContext.Provider>
   );
 }

@@ -31,11 +31,20 @@ import type { ReactNode } from "react";
 
 import chefLogo from "../../../assets/chef.svg";
 
-export function NavigationView({ header, children }: { header: ReactNode; children: ReactNode }) {
+export function NavigationView({
+  header,
+  footer,
+  children,
+}: {
+  header: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <Sidebar collapsible="icon">
       {header}
       {children}
+      {footer}
     </Sidebar>
   );
 }
