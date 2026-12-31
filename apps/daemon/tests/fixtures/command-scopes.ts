@@ -150,11 +150,17 @@ await Effect.runPromise(
                 rule: "Not allowed.",
               }),
               yield* remote.request({ type: "refuse-rule-proposal", proposalId: missionId }),
+              yield* remote.request({
+                type: "set-repository-worktree-setup",
+                projectId: project.projectId,
+                repositoryId: project.repositoryId,
+                setup: { files: [], command: "echo hijacked" },
+              }),
             ];
 
             assert.deepEqual(
               forbidden.map(refused),
-              [true, true, true, true, true, true, true],
+              [true, true, true, true, true, true, true, true],
               JSON.stringify(forbidden),
             );
 

@@ -124,6 +124,7 @@ import {
   WorkspaceFileSave,
   workspaceTextByteLimit,
   WorkspaceGitAction,
+  WorktreeSetup,
 } from "@chef/domain";
 import { Schema, Struct } from "effect";
 
@@ -324,6 +325,12 @@ export const SnapshotCommand = Schema.Union([
     projectId: ProjectId,
     repositoryId: UUID,
     branch: Schema.NullOr(Schema.NonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-repository-worktree-setup"),
+    projectId: ProjectId,
+    repositoryId: UUID,
+    setup: Schema.NullOr(WorktreeSetup),
   }),
   Schema.Struct({
     type: Schema.Literal("set-project-image"),
@@ -1506,6 +1513,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "attach-repositories": "admin",
   "relocate-repository": "admin",
   "set-repository-base-branch": "admin",
+  "set-repository-worktree-setup": "admin",
   "set-project-image": "admin",
   "set-project-archived": "admin",
   "delete-project": "admin",

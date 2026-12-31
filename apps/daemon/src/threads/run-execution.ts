@@ -51,6 +51,7 @@ import { type MissionRun, type RunHost, runFailure } from "./live-run";
 import { type ChatLog, chatContext } from "./prompt-assembler";
 import { prepareWorkspaces, workspacePaths } from "./run-workspaces";
 import type { BranchName } from "./title-branch";
+import { setUpWorktrees } from "./workspace-setup";
 
 async function planEffort(
   host: Pick<RunHost, "emit">,
@@ -164,6 +165,11 @@ export async function executeRun(
 
       await host.callbacks.snapshotChanged();
       const paths = await workspacePaths(run);
+
+      const setupReport =
+        run.mission.mode === "worktree"
+          ? await setUpWorktrees(host, run, project, agent.environment)
+          : "";
 
       const workingDirectory = session
         ? (session.cwd ?? cwd)
@@ -369,7 +375,7 @@ export async function executeRun(
           effortControl: autoTurn?.control,
           standingContext: `${context}\n${embedGuidance}`,
           prompt:
-            `${chatSection(chat, !session)}${collaborators.length ? `\n\n${mentionedAgentsLine(collaborators.map((bot) => bot.name))}` : ""}${attached.section}\n\n${heading}\n${prompt}`.trimStart(),
+            `${chatSection(chat, !session)}${collaborators.length ? `\n\n${mentionedAgentsLine(collaborators.map((bot) => bot.name))}` : ""}${attached.section}${setupReport}\n\n${heading}\n${prompt}`.trimStart(),
           userPrompt: prompt,
           images: attached.images,
         },

@@ -62,6 +62,7 @@ import {
   agentMessageLimits,
   MissionWorkspace,
   PluginPart,
+  WorktreeSetup,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
 import { SqlClient, SqlError, type Statement } from "effect/sql";
@@ -616,6 +617,11 @@ export interface Database {
     repositoryId: string,
     branch: Repository["baseBranch"],
   ): Promise<boolean>;
+  setRepositoryWorktreeSetup(
+    projectId: string,
+    repositoryId: string,
+    setup: WorktreeSetup | null,
+  ): Promise<boolean>;
   setProjectImage(projectId: string, image: Project["image"]): Promise<boolean>;
   setProjectArchived(projectId: string, archived: boolean): Promise<boolean>;
   deleteProject(
@@ -1002,6 +1008,8 @@ const decodeStoredCredentials = Schema.decodeUnknownSync(Schema.Array(StoredCred
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
 
+const WorktreeSetupJson = Schema.fromJsonString(WorktreeSetup);
+
 const DraftContent = Draft.mapFields(Struct.pick(["title", "body"]));
 
 function decodeDraftContent(input: DraftContent): DraftContent {
@@ -1290,6 +1298,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               if (!repositoryColumns.some((column) => column.name === "base_branch"))
                 yield* sql`ALTER TABLE repositories ADD COLUMN base_branch TEXT`;
+
+              if (!repositoryColumns.some((column) => column.name === "worktree_setup"))
+                yield* sql`ALTER TABLE repositories ADD COLUMN worktree_setup TEXT`;
 
               yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS repositories_project_identity ON repositories(project_id, id)`;
 
@@ -3498,12 +3509,22 @@ export async function openDatabase(filename: string): Promise<Database> {
             archivedAt: string | null;
           }>`SELECT id, name, image, archived_at AS archivedAt FROM projects ORDER BY name, id`;
 
-          const rows =
-            yield* sql`SELECT id, project_id AS projectId, name, repository_path AS repositoryPath,
+          const rows = yield* sql<{
+            worktreeSetup: string | null;
+          }>`SELECT id, project_id AS projectId, name, repository_path AS repositoryPath,
         remote_url AS remoteUrl, provider, owner, avatar_url AS avatarUrl,
-        base_branch AS baseBranch FROM repositories ORDER BY name, id`;
+        base_branch AS baseBranch, worktree_setup AS worktreeSetup FROM repositories ORDER BY name, id`;
 
-          const repositories = Schema.decodeUnknownSync(Schema.Array(StoredRepository))(rows);
+          const repositories = Schema.decodeUnknownSync(Schema.Array(StoredRepository))(
+            rows.map(({ worktreeSetup, ...repository }) => ({
+              ...repository,
+              worktreeSetup:
+                worktreeSetup === null
+                  ? undefined
+                  : Schema.decodeUnknownSync(WorktreeSetupJson)(worktreeSetup),
+            })),
+          );
+
           const byProject = new Map<string, Repository[]>();
 
           for (const repository of repositories) {
@@ -4534,6 +4555,17 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const rows = yield* sql`UPDATE repositories SET base_branch = ${branch}
+            WHERE id = ${repositoryId} AND project_id = ${projectId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setRepositoryWorktreeSetup: (projectId, repositoryId, setup) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const stored = setup && Schema.encodeSync(WorktreeSetupJson)(setup);
+          const rows = yield* sql`UPDATE repositories SET worktree_setup = ${stored}
             WHERE id = ${repositoryId} AND project_id = ${projectId} RETURNING id`;
 
           return rows.length !== 0;

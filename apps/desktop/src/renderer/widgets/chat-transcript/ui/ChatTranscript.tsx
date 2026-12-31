@@ -28,7 +28,7 @@ import { useGradualHistory } from "../model/use-gradual-history";
 import { useMessageReactions } from "../model/use-message-reactions";
 import { type SoughtMessage, useRevealedMessage } from "../model/use-sought-message";
 import { AgentLearnedRow } from "./AgentLearnedRow";
-import { FinishedLabel, LiveLabel, ThinkingSteps } from "./AgentTraces";
+import { FinishedLabel, LiveLabel, ThinkingSteps, WorktreeSetupSteps } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import {
   ChatTranscriptView,
@@ -469,6 +469,15 @@ export const ChatTranscript = memo(function ChatTranscript({
                 ) : (
                   <AgentLearnedRow entry={bubble.entry} />
                 )}
+              </MessageBubble>
+            </BubbleRow>
+          );
+
+        if (bubble.kind === "setup")
+          return (
+            <BubbleRow key={bubble.id} from="assistant">
+              <MessageBubble from="assistant" wide>
+                <WorktreeSetupSteps activity={bubble.activity} />
               </MessageBubble>
             </BubbleRow>
           );

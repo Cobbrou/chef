@@ -15,7 +15,7 @@ import type {
   PrimaryActivity,
   StartedMission,
 } from "@chef/client-runtime/thread-projection";
-import { type ThreadStatus } from "@chef/domain";
+import { type ThreadStatus, worktreeSetupToolName } from "@chef/domain";
 import { AgentTraceSteps } from "@chef/ui/components/agent-trace";
 import { Match } from "effect";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
@@ -206,7 +206,7 @@ function useStepSummary(step: TraceStep): string | null {
   return view.snapshot.missions.find((mission) => mission.id === missionId)?.name ?? null;
 }
 
-function TraceStepItem({ step }: { step: TraceStep }) {
+function TraceStepItem({ step, defaultOpen }: { step: TraceStep; defaultOpen?: boolean }) {
   const summary = useStepSummary(step);
 
   return (
@@ -216,6 +216,7 @@ function TraceStepItem({ step }: { step: TraceStep }) {
       title={step.title}
       summary={summary ?? undefined}
       meta={stepMeta(step)}
+      defaultOpen={defaultOpen}
     >
       <StepDetails step={step} />
     </TraceStepView>
@@ -285,6 +286,22 @@ function ThinkingBlock({ block }: { block: TraceBlock }) {
     return <ThoughtText text={step.text} live={step.status === "active"} />;
 
   return step.kind === "narration" ? <StepDetails step={step} /> : stepRows([step]);
+}
+
+export function WorktreeSetupSteps({ activity }: { activity: PrimaryActivity }) {
+  const { steps } = useMemo(() => agentTrace(activity), [activity]);
+
+  return (
+    <AgentTraceSteps>
+      {steps.map(
+        (step) =>
+          step.kind === "tool" &&
+          step.toolName === worktreeSetupToolName && (
+            <TraceStepItem key={step.id} step={step} defaultOpen={step.status !== "complete"} />
+          ),
+      )}
+    </AgentTraceSteps>
+  );
 }
 
 const shownBlocks = 4;

@@ -108,6 +108,7 @@ export function ProjectSettingsView({
   addRepository,
   menu,
   onRestore,
+  worktrees,
   children,
 }: {
   name: string;
@@ -119,6 +120,7 @@ export function ProjectSettingsView({
   addRepository: ReactNode;
   menu: ReactNode;
   onRestore(): void;
+  worktrees?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -176,6 +178,14 @@ export function ProjectSettingsView({
           </SettingsCard>
         )}
       </SettingsSection>
+      {children && worktrees && (
+        <SettingsSection
+          title="New worktrees"
+          description="Chef prepares each worktree it creates for a mission, before the agent starts."
+        >
+          <div className="flex flex-col gap-4">{worktrees}</div>
+        </SettingsSection>
+      )}
     </SettingsPage>
   );
 }
