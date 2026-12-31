@@ -9,6 +9,7 @@ import {
   type Project,
   type Mission,
 } from "@chef/domain";
+import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { useNavigate } from "@tanstack/react-router";
 import { Effect } from "effect";
@@ -16,7 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
-import { ModelSelector, useAccountModels } from "../../../features/select-model";
+import { ModelSelector, useAccountModels, usePlanLimit } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useKeepsTab, useUnsent } from "../../../shared/model";
@@ -146,6 +147,9 @@ export function MissionThread({
 
   const catalog = useAccountModels(mission.agentAccountId);
 
+  const limit = usePlanLimit(mission.agentAccountId, selection.model, thread.status);
+  const [choosingModel, setChoosingModel] = useState(false);
+  const chooseModel = useCallback(() => setChoosingModel(true), []);
   const active = isActive(thread.status);
   const archived = mission.archivedAt !== null;
   const held = useMemo(
@@ -421,6 +425,9 @@ export function MissionThread({
           onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}
+          onChooseModel={
+            limit?.reached && !archived && thread.status === "failed" ? chooseModel : undefined
+          }
         />
       }
       following={following}
@@ -436,6 +443,12 @@ export function MissionThread({
         !archived && (
           <ConversationToasts
             threadId={threadId}
+            limit={limit}
+            limitAction={
+              <Button type="button" variant="ghost" size="sm" onClick={chooseModel}>
+                Choose another model
+              </Button>
+            }
             connectionLoss={thread.connectionLoss}
             onContinue={async () => {
               await deliver("Continue", promptContext(emptyComposerValue, []));
@@ -500,6 +513,8 @@ export function MissionThread({
                 lockedAccountId={mission.agentAccountId}
                 placeholder="Account unavailable"
                 disabled={sending || !mission.agentAccountId}
+                open={choosingModel}
+                onOpenChange={setChoosingModel}
               />
             }
             submit={

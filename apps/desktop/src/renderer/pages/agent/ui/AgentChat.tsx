@@ -2,12 +2,14 @@ import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention, sentValue } from "@chef/client-runtime/mentions";
 import { type ThreadMessage } from "@chef/client-runtime/thread-projection";
 import { type Bot, isThreadUnread, replyExcerptLimit } from "@chef/domain";
+import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
-import { useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { usePlanLimit } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useKeepsTab, useUnsent } from "../../../shared/model";
@@ -162,6 +164,7 @@ export function AgentChat({
         )
       : undefined;
 
+  const limit = usePlanLimit(account?.id ?? null, agent.model, chat.status);
   const rootAgent = useMemo(() => ({ botId: agent.id, name: agent.name }), [agent.id, agent.name]);
   const [prompt, setPrompt] = useUnsent(`agent:${agent.id}`, emptyComposerValue);
   const lastEntry = chat.entries.findLast((entry) => entry.kind === "message");
@@ -455,6 +458,16 @@ export function AgentChat({
       {threadId && !archived && (
         <ConversationToasts
           threadId={threadId}
+          limit={limit}
+          limitAction={
+            <Button
+              variant="ghost"
+              size="sm"
+              render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
+            >
+              Choose another model
+            </Button>
+          }
           connectionLoss={chat.connectionLoss}
           onContinue={async () => {
             await deliver("Continue", promptContext(emptyComposerValue, []));

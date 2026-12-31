@@ -78,6 +78,7 @@ export function ProviderGroup({
   name,
   accounts,
   source,
+  usage,
   onAdd,
   children,
 }: {
@@ -85,6 +86,7 @@ export function ProviderGroup({
   name: string;
   accounts: number;
   source: string;
+  usage?: ReactNode;
   onAdd?(): void;
   children?: ReactNode;
 }) {
@@ -111,9 +113,12 @@ export function ProviderGroup({
         )}
       </header>
       {accounts === 0 ? (
-        <p className="px-4 py-3 text-caption text-muted-foreground">
-          {source}. An account you add here is used instead.
-        </p>
+        <div className="flex flex-col gap-3 px-4 py-3">
+          <p className="text-caption text-muted-foreground">
+            {source}.{onAdd && " An account you add here is used instead."}
+          </p>
+          {usage && <div className="flex flex-wrap gap-x-5 gap-y-2">{usage}</div>}
+        </div>
       ) : (
         children
       )}
@@ -210,7 +215,7 @@ export function AccountRowView({
           </div>
           <p className="mt-0.5 truncate text-caption text-muted-foreground">{detail}</p>
         </div>
-        <div className="order-last flex w-full items-center gap-5 ps-11 text-caption text-muted-foreground @xl:order-none @xl:w-67 @xl:ps-0">
+        <div className="order-last flex w-full flex-wrap items-center gap-x-5 gap-y-2 ps-11 text-caption text-muted-foreground @xl:order-none @xl:w-67 @xl:ps-0">
           {signedOut ? (
             <Button type="button" variant="outline" size="sm" onClick={onSignIn}>
               {apiKey ? "Enter a new key" : "Sign in again"}

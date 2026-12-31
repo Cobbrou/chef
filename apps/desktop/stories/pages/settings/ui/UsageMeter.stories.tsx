@@ -1,12 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, waitFor } from "storybook/test";
+import { expect } from "storybook/test";
 
 import { UsageMeter } from "../../../../src/renderer/pages/settings/ui/UsageMeter";
 
 const meta = {
   title: "Settings/Usage meter",
   component: UsageMeter,
-  args: { label: "5 hours", usedPercent: 32, resetsAt: null, now: 0 },
+  args: { label: "5 hours", usedPercent: 32, status: "allowed", resetsAt: null, now: 0 },
 } satisfies Meta<typeof UsageMeter>;
 
 export default meta;
@@ -22,16 +22,28 @@ export const Low: Story = {
   },
 };
 
-export const AlmostUsedUp: Story = { args: { label: "Week", usedPercent: 86 } };
+export const AlmostUsedUp: Story = {
+  args: { label: "Week", usedPercent: 86, status: "warning" },
+};
 
 export const UsedUp: Story = {
-  args: { label: "Week", usedPercent: 140, resetsAt: 3_600_000 },
+  args: { label: "Week", usedPercent: 140, status: "reached", resetsAt: 3_600_000 },
   play: async ({ canvas }) => {
     const meter = canvas.getByRole("meter", { name: "Week quota" });
 
     await expect(meter).toHaveAttribute("aria-valuenow", "100");
     await expect(meter).toHaveAttribute("aria-valuetext", expect.stringContaining("resets"));
-    await userEvent.hover(meter);
-    await waitFor(() => expect(screen.getByText(/^Resets /)).toBeVisible());
+    await expect(canvas.getByText(/^Resets /)).toBeVisible();
+  },
+};
+
+export const WithoutAPercentage: Story = {
+  args: { usedPercent: null, status: "warning", resetsAt: 3_600_000 },
+  play: async ({ canvas }) => {
+    const window = canvas.getByRole("group", { name: "5 hours quota" });
+
+    await expect(window).toHaveTextContent("Close to limit");
+    await expect(window).not.toHaveTextContent("%");
+    await expect(canvas.getByText(/^Resets /)).toBeVisible();
   },
 };

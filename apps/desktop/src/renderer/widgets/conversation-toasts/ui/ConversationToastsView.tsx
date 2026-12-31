@@ -4,11 +4,13 @@ import type { ReactNode } from "react";
 
 export function ConversationToastsView({
   connectionLost,
+  limit,
   compacting,
   onDismiss,
   children,
 }: {
   connectionLost?: ReactNode;
+  limit?: ReactNode;
   compacting: boolean;
   onDismiss(): void;
   children?: ReactNode;
@@ -16,6 +18,7 @@ export function ConversationToastsView({
   return (
     <ComposerToasts className="mx-6 not-empty:mt-1.5">
       {connectionLost}
+      {limit}
       {compacting && (
         <ComposerToast
           key="compaction"

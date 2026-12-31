@@ -125,21 +125,26 @@ export function ResponseIssueView({
   issue,
   message,
   error,
+  explained = false,
+  onChooseModel,
   onRetry,
 }: {
   issue: keyof typeof issues;
   message?: string | null;
   error?: string;
+  explained?: boolean;
+  onChooseModel?(): void;
   onRetry?(): void;
 }) {
   const { title, advice } = issues[issue];
+  const reason = issue === "failed" && explained && message ? message : null;
 
   return (
     <MessageBubble from="assistant">
       <div role="alert" className="flex min-w-0 flex-col items-start gap-2">
         <h2 className="text-body weight-semibold text-destructive">{title}</h2>
-        <p>{advice}</p>
-        {(message || error) && (
+        <p>{reason ?? advice}</p>
+        {!reason && (message || error) && (
           <details>
             <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
               Error details
@@ -159,6 +164,11 @@ export function ResponseIssueView({
               )}
             </ScrollArea>
           </details>
+        )}
+        {onChooseModel && (
+          <Button type="button" variant="outline" size="sm" onClick={onChooseModel}>
+            Choose another model
+          </Button>
         )}
         {onRetry && (
           <Button type="button" variant="outline" size="sm" onClick={onRetry}>

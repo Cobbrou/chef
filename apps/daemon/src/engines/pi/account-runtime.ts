@@ -25,8 +25,8 @@ import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefIdentity, googlePlanProvider, googlePlanProviderId } from "./google-client";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
-import type { ProviderAccounts } from "./provider-accounts";
-import { refreshProviderUsage } from "./provider-usage";
+import type { ProviderAccounts, StoredProviderAccount } from "./provider-accounts";
+import { refreshAccountUsage, refreshProviderUsage } from "./provider-usage";
 import { RequestRouter, type RunHost } from "./request-router";
 import type { PiExtensionsHost, PiRuntime } from "./runtime";
 import {
@@ -43,6 +43,8 @@ import { type StallWatch, watchStalls } from "./stream-watchdog";
 const anthropicAuthExtensionPath = createRequire(import.meta.url).resolve(
   "@gotgenes/pi-anthropic-auth",
 );
+
+const usageReadEveryMs = 5 * 60_000;
 
 const sessionVariables: ReadonlySet<string> = new Set([
   "PI_SESSION_ID",
@@ -222,6 +224,7 @@ export class PiAccountRuntime {
     | undefined;
 
   private readonly providerOwners = new Map<string, string>();
+  private readonly usageReadAt = new Map<string, number>();
   private router: RequestRouter | undefined;
   readonly providerAccounts: ProviderAccounts;
 
@@ -243,6 +246,17 @@ export class PiAccountRuntime {
 
   async refreshUsage(): Promise<void> {
     await refreshProviderUsage(await this.models(), this.providerAccounts, (providerId) =>
+      this.runtime.credentials(this.agentAccountId).read(providerId),
+    );
+  }
+
+  private readUsage(runtime: ModelRuntime, account: StoredProviderAccount): void {
+    const now = Date.now();
+
+    if (now - (this.usageReadAt.get(account.id) ?? 0) < usageReadEveryMs) return;
+
+    this.usageReadAt.set(account.id, now);
+    void refreshAccountUsage(runtime, this.providerAccounts, account, (providerId) =>
       this.runtime.credentials(this.agentAccountId).read(providerId),
     );
   }
@@ -528,7 +542,10 @@ export class PiAccountRuntime {
 
     discovery.capture(modelRuntime);
 
-    this.router = new RequestRouter(modelRuntime, this.providerAccounts);
+    this.router = new RequestRouter(modelRuntime, this.providerAccounts, (account) =>
+      this.readUsage(modelRuntime, account),
+    );
+
     guardRequests(
       modelRuntime,
       this.router,

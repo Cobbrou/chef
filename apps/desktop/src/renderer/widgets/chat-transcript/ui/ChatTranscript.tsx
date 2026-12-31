@@ -384,6 +384,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   rootAgent,
   start,
   empty,
+  onChooseModel,
 }: {
   rootAgent: AgentReference | null;
   missionId: string | null;
@@ -403,6 +404,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   viewportRef: RefObject<HTMLElement | null>;
   start?: ReactNode;
   empty?: ReactNode;
+  onChooseModel?: () => void;
 }) {
   const leaveLiveEdge = useRef<(() => void) | null>(null);
   const { bubbles, unanswered } = useMemo(() => chatBubbles(thread.entries), [thread.entries]);
@@ -412,6 +414,7 @@ export const ChatTranscript = memo(function ChatTranscript({
     last?.kind === "message" && last.message.role === "assistant" && !last.message.complete;
 
   const typing = active && !thread.loading && !answering && thread.approvals.length === 0;
+  const notice = thread.entries.findLast((entry) => entry.kind === "notice" && entry.fromChef);
   const responseIssue = thread.status === "failed" || thread.status === "interrupted";
 
   return (
@@ -494,6 +497,8 @@ export const ChatTranscript = memo(function ChatTranscript({
             }
             message={thread.statusMessage}
             error={thread.error}
+            explained={notice?.kind === "notice" && notice.text === thread.statusMessage}
+            onChooseModel={thread.error ? undefined : onChooseModel}
             onRetry={thread.error ? thread.retry : undefined}
           />
         </BubbleRow>

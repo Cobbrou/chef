@@ -45,6 +45,7 @@
     "./pairing": "./src/pairing.ts",
     "./patch-lines": "./src/patch-lines.ts",
     "./pi-package-name": "./src/pi-package-name.ts",
+    "./plan-limit": "./src/plan-limit.ts",
     "./plural": "./src/plural.ts",
     "./reactions": "./src/reactions.ts",
     "./relative-time": "./src/relative-time.ts",

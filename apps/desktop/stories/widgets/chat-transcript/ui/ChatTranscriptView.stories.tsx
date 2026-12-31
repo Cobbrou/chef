@@ -16,6 +16,8 @@ import {
 import { MessageActions } from "../../../../src/renderer/widgets/chat-transcript/ui/MessageActions";
 import { Message } from "../../../../src/renderer/widgets/chat-transcript/ui/thread-transcript";
 
+const chooseModel = fn();
+
 function Transcript({ busy, children }: { busy: boolean; children: ReactNode }) {
   const viewport = useRef<HTMLElement | null>(null);
   const leaveLiveEdge = useRef<(() => void) | null>(null);
@@ -214,6 +216,25 @@ export const ResponseFailed: Story = {
     await userEvent.click(canvas.getByText("Error details"));
     await expect(canvas.getByText("The model is overloaded.")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Retry thread" })).not.toBeInTheDocument();
+  },
+};
+
+export const StoppedByAPlanLimit: Story = {
+  args: {
+    children: (
+      <ResponseIssueView
+        issue="failed"
+        explained
+        message="Claude reached its weekly limit. Resets Mon 18:00."
+        onChooseModel={chooseModel}
+      />
+    ),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/^Claude reached its weekly limit/)).toBeVisible();
+    await expect(canvas.queryByText("Error details")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Choose another model" }));
+    await expect(chooseModel).toHaveBeenCalledOnce();
   },
 };
 
