@@ -1,3 +1,13 @@
+import {
+  modelPreferences,
+  providerDefault,
+  visibleModels,
+  type VisibleModel,
+  defaultTraits,
+  supportedTraits,
+  withEngineOptions,
+  type ModelTraits,
+} from "@chef/client-runtime/agent-models";
 import type { SnapshotAgentAccount } from "@chef/protocol";
 import {
   ModelPicker,
@@ -9,12 +19,6 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  modelPreferences,
-  providerDefault,
-  visibleModels,
-  type VisibleModel,
-} from "../../../entities/agent-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import { HarnessIcon } from "../../../shared/ui/harness-icon";
@@ -26,13 +30,7 @@ import {
   providerEntryId,
 } from "../model/provider-entries";
 import { harnessName, providerState } from "../model/provider-state";
-import {
-  defaultTraits,
-  supportedTraits,
-  withEngineOptions,
-  type ModelChoice,
-  type ModelTraits,
-} from "../model/selection";
+import { type ModelChoice } from "../model/selection";
 import { EffortOption, effortLabel, effortStops, effortTraits } from "./EffortOption";
 
 export function ModelSelector({
@@ -47,6 +45,8 @@ export function ModelSelector({
   accountFilter,
   defaultOption,
   exclude,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   value: ModelChoice | null;
   // SAFETY: surfaces that set reasoning elsewhere (agent settings) omit traits, so the picker shows no effort option.
@@ -61,6 +61,8 @@ export function ModelSelector({
   accountFilter?: (account: SnapshotAgentAccount) => boolean;
   defaultOption?: { label: string; name?: string };
   exclude?: ReadonlyArray<string>;
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
 }) {
   const { view, server } = useDesktopState();
   const {
@@ -77,7 +79,8 @@ export function ModelSelector({
     select: (location) => location.pathname === "/settings/models",
   });
 
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
   const snapshotAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
   const accounts = accountFilter ? snapshotAccounts.filter(accountFilter) : snapshotAccounts;
   const settings = view.status === "ready" ? view.snapshot.agentAccountSettings : [];
@@ -327,7 +330,7 @@ export function ModelSelector({
       placeholder={placeholder}
       disabled={disabled}
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={onOpenChange ?? setOwnOpen}
       triggerProps={
         value ? triggerProps : { "aria-label": `Model: ${placeholder}`, ...triggerProps }
       }

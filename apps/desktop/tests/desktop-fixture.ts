@@ -245,6 +245,7 @@ export async function withDesktop(
         env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";
         env.CHEF_MARKETPLACE_URL = "http://127.0.0.1:9/marketplace.json";
         env.CHEF_HIDE_WINDOW = "1";
+        env.CHEF_ONBOARDING = "0";
         env.CHEF_TOOLS_PATH_ONLY = "1";
         env.CHEF_PROJECTS_DIR = projectsDirectory;
         env.GH_CONFIG_DIR = path.join(directory, "gh");

@@ -1,8 +1,8 @@
+import { forgeItemReference } from "@chef/client-runtime/forge-item-id";
 import type { AiReview, ForgeItemTarget } from "@chef/domain";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { desktop, userMessage, type AiReviewCommand } from "../../../shared/api";
-import { forgeItemReference } from "../../../shared/lib/forge";
 
 export type AiReviews = {
   reviews: ReadonlyArray<AiReview>;

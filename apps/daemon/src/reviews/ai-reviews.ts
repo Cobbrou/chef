@@ -156,6 +156,8 @@ export class AiReviews {
         return run.bot ? strictestApprovalMode(run.bot.approvalMode, mode) : mode;
       },
       lease: () => null,
+      saveCredentials: () =>
+        Promise.reject(new ThreadError("A review can't be given credentials.")),
     });
   }
 

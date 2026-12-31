@@ -6,7 +6,7 @@ import type { EngineEvent } from "../engine";
 import type { InterfaceCalls } from "./chef-tools";
 import type { PiAgentSession } from "./sdk";
 
-type PiSessionEvent = Parameters<Parameters<PiAgentSession["subscribe"]>[0]>[0];
+export type PiSessionEvent = Parameters<Parameters<PiAgentSession["subscribe"]>[0]>[0];
 
 const ToolCallUpdate = Schema.Struct({
   type: Schema.Literal("message_update"),
@@ -30,7 +30,7 @@ const StreamedInterface = Schema.Struct({
   ),
 });
 
-const decodeUpdate = Schema.decodeUnknownOption(ToolCallUpdate);
+export const decodeToolCallUpdate = Schema.decodeUnknownOption(ToolCallUpdate);
 const decodeInterface = Schema.decodeUnknownOption(StreamedInterface);
 
 interface StreamedCall {
@@ -49,6 +49,7 @@ export function interfaceStream(options: {
   readonly toolName: string;
   readonly limit: number;
   readonly emit: (event: EngineEvent) => void;
+  readonly refusal: () => string | undefined;
 }): InterfaceStream {
   const calls = new Map<string, StreamedCall>();
   let reserved = 0;
@@ -64,13 +65,14 @@ export function interfaceStream(options: {
   const admitted = (callId: string) => calls.get(callId)?.admitted ?? false;
 
   return {
+    refusal: options.refusal,
     observe: (event) => {
-      const update = Option.getOrUndefined(decodeUpdate(event))?.assistantMessageEvent;
+      const update = Option.getOrUndefined(decodeToolCallUpdate(event))?.assistantMessageEvent;
       const call = update
         ? Option.getOrUndefined(decodeInterface(update.partial.content[update.contentIndex]))
         : undefined;
 
-      if (!call || call.name !== options.toolName) return;
+      if (!call || call.name !== options.toolName || options.refusal()) return;
 
       let state = calls.get(call.id);
 

@@ -12,6 +12,7 @@ export type ServerView = { readonly info: ServerInfo; readonly snapshot: Snapsho
 
 export type DesktopState = {
   view: DesktopView;
+  local: { readonly view: DesktopView; readonly connectionLost: boolean };
   connectionLost: boolean;
   refresh(): Promise<void>;
   servers: ReadonlyArray<ServerView>;
@@ -44,4 +45,14 @@ export function useBusyMissionIds(): ReadonlySet<string> {
   const { view } = useDesktopState();
 
   return busyMissionIds(view.status === "ready" ? [view.snapshot] : []);
+}
+
+export function listedServers(servers: ReadonlyArray<ServerView>): ReadonlyArray<ServerView> {
+  return servers.filter(
+    (server) =>
+      server.snapshot !== null &&
+      (server.info.status === "connected" ||
+        server.info.status === "connecting" ||
+        server.info.status === "offline"),
+  );
 }

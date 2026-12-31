@@ -1,3 +1,5 @@
+import { findingPlace } from "@chef/client-runtime/forge-item-prompts";
+import { findPatchLine, patchLines, type PatchLine } from "@chef/client-runtime/patch-lines";
 import type {
   AiFinding,
   AiFindingSeverity,
@@ -6,8 +8,6 @@ import type {
   ForgeReviewComment,
 } from "@chef/domain";
 
-import { findPatchLine, patchLines, type PatchLine } from "./patch";
-
 const ranks: Record<AiFindingSeverity, number> = { blocker: 0, major: 1, minor: 2 };
 
 export const bySeverity = (findings: ReadonlyArray<AiFinding>): ReadonlyArray<AiFinding> =>
@@ -15,9 +15,6 @@ export const bySeverity = (findings: ReadonlyArray<AiFinding>): ReadonlyArray<Ai
 
 export const isOpenFinding = ({ state }: AiFinding): boolean =>
   state === "confirmed" || state === "unverified";
-
-export const findingPlace = ({ path, startLine, endLine }: AiFinding): string =>
-  `${path}:${startLine === endLine ? startLine : `${startLine}-${endLine}`}`;
 
 export function findingLine(
   lines: ReadonlyArray<PatchLine>,

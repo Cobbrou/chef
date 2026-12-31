@@ -1,3 +1,7 @@
+import { type ModelTraits } from "@chef/client-runtime/agent-models";
+import { ellipsize } from "@chef/client-runtime/ellipsize";
+import { messageMention, sentMention } from "@chef/client-runtime/mentions";
+import { type Delegation, type ThreadMessage } from "@chef/client-runtime/thread-projection";
 import {
   type Bot,
   replyExcerptLimit,
@@ -5,7 +9,6 @@ import {
   type Project,
   type Mission,
 } from "@chef/domain";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { useNavigate } from "@tanstack/react-router";
@@ -14,32 +17,26 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
-import { ModelSelector, useAccountModels, type ModelTraits } from "../../../features/select-model";
+import { ModelSelector, useAccountModels, usePlanLimit } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { ellipsize } from "../../../shared/lib/ellipsize";
+import { useKeepsTab, useUnsent } from "../../../shared/model";
+import type { FileOpener } from "../../../shared/ui/mention-opener";
 import {
   emptyComposerValue,
+  noAttachments,
   projectIndependentValue,
   PromptComposer,
   promptContext,
   PromptSubmit,
-  messageMention,
-  sentMention,
   withoutMention,
-  type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
-import {
-  ChatTranscript,
-  type Delegation,
-  HeldMessages,
-  type ThreadMessage,
-  type ThreadState,
-} from "../../../widgets/chat-transcript";
+import { ChatTranscript, type ThreadState } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { ArchivedNotice } from "./ArchivedNotice";
+import { MissionThreadView, ThreadComposerView, RunningSubmitView } from "./MissionThreadView";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -83,9 +80,11 @@ export function MissionThread({
   stopping,
   stopReason,
   stopError,
+  fileOpener,
 }: {
   mission: Mission;
   threadId: string;
+  fileOpener: FileOpener;
   project: Project | null;
   thread: ThreadState;
   stop: () => void;
@@ -100,7 +99,7 @@ export function MissionThread({
       ? view.snapshot.agentAccounts.find((item) => item.id === mission.agentAccountId)
       : undefined;
 
-  const [prompt, setPrompt] = useState(emptyComposerValue);
+  const [prompt, setPrompt] = useUnsent(`mission:${mission.id}`, emptyComposerValue);
   const bots = view.status === "ready" ? view.snapshot.bots : noBots;
   const answerer = bots.find((bot) => bot.id === mission.ownerBotId);
   const rootAgent = useMemo(
@@ -108,7 +107,11 @@ export function MissionThread({
     [answerer],
   );
 
-  const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
+  const [attachments, setAttachments] = useUnsent(
+    `mission:${mission.id}:attachments`,
+    noAttachments,
+  );
+
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
@@ -127,6 +130,16 @@ export function MissionThread({
     traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
   });
 
+  useKeepsTab(
+    "conversation",
+    !following ||
+      sending ||
+      thread.approvals.length > 0 ||
+      selection.model !== mission.model ||
+      selection.traits.effort !== mission.effort ||
+      selection.traits.auto !== (mission.effortAuto ?? false),
+  );
+
   const approvalMode =
     view.status === "ready"
       ? threadApprovalMode(view.snapshot.threadSettings)
@@ -134,6 +147,9 @@ export function MissionThread({
 
   const catalog = useAccountModels(mission.agentAccountId);
 
+  const limit = usePlanLimit(mission.agentAccountId, selection.model, thread.status);
+  const [choosingModel, setChoosingModel] = useState(false);
+  const chooseModel = useCallback(() => setChoosingModel(true), []);
   const active = isActive(thread.status);
   const archived = mission.archivedAt !== null;
   const held = useMemo(
@@ -282,10 +298,27 @@ export function MissionThread({
     });
   }, [mission.model, mission.effort, mission.effortAuto]);
 
+  const composedFor = useRef(mission.id);
+
   useEffect(() => {
+    if (composedFor.current === mission.id) return;
+    composedFor.current = mission.id;
     setPrompt(projectIndependentValue);
     setAttachments([]);
-  }, [mission.id]);
+  }, [mission.id, setPrompt, setAttachments]);
+
+  const deliver = (text: string, context: ReturnType<typeof promptContext>) =>
+    desktop.sendMessage({
+      type: "send-message",
+      missionId: mission.id,
+      threadId,
+      prompt: text,
+      context,
+      model: selection.model,
+      effort: selection.traits.effort,
+      effortAuto: selection.traits.auto && catalog.hasClassifier,
+      approvalMode,
+    });
 
   // SAFETY: a button or form in a generated interface sends its message with the composer's current model choice, leaving the composer's draft untouched.
   const sendInterfacePrompt = useRef<(text: string) => void>(() => {});
@@ -308,18 +341,7 @@ export function MissionThread({
 
       void Effect.runPromise(
         Effect.tryPromise({
-          try: () =>
-            desktop.sendMessage({
-              type: "send-message",
-              missionId: mission.id,
-              threadId,
-              prompt: text,
-              context: promptContext(emptyComposerValue, []),
-              model: selection.model,
-              effort: selection.traits.effort,
-              effortAuto: selection.traits.auto && catalog.hasClassifier,
-              approvalMode,
-            }),
+          try: () => deliver(text, promptContext(emptyComposerValue, [])),
           catch: (failure) => failure,
         }).pipe(
           Effect.asVoid,
@@ -354,18 +376,7 @@ export function MissionThread({
 
     await Effect.runPromise(
       Effect.tryPromise({
-        try: () =>
-          desktop.sendMessage({
-            type: "send-message",
-            missionId: mission.id,
-            threadId,
-            prompt: prompt.text,
-            context: promptContext(prompt, attachments),
-            model: selection.model,
-            effort: selection.traits.effort,
-            effortAuto: selection.traits.auto && catalog.hasClassifier,
-            approvalMode,
-          }),
+        try: () => deliver(prompt.text, promptContext(prompt, attachments)),
         catch: (failure) => failure,
       }).pipe(
         Effect.map(() => {
@@ -395,11 +406,8 @@ export function MissionThread({
   }
 
   return (
-    <section
-      className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4"
-      aria-label="Mission conversation"
-    >
-      <div className="relative min-h-0 flex-1">
+    <MissionThreadView
+      transcript={
         <ChatTranscript
           missionId={mission.id}
           threadId={threadId}
@@ -408,142 +416,143 @@ export function MissionThread({
           active={active}
           connectionLost={connectionLost}
           account={account}
-          bots={bots}
           rootAgent={rootAgent}
+          held={held}
+          reactable={!archived && !connectionLost}
           onReply={archived ? undefined : reply}
           onRewind={archived ? undefined : rewind}
           onFork={fork}
           onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}
+          onChooseModel={
+            limit?.reached && !archived && thread.status === "failed" ? chooseModel : undefined
+          }
         />
-        {!following && (
-          <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                const node = viewport.current;
-                node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
-              }}
-            >
-              Jump to latest
-            </Button>
-          </div>
-        )}
-      </div>
-      <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
-        <div className="mx-auto w-full max-w-3xl">
-          <ServerOffline description="The mission keeps running there. Its latest state appears once Chef reconnects." />
-          {stopError && !connectionLost && (
-            <Alert variant="destructive" className="mb-2">
-              <AlertTitle>Unable to stop the agent</AlertTitle>
-              <AlertDescription>
-                {stopError} Reconnect if needed, then try Stop agent again.
-              </AlertDescription>
-            </Alert>
-          )}
-          {!archived && <ConversationToasts threadId={threadId} />}
-          <div className="relative">
-            <HeldMessages
-              threadId={threadId}
-              messages={held}
-              repositories={project?.repositories ?? noRepositories}
-            />
-            <TeaserFruit active={active} threadId={threadId} />
-          </div>
-          {archived ? (
-            <ArchivedNotice
-              mission={mission}
-              active={active || stopping}
-              stopping={stopping}
-              stopReason={stopReason}
-              onStop={stop}
-            />
-          ) : (
-            <div className="relative">
-              <PromptComposer
-                ref={input}
-                value={prompt}
-                onValueChange={setPrompt}
-                attachments={attachments}
-                onAttachmentsChange={setAttachments}
-                projectId={project?.id ?? null}
-                missionId={mission.id}
-                agentAccountId={mission.agentAccountId}
-                repositories={project?.repositories ?? noRepositories}
-                onSubmit={() => void send()}
-                formLabel="Send message"
-                label="Message"
-                placeholder={
-                  active
-                    ? `${answerer?.name ?? "The agent"} is working. Your messages reach it as it works.`
-                    : answerer
-                      ? `Message ${answerer.name}…`
-                      : "Write a message…"
+      }
+      following={following}
+      onJump={() => {
+        const node = viewport.current;
+        node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
+      }}
+      serverNotice={
+        <ServerOffline description="The mission keeps running there. Its latest state appears once Chef reconnects." />
+      }
+      stopError={connectionLost ? undefined : stopError}
+      toasts={
+        !archived && (
+          <ConversationToasts
+            threadId={threadId}
+            limit={limit}
+            limitAction={
+              <Button type="button" variant="ghost" size="sm" onClick={chooseModel}>
+                Choose another model
+              </Button>
+            }
+            connectionLoss={thread.connectionLoss}
+            onContinue={async () => {
+              await deliver("Continue", promptContext(emptyComposerValue, []));
+              input.current?.focus();
+            }}
+            onDismissed={() => input.current?.focus()}
+          />
+        )
+      }
+      teaser={<TeaserFruit active={active} threadId={threadId} />}
+    >
+      {archived ? (
+        <ArchivedNotice
+          mission={mission}
+          active={active || stopping}
+          stopping={stopping}
+          stopReason={stopReason}
+          onStop={stop}
+        />
+      ) : (
+        <ThreadComposerView>
+          <PromptComposer
+            ref={input}
+            value={prompt}
+            onValueChange={setPrompt}
+            attachments={attachments}
+            onAttachmentsChange={setAttachments}
+            projectId={project?.id ?? null}
+            missionId={mission.id}
+            agentAccountId={mission.agentAccountId}
+            repositories={project?.repositories ?? noRepositories}
+            fileOpener={fileOpener}
+            onSubmit={() => void send()}
+            formLabel="Send message"
+            label="Message"
+            placeholder={
+              active
+                ? `${answerer?.name ?? "The agent"} is working. Your messages reach it as it works.`
+                : answerer
+                  ? `Message ${answerer.name}…`
+                  : "Write a message…"
+            }
+            suggestion={suggestion.prompt}
+            disabled={sending || !!thread.error}
+            blocked={thread.loading}
+            error={error}
+            contextUsage={thread.contextUsage}
+            controls={
+              <ModelSelector
+                value={
+                  mission.agentAccountId
+                    ? {
+                        agentAccountId: mission.agentAccountId,
+                        model: selection.model,
+                      }
+                    : null
                 }
-                suggestion={suggestion.prompt}
-                disabled={sending || !!thread.error}
-                blocked={thread.loading}
-                error={error}
-                contextUsage={thread.contextUsage}
-                controls={
-                  <ModelSelector
-                    value={
-                      mission.agentAccountId
-                        ? {
-                            agentAccountId: mission.agentAccountId,
-                            model: selection.model,
-                          }
-                        : null
-                    }
-                    traits={selection.traits}
-                    onValueChange={(choice, _entry, traits) =>
-                      setSelection({ model: choice.model, traits })
-                    }
-                    lockedAccountId={mission.agentAccountId}
-                    placeholder="Account unavailable"
-                    disabled={sending || !mission.agentAccountId}
-                  />
+                traits={selection.traits}
+                onValueChange={(choice, _entry, traits) =>
+                  setSelection({ model: choice.model, traits })
                 }
-                submit={
-                  active || stopping ? (
-                    <>
-                      {prompt.text.trim() && (
-                        <PromptSubmit
-                          label="Send message"
-                          busy={sending}
-                          disabled={sending || !!thread.error}
-                        />
-                      )}
-                      <PromptSubmit
-                        mode="stop"
-                        label="Stop agent"
-                        busy={stopping}
-                        disabled={Boolean(stopReason)}
-                        aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
-                        onStop={() => void stop()}
-                      />
-                      {stopReason && (
-                        <span id={`stop-reason-${threadId}`} className="sr-only">
-                          {stopReason}
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <PromptSubmit
-                      label="Send message"
-                      busy={sending || thread.loading}
-                      disabled={sending || thread.loading || !!thread.error}
-                    />
-                  )
-                }
+                lockedAccountId={mission.agentAccountId}
+                placeholder="Account unavailable"
+                disabled={sending || !mission.agentAccountId}
+                open={choosingModel}
+                onOpenChange={setChoosingModel}
               />
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
+            }
+            submit={
+              active || stopping ? (
+                <RunningSubmitView
+                  send={
+                    prompt.text.trim() && (
+                      <PromptSubmit
+                        label="Send message"
+                        busy={sending}
+                        disabled={sending || !!thread.error}
+                      />
+                    )
+                  }
+                  stop={
+                    <PromptSubmit
+                      mode="stop"
+                      label="Stop agent"
+                      busy={stopping}
+                      disabled={Boolean(stopReason)}
+                      aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
+                      onStop={() => void stop()}
+                    />
+                  }
+                  stopReason={stopReason}
+                  stopReasonId={`stop-reason-${threadId}`}
+                />
+              ) : (
+                <PromptSubmit
+                  label="Send message"
+                  busy={sending || thread.loading}
+                  disabled={sending || thread.loading || !!thread.error}
+                />
+              )
+            }
+          />
+        </ThreadComposerView>
+      )}
+    </MissionThreadView>
   );
 }
