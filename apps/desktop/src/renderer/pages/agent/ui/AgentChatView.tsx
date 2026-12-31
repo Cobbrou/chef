@@ -87,7 +87,7 @@ export function AgentChatView({
   return (
     <section
       aria-label={`Chat with ${name}`}
-      className="flex min-h-0 w-full min-w-0 flex-1 flex-col px-4"
+      className="flex min-h-0 w-full min-w-0 flex-1 flex-col md:px-4"
     >
       <span role="status" className="sr-only">
         {status}
@@ -102,7 +102,7 @@ export function AgentChatView({
           </div>
         )}
       </div>
-      <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
+      <div className="w-full shrink-0 px-6 pt-0.5 pb-3 md:px-10">
         <div className="mx-auto w-full max-w-3xl">{children}</div>
       </div>
     </section>

@@ -23,7 +23,7 @@ export function MissionThreadView({
 }) {
   return (
     <section
-      className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4"
+      className="flex min-h-0 min-w-0 w-full flex-1 flex-col md:px-4"
       aria-label="Mission conversation"
     >
       <div className="relative min-h-0 flex-1">
@@ -36,7 +36,7 @@ export function MissionThreadView({
           </div>
         )}
       </div>
-      <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
+      <div className="w-full shrink-0 px-6 pt-0.5 pb-3 md:px-10">
         <div className="mx-auto w-full max-w-3xl">
           {serverNotice}
           {stopError && (
