@@ -25,6 +25,7 @@
   "apps/docs/src/components/Provider.tsx": "Provider; its search dialog has a story as SearchView.",
   "apps/mobile/src/ui/avatar-studio.tsx": "Invisible host that draws avatar stills in the background.",
   "apps/mobile/src/ui/avatar-studio.dom.tsx": "Draws avatar stills in the background; renders nothing.",
+  "apps/desktop/src/renderer/pages/onboarding/ui/Onboarding.tsx": "Picks the current step; OnboardingView has a story in SetupPageView.",
   "apps/desktop/src/renderer/app/main.tsx": "Entry point.",
   "apps/desktop/src/renderer/app/router.tsx": "Route definitions.",
   "apps/desktop/src/renderer/app/CapsLight.tsx": "Blinks the Caps Lock light; renders nothing.",

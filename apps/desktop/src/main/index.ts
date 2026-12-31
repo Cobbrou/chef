@@ -456,6 +456,8 @@ function nodeExecutable(): string {
   return app.isPackaged && existsSync(bundled) ? bundled : "node";
 }
 
+const onboarding = process.env.CHEF_ONBOARDING !== "0";
+
 function desktopLauncher(): NodeJS.ProcessEnv {
   if (process.platform !== "darwin") return {};
 
@@ -472,6 +474,7 @@ async function startDaemon(): Promise<void> {
       CHEF_DATA_DIR: dataDirectory(),
       CHEF_DAEMON_SOCKET: daemonSocketPath(),
       CHEF_SAFE_MODE: plugins?.safeModeRequested ? "1" : "0",
+      CHEF_ONBOARDING: onboarding ? "1" : "0",
       ...desktopLauncher(),
     },
   });
@@ -659,6 +662,7 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      additionalArguments: onboarding ? [] : ["--chef-no-onboarding"],
       offscreen: hidden,
     },
   });

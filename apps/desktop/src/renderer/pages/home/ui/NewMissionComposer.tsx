@@ -12,6 +12,7 @@ import { toast } from "sonner";
 
 import { ProjectDrawer } from "../../../features/manage-project";
 import { ModelSelector, useAccountModels, usePlanLimit } from "../../../features/select-model";
+import { useSetupStore } from "../../../features/setup";
 import {
   desktop,
   localServerId,
@@ -52,9 +53,11 @@ const seededVisits = new Set<string>();
 export function NewMissionComposer({
   initialProjectId,
   destination,
+  firstMission = false,
 }: {
   initialProjectId?: string | null;
   destination: ComposerServer;
+  firstMission?: boolean;
 }) {
   const { view, server, connectionLost } = useDesktopState();
   const { choices } = destination;
@@ -108,6 +111,7 @@ export function NewMissionComposer({
   const [traits, setTraits] = useState<ModelTraits>(defaultTraits);
   const [composedFor, setComposedFor] = useState(serverId);
   const [addProject] = useState(createSheetHandle);
+  const openSetup = useSetupStore((state) => state.open);
 
   if (composedFor !== serverId) {
     setComposedFor(serverId);
@@ -520,6 +524,7 @@ export function NewMissionComposer({
               message={prerequisite}
               refreshing={busy || selectedLoading}
               local={!server}
+              onConnect={firstMission && !server ? () => openSetup("provider") : undefined}
               onRefresh={() => {
                 setError((current) => (current?.field === "account" ? undefined : current));
                 refreshAccounts();

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, waitFor } from "storybook/test";
 
-import { DitherHero } from "../../../../src/renderer/pages/home/ui/DitherHero";
+import { DitherHero } from "../../../../src/renderer/widgets/dither-hero/ui/DitherHero";
 
 const meta = {
   title: "Home/Dither hero",
