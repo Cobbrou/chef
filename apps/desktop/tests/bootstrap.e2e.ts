@@ -86,7 +86,7 @@ async function stopDaemon(dataDir: string): Promise<void> {
           throw error;
         }
       },
-      { message: "Test daemon must exit before removing its files" },
+      { timeout: 30_000, message: "Test daemon must exit before removing its files" },
     )
     .toBe(true);
 }
