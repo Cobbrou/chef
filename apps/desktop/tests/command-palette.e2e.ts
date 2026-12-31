@@ -146,10 +146,18 @@ test("Ctrl+K finds and opens missions, agents, pages and actions with the keyboa
 
     await expect(prompt).toHaveText("Half a sentence");
 
-    await search("forgotten");
+    await search("zz");
 
-    await expect(palette.getByText("No results for “forgotten”")).toBeVisible();
+    await expect(palette.getByText("No results for “zz”")).toBeVisible();
     await expect(palette.getByRole("option")).toHaveCount(0);
+
+    await field.fill("zzz");
+
+    await expect(group("Messages").getByText("No messages match")).toBeVisible();
+
+    await field.fill("forgotten");
+
+    await expect(palette.getByRole("option")).toHaveText([/^Forgotten crates.*Cellar.*Archived$/]);
 
     await field.fill("shelves");
 

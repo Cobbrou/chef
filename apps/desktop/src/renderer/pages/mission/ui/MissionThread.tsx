@@ -33,7 +33,11 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
-import { ChatTranscript, type ThreadState } from "../../../widgets/chat-transcript";
+import {
+  ChatTranscript,
+  type ThreadState,
+  useSoughtMessage,
+} from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { ArchivedNotice } from "./ArchivedNotice";
 import { MissionThreadView, ThreadComposerView, RunningSubmitView } from "./MissionThreadView";
@@ -230,6 +234,7 @@ export function MissionThread({
   }, []);
 
   const missionId = mission.id;
+  const sought = useSoughtMessage(`/missions/${missionId}`);
   const repositories = project?.repositories ?? noRepositories;
 
   useEffect(() => {
@@ -425,6 +430,7 @@ export function MissionThread({
           onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}
+          sought={sought}
           onChooseModel={
             limit?.reached && !archived && thread.status === "failed" ? chooseModel : undefined
           }

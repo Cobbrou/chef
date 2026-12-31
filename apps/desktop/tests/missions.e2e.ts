@@ -3737,7 +3737,7 @@ test("released historical Mission migration preserves Project, route, Session id
       const projects = db.prepare('SELECT id, name FROM projects').all();
       const repositories = db.prepare('SELECT id, project_id, name, repository_path, git_directory, remote_url, provider, owner, avatar_url FROM repositories').all();
       db.exec('PRAGMA foreign_keys=OFF; BEGIN;');
-      for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec('DROP TABLE "' + name + '"');
+      for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec('DROP TABLE IF EXISTS "' + name + '"');
       db.exec('PRAGMA user_version=0;');
       db.exec('CREATE TABLE machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);');
       db.exec('CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL);');

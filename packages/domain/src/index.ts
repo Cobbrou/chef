@@ -2633,6 +2633,25 @@ export function messageAuthor(event: {
   );
 }
 
+export const MessageMatchPart = Schema.Struct({ text: Schema.String, match: Schema.Boolean });
+
+export type MessageMatchPart = typeof MessageMatchPart.Type;
+
+export const MessageMatch = Schema.Struct({
+  messageId: UUID,
+  missionId: Schema.NullOr(MissionId),
+  botId: Schema.NullOr(BotId),
+  name: Schema.String,
+  projectName: Schema.NullOr(Schema.String),
+  archived: Schema.Boolean,
+  author: Author,
+  createdAt: Schema.String,
+  excerpt: Schema.Array(MessageMatchPart),
+  score: Schema.Number,
+});
+
+export type MessageMatch = typeof MessageMatch.Type;
+
 export const ThreadEvent = Schema.Union([
   Schema.Struct({
     ...ThreadIdentity,

@@ -350,6 +350,14 @@ export class Servers {
         `${entry.stored.name} runs a version of Chef without plug-ins. Update it.`,
       );
 
+    if (
+      command.type === "search-messages" &&
+      connection.hello?.capabilities["message-search"] !== true
+    )
+      throw new ServerRequestFailed(
+        `${entry.stored.name} runs a version of Chef without message search. Update it.`,
+      );
+
     const reply = await connection
       .request(command, requestTimeout(command))
       .catch((cause: Error) => {

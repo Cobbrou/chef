@@ -8,6 +8,7 @@ const types = [
   "attachment-content",
   "thread",
   "agent-chat",
+  "search-messages",
   "start-mission",
   "send-message",
   "send-agent-message",
@@ -57,6 +58,16 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
     if (command.type === "agent-chat") {
       const chat = yield* attempt(() => threads.agentChat(command.botId, command.before));
       send({ id, type: "agent-chat-state", ...chat });
+
+      return sent;
+    }
+
+    if (command.type === "search-messages") {
+      const matches = yield* attempt(() =>
+        store.searchMessages(command.query, command.missionsOnly),
+      );
+
+      send({ id, type: "message-matches", ...matches });
 
       return sent;
     }

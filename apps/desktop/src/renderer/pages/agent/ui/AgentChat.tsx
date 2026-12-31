@@ -22,7 +22,12 @@ import {
   PromptSubmit,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { ChatTranscript, useAgentChat, type ThreadState } from "../../../widgets/chat-transcript";
+import {
+  ChatTranscript,
+  useAgentChat,
+  useSoughtMessage,
+  type ThreadState,
+} from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
 import {
@@ -256,6 +261,21 @@ export function AgentChat({
   }, [prompt]);
 
   const { more, loadingOlder, loadOlder } = chat;
+  const sought = useSoughtMessage(`/agents/${agent.id}`);
+  const soughtEarlier =
+    sought !== null &&
+    more &&
+    !chat.loading &&
+    !loadingOlder &&
+    !chat.error &&
+    !chat.events.some(
+      (event) => event.type === "message-start" && event.messageId === sought.messageId,
+    );
+
+  useEffect(() => {
+    if (soughtEarlier) loadOlder();
+  }, [soughtEarlier, loadOlder]);
+
   const earlier = useMemo(
     () => (
       <EarlierMessages
@@ -439,6 +459,7 @@ export function AgentChat({
             viewportRef={viewport}
             start={earlier}
             empty={intro}
+            sought={sought}
           />
         ) : chat.loading ? null : chat.error ? (
           <ChatUnavailable message={chat.error} onRetry={chat.retry} />

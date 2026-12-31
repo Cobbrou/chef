@@ -22,6 +22,22 @@ export function isLogged(entry: Entry): boolean {
   return entry.kind !== "activity" || entry.steps.length > 0;
 }
 
+export function bubbleHolding(bubbles: ReadonlyArray<ChatBubble>, messageId: string): number {
+  const spokenAt = bubbles.findIndex(
+    (bubble) => bubble.kind === "message" && bubble.message.messageId === messageId,
+  );
+
+  return spokenAt === -1
+    ? bubbles.findIndex(
+        (bubble) =>
+          bubble.kind === "message" &&
+          bubble.thoughts.some(({ steps }) =>
+            steps.some((step) => step.kind === "narration" && step.id.split(":")[0] === messageId),
+          ),
+      )
+    : spokenAt;
+}
+
 export function chatBubbles(entries: ReadonlyArray<Entry>): {
   bubbles: ChatBubble[];
   unanswered: PrimaryActivity[];
