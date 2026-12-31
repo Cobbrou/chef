@@ -43,6 +43,7 @@ import type { AgentMood } from "../shared/ui/agent-avatar";
 import { addAgent } from "../widgets/agent-form";
 import { type AgentChatState, AgentEntryView, AgentsGroupView } from "./AgentEntryView";
 import { ArchivedMissions } from "./ArchivedMissions";
+import { useCommandPaletteStore } from "./command-palette";
 import { useHiddenProjectsStore } from "./hidden-projects";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 import {
@@ -658,6 +659,10 @@ function MainNavigation({
       inbox={inbox.length}
       updates={updates}
       onNavigate={() => setOpenMobile(false)}
+      onSearch={() => {
+        setOpenMobile(false);
+        useCommandPaletteStore.getState().show();
+      }}
       pages={
         <>
           {pages

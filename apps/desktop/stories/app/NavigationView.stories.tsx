@@ -12,6 +12,7 @@ import {
   PageLinkView,
 } from "../../src/renderer/app/NavigationView";
 
+const openSearch = fn();
 const toggleMore = fn();
 
 const meta = {
@@ -41,6 +42,7 @@ const meta = {
         inbox={3}
         updates={2}
         onNavigate={fn()}
+        onSearch={openSearch}
         pages={
           <>
             <PageLinkView
@@ -81,6 +83,8 @@ export const Pages: Story = {
     await expect(canvas.getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/inbox");
     await expect(canvas.getByText("Waiting for you:").parentElement).toHaveTextContent(/3$/);
     await expect(canvas.getByText("Updates available:")).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Search" }));
+    await expect(openSearch).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole("button", { name: "More" }));
     await expect(toggleMore).toHaveBeenCalledOnce();
   },
@@ -94,6 +98,7 @@ export const Connecting: Story = {
         inbox={0}
         updates={0}
         onNavigate={fn()}
+        onSearch={fn()}
         pages={<MoreNavigationView open={false} onOpenChange={fn()} onNavigate={fn()} />}
       />
     ),

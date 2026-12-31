@@ -3,6 +3,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
+import { KbdGroup } from "@chef/ui/components/kbd";
 import {
   Sidebar,
   SidebarContent,
@@ -22,6 +23,7 @@ import { IconInbox } from "@pixilui/icons/react/inbox";
 import { IconMore } from "@pixilui/icons/react/more";
 import { IconNote } from "@pixilui/icons/react/note";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconSearch } from "@pixilui/icons/react/search";
 import { IconSettings } from "@pixilui/icons/react/settings";
 import { IconStore } from "@pixilui/icons/react/store";
 import { Link } from "@tanstack/react-router";
@@ -165,6 +167,7 @@ export function MainNavigationView({
   pages,
   children,
   onNavigate,
+  onSearch,
 }: {
   disabled: boolean;
   current?: "new-mission" | "inbox" | "contributions" | "drafts";
@@ -173,12 +176,30 @@ export function MainNavigationView({
   pages?: ReactNode;
   children?: ReactNode;
   onNavigate(): void;
+  onSearch(): void;
 }) {
   return (
     <SidebarContent>
       <nav aria-label="Main">
         <SidebarGroup>
           <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip="Search"
+                aria-haspopup="dialog"
+                aria-keyshortcuts="Control+K Meta+K"
+                onClick={onSearch}
+              >
+                <IconSearch aria-hidden="true" />
+                <span>Search</span>
+                <KbdGroup
+                  keys="mod+k"
+                  aria-hidden="true"
+                  className="mr-2 ml-auto group-data-[collapsible=icon]:hidden"
+                />
+              </SidebarMenuButton>
+            </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="sm"

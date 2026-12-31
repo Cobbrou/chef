@@ -20,6 +20,7 @@ import {
 } from "../shared/model";
 import { AddAgentDialog } from "../widgets/agent-form";
 import { CapsLight } from "./CapsLight";
+import { CommandPalette } from "./CommandPalette";
 import { LayoutView } from "./LayoutView";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
@@ -249,6 +250,7 @@ export function Layout() {
             <>
               <Navigation view={visibleView} />
               <AddAgentDialog />
+              <CommandPalette />
             </>
           }
           tabs={<PageTabBar view={visibleView} servers={visibleServers} />}
