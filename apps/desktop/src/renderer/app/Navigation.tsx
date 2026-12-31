@@ -43,6 +43,7 @@ import type { AgentMood } from "../shared/ui/agent-avatar";
 import { addAgent } from "../widgets/agent-form";
 import { type AgentChatState, AgentEntryView, AgentsGroupView } from "./AgentEntryView";
 import { ArchivedMissions } from "./ArchivedMissions";
+import { useCollapsedMissionsStore } from "./collapsed-missions";
 import { useCommandPaletteStore } from "./command-palette";
 import { useHiddenProjectsStore } from "./hidden-projects";
 import { MissionNavigationItem } from "./MissionNavigationItem";
@@ -81,6 +82,8 @@ function MissionTree({
   pathname: string;
   projectLabel?: (mission: Mission) => string | undefined;
 }) {
+  const collapsed = useCollapsedMissionsStore((store) => store.collapsed);
+  const { collapseMission, expandMissions } = useCollapsedMissionsStore.getState();
   const listed = new Set(missions.map((mission) => mission.id));
   const nested = (mission: Mission) =>
     mission.parentMissionId !== null && listed.has(mission.parentMissionId);
@@ -89,6 +92,7 @@ function MissionTree({
 
   const entry = (mission: Mission): ReactNode => {
     const started = children.get(mission.id);
+    const open = !collapsed.has(mission.id);
 
     return (
       <Fragment key={mission.id}>
@@ -98,16 +102,31 @@ function MissionTree({
             activity={activity.get(mission.id)}
             current={pathname === `/missions/${mission.id}`}
             projectLabel={projectLabel?.(mission)}
+            startedOpen={started && open}
+            onStartedOpenChange={(next) =>
+              next ? expandMissions([mission.id]) : collapseMission(mission.id)
+            }
           />
         </InServer>
         {started && (
-          <StartedMissionsView name={mission.name}>{started.map(entry)}</StartedMissionsView>
+          <StartedMissionsView name={mission.name} open={open}>
+            {started.map(entry)}
+          </StartedMissionsView>
         )}
       </Fragment>
     );
   };
 
   return missions.filter((mission) => !nested(mission)).map(entry);
+}
+
+function ancestorIds(
+  mission: Mission | undefined,
+  missions: ReadonlyArray<Mission>,
+): ReadonlyArray<string> {
+  const parent = missions.find((candidate) => candidate.id === mission?.parentMissionId);
+
+  return parent ? [parent.id, ...ancestorIds(parent, missions)] : [];
 }
 
 function ProjectMark({ project }: { project: Project }) {
@@ -451,6 +470,13 @@ function MissionsSection({
       return next;
     });
   }, [activeSection, pathname]);
+
+  const activeAncestors = ancestorIds(activeMission, missions).join(";");
+
+  useEffect(() => {
+    if (activeAncestors)
+      useCollapsedMissionsStore.getState().expandMissions(activeAncestors.split(";"));
+  }, [activeAncestors, pathname]);
 
   // SAFETY: rows load their change requests when they render, but a collapsed section renders none, so sorting by pull request status asks for every Mission up front; load ignores fresh or in-flight requests.
   const pullRequestLoads =
