@@ -4619,10 +4619,10 @@ test("the sidebar's Archived section starts collapsed, scrolls, opens missions r
     await expect(section.getByRole("link")).toHaveCount(0);
 
     const bottomGap = async () => {
-      const outer = (await sidebar.boundingBox())!;
+      const footer = (await sidebar.locator('[data-slot="sidebar-footer"]').boundingBox())!;
       const inner = (await section.boundingBox())!;
 
-      return Math.abs(outer.y + outer.height - (inner.y + inner.height));
+      return Math.abs(footer.y - (inner.y + inner.height));
     };
 
     expect(await bottomGap()).toBeLessThanOrEqual(1);
@@ -4712,7 +4712,6 @@ test("the sidebar's Archived section starts collapsed, scrolls, opens missions r
       );
 
     expect(chevrons.map(({ label }) => label?.replace(/\d+$/, ""))).toEqual([
-      "More",
       "Agents",
       "Product",
       "Archived",
