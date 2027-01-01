@@ -65,6 +65,7 @@ import { credentialGuidance, credentialTools } from "./credential-tools";
 import { deferTools, loadToolsName } from "./deferred-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
 import { interfaceStream } from "./interface-stream";
+import { messageStream } from "./message-stream";
 import {
   beginPiTurn,
   endPiTurn,
@@ -164,6 +165,7 @@ interface Turn {
   reason: unknown;
   finishing: boolean;
   readonly silent: () => boolean;
+  spoken: boolean;
 }
 
 export const openPiSession = (
@@ -236,19 +238,34 @@ export const openPiSession = (
       );
     };
 
-    const gateSentMessage = (text: string, workDone?: boolean): string | undefined => {
+    const streamedMessages = messageStream({
+      emit: (event) => Queue.offerUnsafe(queue, Envelope.Event({ event })),
+      allowed: () =>
+        turn !== undefined &&
+        turn.spoken &&
+        !turn.finishing &&
+        !turn.interrupted &&
+        !turn.silent() &&
+        !hasOpenQuestion(),
+    });
+
+    const gateSentMessage = (
+      text: string,
+      callId: string,
+      workDone?: boolean,
+    ): string | undefined => {
       if (closed || !turn || turn.finishing || turn.interrupted)
         return "This turn has ended, so the message was not delivered.";
 
       if (turn.silent()) return silentTurnRefusal;
 
-      if (hasOpenQuestion())
+      if (hasOpenQuestion() && !streamedMessages.has(callId))
         return "This turn is waiting on the user's answer, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
       Queue.offerUnsafe(
         queue,
         Envelope.Event({
-          event: { type: "message.sent", text, workDone },
+          event: { type: "message.sent", text, workDone, callId },
         }),
       );
 
@@ -712,6 +729,8 @@ export const openPiSession = (
 
     const unsubscribe = session.subscribe((event) => {
       streamedInterfaces.observe(event);
+
+      if (messaging) streamedMessages.observe(event);
       streamedSubagents?.(event);
 
       if (event.type === "compaction_start") input.onCompacting?.(true);
@@ -815,8 +834,11 @@ export const openPiSession = (
 
         // SAFETY: Pi runs an extension command at once, even mid-turn; it never queues as a message.
         return attempt(async () => {
-          if (command === undefined) await session[deliver](message.prompt, piImages(message));
-          else
+          if (command === undefined) {
+            await session[deliver](message.prompt, piImages(message));
+
+            if (turn) turn.spoken = message.spoken === true;
+          } else
             await session.prompt(command, {
               expandPromptTemplates: true,
               streamingBehavior: deliver,
@@ -863,6 +885,7 @@ export const openPiSession = (
             reason: undefined,
             finishing: false,
             silent: turnInput.silent ?? (() => false),
+            spoken: turnInput.spoken === true,
           };
 
           turn = owner;
@@ -872,6 +895,7 @@ export const openPiSession = (
           submitted = Option.none();
           rejected = 0;
           streamedInterfaces.reset();
+          streamedMessages.reset();
 
           offer([
             { type: "turn.started" },

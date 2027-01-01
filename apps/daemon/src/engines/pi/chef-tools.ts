@@ -505,7 +505,7 @@ export const tasksTool = (
 });
 
 export interface ChefMessenger {
-  readonly send: (text: string, workDone?: boolean) => string | undefined;
+  readonly send: (text: string, callId: string, workDone?: boolean) => string | undefined;
 }
 
 const SentMessage = Schema.Struct({
@@ -546,7 +546,7 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
       },
     },
   },
-  execute: (_toolCallId, params) =>
+  execute: (toolCallId, params) =>
     runPromise(
       Effect.gen(function* () {
         const { text: message, workDone } = yield* decodeSentMessage(params);
@@ -556,7 +556,7 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
           ? "The message is empty, so nothing was sent. Write the message in text."
           : trimmed.length > sentMessageLimit
             ? `The message is longer than ${sentMessageLimit} characters, so nothing was sent. Split it into several ${messageToolName} calls, one topic each.`
-            : messenger.send(trimmed, workDone);
+            : messenger.send(trimmed, toolCallId, workDone);
 
         // SAFETY: final is read where the batch finishes (openPiSession), which ends the run once every message of the batch is delivered.
         return refusal === undefined

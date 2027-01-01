@@ -51,6 +51,7 @@ import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
 import { skillLocation } from "../skills/catalog";
 import { daemonHome } from "../skills/context";
+import { Speech } from "../speech/speech";
 import { TerminalManager } from "../terminals/terminal-manager";
 import { ThreadManager } from "../threads/thread-manager";
 import { openConnections } from "./connections";
@@ -363,6 +364,12 @@ export const serve = (
     const pullRequestTexts = new PullRequestWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
+    const speech = new Speech({
+      database: store,
+      secrets,
+      dataDirectory: dataDir,
+    });
+
     const aiReviews = new AiReviews(store, dataDir, accounts, {
       changed: (review) => broadcast({ type: "ai-review-changed", review }),
       reportError: (cause) => reportError("ai_review_failed", cause),
@@ -410,6 +417,7 @@ export const serve = (
       commitMessages,
       pullRequestTexts,
       cookAssistant,
+      speech,
       aiReviews,
       readingGuides,
       remote,
@@ -484,6 +492,7 @@ export const serve = (
         commitMessages.close();
         pullRequestTexts.close();
         cookAssistant.close();
+        speech.close();
 
         pluginFolders.close();
 
