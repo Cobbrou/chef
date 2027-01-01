@@ -2472,6 +2472,13 @@ export type AgentChangeKind = typeof AgentChangeKind.Type;
 
 export const agentRuleLimit = 300;
 
+export const proposeRuleToolName = "propose_rule";
+
+export const AgentRuleText = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(agentRuleLimit),
+);
+
 export const agentChangeSummaryLimit = 300;
 
 export const agentMemoryFileLimit = 64 * 1024;
@@ -2804,7 +2811,19 @@ export const ThreadEvent = Schema.Union([
     ...ThreadIdentity,
     type: Schema.Literal("agent-learned"),
     changeId: UUID,
+    proposalId: Schema.optional(UUID),
     ...AgentChangeLine,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("rule-proposed"),
+    proposalId: UUID,
+    rule: AgentRuleText,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("rule-refused"),
+    proposalId: UUID,
   }),
   Schema.Struct({
     ...ThreadIdentity,

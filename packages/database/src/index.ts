@@ -819,6 +819,16 @@ export interface Database {
     changeId: string,
     instructions: InstructionsChange | null,
   ): Promise<RecordedEvent | null>;
+  proposeRule(input: Omit<RuleProposal, "status">): Promise<ThreadEvent>;
+  ruleProposal(proposalId: string): Promise<RuleProposal | null>;
+  waitingRules(botId: string): Promise<ReadonlyArray<string>>;
+  declinedRules(botId: string): Promise<ReadonlyArray<string>>;
+  saveRuleProposal(
+    proposalId: string,
+    change: AgentChangesInput["changes"][number],
+    instructions: InstructionsChange,
+  ): Promise<RecordedEvent | null>;
+  refuseRuleProposal(proposalId: string): Promise<RecordedEvent | null>;
   aiReviews(itemKey: string): Promise<ReadonlyArray<AiReview>>;
   aiReview(reviewId: string): Promise<AiReview | null>;
   runningAiReviews(): Promise<ReadonlyArray<AiReview>>;
@@ -835,6 +845,15 @@ export type AgentChangesInput = {
   readonly runId: string;
   readonly changes: ReadonlyArray<Omit<AgentChange, "createdAt" | "undoneAt">>;
   readonly instructions: (InstructionsChange & { readonly botId: string }) | null;
+};
+
+export type RuleProposal = {
+  readonly id: string;
+  readonly botId: string;
+  readonly missionId: string;
+  readonly runId: string;
+  readonly rule: string;
+  readonly status: "waiting" | "saved" | "refused";
 };
 
 export const undoneAgentChangeLimit = 20;
@@ -1134,7 +1153,7 @@ const retiredStarterInstructions: ReadonlyArray<readonly [string, string]> = [
 ];
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 30;
+export const schemaVersion = 31;
 
 export const agentChatPageRuns = 20;
 
@@ -2653,6 +2672,25 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`INSERT OR IGNORE INTO connector_catalog (singleton) VALUES (1)`;
               yield* sql`PRAGMA user_version = 30`;
+            }
+
+            if ((named?.user_version ?? 0) < 31) {
+              yield* sql`CREATE TABLE IF NOT EXISTS rule_proposals (
+                id TEXT PRIMARY KEY,
+                bot_id TEXT NOT NULL,
+                mission_id TEXT NOT NULL,
+                run_id TEXT NOT NULL UNIQUE,
+                rule TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('waiting', 'saved', 'refused')),
+                change_id TEXT,
+                created_at TEXT NOT NULL,
+                answered_at TEXT
+              )`;
+
+              yield* sql`CREATE INDEX IF NOT EXISTS rule_proposals_bot
+                ON rule_proposals (bot_id, status)`;
+
+              yield* sql`PRAGMA user_version = 31`;
             }
 
             const accountSettingsColumns = yield* sql<{
@@ -4562,6 +4600,9 @@ export async function openDatabase(filename: string): Promise<Database> {
                 WHERE origin_thread_id IN (SELECT id FROM threads WHERE mission_id IN (${missions}))
                   OR target_thread_id IN (SELECT id FROM threads WHERE mission_id IN (${missions}))`;
 
+              yield* sql`DELETE FROM rule_proposals
+                WHERE mission_id IN (${missions}) AND status = 'waiting'`;
+
               yield* sql`DELETE FROM mission_reports WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM pull_request_watches WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM pull_request_events WHERE mission_id IN (${missions})`;
@@ -4709,6 +4750,9 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM agent_messages
                 WHERE origin_thread_id IN (SELECT id FROM threads WHERE mission_id IN ${missions})
                   OR target_thread_id IN (SELECT id FROM threads WHERE mission_id IN ${missions})`;
+
+              yield* sql`DELETE FROM rule_proposals
+                WHERE mission_id IN ${missions} AND status = 'waiting'`;
 
               yield* sql`DELETE FROM mission_reports WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM pull_request_watches WHERE mission_id IN ${missions}`;
@@ -5974,6 +6018,9 @@ export async function openDatabase(filename: string): Promise<Database> {
                 }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
                   FROM thread_events WHERE thread_id = ${threadId}`;
 
+                yield* sql`DELETE FROM rule_proposals
+                  WHERE status = 'waiting' AND run_id IN ${sql.in([...dropped])}`;
+
                 const event = Schema.decodeUnknownSync(ThreadEvent)({
                   missionId,
                   runId: roots[cut],
@@ -6036,7 +6083,13 @@ export async function openDatabase(filename: string): Promise<Database> {
                     }
                 }
 
-                const copied = events.filter((event) => kept.has(event.runId));
+                const copied = events.filter(
+                  (event) =>
+                    kept.has(event.runId) &&
+                    event.type !== "rule-proposed" &&
+                    event.type !== "rule-refused",
+                );
+
                 const written = copied.map((event) => JSON.stringify(event));
                 const attachments = yield* sql<{
                   id: string;
@@ -6805,6 +6858,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`DELETE FROM mission_reports WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM agent_changes WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM rule_proposals
+                WHERE bot_id = ${botId} AND status <> 'waiting'`;
+
               yield* sql`DELETE FROM thread_events WHERE thread_id = ${chatThreadId}`;
               yield* sql`DELETE FROM thread_runs WHERE thread_id = ${chatThreadId}`;
               yield* sql`DELETE FROM attachments WHERE thread_id = ${chatThreadId} AND mission_id IS NULL`;
@@ -7003,10 +7059,10 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const [change] = yield* sql<{ botId: string; threadId: string }>`
+              const [change] = yield* sql<{ botId: string; threadId: string; runId: string }>`
                 UPDATE agent_changes SET undone_at = ${new Date().toISOString()}
                 WHERE id = ${changeId} AND undone_at IS NULL
-                RETURNING bot_id AS botId, thread_id AS threadId`;
+                RETURNING bot_id AS botId, thread_id AS threadId, run_id AS runId`;
 
               if (!change) return null;
 
@@ -7016,6 +7072,23 @@ export async function openDatabase(filename: string): Promise<Database> {
                   RETURNING id`;
 
                 if (updated.length === 0) return yield* Effect.fail(new AgentChangeConflict());
+              }
+
+              const [mission] = yield* sql<{ id: string }>`SELECT mission_id AS id FROM threads
+                WHERE id = ${change.threadId} AND mission_id IS NOT NULL`;
+
+              if (mission) {
+                const event = yield* writeThreadEvent(
+                  {
+                    type: "agent-change-undone",
+                    missionId: mission.id,
+                    runId: change.runId,
+                    changeId,
+                  },
+                  change.threadId,
+                );
+
+                return { threadId: change.threadId, event };
               }
 
               const runId = randomUUID();
@@ -7029,6 +7102,154 @@ export async function openDatabase(filename: string): Promise<Database> {
               );
 
               return { threadId: change.threadId, event };
+            }),
+          );
+        }),
+      ),
+    proposeRule: ({ id, botId, missionId, runId, rule }) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`INSERT INTO rule_proposals
+                  (id, bot_id, mission_id, run_id, rule, status, created_at)
+                VALUES (${id}, ${botId}, ${missionId}, ${runId}, ${rule}, 'waiting',
+                  ${new Date().toISOString()})`;
+
+              return yield* insertThreadEvent({
+                missionId,
+                runId,
+                type: "rule-proposed",
+                proposalId: id,
+                rule,
+              });
+            }),
+          );
+        }),
+      ),
+    ruleProposal: (proposalId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<RuleProposal>`SELECT id, bot_id AS botId,
+              mission_id AS missionId, run_id AS runId, rule, status
+            FROM rule_proposals WHERE id = ${proposalId}`;
+
+          return row ?? null;
+        }),
+      ),
+    waitingRules: (botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ rule: string }>`SELECT rule FROM rule_proposals
+            WHERE bot_id = ${botId} AND status = 'waiting'`;
+
+          return rows.map((row) => row.rule);
+        }),
+      ),
+    declinedRules: (botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ rule: string }>`
+            SELECT rule, answered_at AS declinedAt FROM rule_proposals
+              WHERE bot_id = ${botId} AND status = 'refused'
+            UNION
+            SELECT summary AS rule, undone_at AS declinedAt FROM agent_changes
+              WHERE bot_id = ${botId} AND kind = 'rule' AND undone_at IS NOT NULL
+            UNION
+            SELECT rule_proposals.rule, agent_changes.undone_at AS declinedAt FROM rule_proposals
+              JOIN agent_changes ON agent_changes.id = rule_proposals.change_id
+              WHERE rule_proposals.bot_id = ${botId} AND agent_changes.undone_at IS NOT NULL
+            ORDER BY declinedAt DESC`;
+
+          return [...new Set(rows.map((row) => row.rule))];
+        }),
+      ),
+    saveRuleProposal: (proposalId, input, instructions) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const createdAt = new Date().toISOString();
+              const change = decodeAgentChange({ ...input, createdAt, undoneAt: null });
+
+              const [proposal] = yield* sql<{ missionId: string; runId: string }>`
+                UPDATE rule_proposals
+                SET status = 'saved', change_id = ${change.id}, answered_at = ${createdAt}
+                WHERE id = ${proposalId} AND status = 'waiting'
+                RETURNING mission_id AS missionId, run_id AS runId`;
+
+              if (!proposal) return null;
+
+              const updated = yield* sql`UPDATE bots SET instructions = ${instructions.after}
+                WHERE id = ${change.botId} AND instructions = ${instructions.before}
+                  AND archived_at IS NULL
+                RETURNING id`;
+
+              if (updated.length === 0) return yield* Effect.fail(new AgentChangeConflict());
+
+              const [run] = yield* sql<{ threadId: string }>`SELECT thread_id AS threadId
+                FROM thread_runs WHERE id = ${proposal.runId}`;
+
+              if (!run) return yield* Effect.fail(new Error("The proposal's run is gone"));
+
+              yield* sql`INSERT INTO agent_changes (id, bot_id, thread_id, run_id, kind, created,
+                  target, summary, before, after, created_at)
+                VALUES (${change.id}, ${change.botId}, ${run.threadId}, ${proposal.runId},
+                  ${change.kind}, ${change.created ? 1 : 0}, ${change.target}, ${change.summary},
+                  ${change.before}, ${change.after}, ${createdAt})`;
+
+              const event = yield* writeThreadEvent(
+                {
+                  ...proposal,
+                  type: "agent-learned",
+                  proposalId,
+                  changeId: change.id,
+                  kind: change.kind,
+                  created: change.created,
+                  target: change.target,
+                  summary: change.summary,
+                },
+                run.threadId,
+              );
+
+              return { threadId: run.threadId, event };
+            }),
+          );
+        }),
+      ),
+    refuseRuleProposal: (proposalId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [proposal] = yield* sql<{ missionId: string; runId: string }>`
+                UPDATE rule_proposals
+                SET status = 'refused', answered_at = ${new Date().toISOString()}
+                WHERE id = ${proposalId} AND status = 'waiting'
+                RETURNING mission_id AS missionId, run_id AS runId`;
+
+              if (!proposal) return null;
+
+              const [run] = yield* sql<{ threadId: string }>`SELECT thread_id AS threadId
+                FROM thread_runs WHERE id = ${proposal.runId}`;
+
+              if (!run) return yield* Effect.fail(new Error("The proposal's run is gone"));
+
+              const event = yield* writeThreadEvent(
+                { ...proposal, type: "rule-refused", proposalId },
+                run.threadId,
+              );
+
+              return { threadId: run.threadId, event };
             }),
           );
         }),

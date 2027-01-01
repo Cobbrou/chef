@@ -331,6 +331,46 @@ describe("thread Run outcome projection", () => {
     expect(loss()).toBeNull();
   });
 
+  test("a proposed rule follows the reply until the user answers: saved, its line takes the proposal's place; refused, it goes away", () => {
+    const { events, append, message } = history();
+    const kinds = () => projectThread(events).entries.map((entry) => entry.kind);
+    const rule = "Never edit generated files.";
+
+    message("run", "reply", "Left it alone.");
+    append("run", { type: "message-end", messageId: "reply" });
+    append("run", { type: "rule-proposed", proposalId: "proposal", rule });
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    expect(kinds()).toEqual(["message", "rule-proposal"]);
+
+    const waiting = [...events];
+
+    append("run", { type: "rule-refused", proposalId: "proposal" });
+
+    expect(kinds()).toEqual(["message"]);
+
+    events.splice(0, events.length, ...waiting);
+    message("next", "later", "Next task done.");
+    append("run", {
+      type: "agent-learned",
+      changeId: "change",
+      proposalId: "proposal",
+      kind: "rule",
+      created: true,
+      target: null,
+      summary: "Never edit generated files: change their source.",
+    });
+
+    expect(kinds()).toEqual(["message", "agent-learned", "message"]);
+
+    append("run", { type: "agent-change-undone", changeId: "change" });
+
+    expect(projectThread(events).entries[1]).toMatchObject({
+      change: { summary: "Never edit generated files: change their source." },
+      undone: true,
+    });
+  });
+
   describe("messages an agent sends", () => {
     const sending = () => {
       const { events, append, message } = history();

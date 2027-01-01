@@ -894,6 +894,11 @@ export const desktop = {
     changeReply(await send({ type: "agent-change", changeId })),
   undoAgentChange: async (changeId: string): Promise<AgentChange> =>
     changeReply(await send({ type: "undo-agent-change", changeId })),
+  saveRuleProposal: async (proposalId: string, rule: string): Promise<AgentChange> =>
+    changeReply(await send({ type: "save-rule-proposal", proposalId, rule })),
+  refuseRuleProposal: async (proposalId: string): Promise<void> => {
+    await acknowledge({ type: "refuse-rule-proposal", proposalId });
+  },
   skillCatalog: async (): Promise<SkillCatalog> => {
     const response = await send({ type: "skill-catalog" });
 

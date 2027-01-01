@@ -32,7 +32,7 @@ import type { ResolvedAgentAccount } from "../agents/accounts";
 import { botManager } from "../agents/agent-manager";
 import { Bots } from "../agents/bots";
 import type { CredentialAnswer, CredentialVault } from "../agents/credentials";
-import { agentRules } from "../agents/learning";
+import { agentRuleProposals, agentRules } from "../agents/learning";
 import { LiveSessions } from "../agents/live-sessions";
 import {
   type AgentHandOffRequest,
@@ -217,6 +217,19 @@ export class RunService {
           undone: () => this.database.undoneAgentChanges(botId),
           record: (input) => this.learn(run, input),
         }),
+      ruleProposals: (run, botId) =>
+        agentRuleProposals({
+          bot: () => this.database.bot(botId),
+          declined: () => this.database.declinedRules(botId),
+          waiting: () => this.database.waitingRules(botId),
+          hold: (rule) => {
+            if (run.proposedRule !== undefined) return false;
+            run.proposedRule = rule;
+
+            return true;
+          },
+        }),
+      recordRuleProposal: (run) => this.recordRuleProposal(run),
       learn: (run, input) => this.learn(run, input),
       closing: () => this.stopping,
       emit: (run, events) => this.emit(run, events),
@@ -870,6 +883,25 @@ export class RunService {
 
       return true;
     });
+  }
+
+  private async recordRuleProposal(run: MissionRun): Promise<void> {
+    const rule = run.proposedRule;
+    const botId = run.agent?.botId;
+
+    if (rule === undefined || !botId) return;
+
+    await this.serialize(run, async () => {
+      const event = await this.database.proposeRule({
+        id: randomUUID(),
+        botId,
+        missionId: run.mission.id,
+        runId: run.id,
+        rule,
+      });
+
+      this.callbacks.publish(event, run.threadId);
+    }).catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
   private emit(run: LiveRun, events: readonly EventBody[]): Promise<void> {

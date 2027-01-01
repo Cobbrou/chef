@@ -141,6 +141,7 @@ export function runEngineTurn<A, E>(
           subagents: request.subagents,
           credentials: request.credentials,
           rules: request.rules,
+          ruleProposals: request.ruleProposals,
           agentSkills: request.agentSkills,
         };
 

@@ -42,6 +42,7 @@ type ServerInfo = {
   readonly daemonVersion: string | null;
   readonly protocolVersion: number | null;
   readonly outdated: boolean;
+  readonly admin: boolean;
 };
 
 type ServerPreview =

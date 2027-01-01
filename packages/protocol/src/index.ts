@@ -33,6 +33,7 @@ import {
   AgentAccountProviders,
   AgentAccountStatus,
   AgentChange,
+  AgentRuleText,
   AgentMemoryFile,
   AgentMemoryName,
   agentMemoryFileLimit,
@@ -221,6 +222,12 @@ export const AgentLearningCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("agent-change"), changeId: UUID }),
   Schema.Struct({ type: Schema.Literal("undo-agent-change"), changeId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("save-rule-proposal"),
+    proposalId: UUID,
+    rule: AgentRuleText,
+  }),
+  Schema.Struct({ type: Schema.Literal("refuse-rule-proposal"), proposalId: UUID }),
 ]);
 
 export type AgentLearningCommand = typeof AgentLearningCommand.Type;
@@ -1514,6 +1521,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "save-agent-memory": "admin",
   "delete-agent-memory": "admin",
   "undo-agent-change": "admin",
+  "save-rule-proposal": "admin",
+  "refuse-rule-proposal": "admin",
   "create-mcp-server": "admin",
   "update-mcp-server": "admin",
   "remove-mcp-server": "admin",
