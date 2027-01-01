@@ -21,6 +21,8 @@ import type { MissionRefresher } from "../missions/refresh";
 import type { DaemonParts } from "../plugins/daemon-parts";
 import type { Plugins } from "../plugins/plugins";
 import type { KeepAwake } from "../power/keep-awake";
+import type { AiReviews } from "../reviews/ai-reviews";
+import type { ReadingGuides } from "../reviews/reading-guides";
 import type { Speech } from "../speech/speech";
 import type { TerminalManager } from "../terminals/terminal-manager";
 import type { ThreadManager } from "../threads/thread-manager";
@@ -52,6 +54,8 @@ export interface Services {
   readonly pullRequestTexts: PullRequestWriter;
   readonly cookAssistant: CookAssistant;
   readonly speech: Speech;
+  readonly aiReviews: AiReviews;
+  readonly readingGuides: ReadingGuides;
   readonly remote: RemoteEndpoint;
   readonly deletion: MissionDeletion;
   readonly refreshMission: MissionRefresher;

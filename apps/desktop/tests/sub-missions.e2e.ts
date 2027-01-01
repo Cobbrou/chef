@@ -95,6 +95,28 @@ test("a mission an agent starts with create_mission and hands to another agent n
     await expect(nested.getByRole("link", { name: /^Child task/ })).toBeVisible();
     await expect(nested.getByRole("link", { name: /^Split work/ })).toHaveCount(0);
 
+    const toggle = sidebar.getByRole("button", {
+      name: "Sub-missions of Split work",
+      exact: true,
+    });
+
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    await window.screenshot({ path: test.info().outputPath("sub-missions-expanded.png") });
+    await toggle.click();
+
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(nested).toHaveCount(0);
+
+    await window.screenshot({ path: test.info().outputPath("sub-missions-collapsed.png") });
+    await toggle.click();
+
+    await expect(nested.getByRole("link", { name: /^Child task/ })).toBeVisible();
+
+    await toggle.click();
+
+    await expect(nested).toHaveCount(0);
+
     const work = await openAgentWork(window);
     const trace = work.locator('[data-slot="run-trace"]');
 
@@ -127,6 +149,7 @@ test("a mission an agent starts with create_mission and hands to another agent n
 
     await expect(window).toHaveURL(new RegExp(`#/missions/${child.id}`));
     await expect(window.getByRole("heading", { name: "Child task", exact: true })).toBeVisible();
+    await expect(nested.getByRole("link", { name: /^Child task/ })).toBeVisible();
     await expect(
       window.getByRole("article", { name: "Reviewer message", exact: true }).last(),
     ).toContainText("Child task done.", { timeout: 20_000 });

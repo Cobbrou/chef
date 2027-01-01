@@ -2,9 +2,11 @@ import {
   type ActivityDay,
   AgentAccountLogin,
   type AgentChange,
+  AiReview,
   type AgentMemoryFile,
   type HuggingFaceModelId,
   type SpeechSettings,
+  ReadingGuide,
   type Bot,
   TerminalEvent,
   ThreadEvent,
@@ -26,6 +28,7 @@ import {
   type ForgeStatus,
   type LocalTool,
   type MessageAttachment,
+  type MessageMatch,
   type MarketplaceCatalog,
   type DaemonSafeMode,
   type InstalledPlugin,
@@ -233,6 +236,8 @@ declare global {
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
       onThreadEvent(listener: (push: { threadId: string; event: ThreadEvent }) => void): () => void;
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
+      onAiReviewChange(listener: (review: typeof AiReview.Encoded) => void): () => void;
+      onReadingGuideChange(listener: (guide: typeof ReadingGuide.Encoded) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
       appUpdate(): Promise<typeof AppUpdate.Encoded>;
@@ -244,6 +249,27 @@ declare global {
     };
   }
 }
+
+export type AiReviewCommand = Extract<
+  Command,
+  {
+    type:
+      | "start-ai-review"
+      | "stop-ai-review"
+      | "answer-ai-review"
+      | "dismiss-ai-finding"
+      | "publish-ai-review"
+      | "mark-ai-findings-published"
+      | "assign-ai-findings";
+  }
+>;
+
+export type ReadingGuideCommand = Extract<
+  Command,
+  {
+    type: "reading-guide" | "write-reading-guide" | "stop-reading-guide" | "ask-reading-guide";
+  }
+>;
 
 async function send(
   command: Command,
@@ -437,6 +463,20 @@ export const desktop = {
 
     return response;
   },
+  searchMessages: async (
+    query: string,
+    serverId: string,
+  ): Promise<{ messages: ReadonlyArray<MessageMatch>; indexing: boolean }> => {
+    const response = await send(
+      { type: "search-messages", query, missionsOnly: serverId !== localServerId },
+      serverId,
+    );
+
+    if (response.type !== "message-matches")
+      throw new Error("Unexpected response from the local service");
+
+    return { messages: response.messages, indexing: response.indexing };
+  },
   sendAgentMessage: async (
     command: SendAgentMessageCommand,
   ): Promise<{ threadId: string; delivery: MessageDelivery }> => {
@@ -609,6 +649,36 @@ export const desktop = {
 
     if (response.type !== "ack") throw new Error("Unexpected response from the local service");
   },
+  aiReviews: async (item: ForgeItemTarget): Promise<ReadonlyArray<AiReview>> => {
+    const response = await send({ type: "ai-reviews", item });
+
+    if (response.type !== "ai-reviews")
+      throw new Error("Unexpected response from the local service");
+
+    return response.reviews;
+  },
+  aiReview: async (command: AiReviewCommand): Promise<AiReview> => {
+    const response = await send(command);
+
+    if (response.type !== "ai-review")
+      throw new Error("Unexpected response from the local service");
+
+    return response.review;
+  },
+  onAiReviewChange: (listener: (review: AiReview) => void): (() => void) =>
+    window.chef.onAiReviewChange((review) => listener(Schema.decodeUnknownSync(AiReview)(review))),
+  readingGuide: async (command: ReadingGuideCommand): Promise<ReadingGuide | null> => {
+    const response = await send(command);
+
+    if (response.type !== "reading-guide")
+      throw new Error("Unexpected response from the local service");
+
+    return response.guide;
+  },
+  onReadingGuideChange: (listener: (guide: ReadingGuide) => void): (() => void) =>
+    window.chef.onReadingGuideChange((guide) =>
+      listener(Schema.decodeUnknownSync(ReadingGuide)(guide)),
+    ),
   forgeRepositoryChoices: async (
     repository: ForgeRepositoryTarget,
   ): Promise<ForgeRepositoryChoices> => {
@@ -842,6 +912,11 @@ export const desktop = {
     changeReply(await send({ type: "agent-change", changeId })),
   undoAgentChange: async (changeId: string): Promise<AgentChange> =>
     changeReply(await send({ type: "undo-agent-change", changeId })),
+  saveRuleProposal: async (proposalId: string, rule: string): Promise<AgentChange> =>
+    changeReply(await send({ type: "save-rule-proposal", proposalId, rule })),
+  refuseRuleProposal: async (proposalId: string): Promise<void> => {
+    await acknowledge({ type: "refuse-rule-proposal", proposalId });
+  },
   skillCatalog: async (): Promise<SkillCatalog> => {
     const response = await send({ type: "skill-catalog" });
 

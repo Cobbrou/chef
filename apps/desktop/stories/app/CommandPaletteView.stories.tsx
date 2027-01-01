@@ -7,16 +7,28 @@ import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
 import {
   CommandPaletteGroupView,
   CommandPaletteItemView,
+  CommandPaletteMatchView,
+  CommandPaletteMessageView,
   CommandPaletteSearchView,
+  CommandPaletteStatusView,
   CommandPaletteView,
 } from "../../src/renderer/app/CommandPaletteView";
 
 const archive = fn();
 
+const openMessage = fn();
+
 const meta = {
   title: "App/Command palette",
   component: CommandPaletteView,
-  subcomponents: { CommandPaletteGroupView, CommandPaletteItemView, CommandPaletteSearchView },
+  subcomponents: {
+    CommandPaletteGroupView,
+    CommandPaletteItemView,
+    CommandPaletteMatchView,
+    CommandPaletteMessageView,
+    CommandPaletteSearchView,
+    CommandPaletteStatusView,
+  },
   argTypes: { open: { control: false } },
   args: { open: true, onOpenChange: fn() },
 } satisfies Meta<typeof CommandPaletteView>;
@@ -62,6 +74,43 @@ export const Suggestions: Story = {
     await waitFor(() => expect(field).toHaveFocus());
     await userEvent.keyboard("{ArrowDown}{Enter}");
     await expect(archive).toHaveBeenCalledOnce();
+  },
+};
+
+export const Messages: Story = {
+  args: {
+    children: (
+      <CommandPaletteSearchView query="saffron" empty={false} onQueryChange={fn()}>
+        <CommandPaletteGroupView heading="Messages">
+          <CommandPaletteMessageView
+            value="supplier"
+            excerpt={
+              <>
+                …we settled on the second <CommandPaletteMatchView>saffron</CommandPaletteMatchView>{" "}
+                supplier, because the first one ships only once a month…
+              </>
+            }
+            author="Sous"
+            sentAt={{ label: "3w", timestamp: "2026-07-14T09:30:00.000Z" }}
+            place="Pick the suppliers · Pantry"
+            archived
+            icon={<IconChat aria-hidden="true" />}
+            onSelect={openMessage}
+          />
+          <CommandPaletteStatusView>Kitchen wasn’t searched: offline</CommandPaletteStatusView>
+        </CommandPaletteGroupView>
+      </CommandPaletteSearchView>
+    ),
+  },
+  play: async () => {
+    const field = await screen.findByRole("combobox", { name: "Search commands" });
+    const result = screen.getByRole("option", { name: /second saffron supplier.*Archived/ });
+
+    await waitFor(() => expect(field).toHaveFocus());
+    await expect(result).toHaveTextContent("Sous · 3w · Pick the suppliers · Pantry");
+    await expect(screen.getByRole("status")).toHaveTextContent("Kitchen wasn’t searched");
+    await userEvent.keyboard("{Enter}");
+    await expect(openMessage).toHaveBeenCalledOnce();
   },
 };
 

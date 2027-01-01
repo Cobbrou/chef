@@ -32,7 +32,7 @@ import {
   type TurnInput,
 } from "../engine";
 import { EngineOptionUnsupported } from "../options";
-import { agentTools, ruleTool } from "./agent-tools";
+import { agentTools, ruleProposalTool, ruleTool } from "./agent-tools";
 import {
   chefExtension,
   effortTool,
@@ -390,6 +390,7 @@ export const openPiSession = (
       ...(extensions ? [tasksTool(updateTasks)] : []),
       ...(defersTools ? deferTools(managementTools, loadTools) : managementTools),
       ...(input.rules && extensions ? [ruleTool(input.rules)] : []),
+      ...(input.ruleProposals && extensions ? [ruleProposalTool(input.ruleProposals)] : []),
       ...(input.messages && extensions
         ? [agentMessageTool(input.messages), missionMessageTool(input.messages)]
         : []),
@@ -398,7 +399,12 @@ export const openPiSession = (
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
-              submitted = Option.some(value);
+              const reply = input.onResult?.(value);
+
+              if (reply === undefined) submitted = Option.some(value);
+              else if (reply.status === "next") rejected = 0;
+
+              return reply;
             }),
           ]
         : []),
@@ -408,6 +414,7 @@ export const openPiSession = (
       attempt(() =>
         pi.createSession({
           cwd: input.workspace.cwd,
+          untrusted: input.workspace.untrusted,
           resume: Option.getOrNull(Option.map(input.resume, (token) => token.value)),
           resumeAt: Option.getOrUndefined(input.resume)?.resumeAt,
           environment: input.environment,

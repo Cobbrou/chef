@@ -53,13 +53,23 @@ const missionSortLabels: Record<MissionSort, string> = {
   "pull-request-status": "Pull request status",
 };
 
-export function StartedMissionsView({ name, children }: { name: string; children: ReactNode }) {
+export function StartedMissionsView({
+  name,
+  open,
+  children,
+}: {
+  name: string;
+  open: boolean;
+  children: ReactNode;
+}) {
   return (
-    <li>
-      <SidebarMenuSub className="mr-0 ml-2.5" aria-label={`Missions started by ${name}`}>
-        {children}
-      </SidebarMenuSub>
-    </li>
+    <Collapsible open={open} render={<li className="empty:hidden" />}>
+      <CollapsibleContent>
+        <SidebarMenuSub className="mr-0 ml-2.5" aria-label={`Missions started by ${name}`}>
+          {children}
+        </SidebarMenuSub>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

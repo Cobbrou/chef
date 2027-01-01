@@ -44,6 +44,28 @@ export const ForgeStatus = Schema.Struct({
 
 export type ForgeStatus = typeof ForgeStatus.Type;
 
+export const WorktreeSetup = Schema.Struct({
+  files: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(1024))).check(
+    Schema.isMaxLength(100),
+  ),
+  command: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
+});
+
+export type WorktreeSetup = typeof WorktreeSetup.Type;
+
+export const worktreeSetupToolName = "workspace_setup";
+
+export function worktreeFileProblem(file: string): string | null {
+  const segments = file.split(/[\\/]/).filter((segment) => segment !== "" && segment !== ".");
+
+  if (/^([\\/]|[a-z]:)/i.test(file)) return `${file} must be relative to the repository.`;
+  if (segments.length === 0 || segments.includes("..")) return `${file} leaves the repository.`;
+  if (segments.some((segment) => segment.toLowerCase() === ".git"))
+    return `${file} enters .git, which Chef never copies.`;
+
+  return null;
+}
+
 export const Repository = Schema.Struct({
   id: UUID,
   name: Schema.String,
@@ -53,13 +75,14 @@ export const Repository = Schema.Struct({
   owner: Schema.NullOr(Schema.String),
   avatarUrl: Schema.NullOr(Schema.String),
   baseBranch: Schema.NullOr(Schema.String),
+  worktreeSetup: Schema.optional(WorktreeSetup),
 });
 
 export type Repository = typeof Repository.Type;
 
-export const RepositoryLocation = Repository.mapFields(Struct.omit(["id", "baseBranch"])).pipe(
-  Schema.fieldsAssign({ gitDirectory: Schema.String }),
-);
+export const RepositoryLocation = Repository.mapFields(
+  Struct.omit(["id", "baseBranch", "worktreeSetup"]),
+).pipe(Schema.fieldsAssign({ gitDirectory: Schema.String }));
 
 export type RepositoryLocation = typeof RepositoryLocation.Type;
 
@@ -1420,6 +1443,244 @@ export const ForgeItemAction = Schema.Union([
 
 export type ForgeItemAction = typeof ForgeItemAction.Type;
 
+export const aiFindingLimit = 30;
+export const aiReviewNoteLimit = 2000;
+export const aiFindingReasonLimit = 1000;
+
+const aiReviewText = (limit: number) =>
+  Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(limit));
+
+export const AiFindingSeverity = Schema.Literals(["blocker", "major", "minor"]);
+
+export type AiFindingSeverity = typeof AiFindingSeverity.Type;
+
+export const AiReviewVerdict = Schema.Literals(["no-findings", "findings"]);
+
+export type AiReviewVerdict = typeof AiReviewVerdict.Type;
+
+export const AiFindingEvidence = Schema.Struct({
+  command: aiReviewText(2000),
+  output: aiReviewText(8000),
+});
+
+export type AiFindingEvidence = typeof AiFindingEvidence.Type;
+
+const aiFindingFields = {
+  severity: AiFindingSeverity,
+  path: aiReviewText(1024),
+  startLine: Schema.Int.check(Schema.isGreaterThan(0)),
+  endLine: Schema.Int.check(Schema.isGreaterThan(0)),
+  title: aiReviewText(200),
+  problem: aiReviewText(4000),
+  suggestion: aiReviewText(4000),
+  rule: Schema.NullOr(aiReviewText(1000)),
+  evidence: Schema.NullOr(AiFindingEvidence),
+  unverifiedReason: Schema.NullOr(aiReviewText(aiFindingReasonLimit)),
+};
+
+export const AiFindingReport = Schema.Struct({
+  ...aiFindingFields,
+  state: Schema.Literals(["confirmed", "unverified"]),
+  previousId: Schema.NullOr(Schema.String),
+}).check(
+  Schema.makeFilter((finding) =>
+    finding.endLine < finding.startLine
+      ? "endLine must not come before startLine"
+      : finding.state === "confirmed" && finding.evidence === null
+        ? "a confirmed finding needs evidence: the command you ran and its output"
+        : finding.state === "unverified" && finding.unverifiedReason === null
+          ? "an unverified finding needs unverifiedReason: why you couldn't check it"
+          : undefined,
+  ),
+);
+
+export type AiFindingReport = typeof AiFindingReport.Type;
+
+export const AiReviewReport = Schema.Struct({
+  verdict: AiReviewVerdict,
+  summary: aiReviewText(4000),
+  findings: Schema.Array(AiFindingReport).check(Schema.isMaxLength(aiFindingLimit)),
+}).check(
+  Schema.makeFilter((report) =>
+    (report.verdict === "findings") === report.findings.length > 0
+      ? undefined
+      : 'verdict must be "findings" when findings has items and "no-findings" when it is empty',
+  ),
+);
+
+export type AiReviewReport = typeof AiReviewReport.Type;
+
+export const AiFindingState = Schema.Literals(["confirmed", "unverified", "dismissed", "resolved"]);
+
+export type AiFindingState = typeof AiFindingState.Type;
+
+export const AiFinding = Schema.Struct({
+  id: UUID,
+  ...aiFindingFields,
+  state: AiFindingState,
+  dismissedReason: Schema.NullOr(Schema.String),
+  publishedAt: Schema.NullOr(Schema.String),
+  missionId: Schema.NullOr(MissionId),
+  resolvedIn: Schema.NullOr(Schema.String),
+});
+
+export type AiFinding = typeof AiFinding.Type;
+
+export const AiReviewStatus = Schema.Literals(["running", "completed", "failed", "stopped"]);
+
+export type AiReviewStatus = typeof AiReviewStatus.Type;
+
+export const ChosenModel = Schema.Struct({
+  agentAccountId: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  effort: Schema.NullOr(EffortLevel),
+});
+
+export type ChosenModel = typeof ChosenModel.Type;
+
+export const AiReview = Schema.Struct({
+  id: UUID,
+  item: ForgeItemTarget,
+  agent: Schema.Struct({ id: Schema.NullOr(BotId), name: Schema.String }),
+  note: Schema.String,
+  headCommit: Schema.String,
+  runsCommands: Schema.Boolean,
+  status: AiReviewStatus,
+  message: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  endedAt: Schema.NullOr(Schema.String),
+  activity: Schema.NullOr(Schema.String),
+  approval: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      toolName: Schema.String,
+      detail: Schema.String,
+      reason: Schema.NullOr(Schema.String),
+    }),
+  ),
+  result: Schema.NullOr(Schema.Struct({ verdict: AiReviewVerdict, summary: Schema.String })),
+  findings: Schema.Array(AiFinding),
+});
+
+export type AiReview = typeof AiReview.Type;
+
+export const guideSectionLimit = 16;
+export const guideQuestionLimit = 2000;
+
+export const GuideDiagramChange = Schema.Literals(["none", "added", "changed", "removed"]);
+
+export type GuideDiagramChange = typeof GuideDiagramChange.Type;
+
+const guideBoxFields = {
+  label: aiReviewText(60),
+  detail: Schema.NullOr(aiReviewText(100)),
+};
+
+const GuideBox = Schema.Struct(guideBoxFields);
+
+export const GuideDiagram = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("flow"),
+    title: aiReviewText(100),
+    nodes: Schema.Array(
+      Schema.Struct({ id: aiReviewText(40), ...guideBoxFields, change: GuideDiagramChange }),
+    ).check(Schema.isMinLength(2), Schema.isMaxLength(12)),
+    edges: Schema.Array(
+      Schema.Struct({
+        from: Schema.String,
+        to: Schema.String,
+        label: Schema.NullOr(aiReviewText(40)),
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("sequence"),
+    title: aiReviewText(100),
+    actors: Schema.Array(aiReviewText(40)).check(Schema.isMinLength(2), Schema.isMaxLength(6)),
+    messages: Schema.Array(
+      Schema.Struct({
+        from: Schema.String,
+        to: Schema.String,
+        text: aiReviewText(80),
+        change: GuideDiagramChange,
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(12)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("comparison"),
+    title: aiReviewText(100),
+    before: Schema.Array(GuideBox).check(Schema.isMinLength(1), Schema.isMaxLength(5)),
+    after: Schema.Array(GuideBox).check(Schema.isMinLength(1), Schema.isMaxLength(5)),
+  }),
+]).check(
+  Schema.makeFilter((diagram) => {
+    if (diagram.type === "comparison") return undefined;
+    const names = diagram.type === "flow" ? diagram.nodes.map(({ id }) => id) : diagram.actors;
+    const links = diagram.type === "flow" ? diagram.edges : diagram.messages;
+
+    if (new Set(names).size !== names.length)
+      return diagram.type === "flow" ? "each node needs its own id" : "each actor must be unique";
+
+    return links.every(({ from, to }) => names.includes(from) && names.includes(to))
+      ? undefined
+      : diagram.type === "flow"
+        ? "from and to must be the id of a node"
+        : "from and to must be one of the actors";
+  }),
+);
+
+export type GuideDiagram = typeof GuideDiagram.Type;
+
+export const GuideChange = Schema.Struct({
+  path: Schema.String,
+  originalPath: Schema.NullOr(Schema.String),
+  status: ForgeItemFile.fields.status,
+  patch: Schema.String,
+});
+
+export type GuideChange = typeof GuideChange.Type;
+
+export const GuideQuestion = Schema.Struct({
+  id: UUID,
+  text: Schema.String,
+  answer: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+});
+
+export type GuideQuestion = typeof GuideQuestion.Type;
+
+export const GuideSection = Schema.Struct({
+  id: UUID,
+  title: Schema.String,
+  content: Schema.NullOr(
+    Schema.Struct({
+      text: Schema.String,
+      diagram: Schema.NullOr(GuideDiagram),
+      changes: Schema.Array(GuideChange),
+    }),
+  ),
+  questions: Schema.Array(GuideQuestion),
+});
+
+export type GuideSection = typeof GuideSection.Type;
+
+export const ReadingGuide = Schema.Struct({
+  id: UUID,
+  item: ForgeItemTarget,
+  writer: ChosenModel,
+  headCommit: Schema.String,
+  status: AiReviewStatus,
+  message: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  writtenAt: Schema.NullOr(Schema.String),
+  sections: Schema.Array(GuideSection),
+  unexplained: Schema.Array(
+    Schema.Struct({ path: Schema.String, additions: Schema.Int, deletions: Schema.Int }),
+  ),
+});
+
+export type ReadingGuide = typeof ReadingGuide.Type;
+
 export const ChangedFile = Schema.Struct({
   path: Schema.NonEmptyString,
   originalPath: Schema.NullOr(Schema.NonEmptyString),
@@ -1757,6 +2018,8 @@ export const GenerationKind = Schema.Literals([
   "commit-message",
   "cook-assistant",
   "prompt-suggestion",
+  "ai-review",
+  "reading-guide",
 ]);
 
 export type GenerationKind = typeof GenerationKind.Type;
@@ -2386,6 +2649,13 @@ export type AgentChangeKind = typeof AgentChangeKind.Type;
 
 export const agentRuleLimit = 300;
 
+export const proposeRuleToolName = "propose_rule";
+
+export const AgentRuleText = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(agentRuleLimit),
+);
+
 export const agentChangeSummaryLimit = 300;
 
 export const agentMemoryFileLimit = 64 * 1024;
@@ -2547,6 +2817,25 @@ export function messageAuthor(event: {
   );
 }
 
+export const MessageMatchPart = Schema.Struct({ text: Schema.String, match: Schema.Boolean });
+
+export type MessageMatchPart = typeof MessageMatchPart.Type;
+
+export const MessageMatch = Schema.Struct({
+  messageId: UUID,
+  missionId: Schema.NullOr(MissionId),
+  botId: Schema.NullOr(BotId),
+  name: Schema.String,
+  projectName: Schema.NullOr(Schema.String),
+  archived: Schema.Boolean,
+  author: Author,
+  createdAt: Schema.String,
+  excerpt: Schema.Array(MessageMatchPart),
+  score: Schema.Number,
+});
+
+export type MessageMatch = typeof MessageMatch.Type;
+
 export const ThreadEvent = Schema.Union([
   Schema.Struct({
     ...ThreadIdentity,
@@ -2700,7 +2989,19 @@ export const ThreadEvent = Schema.Union([
     ...ThreadIdentity,
     type: Schema.Literal("agent-learned"),
     changeId: UUID,
+    proposalId: Schema.optional(UUID),
     ...AgentChangeLine,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("rule-proposed"),
+    proposalId: UUID,
+    rule: AgentRuleText,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("rule-refused"),
+    proposalId: UUID,
   }),
   Schema.Struct({
     ...ThreadIdentity,

@@ -91,6 +91,7 @@ export function ActivityLog({
         "agent-message": (sent) => <AgentMessageRow key={sent.id} entry={sent} bots={bots} />,
         "agent-learned": (learned) => <AgentLearnedRow key={learned.id} entry={learned} />,
         tasks: (tasks) => <TaskList key={tasks.id} entry={tasks} />,
+        "rule-proposal": () => null,
         delegation: () => null,
         "started-mission": () => null,
         message: (message) =>

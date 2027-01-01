@@ -25,7 +25,7 @@ import {
   expectNoPaneScrollAbove,
   expectReachableWithoutScrolling,
   withDesktop,
-  openMoreLink,
+  openFooterLink,
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
 import {
@@ -3737,7 +3737,7 @@ test("released historical Mission migration preserves Project, route, Session id
       const projects = db.prepare('SELECT id, name FROM projects').all();
       const repositories = db.prepare('SELECT id, project_id, name, repository_path, git_directory, remote_url, provider, owner, avatar_url FROM repositories').all();
       db.exec('PRAGMA foreign_keys=OFF; BEGIN;');
-      for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec('DROP TABLE "' + name + '"');
+      for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec('DROP TABLE IF EXISTS "' + name + '"');
       db.exec('PRAGMA user_version=0;');
       db.exec('CREATE TABLE machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);');
       db.exec('CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL);');
@@ -3971,7 +3971,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
 
     for (const theme of ["Light", "Dark"]) {
       await desktop.resize(1280, 900);
-      await openMoreLink(window, "Settings");
+      await openFooterLink(window, "Settings");
       await window.getByRole("link", { name: "Appearance", exact: true }).click();
       await window
         .getByRole("group", { name: "Color theme" })
@@ -4619,10 +4619,10 @@ test("the sidebar's Archived section starts collapsed, scrolls, opens missions r
     await expect(section.getByRole("link")).toHaveCount(0);
 
     const bottomGap = async () => {
-      const outer = (await sidebar.boundingBox())!;
+      const footer = (await sidebar.locator('[data-slot="sidebar-footer"]').boundingBox())!;
       const inner = (await section.boundingBox())!;
 
-      return Math.abs(outer.y + outer.height - (inner.y + inner.height));
+      return Math.abs(footer.y - (inner.y + inner.height));
     };
 
     expect(await bottomGap()).toBeLessThanOrEqual(1);
@@ -4712,7 +4712,6 @@ test("the sidebar's Archived section starts collapsed, scrolls, opens missions r
       );
 
     expect(chevrons.map(({ label }) => label?.replace(/\d+$/, ""))).toEqual([
-      "More",
       "Agents",
       "Product",
       "Archived",

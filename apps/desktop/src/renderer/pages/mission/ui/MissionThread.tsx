@@ -13,7 +13,16 @@ import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { useNavigate } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
@@ -37,8 +46,10 @@ import {
   ChatTranscript,
   useVoiceConversation,
   type ThreadState,
+  useSoughtMessage,
 } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
+import { withCodeBlock } from "../lib/terminal-selection";
 import { ArchivedNotice } from "./ArchivedNotice";
 import { MissionThreadView, ThreadComposerView, RunningSubmitView } from "./MissionThreadView";
 
@@ -75,7 +86,10 @@ const noRepositories: Project["repositories"] = [];
 
 const noBots: ReadonlyArray<Bot> = [];
 
+export type MissionThreadHandle = { addBlock(block: string): void };
+
 export function MissionThread({
+  ref,
   mission,
   threadId,
   project,
@@ -86,6 +100,7 @@ export function MissionThread({
   stopError,
   fileOpener,
 }: {
+  ref: Ref<MissionThreadHandle>;
   mission: Mission;
   threadId: string;
   fileOpener: FileOpener;
@@ -120,6 +135,7 @@ export function MissionThread({
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
+  const blocksWhileSending = useRef<string[]>([]);
   const input = useRef<PromptComposerHandle>(null);
   const restoreFocus = useRef(false);
   const focusComposer = useRef(false);
@@ -233,7 +249,21 @@ export function MissionThread({
     });
   }, []);
 
+  const addBlock = useCallback((block: string) => {
+    if (submitting.current) {
+      blocksWhileSending.current.push(block);
+
+      return;
+    }
+
+    focusComposer.current = true;
+    setPrompt((current) => ({ ...current, text: withCodeBlock(current.text, block) }));
+  }, []);
+
+  useImperativeHandle(ref, () => ({ addBlock }), [addBlock]);
+
   const missionId = mission.id;
+  const sought = useSoughtMessage(`/missions/${missionId}`);
   const repositories = project?.repositories ?? noRepositories;
 
   useEffect(() => {
@@ -410,6 +440,7 @@ export function MissionThread({
             if (mounted.current) {
               restoreFocus.current = true;
               setSending(false);
+              blocksWhileSending.current.splice(0).forEach(addBlock);
             }
           }),
         ),
@@ -437,6 +468,7 @@ export function MissionThread({
           onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}
+          sought={sought}
           onChooseModel={
             limit?.reached && !archived && thread.status === "failed" ? chooseModel : undefined
           }

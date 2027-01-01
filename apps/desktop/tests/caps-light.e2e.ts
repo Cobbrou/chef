@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { openMoreLink, setApprovalMode } from "./desktop-fixture";
+import { openFooterLink, setApprovalMode } from "./desktop-fixture";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
 test.skip(process.platform === "win32", "The stand-in for the light's helper is a script.");
@@ -47,7 +47,7 @@ test("the Caps Lock light blinks while an agent waits, until the user looks at i
         : { text: "All done." },
     );
 
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await window.getByRole("link", { name: "Notifications", exact: true }).click();
     const toggle = window.getByRole("switch", { name: "Blink the Caps Lock light" });
 
@@ -79,7 +79,7 @@ test("the Caps Lock light blinks while an agent waits, until the user looks at i
 
     const mission = window.url();
 
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await window.getByRole("link", { name: "Notifications", exact: true }).click();
 
     expect(await light()).toEqual(["test"]);
@@ -114,7 +114,7 @@ test("the Caps Lock light has no setting on a computer that can't blink it", asy
     const { environment } = await standInHelper(desktop.directory, false);
     const { window } = await pi.launch(environment);
 
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await window.getByRole("link", { name: "Notifications", exact: true }).click();
 
     await expect(window.getByRole("switch", { name: "Desktop notifications" })).toBeVisible();

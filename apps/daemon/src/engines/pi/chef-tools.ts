@@ -18,6 +18,7 @@ import {
   showUiToolName,
   subagentToolName,
   updateTasksToolName,
+  proposeRuleToolName,
 } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
@@ -28,6 +29,7 @@ import type {
   AgentEffortControl,
   AgentInterfaces,
   AgentRequest,
+  ResultReply,
 } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import { inside } from "../../threads/approvals/path-guards";
@@ -85,6 +87,7 @@ const answeredTools: ReadonlySet<string> = new Set([
   showUiToolName,
   subagentToolName,
   updateTasksToolName,
+  proposeRuleToolName,
   loadToolsName,
 ]);
 
@@ -420,7 +423,7 @@ export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): Pi
 
 export const resultTool = (
   schema: NonNullable<AgentRequest["schema"]>,
-  submit: (value: Schema.Json) => void,
+  submit: (value: Schema.Json) => ResultReply | undefined,
 ): PiTool => ({
   name: resultToolName,
   label: "Submit result",
@@ -430,7 +433,14 @@ export const resultTool = (
   execute: (_toolCallId, params) =>
     runPromise(
       Effect.gen(function* () {
-        submit(yield* decodeResult(params));
+        const reply = submit(yield* decodeResult(params));
+
+        if (reply)
+          return {
+            content: text(reply.text),
+            details: undefined,
+            isError: reply.status === "refused",
+          };
 
         return { content: text("Result received."), details: undefined, terminate: true };
       }),
@@ -583,4 +593,4 @@ The user, other agents and Chef can send you messages while you work. Each one r
 Acknowledge each message from the user right away with a short ${messageToolName} call, without final, that says what you'll do with it: adjust the current work now, or take it on after the current task. Then keep working in the same turn. A message that asks for nothing, like "ok" or "thanks", needs no acknowledgement.
 Never drop a message: act on each one, now or next.`;
 
-export const resultInstruction = `Deliver your final result by calling the ${resultToolName} tool once, with arguments that match its schema. Chef reads only that call and discards any other reply. Calling ${resultToolName} is how you return the structured result, even when you are told not to use tools.`;
+export const resultInstruction = `Deliver your final result by calling the ${resultToolName} tool once, with arguments that match its schema, and again each time its reply asks for a next step. Chef reads only those calls and discards any other reply. Calling ${resultToolName} is how you return the structured result, even when you are told not to use tools.`;

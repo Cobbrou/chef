@@ -248,6 +248,38 @@ function SortedNavigation() {
   );
 }
 
+const workshopNames = Array.from({ length: 40 }, (_, index) => `Workshop ${index + 1}`);
+
+function LongNavigation() {
+  return (
+    <TooltipProvider>
+      <SidebarProvider>
+        <Sidebar>
+          <SidebarHeader>
+            <span className="px-2 py-2 weight-semibold">Workshops</span>
+          </SidebarHeader>
+          <SidebarContent role="group" aria-label="Workshop list">
+            <SidebarGroup>
+              <SidebarMenu>
+                {workshopNames.map((name) => (
+                  <SidebarMenuItem key={name}>
+                    <SidebarMenuButton type="button">
+                      <span>{name}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroup>
+          </SidebarContent>
+          <SidebarFooter>
+            <span className="px-2 py-2 text-caption text-muted-foreground">Local workspace</span>
+          </SidebarFooter>
+        </Sidebar>
+      </SidebarProvider>
+    </TooltipProvider>
+  );
+}
+
 const meta = {
   title: "Primitives/Sidebar",
   component: Sidebar,
@@ -356,5 +388,40 @@ export const ReorderedRows: Story = {
       await pointAt(name);
       await expectHighlighted(name);
     }
+  },
+};
+
+export const ScrollingContent: Story = {
+  render: () => <LongNavigation />,
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("group", { name: "Workshop list" }).firstElementChild;
+
+    if (!viewport) throw new Error("The sidebar has no scroll viewport.");
+
+    const expectFade = (edge: "t" | "b", visible: boolean) =>
+      waitFor(() => {
+        const animation = viewport
+          .getAnimations()
+          .find(
+            (item) =>
+              item instanceof CSSAnimation && item.animationName === `scroll-fade-reveal-${edge}`,
+          );
+
+        const progress = animation?.effect?.getComputedTiming().progress;
+
+        return expect(progress === (edge === "t" ? 0 : 1)).toBe(!visible);
+      });
+
+    await expectFade("t", false);
+    await expectFade("b", true);
+
+    viewport.scrollTop = viewport.scrollHeight / 3;
+    await expectFade("t", true);
+    await expectFade("b", true);
+
+    viewport.scrollTop = viewport.scrollHeight;
+    await expectFade("t", true);
+    await expectFade("b", false);
+    await expect(canvas.getByRole("button", { name: "Workshop 40" })).toBeVisible();
   },
 };

@@ -8,9 +8,9 @@ import {
   type SoundSettings,
 } from "../src/renderer/shared/model/sound";
 
-test("new installs use the Glass pack at half volume with the Chime update sound", () => {
+test("new installs have no sound pack and keep the Chime update sound", () => {
   expect(parseSoundSettings(null)).toEqual({
-    pack: "glass",
+    pack: "silent",
     volume: 0.5,
     update: "chime",
     typing: false,

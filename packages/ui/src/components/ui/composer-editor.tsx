@@ -274,13 +274,19 @@ function $parseInline(line: string, format: "bold" | null = null) {
 
 function $parseText(text: string): LexicalNode[] {
   const nodes: LexicalNode[] = []
-  let fenced = false
+  let fence: string | null = null
 
   text.split("\n").forEach((line, index) => {
     if (index > 0) nodes.push($createLineBreakNode())
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line)
+    const literal = fence !== null || marker !== null
+    if (fence === null) {
+      fence = marker?.[1] ?? null
+    } else if (marker?.[1]!.startsWith(fence) && marker[2]!.trim() === "") {
+      fence = null
+    }
     if (line.length === 0) return
-    if (fenced || /^\s*(```|~~~)/.test(line)) {
+    if (literal) {
       nodes.push($createTextNode(line))
     } else {
       nodes.push(...$parseInline(line))

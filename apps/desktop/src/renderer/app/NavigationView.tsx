@@ -1,3 +1,4 @@
+import { Button } from "@chef/ui/components/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -7,6 +8,7 @@ import { KbdGroup } from "@chef/ui/components/kbd";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarHeader,
   SidebarMenu,
@@ -16,7 +18,9 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  useSidebar,
 } from "@chef/ui/components/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { IconInbox } from "@pixilui/icons/react/inbox";
@@ -27,7 +31,7 @@ import { IconSearch } from "@pixilui/icons/react/search";
 import { IconSettings } from "@pixilui/icons/react/settings";
 import { IconStore } from "@pixilui/icons/react/store";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 
 import chefLogo from "../../../assets/chef.svg";
 
@@ -124,12 +128,10 @@ export function MoreNavigationView({
   open,
   children,
   onOpenChange,
-  onNavigate,
 }: {
   open: boolean;
-  children?: ReactNode;
+  children: ReactNode;
   onOpenChange(open: boolean): void;
-  onNavigate(): void;
 }) {
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} render={<SidebarMenuItem />}>
@@ -142,18 +144,7 @@ export function MoreNavigationView({
         />
       </SidebarMenuButton>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
-        <SidebarMenuSub>
-          {children}
-          <SidebarMenuSubItem>
-            <SidebarMenuSubButton
-              size="sm"
-              render={<Link to="/settings/general" onClick={onNavigate} />}
-            >
-              <IconSettings aria-hidden="true" />
-              <span>Settings</span>
-            </SidebarMenuSubButton>
-          </SidebarMenuSubItem>
-        </SidebarMenuSub>
+        <SidebarMenuSub>{children}</SidebarMenuSub>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -163,7 +154,6 @@ export function MainNavigationView({
   disabled,
   current,
   inbox,
-  updates,
   pages,
   children,
   onNavigate,
@@ -172,7 +162,6 @@ export function MainNavigationView({
   disabled: boolean;
   current?: "new-mission" | "inbox" | "contributions" | "drafts";
   inbox: number;
-  updates: number;
   pages?: ReactNode;
   children?: ReactNode;
   onNavigate(): void;
@@ -258,27 +247,115 @@ export function MainNavigationView({
                 <span>Drafts</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                size="sm"
-                tooltip="Marketplace"
-                render={<Link to="/marketplace/agents" onClick={onNavigate} />}
-              >
-                <IconStore aria-hidden="true" />
-                <span>Marketplace</span>
-              </SidebarMenuButton>
-              {updates > 0 && (
-                <SidebarMenuBadge>
-                  <span className="sr-only">Updates available: </span>
-                  {updates}
-                </SidebarMenuBadge>
-              )}
-            </SidebarMenuItem>
             {pages}
           </SidebarMenu>
         </SidebarGroup>
         {children}
       </nav>
     </SidebarContent>
+  );
+}
+
+const FooterExpansion = createContext<{
+  title: string | null;
+  expand(title: string): void;
+}>({ title: null, expand: () => undefined });
+
+export function FooterLinkView({
+  title,
+  path,
+  icon,
+  active = false,
+  updates = 0,
+  onNavigate,
+}: {
+  title: string;
+  path: string;
+  icon: ReactNode;
+  active?: boolean;
+  updates?: number;
+  onNavigate(): void;
+}) {
+  const { state, isMobile } = useSidebar();
+  const expansion = useContext(FooterExpansion);
+  const collapsed = state === "collapsed" && !isMobile;
+  const expanded = !collapsed && (expansion.title === null ? active : expansion.title === title);
+
+  return (
+    <div
+      className={`relative flex h-7 w-7 min-w-0 shrink-0 basis-7 transition-grow duration-160 ease-out motion-reduce:transition-none ${expanded ? "grow" : "grow-0"}`}
+      onPointerEnter={() => expansion.expand(title)}
+      onFocus={() => expansion.expand(title)}
+    >
+      <Tooltip disabled={!collapsed}>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              active={active}
+              className="w-full justify-start pl-1.5"
+              render={<Link to={path} onClick={onNavigate} />}
+            />
+          }
+        >
+          {icon}
+          <span
+            className={`pointer-events-none min-w-0 flex-1 overflow-hidden pl-2 text-left text-caption transition-opacity duration-160 ease-out motion-reduce:transition-none ${expanded ? "opacity-100" : "opacity-0"}`}
+          >
+            {title}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right">{title}</TooltipContent>
+      </Tooltip>
+      {updates > 0 && (
+        <span className="pointer-events-none absolute top-1 left-4.5 size-1.5 rounded-full bg-foreground">
+          <span className="sr-only">Updates available: {updates}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function FooterNavigationView({
+  updates,
+  children,
+  onNavigate,
+}: {
+  updates: number;
+  children?: ReactNode;
+  onNavigate(): void;
+}) {
+  const [title, setTitle] = useState<string | null>(null);
+  const expansion = useMemo(() => ({ title, expand: setTitle }), [title]);
+
+  return (
+    <SidebarFooter>
+      <nav
+        aria-label="Shortcuts"
+        className="flex items-start gap-1 pl-0.5 group-data-[collapsible=icon]:flex-col"
+        onPointerLeave={() => setTitle(null)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setTitle(null);
+        }}
+      >
+        <FooterExpansion value={expansion}>
+          <FooterLinkView
+            title="Marketplace"
+            path="/marketplace/agents"
+            icon={<IconStore aria-hidden="true" className="size-4" />}
+            updates={updates}
+            onNavigate={onNavigate}
+          />
+          <FooterLinkView
+            title="Settings"
+            path="/settings/general"
+            icon={<IconSettings aria-hidden="true" className="size-4" />}
+            onNavigate={onNavigate}
+          />
+          {children}
+        </FooterExpansion>
+      </nav>
+    </SidebarFooter>
   );
 }

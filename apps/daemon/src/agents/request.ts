@@ -43,6 +43,8 @@ export interface AgentResult {
   structuredOutput?: unknown;
 }
 
+export type ResultReply = { readonly status: "refused" | "next"; readonly text: string };
+
 export interface AgentToolReply {
   readonly text: string;
   readonly isError: boolean;
@@ -112,6 +114,10 @@ export interface AgentRules {
   add(rule: string): Promise<AgentToolReply>;
 }
 
+export interface AgentRuleProposals {
+  propose(rule: string): Promise<AgentToolReply>;
+}
+
 export interface AgentMessages {
   toAgent(request: AgentMessageRequest & { agent: string; ask: boolean }): Promise<AgentToolReply>;
   toMission(request: AgentMessageRequest & { mission: string }): Promise<AgentToolReply>;
@@ -167,10 +173,12 @@ export interface AgentRequest {
   images?: ReadonlyArray<AgentImage>;
   cwd: string;
   protectedDirectories?: readonly string[];
+  untrustedWorkspace?: boolean;
   resume: string | null;
   resumeAt?: string | null;
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
+  onResult?(result: Json): ResultReply | undefined;
   systemPrompt?: string;
   instructions?: string;
   onSession?(sessionId: string): Promise<void>;
@@ -194,6 +202,7 @@ export interface AgentRequest {
   subagents?: AgentSubagents;
   credentials?: AgentCredentials;
   rules?: AgentRules;
+  ruleProposals?: AgentRuleProposals;
   agentSkills?: string;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;

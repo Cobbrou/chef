@@ -5,6 +5,7 @@ import {
   attachmentCountLimit,
   WorkspaceEntry,
   MessageAttachment,
+  MessageMatch,
   MessageContext,
   MessageReaction,
   Skill,
@@ -32,6 +33,7 @@ import {
   AgentAccountProviders,
   AgentAccountStatus,
   AgentChange,
+  AgentRuleText,
   AgentMemoryFile,
   AgentMemoryName,
   agentMemoryFileLimit,
@@ -49,6 +51,13 @@ import {
   cookTranscriptMessageLimit,
   EffortLevel,
   EngineCapabilities,
+  AiReview,
+  ChosenModel,
+  guideQuestionLimit,
+  ReadingGuide,
+  aiFindingLimit,
+  aiFindingReasonLimit,
+  aiReviewNoteLimit,
   ApprovalMode,
   ForgeHost,
   ForgeHostname,
@@ -62,6 +71,8 @@ import {
   ForgeItemTarget,
   ForgeRepositoryChoices,
   ForgeRepositoryTarget,
+  ForgeReviewComment,
+  forgeReviewCommentLimit,
   ForgeProvider,
   ForgeRepository,
   ForgeStatus,
@@ -118,6 +129,7 @@ import {
   WorkspaceFileSave,
   workspaceTextByteLimit,
   WorkspaceGitAction,
+  WorktreeSetup,
 } from "@chef/domain";
 import { Schema, Struct } from "effect";
 
@@ -216,6 +228,12 @@ export const AgentLearningCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("agent-change"), changeId: UUID }),
   Schema.Struct({ type: Schema.Literal("undo-agent-change"), changeId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("save-rule-proposal"),
+    proposalId: UUID,
+    rule: AgentRuleText,
+  }),
+  Schema.Struct({ type: Schema.Literal("refuse-rule-proposal"), proposalId: UUID }),
 ]);
 
 export type AgentLearningCommand = typeof AgentLearningCommand.Type;
@@ -312,6 +330,12 @@ export const SnapshotCommand = Schema.Union([
     projectId: ProjectId,
     repositoryId: UUID,
     branch: Schema.NullOr(Schema.NonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-repository-worktree-setup"),
+    projectId: ProjectId,
+    repositoryId: UUID,
+    setup: Schema.NullOr(WorktreeSetup),
   }),
   Schema.Struct({
     type: Schema.Literal("set-project-image"),
@@ -478,6 +502,8 @@ export const PromptContext = Schema.Struct({
 
 export type PromptContext = typeof PromptContext.Type;
 
+export const messageQueryLimit = 256;
+
 export const requestPayloadLimit = Math.ceil((attachmentByteLimit * 4) / 3) + 64 * 1024;
 
 export const StartMissionCommand = Schema.Struct({
@@ -571,6 +597,11 @@ export const ThreadCommand = Schema.Union([
     type: Schema.Literal("agent-chat"),
     botId: BotId,
     before: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("search-messages"),
+    query: Schema.String.check(Schema.isMaxLength(messageQueryLimit)),
+    missionsOnly: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), ...RunTarget }),
   Schema.Struct({ type: Schema.Literal("rewind-thread"), ...ThreadTarget, messageId: UUID }),
@@ -1398,6 +1429,62 @@ export const Command = Schema.Union([
     item: ForgeItemTarget,
     action: ForgeItemAction,
   }),
+  Schema.Struct({ type: Schema.Literal("ai-reviews"), item: ForgeItemTarget }),
+  Schema.Struct({
+    type: Schema.Literal("start-ai-review"),
+    item: ForgeItemTarget,
+    reviewer: Schema.Union([
+      Schema.Struct({ type: Schema.Literal("model"), model: ChosenModel }),
+      Schema.Struct({ type: Schema.Literal("agent"), botId: BotId }),
+    ]),
+    note: Schema.String.check(Schema.isMaxLength(aiReviewNoteLimit)),
+    again: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("stop-ai-review"), reviewId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("answer-ai-review"),
+    reviewId: UUID,
+    approvalId: Schema.NonEmptyString,
+    decision: Schema.Literals(["allow", "deny"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("dismiss-ai-finding"),
+    reviewId: UUID,
+    findingId: UUID,
+    reason: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(aiFindingReasonLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("publish-ai-review"),
+    reviewId: UUID,
+    findingIds: Schema.Array(UUID).check(Schema.isMinLength(1), Schema.isMaxLength(aiFindingLimit)),
+    body: Schema.String.check(Schema.isMaxLength(65536)),
+    comments: Schema.Array(ForgeReviewComment).check(Schema.isMaxLength(forgeReviewCommentLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("mark-ai-findings-published"),
+    reviewId: UUID,
+    findingIds: Schema.Array(UUID).check(Schema.isMinLength(1), Schema.isMaxLength(aiFindingLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("assign-ai-findings"),
+    reviewId: UUID,
+    findingIds: Schema.Array(UUID).check(Schema.isMinLength(1), Schema.isMaxLength(aiFindingLimit)),
+    missionId: MissionId,
+  }),
+  Schema.Struct({ type: Schema.Literal("reading-guide"), item: ForgeItemTarget }),
+  Schema.Struct({
+    type: Schema.Literal("write-reading-guide"),
+    item: ForgeItemTarget,
+    writer: ChosenModel,
+    again: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("stop-reading-guide"), item: ForgeItemTarget }),
+  Schema.Struct({
+    type: Schema.Literal("ask-reading-guide"),
+    item: ForgeItemTarget,
+    sectionId: UUID,
+    question: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(guideQuestionLimit)),
+  }),
   Schema.Struct({
     type: Schema.Literal("forge-repository-choices"),
     repository: ForgeRepositoryTarget,
@@ -1452,6 +1539,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "forge-item": "read",
   "forge-item-files": "read",
   "forge-check-log": "read",
+  "ai-reviews": "read",
+  "reading-guide": "read",
   "forge-repository-choices": "read",
   "compare-forge-branches": "read",
   activity: "read",
@@ -1470,6 +1559,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "cancel-run": "operate",
   "send-agent-message": "operate",
   "agent-chat": "read",
+  "search-messages": "read",
   "rewind-thread": "operate",
   "fork-mission": "operate",
   "respond-approval": "operate",
@@ -1506,6 +1596,16 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "workspace-git": "git",
   "write-pull-request": "operate",
   "cancel-pull-request-text": "operate",
+  "start-ai-review": "operate",
+  "stop-ai-review": "operate",
+  "answer-ai-review": "operate",
+  "dismiss-ai-finding": "operate",
+  "publish-ai-review": "git",
+  "mark-ai-findings-published": "operate",
+  "assign-ai-findings": "operate",
+  "write-reading-guide": "operate",
+  "stop-reading-guide": "operate",
+  "ask-reading-guide": "operate",
   "act-on-forge-item": "git",
   "open-pull-request": "git",
   "create-pull-request": "git",
@@ -1522,6 +1622,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "attach-repositories": "admin",
   "relocate-repository": "admin",
   "set-repository-base-branch": "admin",
+  "set-repository-worktree-setup": "admin",
   "set-project-image": "admin",
   "set-project-archived": "admin",
   "delete-project": "admin",
@@ -1537,6 +1638,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "save-agent-memory": "admin",
   "delete-agent-memory": "admin",
   "undo-agent-change": "admin",
+  "save-rule-proposal": "admin",
+  "refuse-rule-proposal": "admin",
   "create-mcp-server": "admin",
   "update-mcp-server": "admin",
   "remove-mcp-server": "admin",
@@ -1695,6 +1798,12 @@ export const Response = Schema.Union([
   }),
   Schema.Struct({
     id: Schema.String,
+    type: Schema.Literal("message-matches"),
+    messages: Schema.Array(MessageMatch),
+    indexing: Schema.Boolean,
+  }),
+  Schema.Struct({
+    id: Schema.String,
     type: Schema.Literal("agent-account-status"),
     status: AgentAccountStatus,
   }),
@@ -1704,6 +1813,19 @@ export const Response = Schema.Union([
     login: AgentAccountLogin,
   }),
   Schema.Struct({ type: Schema.Literal("agent-account-login-changed"), login: AgentAccountLogin }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("ai-reviews"),
+    reviews: Schema.Array(AiReview),
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("ai-review"), review: AiReview }),
+  Schema.Struct({ type: Schema.Literal("ai-review-changed"), review: AiReview }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("reading-guide"),
+    guide: Schema.NullOr(ReadingGuide),
+  }),
+  Schema.Struct({ type: Schema.Literal("reading-guide-changed"), guide: ReadingGuide }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("agent-account-providers"),
@@ -2039,6 +2161,8 @@ export type Reply = Exclude<
       | "terminal-event"
       | "thread-event"
       | "agent-account-login-changed"
+      | "ai-review-changed"
+      | "reading-guide-changed"
       | "pairing-changed"
       | "devices-changed"
       | "remote-listener-changed"
@@ -2054,6 +2178,8 @@ export const pushScopes: { readonly [Type in Push["type"]]: CommandScope } = {
   "thread-event": "read",
   "terminal-event": "terminal",
   "agent-account-login-changed": "admin",
+  "ai-review-changed": "read",
+  "reading-guide-changed": "read",
   "pairing-changed": "admin",
   "devices-changed": "admin",
   "remote-listener-changed": "admin",

@@ -1,4 +1,6 @@
-import { botAvatar, type Mission } from "@chef/domain";
+import { unnamedAgent } from "@chef/client-runtime/mentions";
+import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
+import { type Author, botAvatar, type Mission } from "@chef/domain";
 import { useKeyboardShortcut } from "@chef/ui/components/kbd";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArchive } from "@pixilui/icons/react/archive";
@@ -20,9 +22,13 @@ import { matchingEntries, type PaletteEntry, useCommandPaletteStore } from "./co
 import {
   CommandPaletteGroupView,
   CommandPaletteItemView,
+  CommandPaletteMatchView,
+  CommandPaletteMessageView,
   CommandPaletteSearchView,
+  CommandPaletteStatusView,
   CommandPaletteView,
 } from "./CommandPaletteView";
+import { type FoundMessage, type MessageSearch, useMessageSearch } from "./message-search";
 import { InServer } from "./ServerScope";
 
 type MissionDialog = "rename" | "archive";
@@ -145,12 +151,13 @@ function PaletteContent({
 }) {
   const [query, setQuery] = useState("");
   const groups = usePaletteGroups(onNavigate, onMissionDialog);
+  const search = useMessageSearch(query);
   const [thisMission, missions] = groups;
   const suggested = [thisMission, missions].filter((group) => group.items.length > 0);
   const listed = query.trim() || suggested.length === 0 ? groups : suggested;
 
   return (
-    <CommandPaletteSearchView query={query} onQueryChange={setQuery}>
+    <CommandPaletteSearchView query={query} empty={search === null} onQueryChange={setQuery}>
       {listed.map(({ heading, items }) => {
         const matches = matchingEntries(items, query);
 
@@ -171,7 +178,77 @@ function PaletteContent({
           )
         );
       })}
+      {search && <MessageMatches search={search} onNavigate={onNavigate} />}
     </CommandPaletteSearchView>
+  );
+}
+
+const authorName = (author: Author) => {
+  if (author.type === "bot") return author.name;
+  if (author.type === "person") return author.name ?? "You";
+
+  return author.type === "chef" ? "Chef" : unnamedAgent;
+};
+
+function MessageMatches({
+  search: { messages, searching, indexing, failures },
+  onNavigate,
+}: {
+  search: MessageSearch;
+  onNavigate(): void;
+}) {
+  const navigate = useNavigate();
+
+  const open = ({ missionId, botId, messageId }: FoundMessage) => {
+    const state = { soughtMessageId: messageId };
+
+    onNavigate();
+
+    if (missionId !== null)
+      void navigate({ to: "/missions/$missionId", params: { missionId }, state });
+    else if (botId !== null)
+      void navigate({ to: "/agents/$agentId", params: { agentId: botId }, state });
+  };
+
+  return (
+    <CommandPaletteGroupView heading="Messages">
+      {messages.map((message) => (
+        <CommandPaletteMessageView
+          key={`${message.missionId ?? message.botId}:${message.messageId}`}
+          value={`message:${message.missionId ?? message.botId}:${message.messageId}`}
+          excerpt={message.excerpt.map((part, index) =>
+            part.match ? (
+              <CommandPaletteMatchView key={index}>{part.text}</CommandPaletteMatchView>
+            ) : (
+              part.text
+            ),
+          )}
+          author={authorName(message.author)}
+          sentAt={{
+            label: formatCompactRelativeTime(message.createdAt, Date.now()),
+            timestamp: message.createdAt,
+          }}
+          place={[message.name, message.projectName, message.serverName]
+            .filter(Boolean)
+            .join(" · ")}
+          archived={message.archived}
+          icon={<IconChat aria-hidden="true" />}
+          onSelect={() => open(message)}
+        />
+      ))}
+      {searching && <CommandPaletteStatusView>Searching messages…</CommandPaletteStatusView>}
+      {!searching && messages.length === 0 && failures.length === 0 && (
+        <CommandPaletteStatusView>No messages match</CommandPaletteStatusView>
+      )}
+      {indexing && (
+        <CommandPaletteStatusView>
+          Older messages are still being indexed, so some may be missing.
+        </CommandPaletteStatusView>
+      )}
+      {failures.map((failure) => (
+        <CommandPaletteStatusView key={failure}>{failure}</CommandPaletteStatusView>
+      ))}
+    </CommandPaletteGroupView>
   );
 }
 

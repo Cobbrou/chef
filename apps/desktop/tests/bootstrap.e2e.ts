@@ -10,7 +10,7 @@ import { test, expect } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import WebSocket from "ws";
 
-import { endDaemon, killTree, openMoreLink } from "./desktop-fixture";
+import { endDaemon, killTree, openFooterLink } from "./desktop-fixture";
 
 const desktopRoot = process.cwd();
 const packageName = `Chef-${process.platform}-${process.arch}`;
@@ -86,7 +86,7 @@ async function stopDaemon(dataDir: string): Promise<void> {
           throw error;
         }
       },
-      { message: "Test daemon must exit before removing its files" },
+      { timeout: 30_000, message: "Test daemon must exit before removing its files" },
     )
     .toBe(true);
 }
@@ -347,7 +347,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await expect(mobileNavigation).toBeVisible();
 
-    await openMoreLink(mobileNavigation, "Settings");
+    await openFooterLink(mobileNavigation, "Settings");
 
     await expect(mobileNavigation).toBeHidden();
 

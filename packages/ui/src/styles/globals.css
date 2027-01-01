@@ -368,6 +368,66 @@
   transition-duration: var(--tw-duration, var(--default-transition-duration));
 }
 
+@keyframes scroll-divider-start {
+  from {
+    opacity: 0;
+  }
+  0.01%,
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes scroll-divider-end {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@utility scroll-divider {
+  @supports (timeline-scope: --scroll-divider) {
+    timeline-scope: --scroll-divider;
+
+    & > .scroll-fade {
+      scroll-timeline: --scroll-divider y;
+    }
+
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      z-index: 1;
+      height: 1px;
+      background-color: var(--border);
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    &::before {
+      top: 0;
+      animation: scroll-divider-start linear both;
+      animation-timeline: --scroll-divider;
+      animation-range: 0 480000px;
+    }
+
+    &::after {
+      bottom: 0;
+      animation: scroll-divider-end linear both;
+      animation-timeline: --scroll-divider;
+      animation-range: calc(100% - 48px) 100%;
+    }
+
+    &:first-child::before,
+    &:last-child::after {
+      content: none;
+    }
+  }
+}
+
 @utility scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;

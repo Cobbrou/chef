@@ -146,6 +146,7 @@ function localServer(): ServerInfo {
     daemonVersion: environment?.daemonVersion ?? null,
     protocolVersion: environment?.protocolVersion ?? null,
     outdated: state.daemonOutdated,
+    admin: true,
   };
 }
 
@@ -391,6 +392,24 @@ function connectOnce(): Promise<WebSocket> {
       if (response.type === "plugins-changed") {
         for (const window of BrowserWindow.getAllWindows()) {
           if (!window.webContents.isDestroyed()) window.webContents.send("chef:plugins-changed");
+        }
+
+        return;
+      }
+
+      if (response.type === "ai-review-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:ai-review-changed", response.review);
+        }
+
+        return;
+      }
+
+      if (response.type === "reading-guide-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:reading-guide-changed", response.guide);
         }
 
         return;

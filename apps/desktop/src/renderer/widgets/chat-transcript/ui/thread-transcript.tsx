@@ -3,11 +3,13 @@ import type { ReactNode } from "react";
 export function MessageBubble({
   from,
   wide = false,
+  highlighted = false,
   actions,
   children,
 }: {
   from: "user" | "assistant";
   wide?: boolean;
+  highlighted?: boolean;
   actions?: ReactNode;
   children: ReactNode;
 }) {
@@ -18,7 +20,7 @@ export function MessageBubble({
       >
         <div
           data-slot="message-bubble"
-          className={`min-w-0 rounded-container px-3.5 py-2 ${from === "user" ? "bg-primary-tint text-primary-tint-foreground" : "bg-card shadow-surface-1"}`}
+          className={`min-w-0 rounded-container px-3.5 py-2 ${from === "user" ? "bg-primary-tint text-primary-tint-foreground" : "bg-card shadow-surface-1"} ${highlighted ? "outline-2 outline-offset-2 outline-ring" : ""}`}
         >
           {children}
         </div>
@@ -47,12 +49,16 @@ export function BubbleRow({ from, children }: { from: "user" | "assistant"; chil
 export function Message({
   from,
   label,
+  bubble,
+  highlighted = false,
   reactions,
   actions,
   children,
 }: {
   from: "user" | "assistant";
   label: string;
+  bubble?: string;
+  highlighted?: boolean;
   reactions?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
@@ -61,10 +67,12 @@ export function Message({
     <article
       data-slot="message"
       data-from={from}
+      data-bubble={bubble}
+      aria-current={highlighted || undefined}
       aria-label={`${label} message`}
       className={`offscreen-entry flex w-full flex-col gap-1 ${from === "user" ? "items-end" : "items-start"}`}
     >
-      <MessageBubble from={from} actions={actions}>
+      <MessageBubble from={from} highlighted={highlighted} actions={actions}>
         <div data-slot="message-content" className="flex min-w-0 flex-col gap-2">
           {children}
         </div>

@@ -106,7 +106,11 @@ export function runEngineTurn<A, E>(
         const input: OpenSessionInput = {
           pi: request.pi,
           environment: request.environment,
-          workspace: { cwd: request.cwd, protectedDirectories: request.protectedDirectories },
+          workspace: {
+            cwd: request.cwd,
+            protectedDirectories: request.protectedDirectories,
+            untrusted: request.untrustedWorkspace,
+          },
           options: {
             model: request.model,
             effort: request.effort,
@@ -128,6 +132,7 @@ export function runEngineTurn<A, E>(
           interfaces: request.interfaces,
           tools: request.tools,
           schema: request.schema,
+          onResult: request.onResult,
           mcp: request.mcp,
           skills: request.skills,
           agentManager: request.agentManager,
@@ -137,6 +142,7 @@ export function runEngineTurn<A, E>(
           subagents: request.subagents,
           credentials: request.credentials,
           rules: request.rules,
+          ruleProposals: request.ruleProposals,
           agentSkills: request.agentSkills,
         };
 

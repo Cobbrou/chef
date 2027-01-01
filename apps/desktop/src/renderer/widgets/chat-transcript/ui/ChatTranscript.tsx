@@ -26,7 +26,9 @@ import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { chatBubbles } from "../lib/chat-bubbles";
 import { useGradualHistory } from "../model/use-gradual-history";
 import { useMessageReactions } from "../model/use-message-reactions";
-import { FinishedLabel, LiveLabel, ThinkingSteps } from "./AgentTraces";
+import { type SoughtMessage, useRevealedMessage } from "../model/use-sought-message";
+import { AgentLearnedRow } from "./AgentLearnedRow";
+import { FinishedLabel, LiveLabel, ThinkingSteps, WorktreeSetupSteps } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import {
   ChatTranscriptView,
@@ -40,6 +42,7 @@ import { HeldMessages } from "./HeldMessages";
 import { MessageActions, type MessageReact } from "./MessageActions";
 import { MessageAttachments, useResponseEmbeds } from "./MessageAttachments";
 import { MessageReaction } from "./MessageReaction";
+import { RuleProposalCard } from "./RuleProposalCard";
 import { ThoughtsTimeView, TypingBubbleView } from "./ThoughtsPeekView";
 import { BubbleRow, Message, MessageBubble } from "./thread-transcript";
 import { ToolCards } from "./ToolCards";
@@ -260,6 +263,7 @@ function TypingBubble({
 }
 
 const TranscriptMessage = memo(function TranscriptMessage({
+  highlighted,
   message,
   thoughts,
   missionId,
@@ -277,6 +281,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   onRewind,
   onFork,
 }: MessageHandlers & {
+  highlighted: boolean;
   reactable: boolean;
   waiting: ReadonlyArray<string> | undefined;
   message: ThreadMessage;
@@ -307,6 +312,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
     <Message
       from={message.role}
       label={label}
+      bubble={message.id}
+      highlighted={highlighted}
       reactions={
         <Reactions align={message.role === "user" ? "end" : "start"}>
           {reactions.map(({ emoji, waiting, picked }) => (
@@ -384,6 +391,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   rootAgent,
   start,
   empty,
+  sought = null,
   onChooseModel,
 }: {
   rootAgent: AgentReference | null;
@@ -404,11 +412,13 @@ export const ChatTranscript = memo(function ChatTranscript({
   viewportRef: RefObject<HTMLElement | null>;
   start?: ReactNode;
   empty?: ReactNode;
+  sought?: SoughtMessage | null;
   onChooseModel?: () => void;
 }) {
   const leaveLiveEdge = useRef<(() => void) | null>(null);
   const { bubbles, unanswered } = useMemo(() => chatBubbles(thread.entries), [thread.entries]);
   const waiting = useGradualHistory(bubbles.length);
+  const highlighted = useRevealedMessage({ sought, bubbles, waiting, viewportRef, leaveLiveEdge });
   const last = bubbles.at(-1);
   const answering =
     last?.kind === "message" && last.message.role === "assistant" && !last.message.complete;
@@ -450,12 +460,35 @@ export const ChatTranscript = memo(function ChatTranscript({
             </BubbleRow>
           );
 
+        if (bubble.kind === "rule")
+          return (
+            <BubbleRow key={bubble.id} from="assistant">
+              <MessageBubble from="assistant">
+                {bubble.entry.kind === "rule-proposal" ? (
+                  <RuleProposalCard proposal={bubble.entry} />
+                ) : (
+                  <AgentLearnedRow entry={bubble.entry} />
+                )}
+              </MessageBubble>
+            </BubbleRow>
+          );
+
+        if (bubble.kind === "setup")
+          return (
+            <BubbleRow key={bubble.id} from="assistant">
+              <MessageBubble from="assistant" wide>
+                <WorktreeSetupSteps activity={bubble.activity} />
+              </MessageBubble>
+            </BubbleRow>
+          );
+
         const { message } = bubble;
         const live = active && !message.complete;
 
         return (
           <TranscriptMessage
             key={bubble.id}
+            highlighted={bubble.id === highlighted}
             message={message}
             thoughts={bubble.thoughts.length > 0 ? bubble.thoughts : noThoughts}
             missionId={missionId}

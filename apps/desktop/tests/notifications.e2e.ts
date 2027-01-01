@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "playwright";
 
-import { withDesktop, openMoreLink } from "./desktop-fixture";
+import { withDesktop, openFooterLink } from "./desktop-fixture";
 
 async function settle(window: Page) {
   await window.evaluate(() =>
@@ -33,7 +33,7 @@ test("the notifications opt-in toggles in General settings", async () => {
       );
     };
 
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await window.getByRole("link", { name: "Notifications", exact: true }).click();
 
     const section = window.getByRole("region", { name: "Notifications", exact: true });
