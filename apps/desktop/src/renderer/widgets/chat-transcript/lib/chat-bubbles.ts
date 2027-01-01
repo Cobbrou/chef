@@ -7,13 +7,15 @@ import type {
   ThreadMessage,
   ThreadProjection,
 } from "@chef/client-runtime/thread-projection";
+import { worktreeSetupToolName } from "@chef/domain";
 
 type Entry = ThreadProjection["entries"][number];
 
 export type ChatBubble =
   | { kind: "message"; id: string; message: ThreadMessage; thoughts: PrimaryActivity[] }
   | { kind: "interface"; id: string; entry: ThreadInterface }
-  | { kind: "rule"; id: string; entry: RuleProposal | AgentLearned };
+  | { kind: "rule"; id: string; entry: RuleProposal | AgentLearned }
+  | { kind: "setup"; id: string; activity: PrimaryActivity };
 
 const spoken = (message: ThreadMessage) =>
   exchangeItem(message) === null && !(message.role === "user" && message.author.type === "chef");
@@ -52,6 +54,12 @@ export function chatBubbles(entries: ReadonlyArray<Entry>): {
 
   for (const entry of entries) {
     if (entry.kind === "activity" && entry.steps.length > 0) unanswered.push(entry);
+
+    if (
+      entry.kind === "activity" &&
+      entry.tools.some(({ toolName }) => toolName === worktreeSetupToolName)
+    )
+      bubbles.push({ kind: "setup", id: `setup:${entry.id}`, activity: entry });
 
     if (entry.kind === "interface" && !isLogged(entry))
       bubbles.push({ kind: "interface", id: entry.id, entry });

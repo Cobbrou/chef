@@ -217,6 +217,7 @@ export function TraceStepView({
   title,
   summary,
   meta,
+  defaultOpen,
   children,
 }: {
   kind: TraceKind;
@@ -224,10 +225,12 @@ export function TraceStepView({
   title: string;
   summary?: string;
   meta?: string;
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
   return (
     <AgentTraceStep
+      defaultOpen={defaultOpen}
       icon={<StepIconView kind={kind} waiting={status === "waiting"} />}
       status={status}
       title={title}

@@ -44,6 +44,28 @@ export const ForgeStatus = Schema.Struct({
 
 export type ForgeStatus = typeof ForgeStatus.Type;
 
+export const WorktreeSetup = Schema.Struct({
+  files: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(1024))).check(
+    Schema.isMaxLength(100),
+  ),
+  command: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
+});
+
+export type WorktreeSetup = typeof WorktreeSetup.Type;
+
+export const worktreeSetupToolName = "workspace_setup";
+
+export function worktreeFileProblem(file: string): string | null {
+  const segments = file.split(/[\\/]/).filter((segment) => segment !== "" && segment !== ".");
+
+  if (/^([\\/]|[a-z]:)/i.test(file)) return `${file} must be relative to the repository.`;
+  if (segments.length === 0 || segments.includes("..")) return `${file} leaves the repository.`;
+  if (segments.some((segment) => segment.toLowerCase() === ".git"))
+    return `${file} enters .git, which Chef never copies.`;
+
+  return null;
+}
+
 export const Repository = Schema.Struct({
   id: UUID,
   name: Schema.String,
@@ -53,13 +75,14 @@ export const Repository = Schema.Struct({
   owner: Schema.NullOr(Schema.String),
   avatarUrl: Schema.NullOr(Schema.String),
   baseBranch: Schema.NullOr(Schema.String),
+  worktreeSetup: Schema.optional(WorktreeSetup),
 });
 
 export type Repository = typeof Repository.Type;
 
-export const RepositoryLocation = Repository.mapFields(Struct.omit(["id", "baseBranch"])).pipe(
-  Schema.fieldsAssign({ gitDirectory: Schema.String }),
-);
+export const RepositoryLocation = Repository.mapFields(
+  Struct.omit(["id", "baseBranch", "worktreeSetup"]),
+).pipe(Schema.fieldsAssign({ gitDirectory: Schema.String }));
 
 export type RepositoryLocation = typeof RepositoryLocation.Type;
 
