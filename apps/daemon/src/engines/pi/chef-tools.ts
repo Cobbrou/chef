@@ -18,6 +18,7 @@ import {
   showUiToolName,
   subagentToolName,
   updateTasksToolName,
+  proposeRuleToolName,
 } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
@@ -86,6 +87,7 @@ const answeredTools: ReadonlySet<string> = new Set([
   showUiToolName,
   subagentToolName,
   updateTasksToolName,
+  proposeRuleToolName,
   loadToolsName,
 ]);
 

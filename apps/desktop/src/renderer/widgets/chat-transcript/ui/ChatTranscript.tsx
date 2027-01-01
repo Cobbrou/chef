@@ -27,6 +27,7 @@ import { chatBubbles } from "../lib/chat-bubbles";
 import { useGradualHistory } from "../model/use-gradual-history";
 import { useMessageReactions } from "../model/use-message-reactions";
 import { type SoughtMessage, useRevealedMessage } from "../model/use-sought-message";
+import { AgentLearnedRow } from "./AgentLearnedRow";
 import { FinishedLabel, LiveLabel, ThinkingSteps } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import {
@@ -41,6 +42,7 @@ import { HeldMessages } from "./HeldMessages";
 import { MessageActions, type MessageReact } from "./MessageActions";
 import { MessageAttachments, useResponseEmbeds } from "./MessageAttachments";
 import { MessageReaction } from "./MessageReaction";
+import { RuleProposalCard } from "./RuleProposalCard";
 import { ThoughtsTimeView, TypingBubbleView } from "./ThoughtsPeekView";
 import { BubbleRow, Message, MessageBubble } from "./thread-transcript";
 import { ToolCards } from "./ToolCards";
@@ -454,6 +456,19 @@ export const ChatTranscript = memo(function ChatTranscript({
                   streaming={bubble.entry.status === "streaming"}
                   onPrompt={onPrompt}
                 />
+              </MessageBubble>
+            </BubbleRow>
+          );
+
+        if (bubble.kind === "rule")
+          return (
+            <BubbleRow key={bubble.id} from="assistant">
+              <MessageBubble from="assistant">
+                {bubble.entry.kind === "rule-proposal" ? (
+                  <RuleProposalCard proposal={bubble.entry} />
+                ) : (
+                  <AgentLearnedRow entry={bubble.entry} />
+                )}
               </MessageBubble>
             </BubbleRow>
           );

@@ -43,6 +43,7 @@ import {
   RewindView,
 } from "./chat-view";
 import { LearnedChange } from "./learned-change";
+import { RuleProposalCard } from "./rule-proposal";
 import { WorkDone } from "./work-done";
 
 const drafts = new Map<string, Prompt>();
@@ -249,6 +250,9 @@ export function MissionChat({
             })
           }
           onOpenChange={setChange}
+          renderProposal={(proposal) => (
+            <RuleProposalCard environment={environment} proposal={proposal} />
+          )}
           empty={<NoMessagesView />}
         />
       }

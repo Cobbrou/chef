@@ -52,6 +52,7 @@ export type ServerInfo = {
   readonly daemonVersion: string | null;
   readonly protocolVersion: number | null;
   readonly outdated: boolean;
+  readonly admin: boolean;
 };
 
 export type AddServerInput = {
@@ -213,6 +214,7 @@ export class Servers {
         daemonVersion: hello?.daemonVersion ?? null,
         protocolVersion: hello?.protocolVersion ?? null,
         outdated: hello !== null && daemonOutdated(hello.daemonVersion, this.options.appVersion),
+        admin: hello?.scopes.includes("admin") ?? false,
       };
     });
   }

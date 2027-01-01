@@ -15,6 +15,7 @@ import type {
   AgentLearned,
   Delegation,
   OwnerChange,
+  RuleProposal,
   SentAgentMessage,
   StartedMission,
   ThreadMessage,
@@ -87,6 +88,7 @@ export type TranscriptProps = {
   readonly onOpenMission: (missionId: string) => void;
   readonly onOpenRun: (runId: string) => void;
   readonly onOpenChange?: (changeId: string) => void;
+  readonly renderProposal?: (proposal: RuleProposal) => ReactNode;
   readonly listRef?: Ref<FlatList<Block>>;
   readonly onAway?: (away: boolean) => void;
 };
@@ -448,6 +450,8 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
           onPress={onOpenChange ? () => onOpenChange(entry.changeId) : undefined}
         />
       );
+    case "rule-proposal":
+      return props.renderProposal?.(entry) ?? null;
     case "tasks":
       return <Tasks tasks={entry.tasks} />;
     case "delegation":

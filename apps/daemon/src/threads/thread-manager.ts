@@ -6,6 +6,7 @@ import {
   AgentChangeConflict,
   type Database,
   type RecordedEvent,
+  type RuleProposal,
   ThreadForkError,
   type ThreadRunContext,
 } from "@chef/database";
@@ -53,6 +54,8 @@ import type { CredentialAnswer, CredentialVault } from "../agents/credentials";
 import {
   deleteMemory,
   listMemory,
+  ruleAddition,
+  ruleChange,
   saveMemory,
   undoFileChange,
   withoutRule,
@@ -98,6 +101,8 @@ import {
   RunService,
   type SettledRun,
 } from "./run-service";
+
+const proposalAnswered = "This proposal was already answered.";
 
 const alreadyReacted = "You already reacted to this message with this emoji.";
 
@@ -1024,6 +1029,59 @@ export class ThreadManager {
     if (instructions) await this.callbacks.snapshotChanged();
 
     return this.agentChange(changeId);
+  }
+
+  private async waitingProposal(proposalId: string): Promise<RuleProposal> {
+    const proposal = await this.database.ruleProposal(proposalId);
+
+    if (!proposal) throw new ThreadError("This proposal no longer exists.");
+    if (proposal.status !== "waiting") throw new ThreadError(proposalAnswered);
+
+    return proposal;
+  }
+
+  async saveRuleProposal(proposalId: string, text: string): Promise<AgentChange> {
+    const { botId } = await this.waitingProposal(proposalId);
+    const bot = await this.database.bot(botId);
+
+    if (!bot) throw new ThreadError("This agent was deleted, so Chef can't save its rule.");
+
+    if (bot.archivedAt !== null)
+      throw new ThreadError(`${bot.name} is archived, so Chef can't save its rule.`);
+
+    const addition = ruleAddition(bot.instructions, text);
+
+    if (addition.type === "present")
+      throw new ThreadError(`This rule is already in ${bot.name}'s instructions.`);
+
+    if (addition.type === "refused") throw new ThreadError(addition.reason);
+
+    const change = ruleChange(bot, addition);
+
+    const saved = await this.database
+      .saveRuleProposal(proposalId, change, { before: bot.instructions, after: addition.after })
+      .catch((cause: unknown) => {
+        if (cause instanceof AgentChangeConflict)
+          throw new ThreadError("The instructions changed meanwhile. Try again.");
+
+        throw cause;
+      });
+
+    if (!saved) throw new ThreadError(proposalAnswered);
+
+    this.callbacks.publish(saved.event, saved.threadId);
+    await this.callbacks.snapshotChanged();
+
+    return this.agentChange(change.id);
+  }
+
+  async refuseRuleProposal(proposalId: string): Promise<void> {
+    await this.waitingProposal(proposalId);
+    const refused = await this.database.refuseRuleProposal(proposalId);
+
+    if (!refused) throw new ThreadError(proposalAnswered);
+
+    this.callbacks.publish(refused.event, refused.threadId);
   }
 
   async deleteAgent(botId: string): Promise<void> {

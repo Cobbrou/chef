@@ -9,7 +9,13 @@ import type {
 
 import type { CredentialVault } from "../agents/credentials";
 import type { LiveSessions } from "../agents/live-sessions";
-import type { AgentManager, AgentMessages, AgentMissions, AgentRules } from "../agents/request";
+import type {
+  AgentManager,
+  AgentMessages,
+  AgentMissions,
+  AgentRuleProposals,
+  AgentRules,
+} from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import { EngineConnectionLost, type EngineSession } from "../engines/engine";
 import type { Generate } from "../generation/generation";
@@ -35,6 +41,7 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   readonly agent?: AgentReference;
   silent?: boolean;
   continues?: boolean;
+  proposedRule?: string;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 
@@ -62,6 +69,8 @@ export interface RunHost {
   missions(run: LiveRun): AgentMissions;
   messages(run: LiveRun): AgentMessages | undefined;
   rules(run: LiveRun, botId: string): AgentRules;
+  ruleProposals(run: LiveRun, botId: string): AgentRuleProposals;
+  recordRuleProposal(run: MissionRun): Promise<void>;
   learn(run: LiveRun, input: Omit<AgentChangesInput, "runId">): Promise<boolean>;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;

@@ -25,6 +25,7 @@ import type {
   AgentMissions,
   AgentMessages,
   AgentRequest,
+  AgentRuleProposals,
   AgentRules,
   AgentSubagents,
 } from "../agents/request";
@@ -168,6 +169,7 @@ export interface OpenSessionInput {
   readonly subagents?: AgentSubagents;
   readonly credentials?: AgentCredentials;
   readonly rules?: AgentRules;
+  readonly ruleProposals?: AgentRuleProposals;
   readonly agentSkills?: string;
   readonly systemPrompt?: string;
   readonly instructions?: string;

@@ -282,16 +282,22 @@ export async function executeRun(
           ? null
           : await realpath(agentChatDirectory(host.dataDirectory, owner.id)).catch(() => null);
 
-      const memory = ownerFolder
-        ? missionLearning(
-            ownerFolder,
-            await memoryNames(ownerFolder),
-            await agentSkillNames(ownerFolder),
-          )
-        : "";
+      const learning =
+        owner === null
+          ? ""
+          : missionLearning(
+              ownerFolder === null
+                ? null
+                : {
+                    chatDirectory: ownerFolder,
+                    memory: await memoryNames(ownerFolder),
+                    skills: await agentSkillNames(ownerFolder),
+                  },
+              await host.database.declinedRules(owner.id),
+            );
 
       const instructions = [
-        owner === null ? undefined : botInstructions(owner, roster, missions, memory),
+        owner === null ? undefined : botInstructions(owner, roster, missions, learning),
         interfaces?.instructions,
       ]
         .filter(Boolean)
@@ -315,6 +321,7 @@ export async function executeRun(
           credentials: host.credentials?.forAgent(owner?.id ?? null),
           skills: ownerSkills,
           agentManager: agentManagerFor(ownerSkills, host.agentManager, owner?.id ?? null),
+          ruleProposals: owner === null ? undefined : host.ruleProposals(run, owner.id),
           agentSkills: ownerFolder ? agentSkillsFolder(ownerFolder) : undefined,
           missions: host.missions(run),
           messages: host.messages(run),
@@ -391,6 +398,7 @@ export async function executeRun(
         await host.emit(run, [await host.endResponse(run, reply.messageId, reply.text)]);
 
       await titling;
+      await host.recordRuleProposal(run);
       await host.emit(run, [{ type: "run-status", status: "completed", message: null }]);
     }).pipe(
       Effect.catch((cause) =>
@@ -399,8 +407,11 @@ export async function executeRun(
           await titling;
           const reply = projector?.reply();
 
+          if (reply?.started)
+            await host.emit(run, [await host.endResponse(run, reply.messageId, reply.text)]);
+
+          await host.recordRuleProposal(run);
           await host.emit(run, [
-            ...(reply?.started ? [await host.endResponse(run, reply.messageId, reply.text)] : []),
             {
               type: "run-status",
               ...runFailure(

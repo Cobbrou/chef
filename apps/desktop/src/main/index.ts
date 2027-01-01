@@ -144,6 +144,7 @@ function localServer(): ServerInfo {
     daemonVersion: environment?.daemonVersion ?? null,
     protocolVersion: environment?.protocolVersion ?? null,
     outdated: state.daemonOutdated,
+    admin: true,
   };
 }
 

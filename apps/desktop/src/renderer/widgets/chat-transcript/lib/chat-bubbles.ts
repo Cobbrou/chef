@@ -1,6 +1,8 @@
 import { exchangeItem } from "@chef/client-runtime/agent-exchange";
 import type {
+  AgentLearned,
   PrimaryActivity,
+  RuleProposal,
   ThreadInterface,
   ThreadMessage,
   ThreadProjection,
@@ -10,7 +12,8 @@ type Entry = ThreadProjection["entries"][number];
 
 export type ChatBubble =
   | { kind: "message"; id: string; message: ThreadMessage; thoughts: PrimaryActivity[] }
-  | { kind: "interface"; id: string; entry: ThreadInterface };
+  | { kind: "interface"; id: string; entry: ThreadInterface }
+  | { kind: "rule"; id: string; entry: RuleProposal | AgentLearned };
 
 const spoken = (message: ThreadMessage) =>
   exchangeItem(message) === null && !(message.role === "user" && message.author.type === "chef");
@@ -18,6 +21,8 @@ const spoken = (message: ThreadMessage) =>
 export function isLogged(entry: Entry): boolean {
   if (entry.kind === "message") return !spoken(entry);
   if (entry.kind === "interface") return entry.status === "withdrawn";
+  if (entry.kind === "rule-proposal") return false;
+  if (entry.kind === "agent-learned") return !entry.proposed;
 
   return entry.kind !== "activity" || entry.steps.length > 0;
 }
@@ -50,6 +55,9 @@ export function chatBubbles(entries: ReadonlyArray<Entry>): {
 
     if (entry.kind === "interface" && !isLogged(entry))
       bubbles.push({ kind: "interface", id: entry.id, entry });
+
+    if (entry.kind === "rule-proposal" || (entry.kind === "agent-learned" && entry.proposed))
+      bubbles.push({ kind: "rule", id: entry.id, entry });
 
     if (entry.kind !== "message" || !spoken(entry)) continue;
     if (entry.role === "assistant" && !entry.text && !entry.complete) continue;

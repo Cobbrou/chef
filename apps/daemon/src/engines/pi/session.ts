@@ -32,7 +32,7 @@ import {
   type TurnInput,
 } from "../engine";
 import { EngineOptionUnsupported } from "../options";
-import { agentTools, ruleTool } from "./agent-tools";
+import { agentTools, ruleProposalTool, ruleTool } from "./agent-tools";
 import {
   chefExtension,
   effortTool,
@@ -373,6 +373,7 @@ export const openPiSession = (
       ...(extensions ? [tasksTool(updateTasks)] : []),
       ...(defersTools ? deferTools(managementTools, loadTools) : managementTools),
       ...(input.rules && extensions ? [ruleTool(input.rules)] : []),
+      ...(input.ruleProposals && extensions ? [ruleProposalTool(input.ruleProposals)] : []),
       ...(input.messages && extensions
         ? [agentMessageTool(input.messages), missionMessageTool(input.messages)]
         : []),
