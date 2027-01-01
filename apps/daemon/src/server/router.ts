@@ -23,6 +23,7 @@ import { isPullRequestCommand, pullRequestCommand } from "./handlers/pull-reques
 import { isRemoteAccessCommand, pairDevice, remoteAccessCommand } from "./handlers/remote-access";
 import { isSettingCommand, settingCommand } from "./handlers/settings";
 import { isSkillCommand, skillCommand } from "./handlers/skills";
+import { isSpeechCommand, speechCommand } from "./handlers/speech";
 import { isTerminalCommand, terminalCommand } from "./handlers/terminals";
 import { isThreadCommand, threadCommand } from "./handlers/threads";
 import { isWorkspaceCommand, workspaceCommand } from "./handlers/workspaces";
@@ -46,6 +47,7 @@ export function route(
   if (isPluginCommand(command)) return pluginCommand(services, exchange, command);
   if (isMarketplaceCommand(command)) return marketplaceCommand(services, exchange, command);
   if (isGenerationCommand(command)) return generationCommand(services, exchange, command);
+  if (isSpeechCommand(command)) return speechCommand(services, exchange, command);
   if (isMcpServerCommand(command)) return mcpServerCommand(services, exchange, command);
   if (isBotCommand(command)) return botCommand(services, exchange, command);
   if (isAgentLearningCommand(command)) return agentLearningCommand(services, exchange, command);

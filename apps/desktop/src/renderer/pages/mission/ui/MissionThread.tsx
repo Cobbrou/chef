@@ -33,7 +33,11 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
-import { ChatTranscript, type ThreadState } from "../../../widgets/chat-transcript";
+import {
+  ChatTranscript,
+  useVoiceConversation,
+  type ThreadState,
+} from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { ArchivedNotice } from "./ArchivedNotice";
 import { MissionThreadView, ThreadComposerView, RunningSubmitView } from "./MissionThreadView";
@@ -320,6 +324,15 @@ export function MissionThread({
       approvalMode,
     });
 
+  const conversation = useVoiceConversation({
+    name: answerer?.name ?? "the agent",
+    thread,
+    active,
+    say: async (text, spoken) => {
+      await deliver(text, promptContext(emptyComposerValue, [], spoken));
+    },
+  });
+
   // SAFETY: a button or form in a generated interface sends its message with the composer's current model choice, leaving the composer's draft untouched.
   const sendInterfacePrompt = useRef<(text: string) => void>(() => {});
 
@@ -380,11 +393,10 @@ export function MissionThread({
         catch: (failure) => failure,
       }).pipe(
         Effect.map(() => {
-          if (mounted.current) {
-            suggestion.dismiss();
-            setPrompt(emptyComposerValue);
-            setAttachments([]);
-          }
+          setPrompt(emptyComposerValue);
+          setAttachments(noAttachments);
+
+          if (mounted.current) suggestion.dismiss();
         }),
         Effect.catch((failure) =>
           Effect.sync(() => {
@@ -482,6 +494,12 @@ export function MissionThread({
             repositories={project?.repositories ?? noRepositories}
             fileOpener={fileOpener}
             onSubmit={() => void send()}
+            background={{
+              send: async (value, files) => {
+                await deliver(value.text, promptContext(value, files));
+              },
+              onValueChange: setPrompt,
+            }}
             formLabel="Send message"
             label="Message"
             placeholder={
@@ -496,6 +514,7 @@ export function MissionThread({
             blocked={thread.loading}
             error={error}
             contextUsage={thread.contextUsage}
+            conversation={thread.error ? null : conversation}
             controls={
               <ModelSelector
                 value={

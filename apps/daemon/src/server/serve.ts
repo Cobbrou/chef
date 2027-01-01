@@ -49,6 +49,7 @@ import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
 import { skillLocation } from "../skills/catalog";
 import { daemonHome } from "../skills/context";
+import { Speech } from "../speech/speech";
 import { TerminalManager } from "../terminals/terminal-manager";
 import { ThreadManager } from "../threads/thread-manager";
 import { openConnections } from "./connections";
@@ -361,6 +362,12 @@ export const serve = (
     const pullRequestTexts = new PullRequestWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
+    const speech = new Speech({
+      database: store,
+      secrets,
+      dataDirectory: dataDir,
+    });
+
     const readSnapshot = snapshotReader({
       store,
       terminals,
@@ -398,6 +405,7 @@ export const serve = (
       commitMessages,
       pullRequestTexts,
       cookAssistant,
+      speech,
       remote,
       deletion: missionDeletion(
         store,
@@ -470,6 +478,7 @@ export const serve = (
         commitMessages.close();
         pullRequestTexts.close();
         cookAssistant.close();
+        speech.close();
 
         pluginFolders.close();
 

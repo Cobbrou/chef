@@ -22,7 +22,12 @@ import {
   PromptSubmit,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { ChatTranscript, useAgentChat, type ThreadState } from "../../../widgets/chat-transcript";
+import {
+  ChatTranscript,
+  useAgentChat,
+  useVoiceConversation,
+  type ThreadState,
+} from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
 import {
@@ -359,10 +364,11 @@ export function AgentChat({
         catch: (failure) => failure,
       }).pipe(
         Effect.map(() => {
+          setPrompt(emptyComposerValue);
+          setAttachments(noAttachments);
+
           if (!mounted.current) return;
           suggestion.dismiss();
-          setPrompt(emptyComposerValue);
-          setAttachments([]);
           const node = viewport.current;
 
           node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
@@ -385,6 +391,15 @@ export function AgentChat({
       ),
     );
   }
+
+  const conversation = useVoiceConversation({
+    name: agent.name,
+    thread: chat,
+    active,
+    say: async (text, spoken) => {
+      await deliver(text, promptContext(emptyComposerValue, [], spoken));
+    },
+  });
 
   async function stop() {
     if (!active || connectionLost || stopping || !threadId) return;
@@ -488,6 +503,12 @@ export function AgentChat({
         agentAccountId={agent.agentAccountId ?? account?.id ?? null}
         repositories={noRepositories}
         onSubmit={() => void send()}
+        background={{
+          send: async (value, files) => {
+            await deliver(value.text, promptContext(value, files));
+          },
+          onValueChange: setPrompt,
+        }}
         formLabel={`Message ${agent.name}`}
         label="Message"
         placeholder={
@@ -503,6 +524,7 @@ export function AgentChat({
         blocked={chat.loading}
         error={error}
         contextUsage={chat.contextUsage}
+        conversation={archived ? null : conversation}
         submit={
           active || stopping ? (
             <>
