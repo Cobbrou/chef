@@ -52,6 +52,7 @@ const copyToastGap = 400;
 const simultaneousUpdatesWindow = 1500;
 const anyGap = 40;
 const tickGap = 30;
+const outputLevel = 0.5;
 const tickVolume = 0.6;
 const tickPitchRange = 6;
 const packs = new Map<SoundPack, Promise<LoadedPack>>();
@@ -129,7 +130,7 @@ export function playSound(slot: SoundSlot, { preview = false } = {}) {
       if (readSoundSettings().pack !== pack) return;
       const { cue, ...options } = cues[slot];
 
-      ruido.play(cue, { ...options, theme, volume });
+      ruido.play(cue, { ...options, theme, volume: volume * outputLevel });
     },
     () => undefined,
   );
@@ -151,7 +152,7 @@ export function playTick(position: number) {
       ruido.play("tap", {
         theme,
         emphasis: "subtle",
-        volume: volume * tickVolume,
+        volume: volume * outputLevel * tickVolume,
         pitch: (position - 0.5) * tickPitchRange,
       });
     },
@@ -167,7 +168,7 @@ export function playKeystroke(keystroke: Keystroke) {
   load(pack).then(
     ({ ruido, theme }) => {
       if (readSoundSettings().pack === pack)
-        ruido.play("type", { ...keystrokes[keystroke], theme, volume });
+        ruido.play("type", { ...keystrokes[keystroke], theme, volume: volume * outputLevel });
     },
     () => undefined,
   );
@@ -183,7 +184,7 @@ async function playFile(volume: number) {
   const audio = new Audio(url);
   const release = () => URL.revokeObjectURL(url);
 
-  audio.volume = volume;
+  audio.volume = volume * outputLevel;
   audio.onended = release;
   audio.onerror = release;
   audio.onpause = release;
@@ -210,7 +211,7 @@ export function playUpdateSound({ preview = false } = {}) {
   }
 
   load(updateTones[update]).then(
-    ({ ruido, theme }) => ruido.play("notify", { theme, volume }),
+    ({ ruido, theme }) => ruido.play("notify", { theme, volume: volume * outputLevel }),
     () => undefined,
   );
 }
@@ -236,7 +237,8 @@ export function playAttentionSound() {
   }
 
   load(pack).then(
-    ({ ruido, theme }) => ruido.play("notify", { ...attentionCue, theme, volume }),
+    ({ ruido, theme }) =>
+      ruido.play("notify", { ...attentionCue, theme, volume: volume * outputLevel }),
     () => undefined,
   );
 }
