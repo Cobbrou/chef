@@ -78,6 +78,7 @@ export function MissionSidebar({
   threadId,
   entries,
   onPromptSent,
+  onAddToMessage,
 }: {
   entries: ThreadProjection["entries"];
   id: string;
@@ -96,6 +97,7 @@ export function MissionSidebar({
   revision: string;
   threadId: string | undefined;
   onPromptSent(): void;
+  onAddToMessage(block: string): void;
 }) {
   const archived = mission.archivedAt !== null;
   const terminalOpen = terminal && !archived;
@@ -168,6 +170,7 @@ export function MissionSidebar({
             project={project}
             sessions={sessions}
             toggled={toggled}
+            onAddToMessage={onAddToMessage}
             onClose={() => toggleTerminal(false)}
           />
         )
@@ -425,12 +428,14 @@ function MissionTerminals({
   project,
   sessions,
   toggled,
+  onAddToMessage,
   onClose,
 }: {
   mission: Mission;
   project: Project | null;
   sessions: ReadonlyArray<Session>;
   toggled: boolean;
+  onAddToMessage(block: string): void;
   onClose(): void;
 }) {
   const { refresh } = useDesktopState();
@@ -502,6 +507,14 @@ function MissionTerminals({
           session={session}
           opening={opening}
           error={error}
+          addUnavailable={
+            mission.archivedAt !== null
+              ? "This mission is archived. Unarchive it to write a message."
+              : mission.harnessId
+                ? undefined
+                : "This mission has no conversation."
+          }
+          onAdd={onAddToMessage}
           onOpen={() => void open()}
         />
       )}

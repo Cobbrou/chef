@@ -283,6 +283,18 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
         })
         .toBe(true);
 
+      await window
+        .locator(".xterm-rows > div")
+        .filter({ hasText: /^from-kitchen/ })
+        .click({ clickCount: 3, position: { x: 10, y: 5 }, force: true });
+
+      await window.getByRole("button", { name: "Add to message", exact: true }).click();
+
+      const message = window.getByRole("combobox", { name: "Message", exact: true });
+
+      await expect(message).toBeFocused();
+      await expect(message).toContainText("from-kitchen");
+
       await openMissionTool(window, "Changes");
 
       await expect(
