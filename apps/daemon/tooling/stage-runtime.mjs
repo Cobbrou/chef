@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { stagePluginSdkForAgents } from "@chef/plugin-sdk/package";
+import { stagePluginSdkForAgents } from "@usechef/plugin-sdk/package";
 
 import { copyPackageClosure } from "./package-closure.mjs";
 
@@ -94,6 +94,18 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
     const sourceDir = path.dirname(manifestPath);
     await cp(sourceDir, path.join(modulesDir, name), { recursive: true, dereference: true });
   }
+
+  const speech = path.dirname(daemonRequire.resolve("sherpa-onnx-node"));
+  const speechBinding = `sherpa-onnx-${process.platform === "win32" ? "win" : process.platform}-${process.arch}`;
+
+  for (const [name, directory] of [
+    ["sherpa-onnx-node", speech],
+    [
+      speechBinding,
+      path.dirname(createRequire(path.join(speech, "package.json")).resolve(speechBinding)),
+    ],
+  ])
+    await cp(directory, path.join(modulesDir, name), { recursive: true, dereference: true });
 
   let piPackages = 0;
 

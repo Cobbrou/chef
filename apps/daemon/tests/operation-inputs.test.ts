@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { ChefOperations, OperationName } from "@chef/plugin-sdk/daemon";
+import type { ChefOperations, OperationName } from "@usechef/plugin-sdk/daemon";
 
 import { changedInput, checkInput } from "../src/plugins/operations";
 

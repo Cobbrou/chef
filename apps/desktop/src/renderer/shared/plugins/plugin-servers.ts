@@ -1,5 +1,5 @@
 import type { InstalledPlugin } from "@chef/domain";
-import type { ChefApp, Json, PluginServer } from "@chef/plugin-sdk/app";
+import type { ChefApp, Json, PluginServer } from "@usechef/plugin-sdk/app";
 
 import { desktop, localServerId, type PluginEvent, serverOf } from "../api";
 import { idHere, idThere, isServerId } from "../api/servers";

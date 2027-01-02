@@ -11,10 +11,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@chef/plugin-sdk": "workspace:*",
     "@chef/ui": "workspace:*",
     "@number-flow/react": "^0.6.2",
     "@pixilui/icons": "^1.0.0",
+    "@usechef/plugin-sdk": "workspace:*",
     "react": "^19.1.1"
   },
   "devDependencies": {
@@ -25,7 +25,7 @@
   "chef": {
     "id": "analytics",
     "name": "Analytics",
-    "sdk": "^0.1.2",
+    "sdk": "^0.1.7",
     "app": "dist/app.js"
   }
 }

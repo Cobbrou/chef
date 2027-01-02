@@ -1,4 +1,4 @@
-import type { ChefApp } from "@chef/plugin-sdk/app";
+import type { ChefApp } from "@usechef/plugin-sdk/app";
 
 type Reply = Awaited<ReturnType<ChefApp["request"]>>;
 

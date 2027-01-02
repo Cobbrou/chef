@@ -16,7 +16,7 @@ npm install --save-dev @earendil-works/pi-coding-agent typebox
 Then write the extension:
 
 ```ts title="src/pi.ts"
-import { connectToChef } from "@chef/plugin-sdk/pi";
+import { connectToChef } from "@usechef/plugin-sdk/pi";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
@@ -59,10 +59,10 @@ Agents get the tool in new conversations. The Pi extension has its own switch in
 
 ## Show what the tool did
 
-In the interface part, `chef.toolCard` draws the tool's calls in the conversation:
+In the interface part, `chef.toolCard` draws the tool's calls among the agent's thoughts:
 
 ```tsx title="src/app.tsx"
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 
 export default definePlugin((chef) => {
   chef.toolCard({

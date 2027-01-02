@@ -1,4 +1,4 @@
-import { type Seam, seamOfComponent, seamOfElement } from "@chef/plugin-sdk/seams";
+import { type Seam, seamOfComponent, seamOfElement } from "@usechef/plugin-sdk/seams";
 
 export type InterfacePart = {
   readonly address: string;

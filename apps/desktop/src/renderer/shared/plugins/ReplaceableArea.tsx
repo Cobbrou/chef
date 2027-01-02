@@ -1,4 +1,4 @@
-import type { AreaPlace, AreaPlaces, AreaProps } from "@chef/plugin-sdk/app";
+import type { AreaPlace, AreaPlaces, AreaProps } from "@usechef/plugin-sdk/app";
 import { createContext, type ReactNode, use } from "react";
 
 import type { AddedArea } from "./contributions";

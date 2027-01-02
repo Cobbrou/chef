@@ -1,17 +1,11 @@
 import { Button } from "@chef/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { Link, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
 import { usePageTab } from "../shared/model";
 import { type AddedPage, PluginPart, usePluginHost } from "../shared/plugins";
 import { usePageTabsStore } from "./page-tabs";
+import { PluginPageNoticeView } from "./PluginPageView";
 
 type PluginPlace = { readonly pluginId?: string; readonly splat?: string };
 
@@ -124,27 +118,8 @@ function Notice({
   }
 
   return (
-    <Empty role="region" aria-label={title}>
-      <EmptyHeader>
-        <EmptyTitle>
-          <h1>{title}</h1>
-        </EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <div className="flex gap-2">
-          {children}
-          <Button
-            variant="outline"
-            render={<Link to="/marketplace/plugins" search={{ view: "installed" }} />}
-          >
-            Open plug-ins
-          </Button>
-          <Button type="button" variant="outline" onClick={close}>
-            Close tab
-          </Button>
-        </div>
-      </EmptyContent>
-    </Empty>
+    <PluginPageNoticeView title={title} description={description} onClose={close}>
+      {children}
+    </PluginPageNoticeView>
   );
 }

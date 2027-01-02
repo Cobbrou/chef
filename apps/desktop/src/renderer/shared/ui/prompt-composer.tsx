@@ -28,27 +28,14 @@ import {
   type Skill,
   type WorkspaceEntry,
   botAvatar,
-  piAvatar,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
-import { Button } from "@chef/ui/components/button";
 import {
-  Composer,
-  ComposerControl,
-  ComposerDropOverlay,
-  ComposerFooter,
-  ComposerFooterEnd,
-  ComposerFooterStart,
-  ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
-  ComposerMenuNote,
-  ComposerMenuPopover,
-  ComposerWave,
-  ComposerSubmit,
-  ComposerUsage,
   type ComposerMentionData,
   type ComposerSubmitProps,
+  type ComposerVoiceSpeaker,
 } from "@chef/ui/components/composer";
 import {
   ComposerEditor,
@@ -58,17 +45,14 @@ import {
 } from "@chef/ui/components/composer-editor";
 import { Dialog } from "@chef/ui/components/dialog";
 import { ForgeItemIcon } from "@chef/ui/components/forge-item-icon";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconAi } from "@pixilui/icons/react/ai";
-import { IconAttach } from "@pixilui/icons/react/attach";
 import { IconChat } from "@pixilui/icons/react/chat";
 import { IconConnector } from "@pixilui/icons/react/connector";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
-import { IconFolders } from "@pixilui/icons/react/folders";
 import { IconKnowledge } from "@pixilui/icons/react/knowledge";
-import { IconStop } from "@pixilui/icons/react/stop";
+import { useNavigate } from "@tanstack/react-router";
 import {
   useCallback,
   useEffect,
@@ -77,20 +61,37 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ComponentProps,
   type Dispatch,
   type ReactNode,
   type Ref,
   type SetStateAction,
 } from "react";
+import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../api";
 import { playSound } from "../lib/sound";
+import { useVoice, type VoiceConversation, type VoiceState } from "../lib/voice";
 import { PluginPartIcon, pressPluginButton, usePluginHost } from "../plugins";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
 import { FindBar, isFindShortcut } from "./find";
 import { ImageDialogContent } from "./image-dialog";
 import { type FileOpener, useMentionOpener } from "./mention-opener";
+import {
+  AttachButtonView,
+  ComposerButtonView,
+  DictateButtonView,
+  EndConversationButtonView,
+  MuteButtonView,
+  ProjectMentionIconView,
+  PromptComposerView,
+  PromptContextUsageView,
+  PromptMenuView,
+  PromptSubmitView,
+  RephraseButtonView,
+  RephrasedNoteView,
+  StartConversationButtonView,
+  VoiceStatusView,
+} from "./prompt-composer-view";
 
 export type ComposerAttachment = {
   key: string;
@@ -104,20 +105,28 @@ export type ComposerAttachment = {
 
 export type PromptComposerHandle = { focus(): void; focusEnd(): void };
 
+export type BackgroundSend = {
+  send(value: ComposerEditorValue, attachments: ReadonlyArray<ComposerAttachment>): Promise<void>;
+  onValueChange: Dispatch<SetStateAction<ComposerEditorValue>>;
+};
+
 export const noAttachments: ReadonlyArray<ComposerAttachment> = [];
 
 export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
 
+const voiceSpeakers = {
+  idle: "none",
+  preparing: "none",
+  dictating: "you",
+  finishing: "waiting",
+  listening: "waiting",
+  hearing: "you",
+  working: "none",
+  speaking: "agent",
+} as const satisfies Record<VoiceState, ComposerVoiceSpeaker>;
+
 const noBots: ReadonlyArray<Bot> = [];
 const noProjects: ReadonlyArray<Project> = [];
-
-function ProjectMentionIcon({ project }: { project: Pick<Project, "image"> | undefined }) {
-  return project?.image ? (
-    <img src={project.image} alt="" className="size-4 shrink-0 rounded-sm object-cover" />
-  ) : (
-    <IconFolders aria-hidden="true" />
-  );
-}
 
 export function mentionIcon(mention: ComposerMentionData): ReactNode | undefined {
   const { target } = payloadOf(mention);
@@ -159,8 +168,10 @@ export function withoutMention(value: ComposerEditorValue, key: string): Compose
 export function promptContext(
   value: ComposerEditorValue,
   attachments: ReadonlyArray<ComposerAttachment>,
+  spoken?: PromptContext["spoken"],
 ): PromptContext {
   return {
+    spoken,
     mentions: value.mentions.flatMap(({ start, end, mention }) => {
       const { target, attachmentKey } = payloadOf(mention);
 
@@ -349,41 +360,8 @@ type ForgeResults = {
   failed: boolean;
 };
 
-function ComposerButton({
-  label,
-  hint = label,
-  ...props
-}: ComponentProps<typeof ComposerControl> & { label: string; hint?: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<ComposerControl aria-label={label} {...props} />} />
-      <TooltipContent>{hint}</TooltipContent>
-    </Tooltip>
-  );
-}
-
 export function PromptSubmit(props: ComposerSubmitProps) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<ComposerSubmit {...props} />} />
-      <TooltipContent>{props.label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-
-const tokens = (count: number) => compact.format(count).replace("K", "k");
-
-function PromptContextUsage({ usage: { usedTokens, contextWindow } }: { usage: ContextUsage }) {
-  const percent = Math.round((usedTokens / contextWindow) * 100);
-
-  return (
-    <ComposerUsage
-      percent={percent}
-      label={`Context used: ${tokens(usedTokens)} of ${tokens(contextWindow)} tokens, ${percent}%`}
-    />
-  );
+  return <PromptSubmitView {...props} />;
 }
 
 function AttachedImage({ image, onClose }: { image: ComposerAttachment | null; onClose(): void }) {
@@ -410,6 +388,39 @@ function AttachedImage({ image, onClose }: { image: ComposerAttachment | null; o
   );
 }
 
+async function sendAway({
+  draft,
+  attachments,
+  rewriting,
+  background,
+  onAttachmentsChange,
+}: {
+  draft: ComposerEditorValue;
+  attachments: ReadonlyArray<ComposerAttachment>;
+  rewriting: Promise<ComposerEditorValue>;
+  background: BackgroundSend;
+  onAttachmentsChange: Dispatch<SetStateAction<ReadonlyArray<ComposerAttachment>>>;
+}) {
+  const progress = toast.loading("Rephrasing your message, then sending it");
+  const message = await rewriting.catch(() => draft);
+
+  await background.send(message, attachments).then(
+    () => toast.dismiss(progress),
+    (failure) => {
+      background.onValueChange((current) => (current.text.trim() ? current : draft));
+      onAttachmentsChange((current) => (current.length > 0 ? current : attachments));
+      toast.error("Your message wasn't sent", {
+        id: progress,
+        description: userMessage(failure),
+        action: {
+          label: "Copy message",
+          onClick: () => void navigator.clipboard.writeText(draft.text),
+        },
+      });
+    },
+  );
+}
+
 export function PromptComposer({
   ref,
   value,
@@ -423,6 +434,7 @@ export function PromptComposer({
   repositories,
   fileOpener,
   onSubmit,
+  background,
   formLabel,
   label,
   placeholder,
@@ -434,6 +446,7 @@ export function PromptComposer({
   header,
   controls,
   contextUsage = null,
+  conversation = null,
   submit,
 }: {
   ref?: Ref<PromptComposerHandle>;
@@ -448,6 +461,7 @@ export function PromptComposer({
   repositories: ReadonlyArray<Repository>;
   fileOpener?: FileOpener;
   onSubmit(): void;
+  background?: BackgroundSend;
   formLabel: string;
   label: string;
   placeholder: string;
@@ -459,6 +473,7 @@ export function PromptComposer({
   header?: ReactNode;
   controls?: ReactNode;
   contextUsage?: ContextUsage | null;
+  conversation?: VoiceConversation | null;
   submit: ReactNode;
 }) {
   const id = useId();
@@ -468,6 +483,10 @@ export function PromptComposer({
   const editor = useRef<ComposerEditorHandle>(null);
   const activeRephrase = useRef<string | null>(null);
   const [rephrasing, setRephrasing] = useState(false);
+  const sendsRephrased = useRef(false);
+  const continueAway = useRef<(() => void) | null>(null);
+  const settledText = useRef<string | null>(null);
+  const [submitRephrased, setSubmitRephrased] = useState(false);
   const [refocused, setRefocused] = useState(0);
   const [rephrased, setRephrased] = useState<ComposerEditorValue | null>(null);
   const [landed, setLanded] = useState(false);
@@ -629,15 +648,36 @@ export function PromptComposer({
 
   useEffect(
     () => () => {
+      if (!activeRephrase.current || !continueAway.current) return;
+      activeRephrase.current = null;
+      setRephrasing(false);
+      continueAway.current();
+    },
+    [],
+  );
+
+  useEffect(
+    () => () => {
       const rephraseId = activeRephrase.current;
       activeRephrase.current = null;
       setRephrasing(false);
       setRephrased(null);
 
-      if (rephraseId) void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
+      if (!rephraseId) return;
+      void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
+
+      if (sendsRephrased.current)
+        toast.error("Your message wasn't sent, because rephrasing was interrupted. Send it again.");
     },
-    [serverId],
+    [serverId, missionId, chatBotId],
   );
+
+  useEffect(() => {
+    if (!submitRephrased) return;
+    setSubmitRephrased(false);
+    settledText.current = shown.current.text;
+    form.current?.requestSubmit();
+  }, [submitRephrased]);
 
   useEffect(() => {
     if (!landed) return;
@@ -645,6 +685,69 @@ export function PromptComposer({
 
     return () => clearTimeout(timer);
   }, [landed]);
+
+  const navigate = useNavigate();
+  const [submitAfterVoice, setSubmitAfterVoice] = useState(false);
+  const voice = useVoice({
+    conversation,
+    startDictation: () => {
+      setRephrased(null);
+
+      return editor.current!.dictate();
+    },
+    onSetup: () =>
+      toast("Voice isn't set up yet", {
+        description: "Download the voice models, or connect a speech server.",
+        action: { label: "Set up", onClick: () => void navigate({ to: "/settings/voice" }) },
+      }),
+    onProblem: setNotice,
+  });
+
+  const dictating = voice.state === "dictating" || voice.state === "finishing";
+  const conversing = voice.state !== "idle" && !dictating;
+  const voiceWas = useRef(voice.state);
+
+  useEffect(() => {
+    const before = voiceWas.current;
+
+    voiceWas.current = voice.state;
+
+    if (before === "idle" && conversing) document.getElementById(`${id}-end`)?.focus();
+    if (before !== "idle" && voice.state === "idle") editor.current?.focus();
+  }, [voice.state, conversing, id]);
+
+  useEffect(() => {
+    if (!submitAfterVoice || voice.state !== "idle") return;
+    setSubmitAfterVoice(false);
+    form.current?.requestSubmit();
+  }, [submitAfterVoice, voice.state]);
+
+  const conversationText = () => {
+    const name = conversation?.name ?? "the agent";
+
+    if (voice.state === "hearing") return { text: voice.text, muted: false };
+    if (voice.state === "speaking") return { text: "", muted: false };
+    if (voice.state === "working")
+      return { text: conversation?.activity ?? "Keep talking to add something", muted: true };
+
+    return {
+      text: voice.muted ? "Your microphone is off" : `Say something to ${name}`,
+      muted: true,
+    };
+  };
+
+  const listeningLabel = voice.muted ? "Muted" : voice.preparing ? "Getting ready" : "Listening";
+  const answererLabel = conversation?.name ?? "The agent";
+  const voiceStatus = {
+    idle: "",
+    preparing: listeningLabel,
+    dictating: listeningLabel,
+    finishing: "Finishing",
+    listening: listeningLabel,
+    hearing: listeningLabel,
+    working: `${answererLabel} is working`,
+    speaking: `${answererLabel} is speaking`,
+  }[voice.state];
 
   const pluginButtons = usePluginHost((state) => state.additions.buttons.composer);
   const pluginDraft = {
@@ -665,7 +768,10 @@ export function PromptComposer({
   const rephraseAvailable =
     view.status === "ready" && view.snapshot.rephraseSettings.enabled && agentAccountId !== null;
 
-  const rephraseBlocked = disabled || rephrasing || !value.text.trim();
+  const rephraseAutomatic =
+    rephraseAvailable && view.status === "ready" && view.snapshot.rephraseSettings.automatic;
+
+  const rephraseBlocked = disabled || rephrasing || dictating || !value.text.trim();
 
   const mentionableMissions =
     view.status === "ready"
@@ -733,11 +839,12 @@ export function PromptComposer({
     (mention: ComposerMentionData) => {
       const { target } = payloadOf(mention);
 
-      if (target.type === "pi") return <AgentAvatar avatar={piAvatar} />;
       if (target.type === "bot") return <AgentAvatar avatar={botAvatarById(bots, target.botId)} />;
       if (target.type === "project")
         return (
-          <ProjectMentionIcon project={projects.find((item) => item.id === target.projectId)} />
+          <ProjectMentionIconView
+            image={projects.find((item) => item.id === target.projectId)?.image}
+          />
         );
 
       return mentionIcon(mention);
@@ -840,7 +947,7 @@ export function PromptComposer({
           items.push(
             mentionItem(
               "Agents",
-              <AgentAvatarBadge avatar={agent ? botAvatar(agent) : piAvatar} className="size-5" />,
+              <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5" />,
               mention.description ?? "",
               "end",
               mention,
@@ -900,7 +1007,7 @@ export function PromptComposer({
           items.push(
             mentionItem(
               "Projects",
-              <ProjectMentionIcon project={project} />,
+              <ProjectMentionIconView image={project.image} />,
               project.repositories.map((repository) => repository.name).join(", "),
               "end",
               mention,
@@ -1022,7 +1129,7 @@ export function PromptComposer({
     editor.current?.focus();
   }
 
-  async function rephrase() {
+  async function rephrase(send = false) {
     const draft = shown.current;
 
     if (disabled || activeRephrase.current || agentAccountId === null) return;
@@ -1043,33 +1150,55 @@ export function PromptComposer({
 
     const rephraseId = crypto.randomUUID();
     activeRephrase.current = rephraseId;
+    sendsRephrased.current = send;
     setRephrasing(true);
     setRephrased(null);
     setNotice(undefined);
     document.getElementById(`${id}-rephrase`)?.focus();
 
-    try {
-      const result = await desktop.rephrasePrompt({
+    const rewriting = desktop
+      .rephrasePrompt({
         rephraseId,
         agentAccountId,
         prompt: draft.text,
         context: promptContext(draft, attachments),
-      });
-
-      if (activeRephrase.current !== rephraseId) return;
-      onValueChange({
+      })
+      .then((result): ComposerEditorValue => ({
         text: result.prompt,
         mentions: result.mentions.flatMap(({ start, end, source }) => {
           const mention = draft.mentions[source]?.mention;
 
           return mention ? [{ start, end, mention }] : [];
         }),
-      });
+      }));
 
+    continueAway.current =
+      send && background
+        ? () => {
+            background.onValueChange(emptyComposerValue);
+            onAttachmentsChange(noAttachments);
+            void sendAway({ draft, attachments, rewriting, background, onAttachmentsChange });
+          }
+        : null;
+
+    try {
+      const result = await rewriting;
+
+      if (activeRephrase.current !== rephraseId) return;
+      onValueChange(result);
+      settledText.current = result.text;
       setRephrased(draft);
       setLanded(true);
+      setSubmitRephrased(send);
     } catch (failure) {
-      if (activeRephrase.current === rephraseId) setNotice(userMessage(failure));
+      if (activeRephrase.current === rephraseId) {
+        settledText.current = draft.text;
+        setNotice(
+          send
+            ? `${userMessage(failure)} Or send your message again to send it as you wrote it.`
+            : userMessage(failure),
+        );
+      }
     } finally {
       if (activeRephrase.current === rephraseId) {
         activeRephrase.current = null;
@@ -1084,6 +1213,7 @@ export function PromptComposer({
 
     if (!rephraseId) return;
     activeRephrase.current = null;
+    settledText.current = shown.current.text;
     setRephrasing(false);
     setRefocused((count) => count + 1);
     void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
@@ -1091,6 +1221,7 @@ export function PromptComposer({
 
   function undoRephrase() {
     if (!rephrased) return;
+    settledText.current = rephrased.text;
     onValueChange(rephrased);
     setRephrased(null);
     editor.current?.focus();
@@ -1205,14 +1336,21 @@ export function PromptComposer({
 
   return (
     <>
-      <form
+      <PromptComposerView
+        id={id}
         ref={form}
-        aria-label={formLabel}
-        className="w-full"
+        formLabel={formLabel}
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (disabled || blocked || rephrasing) return;
+          if (disabled || blocked || rephrasing || conversing) return;
+
+          if (dictating) {
+            setSubmitAfterVoice(true);
+            void voice.finishDictation();
+
+            return;
+          }
 
           const pending = attachmentIssue(attachments);
 
@@ -1223,85 +1361,84 @@ export function PromptComposer({
             return;
           }
 
+          const { text } = shown.current;
+
+          if (rephraseAutomatic && text.trim() && text !== settledText.current) {
+            void rephrase(true);
+
+            return;
+          }
+
           playSound("submit");
           onSubmit();
         }}
-      >
-        <Composer
-          onKeyDown={(event) => {
-            const inside =
-              event.target instanceof Node && event.currentTarget.contains(event.target);
+        onKeyDown={(event) => {
+          const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
 
-            if (!inside || !value.text || !isFindShortcut(event)) return;
-            event.preventDefault();
-            setFindRequest((current) => current + 1);
-          }}
-          onDragEnter={(event) => {
-            if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragOver={(event) => {
-            if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-          }}
-          onDragLeave={(event) => {
-            const target = event.relatedTarget;
+          if (!inside || !value.text || !isFindShortcut(event)) return;
+          event.preventDefault();
+          setFindRequest((current) => current + 1);
+        }}
+        onDragEnter={(event) => {
+          if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragOver={(event) => {
+          if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }}
+        onDragLeave={(event) => {
+          const target = event.relatedTarget;
 
-            if (!(target instanceof Node && event.currentTarget.contains(target)))
-              setDragging(false);
-          }}
-          onDrop={(event) => {
-            if (!carriesFiles(event.dataTransfer)) return;
-            event.preventDefault();
-            setDragging(false);
-            attach(Array.from(event.dataTransfer.files));
-            editor.current?.focus();
-          }}
-        >
-          {findRequest > 0 && (
-            <div className="px-2 pt-2">
-              <FindBar
-                label="Find in message"
-                request={findRequest}
-                getTarget={promptInput}
-                onClose={closeFind}
-              />
-            </div>
-          )}
-          {header}
-          <ComposerMenuPopover
-            open={listed || notes.length > 0}
+          if (!(target instanceof Node && event.currentTarget.contains(target))) setDragging(false);
+        }}
+        onDrop={(event) => {
+          if (!carriesFiles(event.dataTransfer)) return;
+          event.preventDefault();
+          setDragging(false);
+          attach(Array.from(event.dataTransfer.files));
+          editor.current?.focus();
+        }}
+        find={
+          findRequest > 0 && (
+            <FindBar
+              label="Find in message"
+              request={findRequest}
+              getTarget={promptInput}
+              onClose={closeFind}
+            />
+          )
+        }
+        header={header}
+        menu={
+          <PromptMenuView
+            id={`${id}-menu`}
+            label={trigger ? menuLabels[trigger.character] : undefined}
+            notes={notes}
             getAnchorRect={() => trigger?.getAnchorRect() ?? null}
           >
-            {listed && (
-              <ComposerMenu
-                id={`${id}-menu`}
-                aria-label={trigger ? menuLabels[trigger.character] : undefined}
-              >
-                {groups.map(({ group, entries }) => (
-                  <ComposerMenuGroup key={group} label={group}>
-                    {entries.map(({ item, index }) => (
-                      <ComposerMenuItem
-                        key={item.key}
-                        id={`${id}-option-${index}`}
-                        active={index === active}
-                        icon={item.icon}
-                        label={item.label}
-                        description={item.description}
-                        truncate={item.truncate}
-                        onClick={() => choose(item)}
-                      />
-                    ))}
-                  </ComposerMenuGroup>
-                ))}
-              </ComposerMenu>
-            )}
-            {notes.map((note) => (
-              <ComposerMenuNote key={note}>{note}</ComposerMenuNote>
-            ))}
-          </ComposerMenuPopover>
+            {listed &&
+              groups.map(({ group, entries }) => (
+                <ComposerMenuGroup key={group} label={group}>
+                  {entries.map(({ item, index }) => (
+                    <ComposerMenuItem
+                      key={item.key}
+                      id={`${id}-option-${index}`}
+                      active={index === active}
+                      icon={item.icon}
+                      label={item.label}
+                      description={item.description}
+                      truncate={item.truncate}
+                      onClick={() => choose(item)}
+                    />
+                  ))}
+                </ComposerMenuGroup>
+              ))}
+          </PromptMenuView>
+        }
+        editor={
           <ComposerEditor
             ref={editor}
             id={`${id}-prompt`}
@@ -1337,37 +1474,25 @@ export function PromptComposer({
             aria-controls={listed ? `${id}-menu` : undefined}
             aria-activedescendant={listed ? `${id}-option-${active}` : undefined}
           />
-          {issue && (
-            <p id={`${id}-error`} role="alert" className="px-4 pb-1 text-sm text-destructive">
-              {issue}
-            </p>
-          )}
-          <ComposerFooter>
-            <ComposerFooterStart>
-              <ComposerButton
-                label="Attach files"
-                icon={<IconAttach />}
-                disabled={disabled}
-                onClick={() => picker.current?.click()}
-              />
+        }
+        issue={issue}
+        actions={
+          conversing ? (
+            <MuteButtonView muted={voice.muted} onToggle={voice.toggleMute} />
+          ) : (
+            <>
+              <AttachButtonView disabled={disabled} onAttach={() => picker.current?.click()} />
               {rephraseAvailable && (
-                <ComposerButton
+                <RephraseButtonView
                   id={`${id}-rephrase`}
-                  label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
-                  hint={rephrasing ? "Stop rephrasing (Esc)" : "Rephrase prompt with AI"}
-                  icon={rephrasing ? <IconStop fill="currentColor" /> : <IconEnhance />}
-                  disabled={!rephrasing && rephraseBlocked}
-                  onClick={() => (rephrasing ? stopRephrasing() : void rephrase())}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && rephrasing) {
-                      event.preventDefault();
-                      stopRephrasing();
-                    }
-                  }}
+                  rephrasing={rephrasing}
+                  disabled={rephraseBlocked}
+                  onRephrase={() => void rephrase()}
+                  onStop={stopRephrasing}
                 />
               )}
               {pluginButtons.map((button) => (
-                <ComposerButton
+                <ComposerButtonView
                   key={button.key}
                   label={button.label}
                   icon={<PluginPartIcon part={button} className="size-3.5" />}
@@ -1383,53 +1508,66 @@ export function PromptComposer({
                 />
               ))}
               {controls}
-            </ComposerFooterStart>
-            <ComposerFooterEnd>
-              {rephrased && !issue && (
-                <span className="flex items-center gap-1 ps-1.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
-                  <IconAi aria-hidden="true" className="size-4 text-chart-2" />
-                  Rephrased
-                  <Button type="button" variant="ghost" size="sm" onClick={undoRephrase}>
-                    Undo
-                  </Button>
-                </span>
+            </>
+          )
+        }
+        end={
+          conversing ? (
+            <>
+              <VoiceStatusView>{voiceStatus}</VoiceStatusView>
+              <EndConversationButtonView id={`${id}-end`} onEnd={voice.end} />
+            </>
+          ) : (
+            <>
+              <VoiceStatusView>{voiceStatus}</VoiceStatusView>
+              {rephrased && !issue && <RephrasedNoteView onUndo={undoRephrase} />}
+              {contextUsage && (
+                <PromptContextUsageView
+                  usedTokens={contextUsage.usedTokens}
+                  contextWindow={contextUsage.contextWindow}
+                />
               )}
-              {contextUsage && <PromptContextUsage usage={contextUsage} />}
+              <DictateButtonView
+                dictating={voice.state === "dictating"}
+                disabled={disabled || rephrasing || voice.state === "finishing"}
+                onDictate={voice.dictate}
+                onFinish={() => void voice.finishDictation()}
+              />
+              {conversation && !dictating && (
+                <StartConversationButtonView
+                  disabled={disabled || blocked || rephrasing}
+                  onStart={voice.converse}
+                />
+              )}
               {submit}
-            </ComposerFooterEnd>
-          </ComposerFooter>
-          <ComposerWave state={rephrasing ? "working" : landed ? "landed" : "idle"} />
-          <ComposerDropOverlay visible={dragging} />
-        </Composer>
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          tabIndex={-1}
-          aria-hidden
-          onChange={(event) => {
-            attach(Array.from(event.currentTarget.files ?? []));
-            event.currentTarget.value = "";
-            editor.current?.focus();
-          }}
-        />
-        <p id={`${id}-help`} className="sr-only">
-          {`Type @ to mention an agent, a project, a mission, a skill, a connector, an issue or a pull request${repositories.length > 0 ? ", or a repository, folder or file" : ""}. To search one kind, type # for issues and missions, ! for issues and pull requests, or / for skills and connectors. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line.${repositories.length > 0 ? "" : " You can add repositories to this Project in Settings."}`}
-          {suggestion && !value.text && " Press Tab to use the suggested message."}
-          {rephraseAvailable &&
-            " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
-        </p>
-        <p role="status" className="sr-only">
-          {rephrasing
+            </>
+          )
+        }
+        wave={rephrasing ? "working" : landed ? "landed" : "idle"}
+        voice={voiceSpeakers[voice.state]}
+        voiceLevel={voice.level}
+        conversation={conversing ? conversationText().text : undefined}
+        conversationMuted={conversing && conversationText().muted}
+        dragging={dragging}
+        pickerRef={picker}
+        onPick={(event) => {
+          attach(Array.from(event.currentTarget.files ?? []));
+          event.currentTarget.value = "";
+          editor.current?.focus();
+        }}
+        hasRepositories={repositories.length > 0}
+        suggesting={Boolean(suggestion && !value.text)}
+        rephraseAvailable={rephraseAvailable}
+        status={
+          rephrasing
             ? "Rephrasing your prompt…"
             : notes.length > 0
               ? notes.join(" ")
               : rephrased
                 ? "Prompt rephrased."
-                : ""}
-        </p>
-      </form>
+                : ""
+        }
+      />
       <AttachedImage image={viewedImage} onClose={() => setViewedImage(null)} />
     </>
   );

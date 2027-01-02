@@ -98,7 +98,8 @@ export async function uiModules() {
   return Object.entries(JSON.parse(manifest).exports)
     .filter(([entry]) => !entry.endsWith(".css"))
     .map(([entry, file]) => ({
-      name: `@chef/ui${entry.slice(1)}`,
+      name: `@usechef/ui${entry.slice(1)}`,
+      source: `@chef/ui${entry.slice(1)}`,
       file: path.join(repository, "packages/ui", file),
     }));
 }

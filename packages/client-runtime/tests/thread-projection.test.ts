@@ -284,6 +284,93 @@ describe("thread Run outcome projection", () => {
     expect(finished()).toBeNull();
   });
 
+  test("a lost connection lasts through the turn that resumes the work, until the model answers", () => {
+    const { events, append, message } = history();
+    const loss = () => projectThread(events).connectionLoss;
+    const prompt = (runId: string) => {
+      append(runId, { type: "message-start", messageId: `${runId}-user`, role: "user" });
+      append(runId, { type: "run-status", status: "running", message: null });
+    };
+
+    const drop = (runId: string) =>
+      append(runId, {
+        type: "run-status",
+        status: "failed",
+        message: "Request timed out.",
+        reason: "connection",
+      });
+
+    prompt("first");
+    message("first", "partial", "Half of");
+    drop("first");
+
+    expect(loss()).toEqual({ message: "Request timed out.", resuming: false });
+
+    prompt("second");
+
+    expect(loss()).toEqual({ message: "Request timed out.", resuming: true });
+
+    drop("second");
+
+    expect(loss()).toEqual({ message: "Request timed out.", resuming: false });
+
+    prompt("third");
+    message("third", "answer", "Back.");
+
+    expect(loss()).toBeNull();
+
+    drop("third");
+    prompt("fourth");
+    append("fourth", { type: "run-status", status: "cancelled", message: "Stopped." });
+
+    expect(loss()).toBeNull();
+
+    prompt("fifth");
+    append("fifth", { type: "run-status", status: "failed", message: "Signed out." });
+
+    expect(loss()).toBeNull();
+  });
+
+  test("a proposed rule follows the reply until the user answers: saved, its line takes the proposal's place; refused, it goes away", () => {
+    const { events, append, message } = history();
+    const kinds = () => projectThread(events).entries.map((entry) => entry.kind);
+    const rule = "Never edit generated files.";
+
+    message("run", "reply", "Left it alone.");
+    append("run", { type: "message-end", messageId: "reply" });
+    append("run", { type: "rule-proposed", proposalId: "proposal", rule });
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    expect(kinds()).toEqual(["message", "rule-proposal"]);
+
+    const waiting = [...events];
+
+    append("run", { type: "rule-refused", proposalId: "proposal" });
+
+    expect(kinds()).toEqual(["message"]);
+
+    events.splice(0, events.length, ...waiting);
+    message("next", "later", "Next task done.");
+    append("run", {
+      type: "agent-learned",
+      changeId: "change",
+      proposalId: "proposal",
+      kind: "rule",
+      created: true,
+      target: null,
+      summary: "Never edit generated files: change their source.",
+    });
+
+    expect(kinds()).toEqual(["message", "agent-learned", "message"]);
+
+    append("run", { type: "agent-change-undone", changeId: "change" });
+
+    expect(projectThread(events).entries[1]).toMatchObject({
+      change: { summary: "Never edit generated files: change their source." },
+      undone: true,
+    });
+  });
+
   describe("messages an agent sends", () => {
     const sending = () => {
       const { events, append, message } = history();
@@ -1270,5 +1357,106 @@ describe("streamed thread history", () => {
     expect(
       compacted.filter((event) => event.type === "message-delta" && event.messageId === "answer"),
     ).toHaveLength(2);
+  });
+
+  test("a tool call's updates keep only the latest input and output, and project the same thread", () => {
+    const { events, append } = history();
+    const update = (
+      runId: string,
+      callId: string,
+      status: "running" | "completed",
+      output?: string,
+    ) =>
+      append(runId, {
+        type: "tool-activity",
+        callId,
+        toolName: "bash",
+        status,
+        operation: { command: callId },
+        input: `{"command":"${callId}"}`,
+        output,
+      });
+
+    append("run", { type: "run-status", status: "running", message: null });
+    update("run", "stir", "running");
+    update("run", "taste", "running");
+    update("run", "stir", "running", "one lap");
+    update("other", "stir", "running", "another pot");
+    update("run", "stir", "completed", "one lap, two laps");
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    const compacted: ThreadEvent[] = [];
+
+    for (const [index, event] of events.entries()) {
+      appendThreadEvent(compacted, event);
+
+      expect(projectThread(compacted)).toEqual(projectThread(events.slice(0, index + 1)));
+    }
+
+    expect(
+      compacted.flatMap((event) =>
+        event.type === "tool-activity" && event.input !== undefined
+          ? [[event.runId, event.callId, event.output]]
+          : [],
+      ),
+    ).toEqual([
+      ["run", "taste", undefined],
+      ["other", "stir", "another pot"],
+      ["run", "stir", "one lap, two laps"],
+    ]);
+  });
+});
+
+describe("reactions", () => {
+  const messageId = "answer";
+
+  function withReaction() {
+    const thread = history();
+
+    thread.message("first", messageId, "Shall I open it?");
+    thread.append("first", { type: "message-end", messageId });
+    thread.append("first", { type: "run-status", status: "completed", message: null });
+    thread.append("second", {
+      type: "message-start",
+      messageId: "reaction",
+      role: "user",
+      context: { mentions: [], attachments: [], reaction: { messageId, emoji: "👍" } },
+    });
+
+    thread.append("second", { type: "message-delta", messageId: "reaction", text: "I reacted" });
+    thread.append("second", { type: "message-end", messageId: "reaction" });
+    thread.message("second", "next", "Opening it.");
+
+    return thread;
+  }
+
+  const messages = (events: ReadonlyArray<ThreadEvent>) =>
+    projectThread(events).entries.flatMap((entry) =>
+      entry.kind === "message" ? [[entry.text, entry.reactions]] : [],
+    );
+
+  test("shows on its message instead of as a message, until it is taken back", () => {
+    const { events, append } = withReaction();
+
+    expect(messages(events)).toEqual([
+      ["Shall I open it?", ["👍"]],
+      ["Opening it.", []],
+    ]);
+
+    append("second", { type: "reaction-removed", messageId, emoji: "👍" });
+
+    expect(messages(events)[0]).toEqual(["Shall I open it?", []]);
+  });
+
+  test("goes with the runs a rewind drops", () => {
+    const { events, append } = withReaction();
+
+    append("third", { type: "thread-rewound", runIds: ["second"] });
+
+    expect(messages(events)).toEqual([["Shall I open it?", []]]);
+  });
+
+  test("reads as text while its message isn't loaded", () => {
+    expect(messages(withReaction().events.slice(4))[0]).toEqual(["I reacted", []]);
   });
 });

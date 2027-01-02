@@ -13,7 +13,7 @@ Releases are done by maintainers, as [Releasing](../docs/releasing.md) describes
 
 ## License of your contributions
 
-Chef is licensed under the [AGPL-3.0-only](../LICENSE). By opening a pull request, you agree to license your contribution under the same license, and you confirm that you have the right to do so. If an employer or a client may own your work, get their agreement first. You keep your copyright.
+Chef is licensed under the [AGPL-3.0-only](../LICENSE), with an [exception for plug-ins](../PLUGIN-EXCEPTION.md). By opening a pull request, you agree to license your contribution under the same license and exception, and you confirm that you have the right to do so. If an employer or a client may own your work, get their agreement first. You keep your copyright.
 
 A change to a part that has its own license is under that part's license. Marketplace agents, skills and plug-ins are in [chef-catalog](https://github.com/suiramdev/chef-catalog): open pull requests for them there.
 

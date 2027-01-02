@@ -20,7 +20,7 @@ delete environment.CHEF_DAEMON_MANAGED;
 
 const pot = (stateFile: string) => `
 import { writeFileSync } from "node:fs";
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 const state = (value) => writeFileSync(${JSON.stringify(stateFile)}, value);
 

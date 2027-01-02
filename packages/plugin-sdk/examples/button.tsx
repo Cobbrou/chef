@@ -1,4 +1,4 @@
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 
 const checklist = `Before you finish:
 - Run the tests

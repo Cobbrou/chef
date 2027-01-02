@@ -1,14 +1,20 @@
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
+import type { AiReview } from "@chef/domain";
 import { useState } from "react";
 
-import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { useReviewDraftStore, type DraftComment } from "../model/review-drafts";
-import type { LineNote } from "./DiffView";
+import type { ReviewFinding } from "../model/use-review-findings";
+import { LineFinding } from "./Finding";
 import { useItem } from "./item-context";
-import { Person } from "./item-parts";
-import { ThreadConversation } from "./ReviewThread";
+import { DraftCommentView, LineCommentsView, LineWriteBoxView } from "./LineCommentsView";
+import { ThreadConversation, type ThreadEntry } from "./ReviewThread";
 import { WriteBox } from "./WriteBox";
+
+export type LineNote = {
+  threads: ReadonlyArray<ThreadEntry>;
+  drafts: ReadonlyArray<DraftComment>;
+  findings: ReadonlyArray<ReviewFinding>;
+  writing: boolean;
+};
 
 function Draft({ draft }: { draft: DraftComment }) {
   const { itemId, detail } = useItem();
@@ -16,13 +22,12 @@ function Draft({ draft }: { draft: DraftComment }) {
 
   if (editing)
     return (
-      <div className="p-4">
+      <LineWriteBoxView>
         <WriteBox
           label="Edit comment"
           placeholder="Comment on this line"
           initialBody={draft.body}
           sendLabel="Save"
-          busyLabel="Saving…"
           failure="Your comment wasn’t saved."
           autoFocus
           onCancel={() => setEditing(false)}
@@ -31,65 +36,57 @@ function Draft({ draft }: { draft: DraftComment }) {
             setEditing(false);
           }}
         />
-      </div>
+      </LineWriteBoxView>
     );
 
   return (
-    <article aria-label="Comment not sent yet" className="flex flex-col gap-2 px-4 py-3 text-sm">
-      <header className="flex flex-wrap items-center gap-2 text-xs">
-        <Person name={detail.viewer.name} />
-        <Badge variant="outline">Not sent yet</Badge>
-        <span className="ms-auto flex gap-1">
-          <Button variant="ghost" size="xs" onClick={() => setEditing(true)}>
-            Edit
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            onClick={() => useReviewDraftStore.getState().commentDiscarded(itemId, draft.id)}
-          >
-            Remove
-          </Button>
-        </span>
-      </header>
-      <ResponseMarkdown text={draft.body} />
-    </article>
+    <DraftCommentView
+      author={detail.viewer.name}
+      body={draft.body}
+      onEdit={() => setEditing(true)}
+      onRemove={() => useReviewDraftStore.getState().commentDiscarded(itemId, draft.id)}
+    />
   );
 }
 
 export function LineComments({
+  review,
   note,
   line,
   onDraft,
   onCancel,
 }: {
+  review: AiReview | undefined;
   note: LineNote;
   line: number;
   onDraft(body: string): void;
   onCancel(): void;
 }) {
   return (
-    <div className="divide-y border-y bg-background font-sans whitespace-normal text-foreground">
+    <LineCommentsView>
       {note.threads.map((thread) => (
         <ThreadConversation key={thread.id} thread={thread} />
       ))}
       {note.drafts.map((draft) => (
         <Draft key={draft.id} draft={draft} />
       ))}
+      {review &&
+        note.findings.map(({ finding, standing }) => (
+          <LineFinding key={finding.id} review={review} finding={finding} standing={standing} />
+        ))}
       {note.writing && (
-        <div className="p-4">
+        <LineWriteBoxView>
           <WriteBox
             label={`Comment on line ${line}`}
             placeholder="Comment on this line"
             sendLabel="Add to review"
-            busyLabel="Adding…"
             failure="Your comment wasn’t added."
             autoFocus
             onSend={onDraft}
             onCancel={onCancel}
           />
-        </div>
+        </LineWriteBoxView>
       )}
-    </div>
+    </LineCommentsView>
   );
 }

@@ -13,7 +13,7 @@ import type {
   PluginSection,
   PluginToolCard,
   SectionPlace,
-} from "@chef/plugin-sdk/app";
+} from "@usechef/plugin-sdk/app";
 import type { ComponentType, ReactNode } from "react";
 
 type Owned<Part> = Part & {

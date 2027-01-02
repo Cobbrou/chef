@@ -1,5 +1,4 @@
 import { formatFullDate } from "@chef/client-runtime/relative-time";
-import type { ButtonPlaces } from "@chef/plugin-sdk/app";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,16 +18,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
+import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
 import { IconGitFork } from "@pixilui/icons/react/git-fork";
 import { IconMore } from "@pixilui/icons/react/more";
 import { IconReply } from "@pixilui/icons/react/reply";
 import { IconUndo } from "@pixilui/icons/react/undo";
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { PluginMenuItems, useHasPluginMenuItems } from "../../../shared/plugins";
+import { writeClipboard } from "../../../shared/lib/clipboard";
+import { ReactionPicker } from "./ReactionPicker";
+import { AnswerThoughtsView } from "./ThoughtsPeekView";
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -51,6 +52,7 @@ function Action({
   label,
   tooltip = label,
   state,
+  sound,
   disabled = false,
   onClick,
   children,
@@ -58,48 +60,40 @@ function Action({
   label: string;
   tooltip?: string;
   state?: "copied";
+  sound?: "off";
   disabled?: boolean;
   onClick(): void;
   children: ReactNode;
 }) {
-  const button = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-xs"
-      aria-label={label}
-      data-state={state}
-      disabled={disabled}
-      onClick={onClick}
-    />
-  );
-
   // SAFETY: a disabled button gets no pointer or focus events, so a focusable wrapper keeps its reason reachable.
-  const trigger: ReactElement = disabled ? (
-    <span
-      role="button"
-      tabIndex={0}
-      aria-disabled="true"
-      aria-label={`${label}. ${tooltip}`}
-      className="inline-flex rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
-    />
+  return disabled ? (
+    <WithTooltip label={tooltip}>
+      <span
+        role="button"
+        tabIndex={0}
+        aria-disabled="true"
+        aria-label={`${label}. ${tooltip}`}
+        className="inline-flex rounded-control focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <Button type="button" variant="ghost" size="icon-xs" aria-hidden="true" disabled>
+          {children}
+        </Button>
+      </span>
+    </WithTooltip>
   ) : (
-    button
-  );
-
-  return (
-    <Tooltip>
-      <TooltipTrigger render={trigger}>
-        {disabled ? (
-          <Button type="button" variant="ghost" size="icon-xs" aria-hidden="true" disabled>
-            {children}
-          </Button>
-        ) : (
-          children
-        )}
-      </TooltipTrigger>
-      <TooltipContent>{tooltip}</TooltipContent>
-    </Tooltip>
+    <WithTooltip label={tooltip}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label={label}
+        data-state={state}
+        data-sound={sound}
+        onClick={onClick}
+      >
+        {children}
+      </Button>
+    </WithTooltip>
   );
 }
 
@@ -133,21 +127,30 @@ export type MessageFork = {
   onFork(): Promise<void>;
 };
 
+export type MessageReact = {
+  reacted: ReadonlyArray<string>;
+  onPick(emoji: string): void;
+};
+
 export function MessageActions({
-  shared,
   text,
   createdAt,
   align,
   rewind,
   fork,
+  react,
+  thoughts,
+  pluginItems,
   onReply,
 }: {
-  shared: ButtonPlaces["message-menu"];
   text: string;
   createdAt: string;
   align: "start" | "end";
   rewind?: MessageRewind;
   fork?: MessageFork;
+  react?: MessageReact;
+  thoughts?: ReactNode;
+  pluginItems?: ReactNode;
   onReply?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -155,9 +158,10 @@ export function MessageActions({
   const [rewinding, setRewinding] = useState(false);
   const [forking, setForking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [peeking, setPeeking] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
   const time = sentTime(createdAt);
-  const extended = useHasPluginMenuItems("message-menu");
 
   useEffect(
     () => () => {
@@ -167,7 +171,7 @@ export function MessageActions({
   );
 
   async function copy() {
-    await navigator.clipboard?.writeText(text);
+    await writeClipboard(text);
     setCopied(true);
 
     if (copyTimer.current) window.clearTimeout(copyTimer.current);
@@ -195,26 +199,38 @@ export function MessageActions({
   }
 
   return (
-    <div
+    <Elevated
+      offset={2}
       role="toolbar"
       data-slot="message-actions"
       data-find-ignore
       aria-label="Message actions"
-      className={`-mt-1 flex items-center gap-0.5 ${menuOpen ? "opacity-100" : "opacity-0"} transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none ${align === "end" ? "flex-row-reverse self-end" : "self-start"}`}
+      className={`sticky top-2 flex items-center gap-0.5 rounded-control p-0.5 ${menuOpen || picking || peeking ? "pointer-events-auto opacity-100" : "opacity-0"} transition-opacity group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 motion-reduce:transition-none`}
     >
+      {thoughts && <AnswerThoughtsView onOpenChange={setPeeking}>{thoughts}</AnswerThoughtsView>}
       <Action
         label={copied ? "Copied" : "Copy message"}
         state={copied ? "copied" : undefined}
+        sound="off"
         onClick={() => void copy()}
       >
         <IconCopyCheck aria-hidden="true" />
       </Action>
+      {react && (
+        <ReactionPicker
+          open={picking}
+          align={align}
+          reacted={react.reacted}
+          onOpenChange={setPicking}
+          onPick={react.onPick}
+        />
+      )}
       {onReply && (
         <Action label="Reply" tooltip="Reply to this message" onClick={onReply}>
           <IconReply aria-hidden="true" />
         </Action>
       )}
-      {(rewind || fork || extended) && (
+      {(rewind || fork || pluginItems) && (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <Tooltip>
             <TooltipTrigger
@@ -226,13 +242,13 @@ export function MessageActions({
                       variant="ghost"
                       size="icon-xs"
                       aria-label={forking ? "More actions, forking" : "More actions"}
-                      disabled={forking}
+                      loading={forking}
                     />
                   }
                 />
               }
             >
-              {forking ? <Spinner /> : <IconMore aria-hidden="true" />}
+              <IconMore aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent>{forking ? "Creating the fork…" : "More actions"}</TooltipContent>
           </Tooltip>
@@ -255,8 +271,8 @@ export function MessageActions({
                 <IconGitFork aria-hidden="true" />
               </MenuAction>
             )}
-            {extended && (rewind || fork) && <DropdownMenuSeparator />}
-            <PluginMenuItems place="message-menu" context={shared} Item={DropdownMenuItem} />
+            {pluginItems && (rewind || fork) && <DropdownMenuSeparator />}
+            {pluginItems}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -266,7 +282,7 @@ export function MessageActions({
             render={
               <time
                 dateTime={createdAt}
-                className="px-1.5 text-xs text-muted-foreground tabular-nums"
+                className="px-1.5 text-caption text-muted-foreground tabular-nums"
               />
             }
           >
@@ -293,14 +309,14 @@ export function MessageActions({
             <AlertDialogCancel disabled={rewinding}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              disabled={rewinding}
+              loading={rewinding}
               onClick={() => void confirmRewind()}
             >
-              {rewinding && <Spinner />}Rewind
+              Rewind
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Elevated>
   );
 }

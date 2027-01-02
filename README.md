@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-dark.webp">
-  <img src="docs/assets/readme-light.webp" alt="What are we cooking today? An open source agentic development environment. Next to the words, fourteen agents, each a felt shape in its own color with a chef's hat, lie in a pile as if they had fallen from above.">
+  <img src="docs/assets/readme-light.webp" alt="What are we cooking today? An open source agentic development environment. Next to the words, sixteen agents, each a chef's hat drawn in pixels with its own color, most with an accessory such as a crown, glasses or a fried egg, stand stacked in rows in front of a dusk sky.">
 </picture>
 
 # Chef
@@ -98,6 +98,8 @@ To build a packaged desktop app, run `bun run package:desktop`.
 ## License
 
 Chef is open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). You can use, change and share it. If you distribute a modified version, or let people use one over a network, you must offer them its source code under the same license.
+
+Plug-ins you make for Chef can use any license you choose, open source or not, as the [plug-in exception](PLUGIN-EXCEPTION.md) says.
 
 Some parts keep their own license, such as the skills and plug-ins Chef downloads from [chef-catalog](https://github.com/suiramdev/chef-catalog).
 

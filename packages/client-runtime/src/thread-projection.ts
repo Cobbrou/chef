@@ -40,6 +40,7 @@ export type ThreadMessage = {
   steered: boolean;
   context: MessageContext | null;
   images: ReadonlyArray<MessageImage>;
+  reactions: ReadonlyArray<string>;
 };
 
 type DelegatedTool = Pick<ToolActivity, "callId" | "toolName" | "status" | "operation">;
@@ -164,6 +165,15 @@ export type AgentLearned = {
   changeId: string;
   change: Pick<AgentChange, "kind" | "created" | "target" | "summary">;
   undone: boolean;
+  proposed: boolean;
+};
+
+export type RuleProposal = {
+  kind: "rule-proposal";
+  id: string;
+  runId: string;
+  proposalId: string;
+  rule: string;
 };
 
 export type ThreadTasks = {
@@ -172,6 +182,8 @@ export type ThreadTasks = {
   runId: string;
   tasks: ReadonlyArray<AgentTask>;
 };
+
+export type ConnectionLoss = { message: string | null; resuming: boolean };
 
 type ApprovalRequested = Extract<ThreadEvent, { type: "approval-requested" }>;
 
@@ -190,11 +202,13 @@ export type ThreadProjection = {
     | StartedMission
     | SentAgentMessage
     | AgentLearned
+    | RuleProposal
     | ThreadTasks
   >;
   approvals: Approval[];
   status: ThreadStatus | "idle";
   statusMessage: string | null;
+  connectionLoss: ConnectionLoss | null;
   workDoneMessageId: string | null;
   usage: MissionUsageSummary;
   contextUsage: ContextUsage | null;
@@ -203,6 +217,11 @@ export type ThreadProjection = {
 
 const terminal = (status: ThreadStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
+
+const answers = (event: ThreadEvent) =>
+  event.type === "tool-activity" ||
+  event.type === "thinking-delta" ||
+  (event.type === "message-start" && event.role === "assistant");
 
 const draftKey = (runId: string, callId: string) => `${runId}:${callId}`;
 
@@ -249,7 +268,7 @@ function foldedEntry(entry: ThreadProjection["entries"][number]): FoldedEntry | 
     entry.kind === "delegation" ||
     entry.kind === "started-mission" ||
     entry.kind === "agent-message" ||
-    entry.kind === "agent-learned"
+    (entry.kind === "agent-learned" && !entry.proposed)
   )
     return entry;
 
@@ -471,8 +490,33 @@ const sameStream = (left: StreamedDelta | undefined, right: StreamedDelta) =>
   (left.type !== "interface-delta" ||
     (right.type === "interface-delta" && left.callId === right.callId));
 
+type ToolEvent = Extract<ThreadEvent, { type: "tool-activity" }>;
+
+const toolUpdateSearch = 256;
+
+function dropSupersededPayload(log: ThreadEvent[], event: ToolEvent) {
+  const oldest = Math.max(0, log.length - toolUpdateSearch);
+
+  for (let index = log.length - 1; index >= oldest; index--) {
+    const earlier = log[index];
+
+    if (
+      earlier?.type !== "tool-activity" ||
+      earlier.callId !== event.callId ||
+      earlier.runId !== event.runId
+    )
+      continue;
+
+    log[index] = { ...earlier, input: undefined, output: undefined };
+
+    return;
+  }
+}
+
 // SAFETY: a run of consecutive deltas of one stream is kept as its first delta plus one delta holding the rest, carrying the last delta's time and sequence; `projectThread` folds that pair exactly as it folds every delta one by one, so the projection costs grow with the structure of the thread, not with how many chunks it streamed. Merged deltas are new objects; recorded events are never mutated.
 export function appendThreadEvent(log: ThreadEvent[], event: ThreadEvent) {
+  if (event.type === "tool-activity") dropSupersededPayload(log, event);
+
   const delta = streamedDelta(event);
   const last = streamedDelta(log.at(-1));
 
@@ -504,6 +548,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const parents = new Map<string, string>();
   const formerOwners = new Map<string, Asker>();
   const seenRuns = new Set<string>();
+  const reactions = new Map<string, Set<string>>();
   let agents = false;
 
   const askerOf = (runId: string): Asker => {
@@ -590,18 +635,32 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       }
   }
 
+  function settleProposal(proposalId: string, ...learned: AgentLearned[]): boolean {
+    const at = entries.findIndex(
+      (entry) => entry.kind === "rule-proposal" && entry.proposalId === proposalId,
+    );
+
+    if (at === -1) return false;
+    entries.splice(at, 1, ...learned);
+
+    return true;
+  }
+
   function dropApprovals(runId: string) {
     for (const [id, approval] of approvals) if (approval.runId === runId) approvals.delete(id);
   }
 
   let status: ThreadProjection["status"] = "idle";
   let statusMessage: string | null = null;
+  let lostConnection: Pick<ConnectionLoss, "message"> | null = null;
   let workDoneMessageId: string | null = null;
 
   for (const event of withoutRewoundRuns(events)) {
     if (consults.has(event.runId)) continue;
     const delegation = delegations.get(event.runId);
     seenRuns.add(event.runId);
+
+    if (answers(event)) lostConnection = null;
 
     switch (event.type) {
       case "tool-activity": {
@@ -762,6 +821,16 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           }
         } else if (event.role === "user") steers.set(event.runId, 0);
 
+        const reaction = event.role === "user" ? event.context?.reaction : undefined;
+
+        if (reaction && segments.has(reaction.messageId)) {
+          const shown = reactions.get(reaction.messageId) ?? new Set();
+
+          reactions.set(reaction.messageId, shown.add(reaction.emoji));
+
+          break;
+        }
+
         const reply = replies.get(event.runId);
         const author = messageAuthor(event);
 
@@ -788,6 +857,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           steered,
           context: event.role === "user" ? (event.context ?? null) : null,
           images: [],
+          reactions: [],
         };
 
         segments.set(message.id, [message]);
@@ -841,6 +911,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "message-end": {
+        if (event.workDone) workDoneMessageId = event.messageId;
+
         for (const segment of segments.get(event.messageId) ?? []) {
           segment.complete = true;
           segment.images = event.images ?? [];
@@ -888,6 +960,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         settleRun(event.runId, event.status, event.createdAt);
 
         if (terminal(event.status)) {
+          lostConnection = event.reason === "connection" ? { message: event.message } : null;
           approvals.clear();
 
           for (const draft of drafts.values())
@@ -990,8 +1063,20 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           createdAt: event.createdAt,
         });
         break;
-      case "agent-learned":
+      case "rule-proposed":
         entries.push({
+          kind: "rule-proposal",
+          id: `${event.runId}:proposal:${event.proposalId}`,
+          runId: event.runId,
+          proposalId: event.proposalId,
+          rule: event.rule,
+        });
+        break;
+      case "rule-refused":
+        settleProposal(event.proposalId);
+        break;
+      case "agent-learned": {
+        const learned: AgentLearned = {
           kind: "agent-learned",
           id: `${event.runId}:learned:${event.changeId}`,
           runId: event.runId,
@@ -1003,7 +1088,16 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
             summary: event.summary,
           },
           undone: false,
-        });
+          proposed: event.proposalId !== undefined,
+        };
+
+        if (event.proposalId === undefined || !settleProposal(event.proposalId, learned))
+          entries.push(learned);
+
+        break;
+      }
+      case "reaction-removed":
+        reactions.get(event.messageId)?.delete(event.emoji);
         break;
       case "agent-change-undone":
         for (const entry of entries)
@@ -1041,6 +1135,12 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     }
   }
 
+  for (const [messageId, emojis] of reactions) {
+    const message = segments.get(messageId)?.at(-1);
+
+    if (message) message.reactions = [...emojis];
+  }
+
   for (const approval of approvals.values()) {
     if (!approval.callId) continue;
     const tool = tools.get(`${approval.runId}:${approval.callId}`);
@@ -1065,6 +1165,10 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     })),
     status,
     statusMessage,
+    connectionLoss: lostConnection && {
+      ...lostConnection,
+      resuming: status !== "idle" && !terminal(status),
+    },
     workDoneMessageId: status === "completed" ? workDoneMessageId : null,
     usage: projectMissionUsage(events),
     contextUsage: projectContextUsage(events),

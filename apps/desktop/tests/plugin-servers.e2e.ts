@@ -11,14 +11,15 @@ import { withPiDesktop } from "./pi-fixture";
 import { lastToolResult, type PiModelServer } from "./pi-model-server";
 import { install, writePlugin } from "./plugin-fixture";
 import { type Server, standaloneServer, startRemoteMission } from "./server-fixture";
+import { openAgentWork } from "./thinking";
 
 declare global {
   var loadedFrom: ReadonlyArray<string> | undefined;
 }
 
 const app = (loadedFrom: string) => `
-import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { createElement as h, useEffect, useState } from "react";
 
 globalThis.loadedFrom = [...(globalThis.loadedFrom ?? []), ${JSON.stringify(loadedFrom)}];
@@ -82,7 +83,7 @@ export default definePlugin((chef) => {
 `;
 
 const daemon = (version: string) => `
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   let total = 0;
@@ -95,7 +96,7 @@ export default definePlugin((chef) => {
 `;
 
 const extension = `
-import { connectToChef } from "@chef/plugin-sdk/pi";
+import { connectToChef } from "@usechef/plugin-sdk/pi";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
@@ -188,7 +189,9 @@ test("one package's Pi tool updates its open page through its daemon part, and d
     await openInstalled(window, "Plug-ins");
     await install(window, folder, "Pot");
 
-    await expect(window.getByRole("switch", { name: "Enable stir", exact: true })).toBeChecked();
+    await expect(
+      window.getByRole("switch", { name: "Enable Pot (Pi extension)", exact: true }),
+    ).toBeChecked();
 
     await goTo(window, "/");
     const form = window.getByRole("form", { name: "New mission", exact: true });
@@ -209,7 +212,8 @@ test("one package's Pi tool updates its open page through its daemon part, and d
     await expect(window.getByRole("heading", { name: "Pot: 3" })).toBeVisible();
 
     await goTo(window, mission);
-    const card = transcript.getByRole("region", { name: "Pot: stir_pot", exact: true });
+    const work = await openAgentWork(window);
+    const card = work.getByRole("region", { name: "Pot: stir_pot", exact: true });
 
     await expect(card).toHaveText("Stir by 3completed · Stirred 3 times");
     await expect(transcript.getByText("The tool said: Stirred 3 times")).toBeVisible();

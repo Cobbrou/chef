@@ -1,5 +1,5 @@
-import { type ChefApp, definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { type ChefApp, definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { useSyncExternalStore } from "react";
 
 const key = "chef-pins";

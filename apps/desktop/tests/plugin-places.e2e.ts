@@ -9,8 +9,8 @@ import { captureThemes, goTo, install, request, startMission, writePlugin } from
 import { type Server, standaloneServer, startRemoteMission } from "./server-fixture";
 
 const kit = (name: string) => `
-import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { createElement as h, useState } from "react";
 
 const Leaf = ({ className }) => h("svg", { className, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor" }, h("path", { d: "M3 13C3 6 7 3 13 3c0 6-3 10-10 10Zm0 0 5-5" }));
@@ -246,9 +246,9 @@ test("two plug-ins add to menus, rows, the sidebar and Settings the same way eve
 
       await expect(details).toHaveCount(0);
 
-      const answer = window.getByRole("article", { name: "Pi message", exact: true });
+      const answer = window.getByRole("article", { name: "Agent message", exact: true });
       const quoteFrom = async (message: Locator, label: string, expected: string) => {
-        await message.hover();
+        await message.locator('[data-slot="message-bubble"]').hover();
         await message.getByRole("button", { name: "More actions", exact: true }).click();
         await pick(window, label, expected);
       };
@@ -271,7 +271,7 @@ test("two plug-ins add to menus, rows, the sidebar and Settings the same way eve
 
         await expect(window.getByRole("menu")).toHaveCount(0);
 
-        await answer.hover();
+        await answer.locator('[data-slot="message-bubble"]').hover();
         await answer.getByRole("button", { name: "More actions", exact: true }).click();
       });
 
@@ -468,9 +468,9 @@ test("a plug-in that throws in each place leaves Chef working, and its next buil
     await problem("The mission burnt");
     await goTo(window, `/missions/${mission}`);
 
-    const answer = window.getByRole("article", { name: "Pi message", exact: true });
+    const answer = window.getByRole("article", { name: "Agent message", exact: true });
 
-    await answer.hover();
+    await answer.locator('[data-slot="message-bubble"]').hover();
     await answer.getByRole("button", { name: "More actions", exact: true }).click();
 
     await expect(window.getByRole("menuitem")).toHaveText([

@@ -1,5 +1,5 @@
-import { definePlugin, type Mission } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin, type Mission } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { useState } from "react";
 
 function Branches({ mission }: { mission: Mission }) {

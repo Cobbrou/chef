@@ -1,4 +1,5 @@
 import { Button } from "@chef/ui/components/button";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconCheck } from "@pixilui/icons/react/check";
 import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
 import { IconLaptop } from "@pixilui/icons/react/laptop";
@@ -7,7 +8,8 @@ import { IconTablet } from "@pixilui/icons/react/tablet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { type Device, deviceKind } from "../model/devices";
+import { writeClipboard } from "../../../shared/lib/clipboard";
+import type { DeviceKind } from "../model/devices";
 
 export type StatusTone = "online" | "offline" | "warning" | "blocked";
 
@@ -19,7 +21,7 @@ const toneClasses: Record<StatusTone, string> = {
 };
 
 export const rowIcon =
-  "grid size-8 shrink-0 place-items-center rounded-md border bg-muted/40 text-muted-foreground [&_svg]:size-4";
+  "grid size-8 shrink-0 place-items-center rounded-control border bg-muted/40 text-muted-foreground [&_svg]:size-4";
 
 export function ConnectionStatus({
   id,
@@ -33,7 +35,7 @@ export function ConnectionStatus({
   return (
     <div
       id={id}
-      className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
+      className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-caption text-muted-foreground"
     >
       <span
         aria-hidden="true"
@@ -58,7 +60,7 @@ function useCopy(value: string) {
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const copy = () =>
-    navigator.clipboard.writeText(value).then(
+    writeClipboard(value).then(
       () => {
         setCopied(true);
         window.clearTimeout(timer.current);
@@ -72,17 +74,21 @@ function useCopy(value: string) {
 
 export function CopyButton({ label, value }: { label: string; value: string }) {
   const { copied, copy } = useCopy(value);
+  const action = copied ? `${label} copied` : `Copy ${label}`;
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      aria-label={copied ? `${label} copied` : `Copy ${label}`}
-      onClick={copy}
-    >
-      {copied ? <IconCheck aria-hidden="true" /> : <IconCopyCheck aria-hidden="true" />}
-    </Button>
+    <WithTooltip label={action}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={action}
+        data-sound="off"
+        onClick={copy}
+      >
+        {copied ? <IconCheck aria-hidden="true" /> : <IconCopyCheck aria-hidden="true" />}
+      </Button>
+    </WithTooltip>
   );
 }
 
@@ -90,7 +96,14 @@ export function CopyLinkButton({ link }: { link: string | null }) {
   const { copied, copy } = useCopy(link ?? "");
 
   return (
-    <Button type="button" variant="outline" size="sm" disabled={link === null} onClick={copy}>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={link === null}
+      data-sound="off"
+      onClick={copy}
+    >
       {copied ? (
         <IconCheck data-icon="inline-start" aria-hidden="true" />
       ) : (
@@ -103,8 +116,8 @@ export function CopyLinkButton({ link }: { link: string | null }) {
 
 export function CommandLine({ label, command }: { label: string; command: string }) {
   return (
-    <div className="flex min-w-0 items-start gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-3">
-      <pre className="min-w-0 flex-1 py-1 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">
+    <div className="flex min-w-0 items-start gap-2 rounded-control bg-muted py-1.5 pr-1.5 pl-3">
+      <pre className="min-w-0 flex-1 py-1 font-mono text-caption wrap-anywhere whitespace-pre-wrap text-foreground">
         {command}
       </pre>
       <CopyButton label={label} value={command} />
@@ -112,46 +125,46 @@ export function CommandLine({ label, command }: { label: string; command: string
   );
 }
 
-export function Summary({
-  rows,
+export function Summary({ children }: { children: ReactNode }) {
+  return <dl className="divide-y rounded-control border text-body">{children}</dl>;
+}
+
+export function SummaryRow({
+  label,
+  value,
+  mono,
+  copy,
+  testId,
 }: {
-  rows: ReadonlyArray<{
-    label: string;
-    value: string;
-    mono?: boolean;
-    copy?: boolean;
-    testId?: string;
-  }>;
+  label: string;
+  value: string;
+  mono?: boolean;
+  copy?: boolean;
+  testId?: string;
 }) {
   return (
-    <dl className="divide-y rounded-lg border text-sm">
-      {rows.map(({ label, value, mono, copy, testId }) => (
-        <div key={label} className="flex min-h-10 items-center gap-4 py-1 pr-1.5 pl-3">
-          <dt className="shrink-0 text-muted-foreground">{label}</dt>
-          <dd
-            className={`flex min-w-0 flex-1 items-center justify-end gap-1 text-right ${copy ? "" : "pr-1.5"}`}
-          >
-            <span
-              data-testid={testId}
-              className={`min-w-0 break-words ${mono ? "font-mono text-xs break-all" : ""}`}
-            >
-              {value}
-            </span>
-            {copy && <CopyButton label={label.toLowerCase()} value={value} />}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className="flex min-h-10 items-center gap-4 py-1 pr-1.5 pl-3">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd
+        className={`flex min-w-0 flex-1 items-center justify-end gap-1 text-right ${copy ? "" : "pr-1.5"}`}
+      >
+        <span
+          data-testid={testId}
+          className={`min-w-0 break-words ${mono ? "font-mono text-caption break-all" : ""}`}
+        >
+          {value}
+        </span>
+        {copy && <CopyButton label={label.toLowerCase()} value={value} />}
+      </dd>
+    </div>
   );
 }
 
 export function Mono({ children }: { children: ReactNode }) {
-  return <span className="font-mono text-xs text-foreground">{children}</span>;
+  return <span className="font-mono text-caption text-foreground">{children}</span>;
 }
 
-export function DeviceIcon({ device }: { device: Device }) {
-  const kind = deviceKind(device);
-
+export function DeviceIcon({ kind }: { kind: DeviceKind }) {
   if (kind === "tablet") return <IconTablet />;
 
   return kind === "phone" ? <IconSmartphone /> : <IconLaptop />;

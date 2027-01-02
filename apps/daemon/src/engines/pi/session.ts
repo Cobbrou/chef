@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 
 import { showUiToolName, type AgentTask } from "@chef/domain";
 import {
@@ -32,13 +33,17 @@ import {
   type TurnInput,
 } from "../engine";
 import { EngineOptionUnsupported } from "../options";
-import { agentTools, ruleTool } from "./agent-tools";
+import { agentTools, ruleProposalTool, ruleTool } from "./agent-tools";
 import {
   chefExtension,
   effortTool,
   messageTool,
   messageToolName,
   messagingGuidance,
+  messagingGuidanceInMessage,
+  messagingReminder,
+  silentTurnRefusal,
+  silentTurnReminder,
   steeringGuidance,
   questionTool,
   referenceTool,
@@ -58,8 +63,10 @@ import {
   isVirtualModel,
 } from "./compaction";
 import { credentialGuidance, credentialTools } from "./credential-tools";
+import { deferTools, loadToolsName } from "./deferred-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
 import { interfaceStream } from "./interface-stream";
+import { messageStream } from "./message-stream";
 import {
   beginPiTurn,
   endPiTurn,
@@ -81,7 +88,9 @@ import {
 } from "./mission-tools";
 import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
+import { subagentStream } from "./subagent-stream";
 import { subagentTool } from "./subagent-tool";
+import { endsTurn } from "./tool-reply";
 import { isWebTool, webTools } from "./web-tools";
 
 type Envelope = Data.TaggedEnum<{
@@ -103,6 +112,8 @@ export interface PiSession extends EngineSession {
   readonly setOptions: (options: PiRunOptions) => Effect.Effect<void, EngineError>;
   readonly turnEffort: TurnEffortControl;
 }
+
+const providersDroppingPromptSections: ReadonlySet<string> = new Set(["antigravity-bridge"]);
 
 // SAFETY: Stop stays bounded; an abort that hasn't settled by then still ends the turn, and closing the session disposes Pi, which kills its tool processes.
 const abortGrace = Duration.seconds(3);
@@ -155,6 +166,8 @@ interface Turn {
   interrupted: boolean;
   reason: unknown;
   finishing: boolean;
+  readonly silent: () => boolean;
+  spoken: boolean;
 }
 
 export const openPiSession = (
@@ -196,6 +209,7 @@ export const openPiSession = (
       toolName: showUiToolName,
       limit: input.interfaces?.limit ?? 0,
       emit: (event) => Queue.offerUnsafe(queue, Envelope.Event({ event })),
+      refusal: () => (turn?.silent() ? silentTurnRefusal : undefined),
     });
 
     const ask = (request: AgentApprovalRequest) => {
@@ -229,17 +243,34 @@ export const openPiSession = (
       );
     };
 
-    const gateSentMessage = (text: string, workDone?: boolean): string | undefined => {
+    const streamedMessages = messageStream({
+      emit: (event) => Queue.offerUnsafe(queue, Envelope.Event({ event })),
+      allowed: () =>
+        turn !== undefined &&
+        turn.spoken &&
+        !turn.finishing &&
+        !turn.interrupted &&
+        !turn.silent() &&
+        !hasOpenQuestion(),
+    });
+
+    const gateSentMessage = (
+      text: string,
+      callId: string,
+      workDone?: boolean,
+    ): string | undefined => {
       if (closed || !turn || turn.finishing || turn.interrupted)
         return "This turn has ended, so the message was not delivered.";
 
-      if (hasOpenQuestion())
+      if (turn.silent()) return silentTurnRefusal;
+
+      if (hasOpenQuestion() && !streamedMessages.has(callId))
         return "This turn is waiting on the user's answer, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
       Queue.offerUnsafe(
         queue,
         Envelope.Event({
-          event: { type: "message.sent", text, workDone },
+          event: { type: "message.sent", text, workDone, callId },
         }),
       );
 
@@ -255,8 +286,29 @@ export const openPiSession = (
       return undefined;
     };
 
-    const guidedTurnPrompt = (prompt: string) =>
-      messaging ? `${prompt}\n\n${messagingGuidance}` : prompt;
+    let promptSections = { talking_to_the_user: "", chef_context: "" };
+
+    const composedPrompt = (
+      { prompt, standingContext = "", silent }: TurnInput,
+      provider?: string,
+    ) => {
+      const forwardsSections = !providersDroppingPromptSections.has(provider ?? "");
+
+      promptSections = {
+        talking_to_the_user: messaging && forwardsSections ? messagingGuidance : "",
+        chef_context: forwardsSections ? standingContext : "",
+      };
+
+      const reminder = silent?.()
+        ? silentTurnReminder
+        : forwardsSections
+          ? messagingReminder
+          : messagingGuidanceInMessage;
+
+      return [forwardsSections ? "" : standingContext, prompt, messaging ? reminder : ""]
+        .filter(Boolean)
+        .join("\n\n");
+    };
 
     let web: WebSearch | undefined;
     let offersWeb = false;
@@ -279,6 +331,9 @@ export const openPiSession = (
 
     // SAFETY: extensions run in full conversation sessions only; a child restricted to named tools or a structured generation never executes user extension code.
     const extensions = input.tools === undefined && input.schema === undefined;
+
+    const streamedSubagents =
+      input.subagents && extensions ? subagentStream(input.subagents) : undefined;
 
     // SAFETY: an extension's dialogs become Chef questions, which always wait for the user even in auto approval mode; a confirm is a Yes/No question for that reason, and a free-text prompt is a question without options. A denial or a closed session answers the way Pi's headless modes do: cancelled.
     const dialog: PiDialogHandler = async (request) => {
@@ -329,6 +384,18 @@ export const openPiSession = (
         })
       : undefined;
 
+    const managementTools = [
+      ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
+      ...(input.missions && extensions
+        ? [missionTool(input.missions), ...ownerTools(input.missions)]
+        : []),
+    ];
+
+    const defersTools = model !== undefined && pi.keepsCacheOnToolAdditions(model);
+
+    const loadTools = (names: readonly string[]) =>
+      session.setActiveToolsByName([...session.getActiveToolNames(), ...names]);
+
     const customTools = [
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
       ...(credentials
@@ -345,11 +412,9 @@ export const openPiSession = (
         : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(extensions ? [tasksTool(updateTasks)] : []),
-      ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
+      ...(defersTools ? deferTools(managementTools, loadTools) : managementTools),
       ...(input.rules && extensions ? [ruleTool(input.rules)] : []),
-      ...(input.missions && extensions
-        ? [missionTool(input.missions), ...ownerTools(input.missions)]
-        : []),
+      ...(input.ruleProposals && extensions ? [ruleProposalTool(input.ruleProposals)] : []),
       ...(input.messages && extensions
         ? [agentMessageTool(input.messages), missionMessageTool(input.messages)]
         : []),
@@ -358,7 +423,12 @@ export const openPiSession = (
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
-              submitted = Option.some(value);
+              const reply = input.onResult?.(value);
+
+              if (reply === undefined) submitted = Option.some(value);
+              else if (reply.status === "next") rejected = 0;
+
+              return reply;
             }),
           ]
         : []),
@@ -368,6 +438,7 @@ export const openPiSession = (
       attempt(() =>
         pi.createSession({
           cwd: input.workspace.cwd,
+          untrusted: input.workspace.untrusted,
           resume: Option.getOrNull(Option.map(input.resume, (token) => token.value)),
           resumeAt: Option.getOrUndefined(input.resume)?.resumeAt,
           environment: input.environment,
@@ -375,7 +446,7 @@ export const openPiSession = (
           tools,
           model,
           thinkingLevel: level,
-          extension: chefExtension(bridge),
+          extension: chefExtension(bridge, () => promptSections),
           customTools,
           webTools: webSearchTools,
           appendSystemPrompt:
@@ -435,6 +506,8 @@ export const openPiSession = (
 
     offersWeb = offersWebTools;
 
+    if (defersTools) loadTools([loadToolsName]);
+
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         closed = true;
@@ -458,7 +531,7 @@ export const openPiSession = (
       };
     }
 
-    // SAFETY: a reply ends the run without another model call once a batch holds only delivered send_message calls and one is marked final, so a reply split over several messages ends as a single message does. Any other tool result, a refused message, a user message queued meanwhile or an extension's turn_end continue still gets its model call. Pi's own turn-end hook always runs first.
+    // SAFETY: a reply ends the run without another model call once a batch holds only delivered send_message calls and one is marked final, so a reply split over several messages ends as a single message does. So does a batch that handed this Mission to another agent, whose turn comes next. Any other tool result, a refused message, a user message queued meanwhile or an extension's turn_end continue still gets its model call. Pi's own turn-end hook always runs first.
     if (messaging) {
       const agent = session.agent;
       const finishTurn = agent.finishTurn;
@@ -478,13 +551,15 @@ export const openPiSession = (
           ),
         );
 
+        const delivered = finished.toolResults.every((result) => !result.isError);
+        const replied =
+          finished.toolResults.every((result) => result.toolName === messageToolName) &&
+          finished.toolResults.some((result) => finals.has(result.toolCallId));
+
         const ends =
           !agent.hasQueuedMessages() &&
-          finished.toolResults.length > 0 &&
-          finished.toolResults.every(
-            (result) => result.toolName === messageToolName && !result.isError,
-          ) &&
-          finished.toolResults.some((result) => finals.has(result.toolCallId));
+          delivered &&
+          (replied || finished.toolResults.some((result) => endsTurn(result.details)));
 
         return ends || decision?.action === "end" ? { action: "end" } : undefined;
       };
@@ -682,6 +757,9 @@ export const openPiSession = (
     const unsubscribe = session.subscribe((event) => {
       streamedInterfaces.observe(event);
 
+      if (messaging) streamedMessages.observe(event);
+      streamedSubagents?.(event);
+
       if (event.type === "compaction_start") input.onCompacting?.(true);
       else if (event.type === "compaction_end") input.onCompacting?.(false);
 
@@ -737,8 +815,9 @@ export const openPiSession = (
         if (closed || turn !== owner || owner.interrupted) return;
 
         const command = extensionCommand(turnInput);
+        const composed = composedPrompt(turnInput, session.model?.provider);
 
-        return session.prompt(command ?? guidedTurnPrompt(turnInput.prompt), {
+        return session.prompt(command ?? composed, {
           images: piImages(turnInput),
           expandPromptTemplates: command !== undefined,
           source: "rpc",
@@ -782,8 +861,11 @@ export const openPiSession = (
 
         // SAFETY: Pi runs an extension command at once, even mid-turn; it never queues as a message.
         return attempt(async () => {
-          if (command === undefined) await session[deliver](message.prompt, piImages(message));
-          else
+          if (command === undefined) {
+            await session[deliver](message.prompt, piImages(message));
+
+            if (turn) turn.spoken = message.spoken === true;
+          } else
             await session.prompt(command, {
               expandPromptTemplates: true,
               streamingBehavior: deliver,
@@ -829,6 +911,8 @@ export const openPiSession = (
             interrupted: false,
             reason: undefined,
             finishing: false,
+            silent: turnInput.silent ?? (() => false),
+            spoken: turnInput.spoken === true,
           };
 
           turn = owner;
@@ -838,6 +922,7 @@ export const openPiSession = (
           submitted = Option.none();
           rejected = 0;
           streamedInterfaces.reset();
+          streamedMessages.reset();
 
           offer([
             { type: "turn.started" },
@@ -906,5 +991,13 @@ export const openPiSession = (
       // SAFETY: a failed turn may have left Pi or its extensions in a state nothing tested, and a stop whose abort never settled still runs; both close instead of serving another turn.
       reusable: Effect.sync(() => !closed && !turn && !failed && !session.isStreaming),
       contextCurrent: Effect.try(contextCurrent).pipe(Effect.orElseSucceed(() => false)),
+      transcriptBytes: Option.match(resumeToken, {
+        onNone: () => Effect.succeed(0),
+        onSome: ({ value }) =>
+          attempt(() => stat(value)).pipe(
+            Effect.map(({ size }) => size),
+            Effect.orElseSucceed(() => 0),
+          ),
+      }),
     } satisfies PiSession;
   });

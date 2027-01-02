@@ -1,4 +1,4 @@
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   chef.operation("mission.start", (next, mission) => {

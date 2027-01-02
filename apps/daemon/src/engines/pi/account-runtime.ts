@@ -12,7 +12,7 @@ import type {
   ModelRuntime,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { Result, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import { log } from "evlog";
 
 import type { AgentCredentials } from "../../agents/credentials";
@@ -26,8 +26,8 @@ import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefIdentity, googlePlanProvider, googlePlanProviderId } from "./google-client";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
-import type { ProviderAccounts } from "./provider-accounts";
-import { refreshProviderUsage } from "./provider-usage";
+import type { ProviderAccounts, StoredProviderAccount } from "./provider-accounts";
+import { refreshAccountUsage, refreshProviderUsage } from "./provider-usage";
 import { RequestRouter, type RunHost } from "./request-router";
 import type { PiExtensionsHost, PiRuntime } from "./runtime";
 import {
@@ -37,6 +37,7 @@ import {
   type PiTool,
   loadPiSdk,
 } from "./sdk";
+import { piModelSelection } from "./session-models";
 import { type StallWatch, watchStalls } from "./stream-watchdog";
 import { isWebTool, offerWebTools } from "./web-tools";
 
@@ -44,6 +45,8 @@ import { isWebTool, offerWebTools } from "./web-tools";
 const anthropicAuthExtensionPath = createRequire(import.meta.url).resolve(
   "@gotgenes/pi-anthropic-auth",
 );
+
+const usageReadEveryMs = 5 * 60_000;
 
 const sessionVariables: ReadonlySet<string> = new Set([
   "PI_SESSION_ID",
@@ -80,6 +83,7 @@ export interface PiSessionOpen {
 
 export interface PiSessionRequest {
   readonly cwd: string;
+  readonly untrusted?: boolean;
   readonly resume: string | null;
   // SAFETY: a session entry to continue from instead of the session's latest one, set after the thread was rewound.
   readonly resumeAt?: string;
@@ -114,6 +118,24 @@ const perMessageEffortApis: ReadonlySet<string> = new Set([
 
 const supportsMidConvoEffort = Schema.is(
   Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
+);
+
+const toolAdditionFlags = [
+  "supportsAdditionalTools",
+  "supportsMidConvoToolAdditions",
+  "supportsMidConvoToolChanges",
+  "supportsToolSearch",
+] as const;
+
+const supportsToolAdditions = Schema.is(
+  Schema.Union(
+    toolAdditionFlags.map((flag) =>
+      Schema.Struct({
+        supportsMidConvoSystemMessages: Schema.Literal(true),
+        [flag]: Schema.Literal(true),
+      }),
+    ),
+  ),
 );
 
 type PiSdk = Awaited<ReturnType<typeof loadPiSdk>>;
@@ -207,6 +229,7 @@ export class PiAccountRuntime {
     | undefined;
 
   private readonly providerOwners = new Map<string, string>();
+  private readonly usageReadAt = new Map<string, number>();
   private router: RequestRouter | undefined;
   readonly providerAccounts: ProviderAccounts;
 
@@ -232,6 +255,17 @@ export class PiAccountRuntime {
 
   async refreshUsage(): Promise<void> {
     await refreshProviderUsage(await this.models(), this.providerAccounts, (providerId) =>
+      this.runtime.credentials(this.agentAccountId).read(providerId),
+    );
+  }
+
+  private readUsage(runtime: ModelRuntime, account: StoredProviderAccount): void {
+    const now = Date.now();
+
+    if (now - (this.usageReadAt.get(account.id) ?? 0) < usageReadEveryMs) return;
+
+    this.usageReadAt.set(account.id, now);
+    void refreshAccountUsage(runtime, this.providerAccounts, account, (providerId) =>
       this.runtime.credentials(this.agentAccountId).read(providerId),
     );
   }
@@ -283,6 +317,15 @@ export class PiAccountRuntime {
     return (await (await this.models()).getAvailable(provider)).find((model) => model.id === id);
   }
 
+  async offersModel(model: string): Promise<boolean> {
+    const selection = Option.getOrUndefined(piModelSelection(model));
+
+    return (
+      selection !== undefined &&
+      (await this.availableModel(selection.provider, selection.modelId)) !== undefined
+    );
+  }
+
   compaction(): Promise<PiCompaction> {
     return this.runtime.compaction();
   }
@@ -322,6 +365,10 @@ export class PiAccountRuntime {
     );
   }
 
+  keepsCacheOnToolAdditions(model: PiModel): boolean {
+    return supportsToolAdditions(model.compat);
+  }
+
   private async rejectsConfigurationUpdates(model: PiModel): Promise<boolean> {
     return (
       model.api === "openai-responses" &&
@@ -339,7 +386,7 @@ export class PiAccountRuntime {
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
 
     const [discovered, skillStates] = await Promise.all([
-      discoverSkills(this.runtime.skills, [request.cwd]),
+      discoverSkills(this.runtime.skills, request.untrusted ? [] : [request.cwd]),
       this.runtime.skillStates(),
     ]);
 
@@ -379,6 +426,7 @@ export class PiAccountRuntime {
       additionalExtensionPaths: [anthropicAuthExtensionPath],
       noExtensions: !request.extensions,
       noSkills: true,
+      noContextFiles: request.untrusted,
       additionalSkillPaths: [
         ...skills.map((skill) => skill.directory),
         ...(request.agentSkills ? [request.agentSkills] : []),
@@ -516,7 +564,10 @@ export class PiAccountRuntime {
 
     discovery.capture(modelRuntime);
 
-    this.router = new RequestRouter(modelRuntime, this.providerAccounts);
+    this.router = new RequestRouter(modelRuntime, this.providerAccounts, (account) =>
+      this.readUsage(modelRuntime, account),
+    );
+
     guardRequests(
       modelRuntime,
       this.router,

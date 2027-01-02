@@ -1,10 +1,10 @@
 import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention } from "@chef/client-runtime/mentions";
+import { quickReactions } from "@chef/client-runtime/reactions";
 import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
 import type { ThreadMessage } from "@chef/client-runtime/thread-projection";
 import {
   type AgentReference,
-  defaultAgentName,
   type Mission,
   replyExcerptLimit,
   threadApprovalMode,
@@ -12,10 +12,8 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { FlatList } from "react-native";
 
-import { themed } from "../lib/theme";
 import { useAttachments } from "../model/attachments";
 import type { EnvironmentView } from "../model/environments";
 import { modelLabel, traitsText, useModels } from "../model/models";
@@ -23,28 +21,41 @@ import { emptyPrompt, type Prompt, trimmed, withMention } from "../model/prompt"
 import { useSend } from "../model/remote";
 import { allows, environmentParam } from "../model/use-environments";
 import { openMission, setArchived } from "../model/use-mission-actions";
+import { usePromptSuggestion } from "../model/use-prompt-suggestion";
+import { useReactions } from "../model/use-reactions";
 import type { ThreadState } from "../model/use-thread";
-import { AboveKeyboard } from "../ui/above-keyboard";
 import { ApprovalPanel } from "../ui/approval-panel";
 import { BotAvatar } from "../ui/avatar";
 import { Compacting } from "../ui/compacting";
 import { Composer } from "../ui/composer";
-import { Button, IconButton } from "../ui/controls";
-import { Banner, Empty } from "../ui/feedback";
 import { HeldMessages } from "../ui/held-messages";
-import { Group, Row } from "../ui/list";
 import { type ModelChoice, ModelSheet } from "../ui/model-sheet";
-import { Sheet } from "../ui/sheet";
-import { Txt } from "../ui/text";
+import { ReactionBarView, ReactionOptionView } from "../ui/reactions-view";
 import { toast } from "../ui/toast";
 import { Transcript, type TranscriptRowBlock } from "../ui/transcript";
+import {
+  ArchivedNoticeView,
+  ChatFooterView,
+  MessageMenuView,
+  MissionChatView,
+  NoMessagesView,
+  ReadOnlyNoticeView,
+  RewindView,
+} from "./chat-view";
 import { LearnedChange } from "./learned-change";
+import { RuleProposalCard } from "./rule-proposal";
 import { WorkDone } from "./work-done";
 
 const drafts = new Map<string, Prompt>();
 
 const isActive = (status: ThreadState["status"]) =>
   status === "preparing" || status === "running" || status === "awaiting-approval";
+
+function messagePlaceholder(owner: string | null, active: boolean): string {
+  if (owner === null) return active ? "Steer…" : "Reply…";
+
+  return active ? `Steer ${owner}` : `Message ${owner}`;
+}
 
 export function MissionChat({
   environment,
@@ -59,8 +70,6 @@ export function MissionChat({
   readonly owner: (AgentReference & { readonly botId: string }) | null;
   readonly highlight: string | null;
 }) {
-  const styles = useStyles();
-  const insets = useSafeAreaInsets();
   const { snapshot, key } = environment;
   const list = useRef<FlatList<TranscriptRowBlock>>(null);
   const [prompt, setPromptState] = useState(() => drafts.get(mission.id) ?? emptyPrompt);
@@ -83,11 +92,17 @@ export function MissionChat({
   const archived = mission.archivedAt !== null;
   const active = isActive(thread.status);
   const account = snapshot?.agentAccounts.find((entry) => entry.id === mission.agentAccountId);
-  const name = owner?.name ?? defaultAgentName;
   const approval = thread.approvals[0];
   const asking = approval?.asker ?? "current-owner";
   const asker = asking === "current-owner" ? owner : asking === "pi" ? null : asking;
   const askingBot = snapshot?.bots.find((entry) => entry.id === asker?.botId);
+
+  const suggestion = usePromptSuggestion(
+    environment,
+    archived ? null : mission.id,
+    thread,
+    prompt.text === "",
+  );
 
   const setPrompt = useCallback(
     (next: Prompt) => {
@@ -126,6 +141,7 @@ export function MissionChat({
 
   const submit = async () => {
     if (!(await deliver(trimmed(prompt), "send"))) return;
+    suggestion.dismiss();
     setPrompt(emptyPrompt);
     attachments.clear();
     list.current?.scrollToOffset({ offset: 0, animated: true });
@@ -189,17 +205,23 @@ export function MissionChat({
     if (forked) openMission(environmentParam(environment), forked.missionId);
   };
 
+  const waiting = (snapshot?.heldMessages ?? []).filter((entry) => entry.threadId === mission.id);
+  const reactions = useReactions(key, mission.id, mission.id, waiting);
+  const reacts = operates && connected && !archived;
+
   const rewindBlocked = held
     ? rewindBlocker(account, { entries: thread.entries, active, connected }, held)
     : null;
 
   const forkBlocked = forkBlocker(account, { active, connected });
   const usage = thread.contextUsage;
-  const waiting = (snapshot?.heldMessages ?? []).filter((entry) => entry.threadId === mission.id);
 
   return (
-    <AboveKeyboard style={styles.fill}>
-      <View style={styles.fill}>
+    <MissionChatView
+      onLatest={
+        away ? () => list.current?.scrollToOffset({ offset: 0, animated: true }) : undefined
+      }
+      transcript={
         <Transcript
           listRef={list}
           environmentKey={key}
@@ -212,6 +234,9 @@ export function MissionChat({
           highlight={highlight}
           onAway={setAway}
           onHold={setHeld}
+          picked={reactions.picked}
+          onCelebrated={reactions.celebrated}
+          onReact={reacts ? reactions.react : undefined}
           onPrompt={(text) => void deliver({ text, mentions: [] }, "interface")}
           onOpenMission={(id) => openMission(environmentParam(environment), id)}
           onOpenRun={(runId) =>
@@ -225,104 +250,82 @@ export function MissionChat({
             })
           }
           onOpenChange={setChange}
-          empty={
-            <Empty
-              icon="chat"
-              title="No messages yet"
-              detail="Send a message to continue this conversation."
-            />
-          }
+          renderProposal={(proposal) => (
+            <RuleProposalCard environment={environment} proposal={proposal} />
+          )}
+          empty={<NoMessagesView />}
         />
-        {away ? (
-          <View style={styles.latest}>
-            <IconButton
-              icon="arrow-down"
-              label="Jump to latest"
-              tone="solid"
-              onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}
+      }
+      footer={
+        archived ? (
+          <ArchivedNoticeView
+            disabled={!connected || !operates}
+            onRestore={() => void setArchived([{ key, mission }], false)}
+          />
+        ) : approval && operates && connected ? (
+          <ChatFooterView>
+            <ApprovalPanel
+              key={approval.approvalId}
+              environmentKey={key}
+              missionId={mission.id}
+              threadId={mission.id}
+              approval={approval}
+              agent={asker?.name ?? null}
+              avatar={askingBot ? <BotAvatar bot={askingBot} size={24} /> : null}
+              waiting={thread.approvals.length}
             />
-          </View>
-        ) : null}
-      </View>
-      {archived ? (
-        <View style={[styles.notice, { paddingBottom: insets.bottom + 12 }]}>
-          <Banner
-            icon="archive"
-            title="This mission is archived"
-            detail="Restore it to write to the agent."
-            action={
-              <Button
-                label="Restore"
-                size="sm"
-                disabled={!connected || !operates}
-                onPress={() => void setArchived([{ key, mission }], false)}
-              />
-            }
-          />
-        </View>
-      ) : approval && operates && connected ? (
-        <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
-          <ApprovalPanel
-            key={approval.approvalId}
-            environmentKey={key}
-            missionId={mission.id}
-            threadId={mission.id}
-            approval={approval}
-            agent={asker?.name ?? defaultAgentName}
-            avatar={askingBot ? <BotAvatar bot={askingBot} size={24} /> : null}
-            waiting={thread.approvals.length}
-          />
-        </View>
-      ) : operates ? (
-        <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
-          <Compacting environment={environment} threadId={mission.id} />
-          <WorkDone
-            environment={environment}
-            mission={mission}
-            finished={active ? null : thread.workDoneMessageId}
-            disabled={!connected || busy || thread.loading || thread.error !== null}
-            onAsk={(message) => void deliver(message, "work-done")}
-          />
-          <HeldMessages messages={waiting} />
-          <Composer
-            environment={environment}
-            projectId={mission.projectId}
-            mission={mission}
-            prompt={prompt}
-            onPrompt={setPrompt}
-            attachments={attachments}
-            placeholder={
-              connected ? (active ? `Steer ${name}` : `Message ${name}`) : "Waiting to reconnect"
-            }
-            model={[modelLabel(catalog, choice.model), traitsText(choice.traits)]
-              .filter(Boolean)
-              .join(" · ")}
-            onModel={() => setChoosing(true)}
-            context={
-              usage ? `${Math.round((usage.usedTokens / usage.contextWindow) * 100)}%` : null
-            }
-            working={active}
-            stopping={stop.busy}
-            onStop={() =>
-              void stop.send(
-                { type: "cancel-run", missionId: mission.id, threadId: mission.id },
-                "thread-ack",
-              )
-            }
-            sending={pending === "send"}
-            disabled={!connected || thread.loading || thread.error !== null}
-            onSend={() => void submit()}
-          />
-        </View>
-      ) : (
-        <View style={[styles.notice, { paddingBottom: insets.bottom + 12 }]}>
-          <Banner
-            icon="lock"
-            title="This phone can only read"
-            detail="Pair it again with Operate access to write to agents."
-          />
-        </View>
-      )}
+          </ChatFooterView>
+        ) : operates ? (
+          <ChatFooterView>
+            <Compacting environment={environment} threadId={mission.id} />
+            <WorkDone
+              environment={environment}
+              mission={mission}
+              finished={active ? null : thread.workDoneMessageId}
+              disabled={!connected || busy || thread.loading || thread.error !== null}
+              onAsk={(message) => void deliver(message, "work-done")}
+            />
+            <HeldMessages messages={waiting} />
+            <Composer
+              environment={environment}
+              projectId={mission.projectId}
+              mission={mission}
+              prompt={prompt}
+              onPrompt={setPrompt}
+              attachments={attachments}
+              placeholder={
+                connected ? messagePlaceholder(owner?.name ?? null, active) : "Waiting to reconnect"
+              }
+              suggestion={suggestion.prompt}
+              model={[modelLabel(catalog, choice.model), traitsText(choice.traits)]
+                .filter(Boolean)
+                .join(" · ")}
+              onModel={() => setChoosing(true)}
+              context={
+                usage ? `${Math.round((usage.usedTokens / usage.contextWindow) * 100)}%` : null
+              }
+              working={active}
+              stopping={stop.busy}
+              onStop={() =>
+                void stop.send(
+                  { type: "cancel-run", missionId: mission.id, threadId: mission.id },
+                  "thread-ack",
+                )
+              }
+              sending={pending === "send"}
+              disabled={!connected || thread.loading || thread.error !== null}
+              onSend={() => void submit()}
+              onSendAway={async (written, original) => {
+                if (await deliver(trimmed(written), "send")) return;
+                if (!drafts.get(mission.id)?.text.trim()) setPrompt(original);
+              }}
+            />
+          </ChatFooterView>
+        ) : (
+          <ReadOnlyNoticeView />
+        )
+      }
+    >
       <ModelSheet
         open={choosing}
         catalog={catalog}
@@ -330,90 +333,59 @@ export function MissionChat({
         onClose={() => setChoosing(false)}
         onChange={setChoice}
       />
-      <Sheet open={held !== null} onClose={() => setHeld(null)}>
-        <Group>
-          <Row
-            icon="clipboard"
-            title="Copy"
-            onPress={() => {
-              if (held) void Clipboard.setStringAsync(held.text).then(() => toast("Copied"));
-              setHeld(null);
-            }}
-          />
-          {archived || !operates ? null : (
-            <Row
-              icon="reply"
-              title="Reply"
-              onPress={() => {
-                if (held) reply(held);
-                setHeld(null);
-              }}
-            />
-          )}
-        </Group>
-        {operates ? (
-          <>
-            <View style={styles.gap} />
-            <Group>
-              {archived ? null : (
-                <Row
-                  icon="rewind"
-                  title="Rewind to here"
-                  detail={rewindBlocked ?? "Removes what came after. File changes stay."}
-                  tone={rewindBlocked ? "dim" : "default"}
-                  onPress={
-                    rewindBlocked
-                      ? undefined
-                      : () => {
-                          setRewinding(held);
-                          setHeld(null);
-                        }
-                  }
+      <MessageMenuView
+        open={held !== null}
+        operates={operates}
+        archived={archived}
+        forkable={held?.role === "assistant" && !held.agentReply}
+        forking={pending === "fork"}
+        busy={busy}
+        rewindBlocked={rewindBlocked}
+        forkBlocked={forkBlocked}
+        reactions={
+          reacts && held?.complete && held.text.trim() ? (
+            <ReactionBarView>
+              {quickReactions.map(({ emoji, label }, index) => (
+                <ReactionOptionView
+                  key={emoji}
+                  emoji={emoji}
+                  label={label}
+                  index={index}
+                  reacted={held ? reactions.has(held, emoji) : false}
+                  onPress={() => {
+                    if (held) reactions.react(held, emoji);
+                    setHeld(null);
+                  }}
                 />
-              )}
-              {held?.role === "assistant" && !held.agentReply ? (
-                <Row
-                  icon="git-fork"
-                  title={pending === "fork" ? "Creating the fork…" : "Fork to a new mission"}
-                  detail={forkBlocked ?? "Keeps this one as it is"}
-                  tone={forkBlocked || busy ? "dim" : "default"}
-                  onPress={forkBlocked || busy ? undefined : () => void fork(held)}
-                />
-              ) : null}
-            </Group>
-          </>
-        ) : null}
-      </Sheet>
-      <Sheet
-        open={rewinding !== null}
-        title="Rewind the conversation?"
-        onClose={() => setRewinding(null)}
-        footer={
-          <Button
-            label="Rewind"
-            busy={pending === "rewind"}
-            onPress={() => rewinding && void rewind(rewinding)}
-          />
+              ))}
+            </ReactionBarView>
+          ) : null
         }
-      >
-        <Txt tone="mutedForeground" style={styles.words}>
-          {rewinding?.role === "user"
-            ? "Removes this prompt and everything after it. The prompt goes back to the message box."
-            : "Removes everything after this response."}{" "}
-          File changes stay. This can’t be undone.
-        </Txt>
-      </Sheet>
+        onCopy={() => {
+          if (held) void Clipboard.setStringAsync(held.text).then(() => toast("Copied"));
+          setHeld(null);
+        }}
+        onReply={() => {
+          if (held) reply(held);
+          setHeld(null);
+        }}
+        onRewind={() => {
+          setRewinding(held);
+          setHeld(null);
+        }}
+        onFork={() => {
+          if (held) void fork(held);
+        }}
+        onClose={() => setHeld(null)}
+      />
+      <RewindView
+        open={rewinding !== null}
+        from={rewinding?.role === "user" ? "prompt" : "response"}
+        busy={pending === "rewind"}
+        onRewind={() => rewinding && void rewind(rewinding)}
+        onClose={() => setRewinding(null)}
+      />
       <LearnedChange environment={environment} changeId={change} onClose={() => setChange(null)} />
-    </AboveKeyboard>
+    </MissionChatView>
   );
 }
-
-const useStyles = themed(() =>
-  StyleSheet.create({
-    fill: { flex: 1 },
-    latest: { position: "absolute", bottom: 8, alignSelf: "center" },
-    notice: { paddingHorizontal: 16, paddingTop: 10 },
-    gap: { height: 12 },
-    words: { paddingHorizontal: 20, paddingBottom: 8 },
-  }),
-);

@@ -1,24 +1,7 @@
-import type { ChefApp } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
-import { Card, CardContent, CardDescription, CardHeader } from "@chef/ui/components/card";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@chef/ui/components/item";
-import { Skeleton } from "@chef/ui/components/skeleton";
 import NumberFlow from "@number-flow/react";
 import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
+import { IconAiCheck } from "@pixilui/icons/react/ai-check";
+import { IconBookOpen } from "@pixilui/icons/react/book-open";
 import { IconChat } from "@pixilui/icons/react/chat";
 import { IconCoffee } from "@pixilui/icons/react/coffee";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
@@ -26,6 +9,25 @@ import { IconGitCommit } from "@pixilui/icons/react/git-commit";
 import { IconImprove } from "@pixilui/icons/react/improve";
 import { IconNote } from "@pixilui/icons/react/note";
 import { IconPieChart } from "@pixilui/icons/react/pie-chart";
+import type { ChefApp } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
+import { Card, CardContent, CardDescription, CardHeader } from "@usechef/ui/components/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@usechef/ui/components/empty";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@usechef/ui/components/item";
+import { Skeleton } from "@usechef/ui/components/skeleton";
 import { useEffect, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 
 import { coffeeComparison, facts, type GenerationKind, type Spending } from "./spending";
@@ -98,6 +100,18 @@ const kinds: Record<
     icon: IconEnhance,
     swatch: "var(--chart-2)",
     describe: (count) => `${plural(count, "next prompt")} suggested`,
+  },
+  "ai-review": {
+    label: "AI reviews",
+    icon: IconAiCheck,
+    swatch: "var(--chart-4)",
+    describe: (count) => `${plural(count, "review")} of a pull request`,
+  },
+  "reading-guide": {
+    label: "Reading guides",
+    icon: IconBookOpen,
+    swatch: "var(--chart-3)",
+    describe: (count) => `${plural(count, "run")} for guides and their questions`,
   },
 };
 

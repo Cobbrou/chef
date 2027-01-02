@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import type { Database } from "@chef/database";
-import type { ApprovalMode, ThreadEvent, Mission } from "@chef/domain";
+import type { ApprovalMode, EffortLevel, ThreadEvent, Mission } from "@chef/domain";
 import {
   contentText,
   fauxAssistantMessage,
@@ -120,7 +120,7 @@ export function routeScriptedSteps(
 export function scriptedPi(tokenSize = 100_000): ScriptedPi {
   const faux = fauxProvider({
     provider: "faux",
-    models: [{ id: "m1" }],
+    models: [{ id: "m1" }, { id: "m2", reasoning: true }, { id: "scout", reasoning: true }],
     tokenSize: { min: tokenSize, max: tokenSize },
   });
 
@@ -299,13 +299,14 @@ export class Threads {
     agentAccountId: string,
     approvalMode: ApprovalMode,
     prompt: string,
+    options: { readonly model?: string; readonly effort?: EffortLevel } = {},
   ) {
     return this.manager.start({
       type: "start-mission",
       projectId,
       agentAccountId,
-      model: fauxModel,
-      effort: null,
+      model: options.model ?? fauxModel,
+      effort: options.effort ?? null,
       approvalMode,
       mode: "checkout",
       prompt,

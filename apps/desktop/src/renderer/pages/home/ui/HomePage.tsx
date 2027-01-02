@@ -1,46 +1,24 @@
-import { Button } from "@chef/ui/components/button";
-import { IconCompass } from "@pixilui/icons/react/compass";
-import { Link } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 
+import { useSetupStore } from "../../../features/setup";
 import { desktop, useDesktopState } from "../../../shared/api";
 import { useWallpaper } from "../../../shared/model";
 import { ServerScope } from "../../../shared/ui/server-scope";
 import { ActivityOverview } from "../../../widgets/activity-overview";
+import { DitherHero } from "../../../widgets/dither-hero";
 import { useComposerServer } from "../model/composer-server";
-import { DitherHero } from "./DitherHero";
+import { FirstMissionIdeas } from "./FirstMissionIdeas";
+import { HomePageView, NotFoundPageView } from "./HomePageView";
 import { NewMissionComposer } from "./NewMissionComposer";
-
-function EmptyState({
-  icon,
-  title,
-  description,
-  action,
-}: {
-  icon: ReactNode;
-  title: string;
-  description: string;
-  action: ReactNode;
-}) {
-  return (
-    <section className="m-auto flex max-w-sm flex-col items-center px-6 py-16 text-center">
-      <span
-        aria-hidden="true"
-        className="grid size-10 place-items-center rounded-lg border bg-card text-muted-foreground [&_svg]:size-5"
-      >
-        {icon}
-      </span>
-      <h1 className="mt-4 text-base font-semibold">{title}</h1>
-      <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
-      <div className="mt-5">{action}</div>
-    </section>
-  );
-}
 
 export function HomePage({ initialProjectId }: { initialProjectId?: string | null }) {
   const { view } = useDesktopState();
   const { wallpaper } = useWallpaper();
+  const firstMission = useSetupStore(
+    ({ phase, step }) => phase === "running" && step === "mission",
+  );
+
   const destination = useComposerServer(initialProjectId);
   const selectedProjectId =
     view.status === "ready" &&
@@ -61,27 +39,23 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string | nul
   const projects = view.snapshot.projects.filter((project) => project.archivedAt === null);
 
   return (
-    <div className="relative flex flex-1 flex-col">
-      <DitherHero wallpaper={wallpaper} />
-      <ServerScope server={destination.server}>
-        <NewMissionComposer initialProjectId={initialProjectId} destination={destination} />
-      </ServerScope>
-      {projects.length > 0 && <ActivityOverview projects={projects} />}
-    </div>
+    <HomePageView
+      hero={<DitherHero wallpaper={wallpaper} />}
+      composer={
+        <ServerScope server={destination.server}>
+          <NewMissionComposer
+            initialProjectId={initialProjectId}
+            destination={destination}
+            firstMission={firstMission}
+          />
+        </ServerScope>
+      }
+      ideas={firstMission && <FirstMissionIdeas projectId={selectedProjectId ?? null} />}
+      activity={!firstMission && projects.length > 0 && <ActivityOverview projects={projects} />}
+    />
   );
 }
 
 export function NotFoundPage() {
-  return (
-    <EmptyState
-      icon={<IconCompass />}
-      title="Page not found"
-      description="This destination isn’t available."
-      action={
-        <Button variant="outline" size="sm" render={<Link to="/" />}>
-          Go home
-        </Button>
-      }
-    />
-  );
+  return <NotFoundPageView />;
 }

@@ -1,8 +1,9 @@
 import type { TraceStatus, TraceStep } from "@chef/client-runtime/agent-trace";
-import type { ToolCall } from "@chef/plugin-sdk/app";
+import type { ToolCall } from "@usechef/plugin-sdk/app";
 import { useMemo } from "react";
 
 import { type AddedToolCard, PluginPart, usePluginHost } from "../../../shared/plugins";
+import { ToolCardsView, ToolCardView } from "./ToolCardsView";
 
 type ToolStep = Extract<TraceStep, { kind: "tool" }>;
 
@@ -40,13 +41,13 @@ export function ToolCards({
   if (drawn.length === 0) return null;
 
   return (
-    <div className="mt-1 mb-2.5 grid min-w-0 gap-2">
+    <ToolCardsView>
       {drawn.map(({ step, card }) => (
         <PluginPart key={step.id} onFailure={card.onFailure}>
           <Card step={step} card={card} missionId={missionId} />
         </PluginPart>
       ))}
-    </div>
+    </ToolCardsView>
   );
 }
 
@@ -66,8 +67,8 @@ function Card({
   );
 
   return (
-    <section aria-label={`${card.pluginName}: ${toolName}`} className="min-w-0">
+    <ToolCardView pluginName={card.pluginName} toolName={toolName}>
       <Content call={call} missionId={missionId} />
-    </section>
+    </ToolCardView>
   );
 }

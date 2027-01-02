@@ -14,6 +14,7 @@ import {
   startPiModelServer,
 } from "./pi-model-server";
 import { pointConnectorsAt, startSearchMcpServer } from "./search-mcp-server";
+import { openAgentWork } from "./thinking";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -60,7 +61,7 @@ const consentCard = (window: Page) =>
   window.getByRole("region", { name: "Turn on web search", exact: true });
 
 const reply = (window: Page, text: string) =>
-  expect(window.getByRole("article", { name: "Pi message", exact: true }).last()).toContainText(
+  expect(window.getByRole("article", { name: "Agent message", exact: true }).last()).toContainText(
     text,
     { timeout: 30_000 },
   );
@@ -131,6 +132,7 @@ test("The first search asks in every approval mode, sends nothing before Turn on
 
     const activity = window.getByRole("region", { name: "Agent activity", exact: true });
 
+    await openAgentWork(window);
     await activity.getByRole("button").first().click();
 
     await expect(activity).toContainText("Searched the web");

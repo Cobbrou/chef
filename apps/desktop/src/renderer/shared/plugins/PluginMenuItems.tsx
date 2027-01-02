@@ -1,5 +1,5 @@
 import type { Mission } from "@chef/domain";
-import type { ButtonPlaces } from "@chef/plugin-sdk/app";
+import type { ButtonPlaces } from "@usechef/plugin-sdk/app";
 import type { ComponentType, MouseEvent, ReactNode } from "react";
 
 import { type AddedButton, press } from "./contributions";

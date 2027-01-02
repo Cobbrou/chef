@@ -4,18 +4,18 @@ import {
   type MentionedValue,
   payloadOf,
 } from "@chef/client-runtime/mentions";
-import { type AgentAvatarId, botAvatar, piAvatar, type Repository } from "@chef/domain";
+import { type AgentAvatarId, botAvatar, type Repository } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { useTheme } from "../lib/theme";
 import type { Attachment } from "../model/attachments";
-import { useFeltStills } from "../model/felt-stills";
+import { useAvatarStills } from "../model/avatar-stills";
 import { editorValue, type MentionQuery, type Prompt, promptOf, samePrompt } from "../model/prompt";
+import { ComposerEditorView } from "./composer-editor-view";
 import ComposerEditorDom, { type EditorDraft } from "./composer-editor.dom";
 import { domEngine } from "./dom-engine";
-import { Txt } from "./text";
 
 const settled = Promise.resolve();
 const noRepositories: ReadonlyArray<Repository> = [];
@@ -38,6 +38,7 @@ export function ComposerEditor({
   readonly attachments: ReadonlyArray<Attachment>;
   readonly snapshot: Snapshot | null;
   readonly placeholder: string;
+  readonly suggestion: string | null;
   readonly open: boolean;
   readonly disabled: boolean;
   readonly autoFocus: boolean;
@@ -82,15 +83,12 @@ export function ComposerEditor({
     [snapshot, targets],
   );
 
-  const avatars = useMemo<ReadonlyArray<AgentAvatarId>>(
-    () => [piAvatar, ...bots.map(botAvatar)],
-    [bots],
-  );
+  const avatars = useMemo<ReadonlyArray<AgentAvatarId>>(() => bots.map(botAvatar), [bots]);
 
-  const stills = useFeltStills(avatars);
+  const stills = useAvatarStills(avatars);
 
   const pictures = useMemo(() => {
-    const found: Record<string, string | null | undefined> = { "agent:pi": stills[piAvatar] };
+    const found: Record<string, string | null | undefined> = {};
 
     for (const bot of bots) found[`agent:${bot.id}`] = bot.image ?? stills[botAvatar(bot)];
 
@@ -167,12 +165,7 @@ export function ComposerEditor({
   );
 
   return (
-    <View style={StyleSheet.absoluteFill}>
-      {ready || prompt.text ? null : (
-        <Txt tone="mutedForeground" numberOfLines={1} style={styles.waiting}>
-          {look.placeholder}
-        </Txt>
-      )}
+    <ComposerEditorView placeholder={look.placeholder} waiting={!ready && !prompt.text}>
       <ComposerEditorDom
         key={restarts}
         draft={draft}
@@ -202,11 +195,10 @@ export function ComposerEditor({
           containerStyle: styles.editor,
         }}
       />
-    </View>
+    </ComposerEditorView>
   );
 }
 
 const styles = StyleSheet.create({
   editor: { flex: 1, backgroundColor: "transparent" },
-  waiting: { position: "absolute", top: 13, left: 48, right: 48 },
 });

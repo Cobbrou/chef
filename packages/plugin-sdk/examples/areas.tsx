@@ -1,5 +1,5 @@
-import { type AreaProps, type ChefApp, definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { type AreaProps, type ChefApp, definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { useState } from "react";
 
 const focusedSidebar = (chef: ChefApp) =>

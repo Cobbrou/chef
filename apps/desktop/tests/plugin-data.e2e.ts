@@ -16,8 +16,8 @@ import {
 } from "./server-fixture";
 
 const board = `
-import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { createElement as h, useState } from "react";
 
 export default definePlugin((chef) => {
@@ -62,7 +62,7 @@ export default definePlugin((chef) => {
 `;
 
 const rules = `
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   chef.operation("mission.archive", async (next, input) => {
@@ -74,8 +74,8 @@ export default definePlugin((chef) => {
 `;
 
 const runs = `
-import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { Button } from "@usechef/ui/components/button";
 import { createElement as h, useState } from "react";
 
 const stateOf = ({ status, preparing, lastRun, archived }) =>
@@ -110,7 +110,7 @@ export default definePlugin((chef) => {
 `;
 
 const heardRuns = `
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   chef.method("runs", async () =>

@@ -11,7 +11,7 @@ const request = (window: Page, command: Command): Promise<Reply> =>
   window.evaluate((value) => globalThis.window.chef.request(value), command);
 
 const pantry = `
-import { definePlugin } from "@chef/plugin-sdk/app";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 import { createElement as h, useState } from "react";
 
 const Jar = ({ className }) => h("svg", { className, viewBox: "0 0 16 16" }, h("rect", { x: 4, y: 3, width: 8, height: 10, fill: "currentColor" }));
@@ -237,7 +237,7 @@ test("a plug-in adds composer buttons, pages, mission tabs and styles, and turni
 
 const taker = (name: string, more = "") => `
 export default (chef) => {
-  chef.press("desktop:app/Navigation#MainNavigation/Link[/drafts]", () => { sessionStorage.setItem("taken", "${name}"); });
+  chef.press("desktop:app/NavigationView#MainNavigationView/Link[/drafts]", () => { sessionStorage.setItem("taken", "${name}"); });
   ${more}
 };
 `;

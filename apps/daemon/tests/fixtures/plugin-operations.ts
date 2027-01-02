@@ -21,7 +21,7 @@ import { greet, pairPhone, reply } from "./phone-client";
 
 const pot = (log: string) => `
 import { appendFileSync } from "node:fs";
-import { definePlugin } from "@chef/plugin-sdk/daemon";
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 const note = (entry) => appendFileSync(${JSON.stringify(log)}, JSON.stringify(entry) + "\\n");
 const refuseBurning = (text) => { if (text.includes("burn")) throw new Error("Nothing burns here"); };

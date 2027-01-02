@@ -1,5 +1,5 @@
-import { definePlugin } from "@chef/plugin-sdk/app";
 import { IconPieChart } from "@pixilui/icons/react/pie-chart";
+import { definePlugin } from "@usechef/plugin-sdk/app";
 
 import { analyticsPage } from "./AnalyticsPage";
 

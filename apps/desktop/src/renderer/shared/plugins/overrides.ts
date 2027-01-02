@@ -1,6 +1,6 @@
-import type { ChefApp } from "@chef/plugin-sdk/app";
-import { seam, type SeamFunction } from "@chef/plugin-sdk/seams";
-import { splitTarget, targetStatus, type TargetStatus } from "@chef/plugin-sdk/targets";
+import type { ChefApp } from "@usechef/plugin-sdk/app";
+import { seam, type SeamFunction } from "@usechef/plugin-sdk/seams";
+import { splitTarget, targetStatus, type TargetStatus } from "@usechef/plugin-sdk/targets";
 import { cloneElement, createElement, type ReactElement, type ReactNode } from "react";
 
 import { OriginalBoundary, OverrideBoundary } from "./OverrideBoundary";
