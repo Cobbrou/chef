@@ -114,7 +114,7 @@ test("The first search asks in every approval mode, sends nothing before Turn on
     expect(exa.requests()).toBe(0);
 
     await desktop.screenshot(test.info().outputPath("web-search-card.png"));
-    await card.getByRole("button", { name: "Turn on", exact: true }).click();
+    await card.getByRole("button", { name: "Turn on Exa", exact: true }).click();
     await reply(window, "Found it.");
 
     expect(lastToolResult(await answered(pi, "Look up pierogi", 2))).toContain(
@@ -185,25 +185,21 @@ test("Keenable can be chosen on the card, works beside Exa, and the one connecte
     await startMission(window, account.id, "Look up pierogi");
 
     const card = consentCard(window);
-    const choice = card.getByRole("radiogroup", { name: "Search provider" });
+    const exaEntry = card.getByRole("listitem").filter({ hasText: "Exa, a third party" });
+    const keenableEntry = card.getByRole("listitem").filter({ hasText: "Keenable, a third party" });
 
-    await expect(choice.getByRole("radio", { name: "Exa" })).toBeChecked({ timeout: 30_000 });
-
-    await choice.getByRole("radio", { name: "Exa" }).press("ArrowDown");
-
-    await expect(choice.getByRole("radio", { name: "Keenable" })).toBeChecked();
-    await expect(card).toContainText("Keenable, a third party");
-    await expect(card).toContainText("improve and train its products");
-    await expect(card).not.toContainText("Exa, a third party");
-    await expect(card.getByRole("link", { name: "Keenable privacy policy" })).toHaveAttribute(
-      "href",
-      "https://keenable.ai/privacy",
-    );
+    await expect(exaEntry.locator("img")).toBeVisible({ timeout: 30_000 });
+    await expect(keenableEntry.locator("img")).toBeVisible();
+    await expect(exaEntry.getByRole("button", { name: "Turn on Exa", exact: true })).toBeVisible();
+    await expect(keenableEntry).toContainText("improve and train its products");
+    await expect(
+      keenableEntry.getByRole("link", { name: "Keenable privacy policy" }),
+    ).toHaveAttribute("href", "https://keenable.ai/privacy");
 
     expect(exa.requests() + keenable.requests()).toBe(0);
 
     await desktop.screenshot(test.info().outputPath("web-search-keenable.png"));
-    await card.getByRole("button", { name: "Turn on", exact: true }).click();
+    await card.getByRole("button", { name: "Turn on Keenable", exact: true }).click();
     await reply(window, "Found it.");
 
     const found = lastToolResult(await answered(pi, "Look up pierogi", 2));
@@ -244,7 +240,25 @@ test("Keenable can be chosen on the card, works beside Exa, and the one connecte
 
     expect(exa.requests()).toBe(0);
 
-    await request(window, { type: "connect-connector", slug: "exa" });
+    await window.evaluate(() => {
+      location.hash = "/marketplace/connectors";
+    });
+
+    const entries = window.getByRole("tabpanel", { name: "Marketplace" }).getByRole("listitem");
+    const exaListing = entries.filter({ has: window.getByRole("link", { name: /^Exa/ }) });
+    const keenableListing = entries.filter({
+      has: window.getByRole("link", { name: /^Keenable/ }),
+    });
+
+    await expect(keenableListing).toContainText("Connected", { timeout: 30_000 });
+    await expect(keenableListing.locator("img")).toBeVisible();
+    await expect(exaListing.locator("img")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("web-search-connectors.png"));
+    await exaListing.getByRole("button", { name: "Connect Exa", exact: true }).click();
+
+    await expect(exaListing).toContainText("Connected", { timeout: 30_000 });
+
     pi.server.enqueue(search, { text: "Exa answered." });
     await startMission(window, account.id, "With both on");
     await reply(window, "Exa answered.");
@@ -486,7 +500,7 @@ test("Agent chats offer search only to agents allowed to use it, and never besid
       await sidebar.getByRole("button", { name: "Agents", exact: true }).click();
 
     await developer.click();
-    await consentCard(window).getByRole("button", { name: "Turn on", exact: true }).click();
+    await consentCard(window).getByRole("button", { name: "Turn on Exa", exact: true }).click();
 
     expect(lastToolResult(await answered(pi, "Search for me", 2))).toContain(
       "fixture web_search_exa result",

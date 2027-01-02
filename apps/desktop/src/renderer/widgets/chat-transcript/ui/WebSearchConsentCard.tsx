@@ -1,13 +1,12 @@
 import { webSearchProviderAnswer, type WebSearchConsent } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
-import { Label } from "@chef/ui/components/label";
-import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconSearch } from "@pixilui/icons/react/search";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { connectorLogos } from "../../../shared/ui/connector-logos";
 
 export function WebSearchConsentCard({
   missionId,
@@ -20,15 +19,12 @@ export function WebSearchConsentCard({
   approvalId: string;
   consent: WebSearchConsent;
 }) {
-  const id = useId();
-  const [slug, setSlug] = useState(providers[0].slug);
-  const [pending, setPending] = useState<"allow" | "deny">();
+  const [pending, setPending] = useState<string | null>();
   const [error, setError] = useState<string>();
   const busy = pending !== undefined;
-  const chosen = providers.find((provider) => provider.slug === slug) ?? providers[0];
 
-  async function respond(decision: "allow" | "deny") {
-    setPending(decision);
+  async function respond(provider: string | null) {
+    setPending(provider);
     setError(undefined);
 
     try {
@@ -37,8 +33,8 @@ export function WebSearchConsentCard({
         missionId,
         threadId,
         approvalId,
-        decision,
-        answers: decision === "allow" ? { [webSearchProviderAnswer]: chosen.slug } : undefined,
+        decision: provider === null ? "deny" : "allow",
+        answers: provider === null ? undefined : { [webSearchProviderAnswer]: provider },
       });
     } catch (failure) {
       setPending(undefined);
@@ -66,52 +62,60 @@ export function WebSearchConsentCard({
         <div className="min-w-0 flex-1 pt-px">
           <h2 className="text-sm leading-5 font-semibold">Turn on web search?</h2>
           <p className="text-xs leading-5 text-muted-foreground">
-            {providers.length > 1
-              ? "The agent wants to search the web. Choose who it searches with."
-              : `The agent wants to search the web with ${chosen.name}.`}
+            The agent wants to search the web. Turn on the connector it should use.
           </p>
         </div>
       </header>
-      {providers.length > 1 && (
-        <RadioGroup
-          aria-label="Search provider"
-          value={chosen.slug}
-          disabled={busy}
-          onValueChange={setSlug}
-        >
-          {providers.map((provider) => (
-            <div key={provider.slug} className="flex items-center gap-2">
-              <RadioGroupItem id={`${id}-${provider.slug}`} value={provider.slug} />
-              <Label htmlFor={`${id}-${provider.slug}`}>{provider.name}</Label>
-            </div>
-          ))}
-        </RadioGroup>
-      )}
-      <p aria-live="polite" className="text-sm leading-6 break-words">
-        {chosen.notice}
-      </p>
-      <p className="text-xs leading-5 text-muted-foreground">
-        <a
-          href={chosen.privacyUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2"
-        >
-          {chosen.name} privacy policy
-        </a>
-        . You can turn it off or switch in Marketplace › Connectors.
-      </p>
+      <ul className="space-y-4">
+        {providers.map((provider) => {
+          const logo = connectorLogos.get(provider.slug);
+
+          return (
+            <li key={provider.slug} className="flex items-start gap-2.5">
+              {logo ? (
+                <img src={logo} alt="" className="size-8 shrink-0 rounded-md border" />
+              ) : (
+                <span className="size-8 shrink-0" />
+              )}
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm leading-5 font-medium">{provider.name}</h3>
+                <p className="text-xs leading-5 break-words text-muted-foreground">
+                  {provider.notice}{" "}
+                  <a
+                    href={provider.privacyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-2"
+                  >
+                    {provider.name} privacy policy
+                  </a>
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                aria-label={`Turn on ${provider.name}`}
+                onClick={() => void respond(provider.slug)}
+              >
+                {pending === provider.slug && <Spinner />}Turn on
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
-      <footer className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="ghost" disabled={busy} onClick={() => void respond("deny")}>
-          {pending === "deny" && <Spinner />}Not now
-        </Button>
-        <Button type="button" disabled={busy} onClick={() => void respond("allow")}>
-          {pending === "allow" && <Spinner />}Turn on
+      <footer className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs leading-5 text-muted-foreground">
+          Add or turn off each one in Marketplace › Connectors.
+        </p>
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => void respond(null)}>
+          {pending === null && <Spinner />}Not now
         </Button>
       </footer>
     </Elevated>
