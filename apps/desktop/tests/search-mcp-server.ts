@@ -29,10 +29,13 @@ export interface SearchCall {
   readonly apiKey: string | undefined;
 }
 
-export async function startSearchMcpServer() {
+const exaTools = ["web_search_exa", "web_fetch_exa"];
+
+export async function startSearchMcpServer(tools: ReadonlyArray<string> = exaTools) {
   const calls: SearchCall[] = [];
   let requests = 0;
   let limited = false;
+  let refusal: string | undefined;
 
   const server = createServer((request, response) => {
     void (async () => {
@@ -70,13 +73,19 @@ export async function startSearchMcpServer() {
           serverInfo: { name: "search-fixture", version: "1.0.0" },
         })),
         Match.when("tools/list", () => ({
-          tools: ["web_search_exa", "web_fetch_exa"].map((name) => ({
+          tools: tools.map((name) => ({
             name,
             inputSchema: { type: "object" },
           })),
         })),
         Match.orElse(() => ({
-          content: [{ type: "text", text: `fixture ${params?.name} result` }],
+          content: [
+            {
+              type: "text",
+              text: refusal ?? `session_id: ks_fixture\nfixture ${params?.name} result`,
+            },
+          ],
+          isError: refusal !== undefined,
         })),
       );
 
@@ -95,6 +104,9 @@ export async function startSearchMcpServer() {
     requests: () => requests,
     limit: () => {
       limited = true;
+    },
+    refuse: (reason: string) => {
+      refusal = reason;
     },
     close: async () => {
       if (!server.listening) return;

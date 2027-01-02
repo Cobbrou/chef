@@ -1437,16 +1437,34 @@ export const webSearchToolName = "web_search";
 
 export const webFetchToolName = "web_fetch";
 
-export const webSearchConnector = {
-  slug: "exa",
-  name: "Exa",
-  url: "https://mcp.exa.ai/mcp",
-  privacyUrl: "https://exa.ai/privacy-policy",
-} as const;
+export const webSearchProviders = [
+  {
+    slug: "exa",
+    name: "Exa",
+    url: "https://mcp.exa.ai/mcp",
+    privacyUrl: "https://exa.ai/privacy-policy",
+  },
+  {
+    slug: "keenable",
+    name: "Keenable",
+    url: "https://api.keenable.ai/mcp",
+    privacyUrl: "https://keenable.ai/privacy",
+  },
+] as const;
+
+export type WebSearchProvider = (typeof webSearchProviders)[number];
+
+export const webSearchProviderAnswer = "provider";
 
 export const WebSearchConsent = Schema.Struct({
-  provider: Schema.NonEmptyString,
-  privacyUrl: Schema.NonEmptyString,
+  providers: Schema.NonEmptyArray(
+    Schema.Struct({
+      slug: Schema.NonEmptyString,
+      name: Schema.NonEmptyString,
+      privacyUrl: Schema.NonEmptyString,
+      notice: Schema.NonEmptyString,
+    }),
+  ),
 });
 
 export type WebSearchConsent = typeof WebSearchConsent.Type;

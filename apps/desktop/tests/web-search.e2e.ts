@@ -70,14 +70,23 @@ async function withSearch(
     desktop: DesktopFixture,
     pi: PiFixture,
     exa: Awaited<ReturnType<typeof startSearchMcpServer>>,
+    keenable: Awaited<ReturnType<typeof startSearchMcpServer>>,
   ) => Promise<void>,
 ) {
   const exa = await startSearchMcpServer();
+  const keenable = await startSearchMcpServer(["search_web_pages", "fetch_page_content"]);
 
   await withPiDesktop(async (desktop, pi) => {
-    await pointConnectorsAt(desktop.directory, new Map([["exa", exa.url]]));
-    await run(desktop, pi, exa);
-  }).finally(() => exa.close());
+    await pointConnectorsAt(
+      desktop.directory,
+      new Map([
+        ["exa", exa.url],
+        ["keenable", keenable.url],
+      ]),
+    );
+
+    await run(desktop, pi, exa, keenable);
+  }).finally(() => Promise.all([exa.close(), keenable.close()]));
 }
 
 test("The first search asks in every approval mode, sends nothing before Turn on, then answers in the same turn", async () => {
@@ -160,6 +169,110 @@ test("The first search asks in every approval mode, sends nothing before Turn on
     await expect(window.getByRole("list", { name: "Connection" })).toContainText("Connected");
 
     await desktop.screenshot(test.info().outputPath("web-search-connector.png"));
+  });
+});
+
+test("Keenable can be chosen on the card, works beside Exa, and the one connected last answers", async () => {
+  test.setTimeout(150_000);
+
+  await withSearch(async (desktop, pi, exa, keenable) => {
+    pi.server.enqueue(search, { text: "Found it." });
+
+    const { window, account } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    await desktop.resize(1440, 960);
+    await startMission(window, account.id, "Look up pierogi");
+
+    const card = consentCard(window);
+    const choice = card.getByRole("radiogroup", { name: "Search provider" });
+
+    await expect(choice.getByRole("radio", { name: "Exa" })).toBeChecked({ timeout: 30_000 });
+
+    await choice.getByRole("radio", { name: "Exa" }).press("ArrowDown");
+
+    await expect(choice.getByRole("radio", { name: "Keenable" })).toBeChecked();
+    await expect(card).toContainText("Keenable, a third party");
+    await expect(card).toContainText("improve and train its products");
+    await expect(card).not.toContainText("Exa, a third party");
+    await expect(card.getByRole("link", { name: "Keenable privacy policy" })).toHaveAttribute(
+      "href",
+      "https://keenable.ai/privacy",
+    );
+
+    expect(exa.requests() + keenable.requests()).toBe(0);
+
+    await desktop.screenshot(test.info().outputPath("web-search-keenable.png"));
+    await card.getByRole("button", { name: "Turn on", exact: true }).click();
+    await reply(window, "Found it.");
+
+    const found = lastToolResult(await answered(pi, "Look up pierogi", 2));
+
+    expect(found).toContain("fixture search_web_pages result");
+    expect(found).not.toContain("session_id");
+
+    pi.server.enqueue(
+      {
+        toolCall: {
+          name: "web_fetch",
+          arguments: { urls: ["https://example.com/"], maxCharacters: 500 },
+        },
+      },
+      { text: "Read it." },
+    );
+
+    await startMission(window, account.id, "Read the page");
+    await reply(window, "Read it.");
+
+    const fetched = await answered(pi, "Read the page", 2);
+
+    expect(lastToolResult(fetched)).toContain("fixture fetch_page_content result");
+    expect(fetched.tools.filter((name) => name.includes("keenable"))).toEqual([]);
+
+    expect(keenable.calls).toEqual([
+      {
+        name: "search_web_pages",
+        arguments: { query: "pierogi", max_results: 5 },
+        apiKey: undefined,
+      },
+      {
+        name: "fetch_page_content",
+        arguments: { urls: ["https://example.com/"], max_chars: 500 },
+        apiKey: undefined,
+      },
+    ]);
+
+    expect(exa.requests()).toBe(0);
+
+    await request(window, { type: "connect-connector", slug: "exa" });
+    pi.server.enqueue(search, { text: "Exa answered." });
+    await startMission(window, account.id, "With both on");
+    await reply(window, "Exa answered.");
+
+    const both = await answered(pi, "With both on", 2);
+
+    expect(lastToolResult(both)).toContain("fixture web_search_exa result");
+    expect(both.tools.filter((name) => /exa|keenable/.test(name))).toEqual([]);
+
+    await request(window, { type: "set-mcp-server-enabled", name: "exa", enabled: false });
+    keenable.refuse("Error: Too fast (public_rate_limit_hourly) Retry after: 60s");
+    pi.server.enqueue(search, { text: "Limited." });
+    await startMission(window, account.id, "Back to Keenable");
+    await reply(window, "Limited.");
+
+    const limited = lastToolResult(await answered(pi, "Back to Keenable", 2));
+
+    expect(limited).toContain("Keenable's rate limit is reached");
+    expect(limited).toContain("x-api-key");
+
+    keenable.refuse("Error fetching https://example.com/: Busy (target_rate_limited)");
+    pi.server.enqueue(search, { text: "Site trouble." });
+    await startMission(window, account.id, "The site is busy");
+    await reply(window, "Site trouble.");
+
+    expect(lastToolResult(await answered(pi, "The site is busy", 2))).toContain(
+      "Keenable returned an error",
+    );
   });
 });
 

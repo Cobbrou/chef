@@ -2,13 +2,14 @@ import { join } from "node:path";
 
 import type { Database, StoredMcpServer } from "@chef/database";
 import {
-  webSearchConnector,
+  webSearchProviders,
   type ConnectorLink,
-  ConnectorUpdate,
-  MarketplaceConnector,
-  McpServer,
-  McpServerSettings,
-  McpServerStatus,
+  type ConnectorUpdate,
+  type MarketplaceConnector,
+  type McpServer,
+  type McpServerSettings,
+  type McpServerStatus,
+  type WebSearchProvider,
 } from "@chef/domain";
 import type { McpServerCommand } from "@chef/protocol";
 import type { McpServerEntry } from "@earendil-works/pi-coding-agent";
@@ -49,7 +50,10 @@ const missing = () => new McpServerError("This MCP server no longer exists.");
 
 const secretContext = (name: string) => `mcp-server:${name}`;
 
-const isWebSearch = ({ connector }: StoredMcpServer) => connector?.slug === webSearchConnector.slug;
+const webSearchProviderOf = ({ connector }: StoredMcpServer) =>
+  webSearchProviders.find(({ slug }) => slug === connector?.slug);
+
+const isWebSearch = (server: StoredMcpServer) => webSearchProviderOf(server) !== undefined;
 
 const usesOAuth = (settings: McpServerSettings) =>
   settings.transport.type === "http" &&
@@ -249,20 +253,34 @@ export class McpServers implements PiMcpHost {
     return !(await this.options.focusedAgents?.())?.has(scope.bot);
   }
 
+  private async lastConnectedWebSearch(
+    scope: McpScope,
+    stored: ReadonlyArray<StoredMcpServer>,
+  ): Promise<StoredMcpServer | undefined> {
+    let active: StoredMcpServer | undefined;
+
+    for (const server of stored)
+      if (
+        isWebSearch(server) &&
+        server.settings.enabled &&
+        server.settings.exposure !== "hidden" &&
+        (!active || server.settings.createdAt > active.settings.createdAt) &&
+        (await this.allows(scope, server))
+      )
+        active = server;
+
+    return active;
+  }
+
   private async webSearchState(scope: McpScope): ReturnType<WebSearch["state"]> {
     const stored = await this.options.database.mcpServers();
-    const server = stored.find(isWebSearch);
 
-    if (server)
-      return server.settings.enabled &&
-        server.settings.exposure !== "hidden" &&
-        (await this.allows(scope, server))
-        ? "on"
-        : "off";
+    if (stored.some(isWebSearch))
+      return (await this.lastConnectedWebSearch(scope, stored)) ? "on" : "off";
 
     const addedByHand = stored.some(
-      ({ settings }) =>
-        settings.transport.type === "http" && settings.transport.url === webSearchConnector.url,
+      ({ settings: { transport } }) =>
+        transport.type === "http" && webSearchProviders.some(({ url }) => url === transport.url),
     );
 
     return !addedByHand &&
@@ -272,17 +290,17 @@ export class McpServers implements PiMcpHost {
       : "off";
   }
 
-  private async turnOnWebSearch(): Promise<void> {
+  private async turnOnWebSearch(provider: WebSearchProvider): Promise<void> {
     const stored = await this.options.database.mcpServers();
 
-    if (stored.some(isWebSearch)) return;
+    if (stored.some(({ connector }) => connector?.slug === provider.slug)) return;
 
-    const listed = this.options.connectors?.find(webSearchConnector.slug);
+    const listed = this.options.connectors?.find(provider.slug);
     const link: ConnectorLink = listed
       ? linkTo(listed)
       : {
-          slug: webSearchConnector.slug,
-          url: webSearchConnector.url,
+          slug: provider.slug,
+          url: provider.url,
           signIn: false,
           description: "Search the web and read pages",
         };
@@ -307,17 +325,21 @@ export class McpServers implements PiMcpHost {
     return {
       consentTimeoutMs: this.options.consentTimeoutMs ?? defaultConsentTimeoutMs,
       state: () => this.webSearchState(scope),
-      turnOn: () => this.turnOnWebSearch(),
+      turnOn: (provider) => this.turnOnWebSearch(provider),
       decline: async () => {
         await this.options.database.declineWebSearch();
         log.info({ action: "web_search_declined" });
         this.options.reconfigured?.();
       },
       call: async (call) => {
-        const server = (await this.options.database.mcpServers()).find(isWebSearch);
+        const server = await this.lastConnectedWebSearch(
+          scope,
+          await this.options.database.mcpServers(),
+        );
 
-        if (!server || (await this.webSearchState(scope)) !== "on")
-          return { text: "Web search is off. Continue without it.", isError: true };
+        const provider = server && webSearchProviderOf(server);
+
+        if (!provider) return { text: "Web search is off. Continue without it.", isError: true };
 
         const mcp = await loadPiMcp();
         const entry = await this.entry(server);
@@ -329,6 +351,7 @@ export class McpServers implements PiMcpHost {
 
         const { outcome, ...reply } = await callWebSearch(
           {
+            provider,
             mcp,
             client: () => new mcp.client.McpClient({ name: "chef", version: daemonVersion }),
             transport,
@@ -337,7 +360,12 @@ export class McpServers implements PiMcpHost {
           call,
         );
 
-        log.info({ action: "web_search_called", tool: call.tool, outcome });
+        log.info({
+          action: "web_search_called",
+          provider: provider.slug,
+          tool: call.tool,
+          outcome,
+        });
 
         return reply;
       },
@@ -572,14 +600,13 @@ export class McpServers implements PiMcpHost {
     const stored = await this.options.database.mcpServers();
     const byName = new Map(stored.map((server) => [server.settings.name, server]));
     const errors: string[] = [];
-    const search = stored.find(isWebSearch)?.settings.name;
     const chosen =
       scope.type === "enabled"
         ? stored.filter((server) => server.settings.enabled && !isWebSearch(server))
         : scope.servers.flatMap((name) => {
-            if (name === search) return [];
-
             const server = byName.get(name);
+
+            if (server && isWebSearch(server)) return [];
 
             if (!server)
               errors.push(

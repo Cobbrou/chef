@@ -152,7 +152,7 @@ type ApprovalRequestProps = {
 };
 
 export function ApprovalRequest(props: ApprovalRequestProps) {
-  const { credentials, webSearch, approvalId, reason } = props.approval;
+  const { credentials, webSearch, approvalId } = props.approval;
 
   if (webSearch)
     return (
@@ -161,7 +161,6 @@ export function ApprovalRequest(props: ApprovalRequestProps) {
         threadId={props.threadId}
         approvalId={approvalId}
         consent={webSearch}
-        notice={reason}
       />
     );
 

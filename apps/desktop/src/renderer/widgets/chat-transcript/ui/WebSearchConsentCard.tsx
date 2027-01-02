@@ -1,9 +1,11 @@
-import type { WebSearchConsent } from "@chef/domain";
+import { webSearchProviderAnswer, type WebSearchConsent } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { Label } from "@chef/ui/components/label";
+import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconSearch } from "@pixilui/icons/react/search";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 
@@ -11,18 +13,19 @@ export function WebSearchConsentCard({
   missionId,
   threadId,
   approvalId,
-  consent,
-  notice,
+  consent: { providers },
 }: {
   missionId: string | null;
   threadId: string;
   approvalId: string;
   consent: WebSearchConsent;
-  notice: string | undefined;
 }) {
+  const id = useId();
+  const [slug, setSlug] = useState(providers[0].slug);
   const [pending, setPending] = useState<"allow" | "deny">();
   const [error, setError] = useState<string>();
   const busy = pending !== undefined;
+  const chosen = providers.find((provider) => provider.slug === slug) ?? providers[0];
 
   async function respond(decision: "allow" | "deny") {
     setPending(decision);
@@ -35,6 +38,7 @@ export function WebSearchConsentCard({
         threadId,
         approvalId,
         decision,
+        answers: decision === "allow" ? { [webSearchProviderAnswer]: chosen.slug } : undefined,
       });
     } catch (failure) {
       setPending(undefined);
@@ -62,21 +66,40 @@ export function WebSearchConsentCard({
         <div className="min-w-0 flex-1 pt-px">
           <h2 className="text-sm leading-5 font-semibold">Turn on web search?</h2>
           <p className="text-xs leading-5 text-muted-foreground">
-            The agent wants to search the web with {consent.provider}.
+            {providers.length > 1
+              ? "The agent wants to search the web. Choose who it searches with."
+              : `The agent wants to search the web with ${chosen.name}.`}
           </p>
         </div>
       </header>
-      {notice && <p className="text-sm leading-6 break-words">{notice}</p>}
+      {providers.length > 1 && (
+        <RadioGroup
+          aria-label="Search provider"
+          value={chosen.slug}
+          disabled={busy}
+          onValueChange={setSlug}
+        >
+          {providers.map((provider) => (
+            <div key={provider.slug} className="flex items-center gap-2">
+              <RadioGroupItem id={`${id}-${provider.slug}`} value={provider.slug} />
+              <Label htmlFor={`${id}-${provider.slug}`}>{provider.name}</Label>
+            </div>
+          ))}
+        </RadioGroup>
+      )}
+      <p aria-live="polite" className="text-sm leading-6 break-words">
+        {chosen.notice}
+      </p>
       <p className="text-xs leading-5 text-muted-foreground">
         <a
-          href={consent.privacyUrl}
+          href={chosen.privacyUrl}
           target="_blank"
           rel="noreferrer"
           className="underline underline-offset-2"
         >
-          {consent.provider} privacy policy
+          {chosen.name} privacy policy
         </a>
-        . You can turn it off in Marketplace › Connectors.
+        . You can turn it off or switch in Marketplace › Connectors.
       </p>
       {error && (
         <p role="alert" className="text-sm text-destructive">

@@ -112,6 +112,16 @@
       "author": "Exa",
       "url": "https://mcp.exa.ai/mcp",
       "signIn": false
+    },
+    {
+      "slug": "keenable",
+      "name": "Keenable",
+      "summary": "Search the web and read pages",
+      "description": "Lets agents search the web and read pages. Searches go to Keenable, a third party, which logs them and may use them to improve and train its products (https://keenable.ai/privacy, https://keenable.ai/terms). Free without an account, within Keenable’s rate limit. For higher limits, edit the connection and add your API key as the x-api-key header. If you connect several web search providers, agents use the one you connected last.",
+      "category": "coding",
+      "author": "Keenable",
+      "url": "https://api.keenable.ai/mcp",
+      "signIn": false
     }
   ]
 }

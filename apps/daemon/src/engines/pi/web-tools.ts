@@ -1,4 +1,11 @@
-import { webFetchToolName, webSearchConnector, webSearchToolName } from "@chef/domain";
+import {
+  webFetchToolName,
+  webSearchProviderAnswer,
+  webSearchProviders,
+  webSearchToolName,
+  type WebSearchConsent,
+  type WebSearchProvider,
+} from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../../agents/request";
@@ -29,7 +36,29 @@ const Fetch = Schema.Struct({
 const decodeSearch = Schema.decodeUnknownOption(Search);
 const decodeFetch = Schema.decodeUnknownOption(Fetch);
 
-export const webSearchNotice = `Searches, and the addresses of pages to read, go to ${webSearchConnector.name}, a third party. ${webSearchConnector.name} may use them to improve its products, including training its models.`;
+const dataUse = {
+  exa: "Exa may use them to improve its products, including training its models.",
+  keenable:
+    "Keenable logs them with the results, and may use them to improve and train its products.",
+} as const satisfies Record<WebSearchProvider["slug"], string>;
+
+const noticeOf = ({ slug, name }: WebSearchProvider) =>
+  `Searches, and the addresses of pages to read, go to ${name}, a third party. ${dataUse[slug]}`;
+
+const [defaultProvider, ...otherProviders] = webSearchProviders;
+
+const choiceOf = (provider: WebSearchProvider) => ({
+  slug: provider.slug,
+  name: provider.name,
+  privacyUrl: provider.privacyUrl,
+  notice: noticeOf(provider),
+});
+
+const consentRequest: WebSearchConsent = {
+  providers: [choiceOf(defaultProvider), ...otherProviders.map(choiceOf)],
+};
+
+const defaultNotice = `${noticeOf(defaultProvider)} To use ${otherProviders.map(({ name }) => name).join(" or ")} instead, answer from Chef on a computer.`;
 
 const reply = (message: string, isError = false) => ({
   content: text(message),
@@ -54,16 +83,17 @@ export const webTools = (search: WebSearch, { ask, interrupted }: WebAsker): PiT
       toolName: webSearchToolName,
       input,
       callId,
-      reason: webSearchNotice,
-      webSearch: {
-        provider: webSearchConnector.name,
-        privacyUrl: webSearchConnector.privacyUrl,
-      },
+      reason: defaultNotice,
+      webSearch: consentRequest,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
 
     if (decision.decision === "allow") {
-      await search.turnOn();
+      const slug = decision.answers?.[webSearchProviderAnswer];
+
+      await search.turnOn(
+        webSearchProviders.find((provider) => provider.slug === slug) ?? defaultProvider,
+      );
 
       return "on";
     }
@@ -125,7 +155,8 @@ export const webTools = (search: WebSearch, { ask, interrupted }: WebAsker): PiT
     {
       name: webSearchToolName,
       label: "Search the web",
-      description: `Search the web with ${webSearchConnector.name} for current information. Returns the text of the best results. Describe the page you want rather than listing keywords.`,
+      description:
+        "Search the web for current information. Returns the text of the best results. Describe the page you want rather than listing keywords.",
       promptSnippet: "Search the web for current information.",
       parameters: {
         type: "object",
@@ -144,11 +175,8 @@ export const webTools = (search: WebSearch, { ask, interrupted }: WebAsker): PiT
         return run(
           {
             tool: webSearchToolName,
-            args: {
-              query: asked.query,
-              objective: asked.query,
-              numResults: asked.numResults ?? 5,
-            },
+            query: asked.query,
+            numResults: asked.numResults ?? 5,
             signal,
           },
           JSON.stringify({ query: asked.query }),
@@ -160,7 +188,7 @@ export const webTools = (search: WebSearch, { ask, interrupted }: WebAsker): PiT
     {
       name: webFetchToolName,
       label: "Read web pages",
-      description: `Read web pages as clean text with ${webSearchConnector.name}.`,
+      description: "Read web pages as clean text.",
       promptSnippet: "Read a web page by its address.",
       parameters: {
         type: "object",
@@ -177,7 +205,7 @@ export const webTools = (search: WebSearch, { ask, interrupted }: WebAsker): PiT
         if (!asked) return reply("Pass 1 to 10 http or https addresses in urls.", true);
 
         return run(
-          { tool: webFetchToolName, args: { ...asked, urls: [...asked.urls] }, signal },
+          { tool: webFetchToolName, ...asked, signal },
           JSON.stringify({ url: asked.urls.join("\n") }),
           callId,
           () => ctx.abort(),
