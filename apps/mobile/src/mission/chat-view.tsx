@@ -99,6 +99,7 @@ export function MessageMenuView({
   reactions,
   onCopy,
   onReply,
+  onThoughts,
   onRewind,
   onFork,
   onClose,
@@ -114,6 +115,7 @@ export function MessageMenuView({
   readonly reactions?: ReactNode;
   readonly onCopy: () => void;
   readonly onReply: () => void;
+  readonly onThoughts?: () => void;
   readonly onRewind: () => void;
   readonly onFork: () => void;
   readonly onClose: () => void;
@@ -124,6 +126,7 @@ export function MessageMenuView({
       <Group>
         <Row icon="clipboard" title="Copy" onPress={onCopy} />
         {archived || !operates ? null : <Row icon="reply" title="Reply" onPress={onReply} />}
+        {onThoughts ? <Row icon="reasoning" title="Show thoughts" onPress={onThoughts} /> : null}
       </Group>
       {operates ? (
         <>

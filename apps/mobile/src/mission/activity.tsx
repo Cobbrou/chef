@@ -1,10 +1,14 @@
+import { isLogged } from "@chef/client-runtime/chat-bubbles";
 import type { Delegation, StartedMission } from "@chef/client-runtime/thread-projection";
+import type { AgentReference } from "@chef/domain";
 import { router } from "expo-router";
+import { useState } from "react";
 
 import type { EnvironmentView } from "../model/environments";
 import { environmentParam } from "../model/use-environments";
 import { openMission } from "../model/use-mission-actions";
 import type { ThreadState } from "../model/use-thread";
+import { ActivityLog } from "../ui/activity-log";
 import {
   MissionActivityView,
   NoActivityView,
@@ -12,6 +16,7 @@ import {
   StartedMissionView,
   WorkSectionView,
 } from "./activity-view";
+import { LearnedChange } from "./learned-change";
 
 export type Work = {
   readonly missions: ReadonlyArray<StartedMission>;
@@ -44,14 +49,19 @@ export function MissionActivityTab({
   environment,
   missionId,
   work,
+  entries,
+  owner,
 }: {
   readonly environment: EnvironmentView;
   readonly missionId: string;
   readonly work: Work;
+  readonly entries: ThreadState["entries"];
+  readonly owner: AgentReference | null;
 }) {
   const { snapshot } = environment;
+  const [change, setChange] = useState<string | null>(null);
 
-  if (workCount(work) === 0) return <NoActivityView />;
+  if (workCount(work) === 0 && !entries.some(isLogged)) return <NoActivityView />;
 
   const runs = (title: string, list: ReadonlyArray<Delegation>) =>
     list.length === 0 ? null : (
@@ -102,6 +112,15 @@ export function MissionActivityTab({
       ) : null}
       {runs("Sub-agents", work.subagents)}
       {runs("Delegated missions", work.delegated)}
+      <ActivityLog
+        entries={entries}
+        missionId={missionId}
+        owner={owner}
+        snapshot={snapshot}
+        onOpenMission={(id) => openMission(environmentParam(environment), id)}
+        onOpenChange={setChange}
+      />
+      <LearnedChange environment={environment} changeId={change} onClose={() => setChange(null)} />
     </MissionActivityView>
   );
 }

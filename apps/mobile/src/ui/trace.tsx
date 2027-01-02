@@ -10,10 +10,17 @@ import {
 import { cookingPhrase } from "@chef/client-runtime/cooking-phrases";
 import { effortStepText } from "@chef/client-runtime/effort-step";
 import type { PrimaryActivity } from "@chef/client-runtime/thread-projection";
+import { worktreeSetupToolName } from "@chef/domain";
 import { memo, useEffect, useState } from "react";
 
 import type { IconName } from "./icon";
-import { TraceBlockView, TraceNoteView, TraceStepView, WorkTraceView } from "./trace-view";
+import {
+  EarlierStepsView,
+  TraceBlockView,
+  TraceNoteView,
+  TraceStepView,
+  WorkTraceView,
+} from "./trace-view";
 
 const kindIcons = {
   thought: "reasoning",
@@ -51,6 +58,19 @@ function useElapsed(startedAt: number, live: boolean): string {
   }, [live]);
 
   return formatClock((now - startedAt) / 1000);
+}
+
+const isLive = ({ outcome }: AgentTraceView) => outcome === "working" || outcome === "waiting";
+
+export function useTraceLabel(view: AgentTraceView): string {
+  const live = isLive(view);
+  const elapsed = useElapsed(view.startedAt, live);
+
+  if (view.outcome === "waiting") return "Waiting for your approval";
+
+  return live
+    ? `${view.current?.title ?? cookingPhrase(view.finished)} · ${elapsed}`
+    : outcomeText(view);
 }
 
 function outcomeText(view: AgentTraceView): string {
@@ -102,16 +122,47 @@ function StepDetails({ step }: { readonly step: TraceStep }) {
   return <TraceNoteView selectable>{step.text.trim() || "Nothing was kept."}</TraceNoteView>;
 }
 
-function Step({ step }: { readonly step: TraceStep }) {
+function Step({ step, defaultOpen }: { readonly step: TraceStep; readonly defaultOpen?: boolean }) {
   return (
     <TraceStepView
       title={step.title}
       summary={step.summary}
       icon={kindIcons[kindOf(step)]}
       state={step.status === "active" || step.status === "failed" ? step.status : "done"}
+      defaultOpen={defaultOpen}
     >
       <StepDetails step={step} />
     </TraceStepView>
+  );
+}
+
+const shownSteps = 12;
+
+export function ThinkingSteps({ steps }: { readonly steps: ReadonlyArray<TraceStep> }) {
+  const [all, setAll] = useState(false);
+  const earlier = all ? 0 : Math.max(0, steps.length - shownSteps);
+
+  return (
+    <>
+      {earlier > 0 ? <EarlierStepsView count={earlier} onShow={() => setAll(true)} /> : null}
+      {steps
+        .slice(earlier)
+        .map((step) =>
+          (step.kind === "thought" || step.kind === "narration") && step.text.trim() ? (
+            <StepDetails key={step.id} step={step} />
+          ) : (
+            <Step key={step.id} step={step} />
+          ),
+        )}
+    </>
+  );
+}
+
+export function WorktreeSetup({ activity }: { readonly activity: PrimaryActivity }) {
+  return agentTrace(activity).steps.map((step) =>
+    step.kind === "tool" && step.toolName === worktreeSetupToolName ? (
+      <Step key={step.id} step={step} defaultOpen={step.status !== "complete"} />
+    ) : null,
   );
 }
 
@@ -122,8 +173,7 @@ export const WorkTrace = memo(function WorkTrace({
 }) {
   const [open, setOpen] = useState(false);
   const view = agentTrace(activity);
-  const live = view.outcome === "working" || view.outcome === "waiting";
-  const elapsed = useElapsed(view.startedAt, live);
+  const label = useTraceLabel(view);
 
   return (
     <WorkTraceView
@@ -132,18 +182,11 @@ export const WorkTrace = memo(function WorkTrace({
           ? view.outcome
           : "ended"
       }
-      label={
-        view.outcome === "waiting"
-          ? "Waiting for your approval"
-          : live
-            ? `${view.current?.title ?? cookingPhrase(view.finished)} · ${elapsed}`
-            : outcomeText(view)
-      }
-      thinking={live ? view.thinking?.slice(-240) : null}
+      label={label}
       open={open}
       onToggle={() => setOpen((shown) => !shown)}
     >
-      {open ? view.steps.map((step) => <Step key={step.id} step={step} />) : null}
+      {open ? <ThinkingSteps steps={view.steps} /> : null}
     </WorkTraceView>
   );
 });

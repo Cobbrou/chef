@@ -1,22 +1,19 @@
+import { unmentionedAttachments } from "@chef/client-runtime/mentions";
 import { isHeldReaction } from "@chef/client-runtime/reactions";
 import type { HeldMessage } from "@chef/domain";
 
-import { HeldMessagesView, HeldMessageView } from "./held-messages-view";
+import { HeldMessageView } from "./held-messages-view";
 
-export function HeldMessages({
-  messages: held,
-}: {
-  readonly messages: ReadonlyArray<HeldMessage>;
-}) {
-  const messages = held.filter((message) => !isHeldReaction(message));
+function preview({ prompt, context }: HeldMessage): string {
+  const count = unmentionedAttachments(context).length;
 
-  if (messages.length === 0) return null;
+  return count === 0
+    ? prompt
+    : `${prompt} (${count} ${count === 1 ? "attachment" : "attachments"})`.trim();
+}
 
-  return (
-    <HeldMessagesView count={messages.length}>
-      {messages.map((message) => (
-        <HeldMessageView key={message.id} prompt={message.prompt} />
-      ))}
-    </HeldMessagesView>
-  );
+export function HeldMessages({ messages }: { readonly messages: ReadonlyArray<HeldMessage> }) {
+  return messages
+    .filter((message) => !isHeldReaction(message))
+    .map((message) => <HeldMessageView key={message.id} prompt={preview(message)} />);
 }

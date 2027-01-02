@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { fonts, themed } from "../lib/theme";
-import { Spinner } from "./controls";
+import { Button, Spinner } from "./controls";
 import { Icon, type IconName } from "./icon";
 import { Txt } from "./text";
 
@@ -35,21 +35,43 @@ export function TraceNoteView({
   );
 }
 
+export function EarlierStepsView({
+  count,
+  onShow,
+}: {
+  readonly count: number;
+  readonly onShow: () => void;
+}) {
+  const styles = useStyles();
+
+  return (
+    <Button
+      label={`Show ${count} earlier ${count === 1 ? "step" : "steps"}`}
+      size="sm"
+      tone="ghost"
+      onPress={onShow}
+      style={styles.earlier}
+    />
+  );
+}
+
 export function TraceStepView({
   title,
   summary,
   icon,
   state = "done",
+  defaultOpen = false,
   children,
 }: {
   readonly title: string;
   readonly summary?: string | null;
   readonly icon: IconName;
   readonly state?: "active" | "done" | "failed";
+  readonly defaultOpen?: boolean;
   readonly children: ReactNode;
 }) {
   const styles = useStyles();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
 
   return (
     <View>
@@ -90,14 +112,12 @@ export function TraceStepView({
 export function WorkTraceView({
   outcome,
   label,
-  thinking,
   open,
   onToggle,
   children,
 }: {
   readonly outcome: "working" | "waiting" | "failed" | "ended";
   readonly label: string;
-  readonly thinking?: string | null;
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly children?: ReactNode;
@@ -136,11 +156,6 @@ export function WorkTraceView({
         </Txt>
         <Icon icon={open ? "disclosure" : "forward"} size={15} tone="mutedForeground" />
       </Pressable>
-      {!open && thinking ? (
-        <Txt variant="caption" tone="mutedForeground" numberOfLines={2} style={styles.thinking}>
-          {thinking}
-        </Txt>
-      ) : null}
       {open ? <View style={styles.steps}>{children}</View> : null}
     </View>
   );
@@ -151,7 +166,7 @@ const useStyles = themed((colors) =>
     fill: { flex: 1, minWidth: 0 },
     shrink: { flexShrink: 1 },
     summary: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: 7 },
-    thinking: { fontStyle: "italic", paddingBottom: 4 },
+    earlier: { alignSelf: "flex-start" },
     steps: {
       marginLeft: 7,
       marginTop: 2,

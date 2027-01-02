@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { radius, themed } from "../lib/theme";
 import { Button } from "../ui/controls";
 import { Field } from "../ui/field";
 import { Txt } from "../ui/text";
@@ -23,7 +22,6 @@ export function RuleProposalView({
   readonly onSave: (rule: string) => void;
   readonly onRefuse: () => void;
 }) {
-  const styles = useStyles();
   const [draft, setDraft] = useState<string | null>(null);
   const blocked = disabled || answering !== undefined;
 
@@ -87,16 +85,7 @@ export function RuleProposalView({
   );
 }
 
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    card: {
-      padding: 14,
-      gap: 10,
-      borderRadius: radius.card,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.card,
-    },
-    actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  }),
-);
+const styles = StyleSheet.create({
+  card: { paddingVertical: 4, gap: 10 },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+});
