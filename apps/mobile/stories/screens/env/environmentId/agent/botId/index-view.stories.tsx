@@ -32,7 +32,7 @@ const meta = {
     transcript: (
       <>
         <EarlierMessagesView onLoad={earlier} />
-        <MessageView label="Bug Fixer: The test is fixed." agent="Bug Fixer" onHold={fn()}>
+        <MessageView label="Bug Fixer: The test is fixed." onHold={fn()}>
           <Txt>The test is fixed.</Txt>
         </MessageView>
       </>

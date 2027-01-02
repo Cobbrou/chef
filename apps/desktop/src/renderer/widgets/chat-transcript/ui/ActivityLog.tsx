@@ -1,10 +1,10 @@
 import { transcriptBlocks } from "@chef/client-runtime/agent-exchange";
+import { isLogged } from "@chef/client-runtime/chat-bubbles";
 import type { ThreadNotice, ThreadProjection } from "@chef/client-runtime/thread-projection";
 import { type AgentReference, type Bot, defaultAgentName } from "@chef/domain";
 import { Match } from "effect";
 import { useMemo } from "react";
 
-import { isLogged } from "../lib/chat-bubbles";
 import { ActivityLogView } from "./ActivityLogView";
 import { AgentExchangeBlock } from "./AgentExchangeBlock";
 import { AgentLearnedRow } from "./AgentLearnedRow";

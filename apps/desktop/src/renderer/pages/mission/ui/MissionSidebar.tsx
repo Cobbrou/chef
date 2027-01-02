@@ -1,3 +1,4 @@
+import { isLogged } from "@chef/client-runtime/chat-bubbles";
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import { type Delegation, type ThreadProjection } from "@chef/client-runtime/thread-projection";
 import type { Bot, Mission, Project, Session, TerminalSession } from "@chef/domain";
@@ -17,12 +18,7 @@ import {
   usePluginMission,
 } from "../../../shared/plugins";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
-import {
-  ActivityLog,
-  DelegatedRunSteps,
-  isLogged,
-  WorkStatus,
-} from "../../../widgets/chat-transcript";
+import { ActivityLog, DelegatedRunSteps, WorkStatus } from "../../../widgets/chat-transcript";
 import type { FileExplorer } from "../model/file-explorer";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";

@@ -1,11 +1,14 @@
-import { missionActivityStatuses } from "@chef/domain";
+import { type Bot, missionActivityStatuses } from "@chef/domain";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 
+import { LearnedChange } from "../../../../../mission/learned-change";
 import { useNow } from "../../../../../model/clock";
+import type { EnvironmentView } from "../../../../../model/environments";
 import { effortText, modelLabel, useModels } from "../../../../../model/models";
 import { useRemote, useSend } from "../../../../../model/remote";
-import { allows, useEnvironment } from "../../../../../model/use-environments";
+import { useAgentChat } from "../../../../../model/use-agent-chat";
+import { allows, environmentParam, useEnvironment } from "../../../../../model/use-environments";
 import { openMission } from "../../../../../model/use-mission-actions";
 import {
   ActivityStatusView,
@@ -17,10 +20,41 @@ import {
   NoAgentMissionsView,
   type ProfilePart,
 } from "../../../../../screens/env/environmentId/agent/botId/profile-view";
+import { ActivityLog } from "../../../../../ui/activity-log";
 import { ActivityOverview } from "../../../../../ui/activity-overview";
 import { BotAvatar } from "../../../../../ui/avatar";
 import { MissionRow } from "../../../../../ui/mission-row";
 import { toast } from "../../../../../ui/toast";
+
+function AgentWork({
+  environment,
+  bot,
+}: {
+  readonly environment: EnvironmentView;
+  readonly bot: Bot;
+}) {
+  const { snapshot } = environment;
+  const known = snapshot?.threads.find(
+    (thread) => thread.botId === bot.id && thread.missionId === null,
+  );
+
+  const { entries } = useAgentChat(environment.key, bot.id, known?.id ?? null);
+  const [change, setChange] = useState<string | null>(null);
+
+  return (
+    <>
+      <ActivityLog
+        entries={entries}
+        missionId={null}
+        owner={{ botId: bot.id, name: bot.name }}
+        snapshot={snapshot}
+        onOpenMission={(id) => openMission(environmentParam(environment), id)}
+        onOpenChange={setChange}
+      />
+      <LearnedChange environment={environment} changeId={change} onClose={() => setChange(null)} />
+    </>
+  );
+}
 
 export default function AgentProfileScreen() {
   const params = useLocalSearchParams<{ environmentId: string; botId: string }>();
@@ -126,18 +160,21 @@ export default function AgentProfileScreen() {
           </>
         )
       ) : part === "activity" ? (
-        activity.error || !activity.value ? (
-          <ActivityStatusView error={activity.error} onRetry={() => void activity.refresh()} />
-        ) : (
-          <ActivityOverview
-            days={activity.value.days}
-            labels={{
-              missions: "Missions joined",
-              prompts: `Prompts to ${bot.name}`,
-              time: "Working time",
-            }}
-          />
-        )
+        <>
+          {activity.error || !activity.value ? (
+            <ActivityStatusView error={activity.error} onRetry={() => void activity.refresh()} />
+          ) : (
+            <ActivityOverview
+              days={activity.value.days}
+              labels={{
+                missions: "Missions joined",
+                prompts: `Prompts to ${bot.name}`,
+                time: "Working time",
+              }}
+            />
+          )}
+          <AgentWork environment={environment} bot={bot} />
+        </>
       ) : (
         <AgentDetailsView
           description={bot.description}

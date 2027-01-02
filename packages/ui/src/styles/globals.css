@@ -471,7 +471,7 @@
 }
 
 @utility animate-typing-dot {
-  animation: typing-dot 1.2s ease-in-out infinite both;
+  animation: typing-dot 1.2s ease-in-out var(--typing-dot-delay, 0s) infinite both;
 
   @media (prefers-reduced-motion: reduce) {
     animation-name: typing-dot-still;

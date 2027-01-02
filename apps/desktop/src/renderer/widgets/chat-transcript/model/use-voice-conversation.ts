@@ -1,9 +1,9 @@
 import { agentTrace } from "@chef/client-runtime/agent-trace";
+import { chatBubbles } from "@chef/client-runtime/chat-bubbles";
 import type { ThreadProjection } from "@chef/client-runtime/thread-projection";
 import { useMemo } from "react";
 
 import type { Reply, VoiceConversation } from "../../../shared/lib/voice";
-import { chatBubbles } from "../lib/chat-bubbles";
 
 export function useVoiceConversation({
   name,

@@ -1,4 +1,6 @@
-import { exchangeItem } from "@chef/client-runtime/agent-exchange";
+import { worktreeSetupToolName } from "@chef/domain";
+
+import { exchangeItem } from "./agent-exchange";
 import type {
   AgentLearned,
   PrimaryActivity,
@@ -6,8 +8,7 @@ import type {
   ThreadInterface,
   ThreadMessage,
   ThreadProjection,
-} from "@chef/client-runtime/thread-projection";
-import { worktreeSetupToolName } from "@chef/domain";
+} from "./thread-projection";
 
 type Entry = ThreadProjection["entries"][number];
 
@@ -81,4 +82,15 @@ export function chatBubbles(entries: ReadonlyArray<Entry>): {
   }
 
   return { bubbles, unanswered };
+}
+
+export function thoughtsBehind(
+  entries: ReadonlyArray<Entry>,
+  messageId: string,
+): ReadonlyArray<PrimaryActivity> {
+  const answer = chatBubbles(entries).bubbles.find(
+    (bubble) => bubble.kind === "message" && bubble.message.messageId === messageId,
+  );
+
+  return answer?.kind === "message" ? answer.thoughts : [];
 }

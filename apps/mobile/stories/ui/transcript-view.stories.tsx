@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-native-web-vite";
 import { expect, fn } from "storybook/test";
 
+import { RuleProposalView } from "../../src/mission/rule-proposal-view";
 import { AvatarView } from "../../src/ui/avatar-view";
 import { Markdown } from "../../src/ui/markdown";
 import { Txt } from "../../src/ui/text";
 import {
+  BubbleView,
   EmptyTranscriptView,
   ExchangedMessageView,
   ExchangeView,
@@ -46,14 +48,6 @@ export const MyMessage: Story = {
   args: { mine: true, label: "You: Fix it", children: <Txt>Fix the scaling test</Txt> },
 };
 
-export const TeammateMessage: Story = {
-  args: { mine: true, person: "Sam", steered: true, children: <Txt>Check fractions too</Txt> },
-};
-
-export const NamedAgent: Story = {
-  args: { agent: "Bug Fixer", avatar: <AvatarView avatar="chef" size={20} /> },
-};
-
 export const Found: Story = { args: { found: true } };
 
 export const WaitingForText: Story = { args: { children: <NoTextView live /> } };
@@ -72,6 +66,29 @@ export const Conversation: Story = {
         <MessageView label="Agent: Done" onHold={fn()}>
           <Txt>Done</Txt>
         </MessageView>
+      </TranscriptBlockView>
+    </>
+  ),
+};
+
+export const WideBubbles: Story = {
+  render: () => (
+    <>
+      <TranscriptBlockView>
+        <BubbleView wide>
+          <RuleProposalView
+            rule="Never edit generated files."
+            limit={300}
+            answerable
+            onSave={fn()}
+            onRefuse={fn()}
+          />
+        </BubbleView>
+      </TranscriptBlockView>
+      <TranscriptBlockView>
+        <BubbleView wide>
+          <LearnedView label="Added a rule" summary="Never edit generated files" onPress={fn()} />
+        </BubbleView>
       </TranscriptBlockView>
     </>
   ),
@@ -154,10 +171,6 @@ export const Tasks: Story = {
       <TaskView title="Open a pull request" status="pending" />
     </TasksView>
   ),
-};
-
-export const Preparing: Story = {
-  render: () => <TranscriptStatusView status="preparing" onRetry={fn()} />,
 };
 
 export const Failed: Story = {

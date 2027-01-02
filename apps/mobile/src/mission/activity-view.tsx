@@ -9,8 +9,8 @@ export function NoActivityView() {
   return (
     <Empty
       icon="subagent"
-      title="Nothing handed off yet"
-      detail="Sub-agents and missions the agent starts show up here."
+      title="No activity yet"
+      detail="What the agent does, and the sub-agents and missions it starts, show up here."
     />
   );
 }
