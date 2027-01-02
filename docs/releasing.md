@@ -67,7 +67,8 @@ node tooling/release/check.mjs 0.3.0
 3. `daemon` builds the Linux tarballs, installs one on each architecture and checks that it answers, then pushes the image by digest.
 4. `android` builds the phone app from `apps/mobile`, checks its version and permissions, and starts it on an emulator.
 5. `android-sign` signs that build with [our key](#sign-the-android-app). It is the only job that can read the key, and it runs no code from our dependencies.
-6. `publish` tags the image and the commit, then creates the GitHub release.
+6. `ios` builds `Chef-ios.ipa` from `apps/mobile` with `apps/mobile/tooling/build-ipa.sh`, and checks its version and permissions. The app is [not signed](#the-iphone-app).
+7. `publish` tags the image and the commit, then creates the GitHub release.
 
 Nothing is tagged until every build has passed. If a job fails, re-run the failed jobs from the run page. If the fix needs a commit, merge it into `main` and run the workflow again with the same version, provided the tag does not exist yet: the `Release tags` ruleset does not let anyone delete or move a `v*` tag.
 
@@ -81,6 +82,7 @@ A pull request that changes the packaging runs the same builds and publishes not
 | `Chef-win32-x64.zip`                                      | Desktop app, Windows on x86-64                |
 | `Chef-linux-x64.tar.gz`                                   | Desktop app, Linux on x86-64                  |
 | `Chef-android.apk`                                        | Phone app, Android 7 or later on ARM          |
+| `Chef-ios.ipa`                                            | Phone app, iPhone, not signed                 |
 | `chef-daemon-{linux-x64,linux-arm64,darwin-arm64}.tar.gz` | [Daemon](../apps/daemon/README.md)            |
 | `install.sh`                                              | Installs or updates the daemon                |
 | `thumbnail.png`                                           | The picture at the top of the release         |
@@ -120,11 +122,25 @@ Every four hours, the desktop app reads `release.json` from the newest stable re
 
 The Android app doesn't look for updates. People install the new APK over the old one, which keeps their paired servers.
 
+The iPhone app doesn't either. People install the new IPA over the old one with the same tool and Apple ID.
+
 An app that can't replace itself, for example because its folder is read-only, links to the GitHub release instead.
 
 ## The Windows app
 
 The Windows app is not signed, so SmartScreen can stop its first launch; the release notes say how to open it. It is a portable folder, not an installer: Chef adds its own Start menu shortcut when it starts.
+
+## The iPhone app
+
+`Chef-ios.ipa` is not signed, so iOS doesn't open it as downloaded. People install it with a tool such as AltStore or Sideloadly, which signs it with their own Apple ID. With a free Apple ID, the signature lasts seven days.
+
+An IPA that installs without such a tool needs a paid Apple Developer Program membership, and goes through TestFlight, the App Store or a list of registered devices. The workflow does none of these.
+
+To build the same file on a Mac with Xcode and CocoaPods, stamp the version in `apps/mobile/package.json`, then run:
+
+```bash
+apps/mobile/tooling/build-ipa.sh /tmp/Chef-ios.ipa
+```
 
 ## Sign the Android app
 

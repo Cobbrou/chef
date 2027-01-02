@@ -489,11 +489,48 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  # Needs no Apple account: people sign the app with their own Apple ID as they
+  # install it.
+  ios:
+    name: iOS
+    needs: prepare
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - run: bun install --frozen-lockfile
+
+      - name: Stamp the version
+        run: (cd apps/mobile && npm pkg set "version=$VERSION")
+
+      - name: Build the app and check what it declares
+        run: apps/mobile/tooling/build-ipa.sh "$RUNNER_TEMP/assets/Chef-ios.ipa"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assets-ios
+          path: ${{ runner.temp }}/assets/Chef-ios.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   # Tags only once every build succeeded: the Release tags ruleset forbids
   # deleting a tag, so a tag pushed before a failed build would burn the version.
   publish:
     if: github.event_name == 'workflow_dispatch'
-    needs: [prepare, desktop, daemon, android-sign]
+    needs: [prepare, desktop, daemon, android-sign, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -581,6 +618,7 @@ jobs:
             echo "| Chef for Windows (x86-64) | \`Chef-win32-x64.zip\` |"
             echo "| Chef for Linux (x86-64) | \`Chef-linux-x64.tar.gz\` |"
             echo "| Chef for Android | \`Chef-android.apk\` |"
+            echo "| Chef for iPhone | \`Chef-ios.ipa\` |"
             echo "| Chef daemon | \`install.sh\` and \`chef-daemon-*.tar.gz\` |"
             echo "| Chef daemon image | \`$IMAGE:$VERSION\` |"
             echo
@@ -591,6 +629,8 @@ jobs:
             echo "The Windows app is not signed: if SmartScreen stops it, click More info, then Run anyway."
             echo
             echo "On Android, open the APK and allow your browser to install apps when asked."
+            echo
+            echo "The iPhone app is not signed: install it with a tool that signs it with your Apple ID. [Install Chef on your phone](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/README.md#on-your-phone) has the steps."
             echo
           } > "$RUNNER_TEMP/notes.md"
           if [[ -z "$PREVIOUS" ]]; then

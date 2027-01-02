@@ -45,13 +45,15 @@ Chef tells you when a new version is out, and updates itself from the notificati
 
 ### On your phone
 
-Chef for Android connects to the computers and servers where Chef runs, so you can follow and direct your agents from anywhere. You need Android 7 or later.
+The phone app connects to the computers and servers where Chef runs, so you can follow and direct your agents from anywhere. You need Android 7 or later, or an iPhone with iOS 16.4 or later.
 
-1. Download [`Chef-android.apk`](https://github.com/suiramdev/chef/releases/latest/download/Chef-android.apk) on the phone, open it, and allow your browser to install apps when Android asks.
+1. Install the app.
+   - **On Android**, download [`Chef-android.apk`](https://github.com/suiramdev/chef/releases/latest/download/Chef-android.apk) on the phone, open it, and allow your browser to install apps when Android asks.
+   - **On iPhone**, download [`Chef-ios.ipa`](https://github.com/suiramdev/chef/releases/latest/download/Chef-ios.ipa) and install it with [AltStore](https://altstore.io) or [Sideloadly](https://sideloadly.io). The app is not signed, so these tools sign it with your Apple ID. With a free Apple ID, it stops opening after seven days unless you refresh it.
 2. Put the phone and the computer on the same [Tailscale](https://tailscale.com) or [NetBird](https://netbird.io) network, or give the daemon an https address. The app refuses plain Wi-Fi addresses such as `192.168.1.20`.
 3. In Chef on the computer, open **Settings > Connections**, choose **Pair a device**, say how devices reach the computer the first time, and scan the code with the app. On a server, run `chef-daemon pair`.
 
-To update, install the newer APK over the old one. Your paired servers stay.
+To update, install the newer file over the old one, on iPhone with the same tool and Apple ID. Your paired servers stay.
 
 ## Use a Claude or Google AI plan
 
