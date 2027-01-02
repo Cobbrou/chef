@@ -467,8 +467,8 @@ function AgentTraceTyping({
       {...props}
     >
       <span data-dot="" aria-hidden="true" />
-      <span data-dot="" aria-hidden="true" className="[animation-delay:150ms]" />
-      <span data-dot="" aria-hidden="true" className="[animation-delay:300ms]" />
+      <span data-dot="" aria-hidden="true" className="[--typing-dot-delay:150ms]" />
+      <span data-dot="" aria-hidden="true" className="[--typing-dot-delay:300ms]" />
       <span className="sr-only">{children}</span>
     </span>
   )
