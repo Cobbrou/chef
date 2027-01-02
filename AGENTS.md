@@ -4,6 +4,7 @@
 
 - Chef is the product. Implemented sources and workspace scripts establish what currently works; [GitHub Issues](https://github.com/suiramdev/chef/issues) hold what is planned.
 - Trace the owning runtime and user-visible path before adding modules. Build one usable vertical slice at a time; introduce packages and UI layers only when they have real consumers.
+- Build a feature's mobile version (`apps/mobile`) in the same pull request as its desktop version, never as a follow-up. If phones shouldn't get it, say why in the pull request's Notes, on a line that starts with `Desktop only:`.
 - Verify changes through the actual surface. Components have Storybook stories in the workspace that owns them; use the repository's scripts rather than commands copied from another project.
 
 ## How much to check
@@ -49,6 +50,7 @@ When an agent repeats a mistake, give the rule an enforcer here (architecture, t
 | Every type assertion carries a `SAFETY:` comment                                                                                   | `oxlint.config.mjs`                         | `oxslop/require-safety-comment-for-type-assertion`                  |
 | Formatting                                                                                                                         | [Testing](docs/agents/testing.md)           | `oxfmt` (`bun run format:check`)                                    |
 | Every release has a thumbnail in the Announcements style and user-facing notes in `releases/<version>/`                            | [Releasing](docs/releasing.md)              | `tooling/release/check.mjs` (`bun run lint`, `release.yml`)         |
+| A feature ships on desktop and mobile in the same pull request, or its description says why on a `Desktop only:` line              | this file                                   | `tooling/mobile-parity.mjs`, for `feat` titles; the rest is review  |
 | Lint and format pass before a commit, not in a fix-up commit                                                                       | this file                                   | lefthook `pre-commit` (#329)                                        |
 | Daemon tests take `bun build` externals from the daemon build script                                                               | this file                                   | `apps/daemon/tests/node-externals.test.ts` (#330)                   |
 | Effect Schema is the source of truth; decode at every boundary                                                                     | [Technology](docs/agents/technology.md)     | `bun run typecheck` for derived types; decoding is review           |

@@ -7,7 +7,8 @@ The steps to contribute live in the repository:
 1. [Get it running](../README.md#get-it-running): get a working development setup.
 2. [Architecture](../docs/agents/architecture.md), [technology](../docs/agents/technology.md) and [UI](../docs/agents/ui.md): the rules the checks enforce.
 3. [Testing](../docs/agents/testing.md): run `bun run lint`, `bun run typecheck` and `bun run format:check`, plus the tests your change needs.
-4. Open a pull request: pull requests target `dev` and use every section of the [pull request template](pull_request_template.md).
+4. Build a feature for the desktop and for phones (`apps/mobile`) in the same pull request, not later. The only exception is one the pull request states: a line in its Notes that starts with `Desktop only:` and gives the reason. The `mobile-parity` check fails without one or the other.
+5. Open a pull request: pull requests target `dev` and use every section of the [pull request template](pull_request_template.md).
 
 Releases are done by maintainers, as [Releasing](../docs/releasing.md) describes. Do not tag, and do not bump a version unless a maintainer asks.
 
