@@ -1,10 +1,15 @@
 import { agentLine } from "@chef/client-runtime/agent-line";
 import type { ThreadProjection } from "@chef/client-runtime/thread-projection";
-import type { CredentialAudience, CredentialRequest } from "@chef/domain";
+import {
+  webSearchProviderAnswer,
+  type CredentialAudience,
+  type CredentialRequest,
+  type WebSearchConsent,
+} from "@chef/domain";
 import type { Command } from "@chef/protocol";
 import { Option as Maybe, Schema } from "effect";
 import { type ComponentRef, type ReactNode, useRef, useState } from "react";
-import type { ScrollView } from "react-native";
+import { Linking, type ScrollView } from "react-native";
 
 import { useSend } from "../model/remote";
 import {
@@ -13,6 +18,7 @@ import {
   CredentialFieldsView,
   CredentialFieldView,
   QuestionView,
+  SearchConnectorsView,
   ToolRequestView,
 } from "./approval-panel-view";
 
@@ -158,6 +164,36 @@ function CredentialFields({
   );
 }
 
+function SearchConnectors({
+  providers,
+  chosen,
+  onChoose,
+}: {
+  readonly providers: WebSearchConsent["providers"];
+  readonly chosen: string | undefined;
+  readonly onChoose: (slug: string) => void;
+}) {
+  const provider = providers.find(({ slug }) => slug === chosen);
+
+  return (
+    <SearchConnectorsView
+      privacyPolicy={provider && `${provider.name} privacy policy`}
+      onPrivacyPolicy={() => provider && void Linking.openURL(provider.privacyUrl)}
+    >
+      {providers.map(({ slug, name, notice }) => (
+        <ApprovalOptionView
+          key={slug}
+          label={name}
+          description={notice}
+          chosen={slug === chosen}
+          multiple={false}
+          onPress={() => onChoose(slug)}
+        />
+      ))}
+    </SearchConnectorsView>
+  );
+}
+
 export function ApprovalPanel({
   environmentKey,
   missionId,
@@ -180,10 +216,11 @@ export function ApprovalPanel({
   const [answers, setAnswers] = useState<Answers>({});
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const [audience, setAudience] = useState<CredentialAudience>("agent");
+  const [provider, setProvider] = useState<string>();
   const [step, setStep] = useState(0);
   const [folded, setFolded] = useState(false);
   const [details, setDetails] = useState(false);
-  const { credentials } = approval;
+  const { credentials, webSearch } = approval;
   const questions = approval.questions ?? [];
   const question = questions[step];
   const asks = questions.length > 0;
@@ -198,7 +235,7 @@ export function ApprovalPanel({
     input?.query ??
     input?.task;
 
-  const always = asks || credentials ? undefined : approval.alwaysAllow;
+  const always = asks || credentials || webSearch ? undefined : approval.alwaysAllow;
   const unfilled = credentials?.fields.some(({ name }) => !values[name]?.trim()) ?? false;
   const title = credentials
     ? agentLine(agent, `needs ${credentials.fields.length > 1 ? "credentials" : "a credential"}`)
@@ -207,7 +244,9 @@ export function ApprovalPanel({
           agent,
           `has ${questions.length > 1 ? `${questions.length} questions` : "a question"}`,
         )
-      : (titles[approval.toolName] ?? `Use ${approval.toolName}`);
+      : webSearch
+        ? "Turn on web search?"
+        : (titles[approval.toolName] ?? `Use ${approval.toolName}`);
 
   const progress = [
     questions.length > 1 && !folded ? `${step + 1} of ${questions.length}` : null,
@@ -228,7 +267,9 @@ export function ApprovalPanel({
         ? Object.fromEntries(
             Object.entries(answers).map(([asked, values]) => [asked, values.join(", ")]),
           )
-        : undefined,
+        : webSearch && decision === "allow" && provider !== undefined
+          ? { [webSearchProviderAnswer]: provider }
+          : undefined,
       credentials: credentials && decision === "allow" ? { values, audience } : undefined,
     };
 
@@ -246,7 +287,12 @@ export function ApprovalPanel({
       scrollerRef={scroller}
       pending={pending}
       busy={busy}
-      incomplete={unfilled || (question !== undefined && !isAnswered(answers[question.question]))}
+      denyLabel={webSearch ? "Not now" : undefined}
+      incomplete={
+        unfilled ||
+        (webSearch !== undefined && provider === undefined) ||
+        (question !== undefined && !isAnswered(answers[question.question]))
+      }
       confirmLabel={
         credentials
           ? "Save"
@@ -256,7 +302,9 @@ export function ApprovalPanel({
                 ? "Send answers"
                 : "Send answer"
               : "Next"
-            : "Allow once"
+            : webSearch
+              ? "Turn on"
+              : "Allow once"
       }
       onFold={() => setFolded((hidden) => !hidden)}
       onDeny={() => void respond("deny")}
@@ -279,6 +327,12 @@ export function ApprovalPanel({
           answers={answers[question.question] ?? []}
           onWriting={() => scroller.current?.scrollToEnd({ animated: true })}
           onAnswer={(next) => setAnswers((current) => ({ ...current, [question.question]: next }))}
+        />
+      ) : webSearch ? (
+        <SearchConnectors
+          providers={webSearch.providers}
+          chosen={provider}
+          onChoose={setProvider}
         />
       ) : (
         <ToolRequestView

@@ -58,7 +58,7 @@ const consentRequest: WebSearchConsent = {
   providers: [choiceOf(defaultProvider), ...otherProviders.map(choiceOf)],
 };
 
-const defaultNotice = `${noticeOf(defaultProvider)} To use ${otherProviders.map(({ name }) => name).join(" or ")} instead, answer from Chef on a computer.`;
+const defaultNotice = `${noticeOf(defaultProvider)} To use ${otherProviders.map(({ name }) => name).join(" or ")} instead, update Chef on your phone or answer on a computer.`;
 
 const reply = (message: string, isError = false) => ({
   content: text(message),
