@@ -11,10 +11,18 @@ import {
   QuestionOptionView,
 } from "./ApprovalRequestView";
 import { CredentialForm } from "./CredentialForm";
+import { WebSearchConsentCard } from "./WebSearchConsentCard";
 
 export type ApprovalAsk = Pick<
   Extract<ThreadEvent, { type: "approval-requested" }>,
-  "approvalId" | "toolName" | "input" | "questions" | "credentials" | "alwaysAllow" | "reason"
+  | "approvalId"
+  | "toolName"
+  | "input"
+  | "questions"
+  | "credentials"
+  | "webSearch"
+  | "alwaysAllow"
+  | "reason"
 >;
 
 const DelegationInput = Schema.fromJsonString(
@@ -102,7 +110,18 @@ type ApprovalRequestProps = {
 };
 
 export function ApprovalRequest(props: ApprovalRequestProps) {
-  const { credentials, approvalId } = props.approval;
+  const { credentials, webSearch, approvalId } = props.approval;
+
+  if (webSearch)
+    return (
+      <WebSearchConsentCard
+        missionId={props.missionId}
+        threadId={props.threadId}
+        approvalId={approvalId}
+        consent={webSearch}
+        bare={props.bare}
+      />
+    );
 
   return credentials ? (
     <CredentialForm

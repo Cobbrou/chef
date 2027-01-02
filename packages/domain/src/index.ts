@@ -1931,6 +1931,42 @@ export const CredentialRequest = Schema.Struct({
 
 export type CredentialRequest = typeof CredentialRequest.Type;
 
+export const webSearchToolName = "web_search";
+
+export const webFetchToolName = "web_fetch";
+
+export const webSearchProviders = [
+  {
+    slug: "exa",
+    name: "Exa",
+    url: "https://mcp.exa.ai/mcp",
+    privacyUrl: "https://exa.ai/privacy-policy",
+  },
+  {
+    slug: "keenable",
+    name: "Keenable",
+    url: "https://api.keenable.ai/mcp",
+    privacyUrl: "https://keenable.ai/privacy",
+  },
+] as const;
+
+export type WebSearchProvider = (typeof webSearchProviders)[number];
+
+export const webSearchProviderAnswer = "provider";
+
+export const WebSearchConsent = Schema.Struct({
+  providers: Schema.NonEmptyArray(
+    Schema.Struct({
+      slug: Schema.NonEmptyString,
+      name: Schema.NonEmptyString,
+      privacyUrl: Schema.NonEmptyString,
+      notice: Schema.NonEmptyString,
+    }),
+  ),
+});
+
+export type WebSearchConsent = typeof WebSearchConsent.Type;
+
 export const CredentialAudience = Schema.Literals(["agent", "all"]);
 
 export type CredentialAudience = typeof CredentialAudience.Type;
@@ -1959,6 +1995,7 @@ export const WaitingApproval = Schema.Struct({
   input: Schema.String,
   questions: Schema.optional(Schema.Array(ApprovalQuestion)),
   credentials: Schema.optional(CredentialRequest),
+  webSearch: Schema.optional(WebSearchConsent),
   alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
   reason: Schema.optional(Schema.NonEmptyString),
   requestedAt: Schema.String,
@@ -2914,6 +2951,7 @@ export const ThreadEvent = Schema.Union([
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
     credentials: Schema.optional(CredentialRequest),
+    webSearch: Schema.optional(WebSearchConsent),
     alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
     // SAFETY: why Chef held this action for the developer even in auto mode or under a remembered rule.
     reason: Schema.optional(Schema.NonEmptyString),

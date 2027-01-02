@@ -43,6 +43,7 @@ export interface ChefBridge {
   readonly protectedDirectories: readonly string[];
   readonly ask: (request: AgentApprovalRequest) => Promise<AgentApprovalDecision>;
   readonly stop: (reason: Error) => void;
+  readonly ungated?: (toolName: string) => Promise<boolean>;
 }
 
 // SAFETY: keep a Map; object lookup would treat inherited keys like `constructor` as known tools.
@@ -202,6 +203,7 @@ export const chefExtension =
 
     pi.on("tool_call", async (event, ctx) => {
       if (answeredTools.has(event.toolName) || readOnlyTools.has(event.toolName)) return undefined;
+      if (await bridge.ungated?.(event.toolName)) return undefined;
 
       const target = Option.getOrUndefined(decodeTarget(event.input));
       // SAFETY: only Pi's own file tools resolve `path` like this; another tool's `path` (an MCP server's, say) means whatever that tool defines, so it is passed on untouched.

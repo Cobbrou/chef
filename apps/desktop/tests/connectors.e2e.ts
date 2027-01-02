@@ -1,30 +1,8 @@
-import { readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
-
 import { expect, test } from "@playwright/test";
 
 import { startMcpOAuthServer } from "./mcp-oauth-server";
 import { withPiDesktop } from "./pi-fixture";
-
-async function pointConnectorsAt(directory: string, urls: ReadonlyMap<string, string>) {
-  const name = `Chef-${process.platform}-${process.arch}`;
-  const resources =
-    process.platform === "darwin"
-      ? path.join(directory, name, "Chef.app", "Contents", "Resources")
-      : path.join(directory, name, "resources");
-
-  const file = path.join(resources, "marketplace", "connectors.json");
-  const catalog = JSON.parse(await readFile(file, "utf8"));
-
-  for (const connector of catalog.connectors) {
-    const url = urls.get(connector.slug);
-
-    if (!url) continue;
-    connector.url = url;
-  }
-
-  await writeFile(file, JSON.stringify(catalog));
-}
+import { pointConnectorsAt } from "./search-mcp-server";
 
 test("Marketplace > Connectors connects a listed service with and without a sign-in, removes it, and stops during a sign-in", async () => {
   test.setTimeout(150_000);

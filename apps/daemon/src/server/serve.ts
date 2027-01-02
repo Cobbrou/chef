@@ -276,6 +276,7 @@ export const serve = (
 
     const mcpServers: McpServers = new McpServers({
       connectors,
+      consentTimeoutMs: watchInterval(process.env.CHEF_WEB_SEARCH_CONSENT_TIMEOUT_MS),
       focusedAgents: () => marketplace.focusedAgents(),
       database: store,
       secrets,

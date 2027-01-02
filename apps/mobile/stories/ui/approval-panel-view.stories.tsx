@@ -7,6 +7,7 @@ import {
   CredentialFieldsView,
   CredentialFieldView,
   QuestionView,
+  SearchConnectorsView,
   ToolRequestView,
 } from "../../src/ui/approval-panel-view";
 import { AvatarView } from "../../src/ui/avatar-view";
@@ -148,5 +149,40 @@ export const Credentials: Story = {
       "aria-disabled",
       "true",
     );
+  },
+};
+
+export const WebSearch: Story = {
+  args: {
+    title: "Turn on web search?",
+    denyLabel: "Not now",
+    confirmLabel: "Turn on",
+    onAlways: undefined,
+    children: (
+      <SearchConnectorsView privacyPolicy="Keenable privacy policy" onPrivacyPolicy={fn()}>
+        <ApprovalOptionView
+          label="Exa"
+          description="Searches go to Exa, a third party."
+          chosen={false}
+          multiple={false}
+          onPress={fn()}
+        />
+        <ApprovalOptionView
+          label="Keenable"
+          description="Searches go to Keenable, a third party."
+          chosen
+          multiple={false}
+          onPress={fn()}
+        />
+      </SearchConnectorsView>
+    ),
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    await expect(canvas.getByRole("radio", { name: /^Keenable/ })).toBeVisible();
+    await expect(canvas.getByRole("link", { name: "Keenable privacy policy" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Turn on" }));
+    await expect(args.onConfirm).toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Not now" }));
+    await expect(args.onDeny).toHaveBeenCalled();
   },
 };

@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { ApprovalMode, ApprovalQuestion, CredentialRequest, Mission } from "@chef/domain";
+import {
+  webSearchProviderAnswer,
+  type ApprovalMode,
+  type ApprovalQuestion,
+  type CredentialRequest,
+  type Mission,
+  type WebSearchConsent,
+} from "@chef/domain";
 import { Effect } from "effect";
 
 import type { CredentialAnswer } from "../../agents/credentials";
@@ -19,6 +26,7 @@ export interface ApprovalAsk {
   readonly input: string;
   readonly questions?: readonly ApprovalQuestion[];
   readonly credentials?: CredentialRequest;
+  readonly webSearch?: WebSearchConsent;
   readonly alwaysAllow?: { readonly label: string };
   readonly reason?: string;
 }
@@ -68,8 +76,13 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     run: Run,
     { scope, protectedDirectories }: ApprovalPolicy,
   ): AgentRequest["onApproval"] {
-    return async ({ toolName, input, signal, callId, questions, credentials, action }) => {
-      const answered = questions !== undefined || credentials !== undefined;
+    return async (request) => {
+      const { toolName, input, signal, callId, questions, credentials, webSearch, action } =
+        request;
+
+      const answered =
+        questions !== undefined || credentials !== undefined || webSearch !== undefined;
+
       const mode = await this.host.mode(run);
 
       if (run.controller.signal.aborted || signal.aborted)
@@ -117,8 +130,9 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         input,
         questions,
         credentials,
+        webSearch,
         alwaysAllow: remembered ? { label: remembered.label } : undefined,
-        reason: guard ?? undefined,
+        reason: guard ?? request.reason,
       };
 
       const approval: PendingApproval = {
@@ -231,6 +245,16 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       approval.questions?.some((question) => !answers?.[question.question]?.trim())
     )
       throw new ThreadError("Answer each question before continuing.");
+
+    const provider = answers?.[webSearchProviderAnswer];
+
+    if (
+      decision === "allow" &&
+      approval.ask?.webSearch &&
+      provider !== undefined &&
+      !approval.ask.webSearch.providers.some(({ slug }) => slug === provider)
+    )
+      throw new ThreadError("Choose one of the listed search providers.");
 
     if (scope === "always" && decision !== "allow")
       throw new ThreadError("Only an allowed request can be remembered.");

@@ -90,6 +90,43 @@ export function QuestionView({
   );
 }
 
+export function SearchConnectorsView({
+  privacyPolicy,
+  onPrivacyPolicy,
+  children,
+}: {
+  readonly privacyPolicy?: string;
+  readonly onPrivacyPolicy: () => void;
+  readonly children: ReactNode;
+}) {
+  const styles = useStyles();
+
+  return (
+    <View style={styles.credentials}>
+      <View style={styles.request}>
+        <Txt variant="caption" tone="mutedForeground">
+          The agent wants to search the web. Choose the connector it should use.
+        </Txt>
+      </View>
+      {children}
+      {privacyPolicy ? (
+        <View style={styles.request}>
+          <Pressable
+            accessibilityRole="link"
+            hitSlop={{ top: 6, bottom: 8 }}
+            onPress={onPrivacyPolicy}
+            style={styles.toggle}
+          >
+            <Txt variant="label" tone="mutedForeground">
+              {privacyPolicy}
+            </Txt>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function CredentialFieldsView({
   reason,
   fields,
@@ -217,6 +254,7 @@ export function ApprovalPanelView({
   pending,
   busy = false,
   incomplete = false,
+  denyLabel = "Deny",
   confirmLabel,
   onFold,
   onDeny,
@@ -235,6 +273,7 @@ export function ApprovalPanelView({
   readonly pending?: string | null;
   readonly busy?: boolean;
   readonly incomplete?: boolean;
+  readonly denyLabel?: string;
   readonly confirmLabel: string;
   readonly onFold: () => void;
   readonly onDeny: () => void;
@@ -286,7 +325,7 @@ export function ApprovalPanelView({
           </ScrollView>
           <View style={styles.actions}>
             <Button
-              label="Deny"
+              label={denyLabel}
               size="compact"
               tone="secondary"
               busy={pending === "deny"}

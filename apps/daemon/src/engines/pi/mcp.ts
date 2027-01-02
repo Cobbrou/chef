@@ -13,6 +13,7 @@ import type {
 import type * as PiMcpClient from "@earendil-works/pi-mcp";
 import type * as PiMcpOAuth from "@earendil-works/pi-mcp/oauth";
 
+import type { WebSearch } from "../../mcp/web-search";
 import { loadPiSdk } from "./sdk";
 
 export type PiMcpCredentials = NonNullable<McpExtensionOptions["credentials"]>;
@@ -33,6 +34,7 @@ export interface PiMcpSetup {
 
 export interface PiMcpHost {
   readonly session: (scope: McpScope) => Promise<PiMcpSetup>;
+  readonly webSearch: (scope: McpScope) => Promise<WebSearch | undefined>;
 }
 
 export interface PiMcp {
