@@ -312,7 +312,13 @@ export default function MissionScreen() {
           highlight={find?.trim() || null}
         />
       ) : tab === "activity" ? (
-        <MissionActivityTab environment={environment} missionId={mission.id} work={work} />
+        <MissionActivityTab
+          environment={environment}
+          missionId={mission.id}
+          work={work}
+          entries={thread.entries}
+          owner={owner}
+        />
       ) : tab === "changes" ? (
         <MissionChangesTab environment={environment} mission={mission} project={project} />
       ) : tab === "files" ? (

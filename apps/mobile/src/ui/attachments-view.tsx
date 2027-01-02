@@ -229,7 +229,7 @@ const useStyles = themed((colors) =>
   StyleSheet.create({
     fill: { flex: 1 },
     shrink: { flexShrink: 1 },
-    chips: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 6 },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
     chip: {
       maxWidth: 250,
       minHeight: 24,
@@ -268,7 +268,7 @@ const useStyles = themed((colors) =>
       overflow: "hidden",
       backgroundColor: colors.active,
     },
-    images: { gap: 8, paddingTop: 8 },
+    images: { gap: 8 },
     viewer: { flex: 1, backgroundColor: colors.background },
     viewerBar: { flexDirection: "row", alignItems: "center", paddingLeft: 16, paddingRight: 8 },
   }),

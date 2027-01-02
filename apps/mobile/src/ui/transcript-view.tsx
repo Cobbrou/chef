@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { fonts, radius, themed } from "../lib/theme";
 import { Button, Spinner } from "./controls";
-import { Banner } from "./feedback";
 import { Icon, type IconName } from "./icon";
 import { Txt } from "./text";
 
@@ -265,68 +264,58 @@ export function TaskView({
   );
 }
 
+export function BubbleView({
+  mine = false,
+  wide = false,
+  found = false,
+  children,
+}: {
+  readonly mine?: boolean;
+  readonly wide?: boolean;
+  readonly found?: boolean;
+  readonly children: ReactNode;
+}) {
+  const styles = useStyles();
+
+  return (
+    <View
+      style={[
+        styles.bubble,
+        mine ? styles.myBubble : styles.agentBubble,
+        wide ? styles.wide : undefined,
+        found ? styles.found : undefined,
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
 export function MessageView({
   mine = false,
   label,
-  person,
-  agent,
-  avatar,
-  attachments,
-  embeds,
+  wide = false,
   found = false,
-  steered = false,
   onHold,
   children,
 }: {
   readonly mine?: boolean;
   readonly label: string;
-  readonly person?: string | null;
-  readonly agent?: string | null;
-  readonly avatar?: ReactNode;
-  readonly attachments?: ReactNode;
-  readonly embeds?: ReactNode;
+  readonly wide?: boolean;
   readonly found?: boolean;
-  readonly steered?: boolean;
   readonly onHold: () => void;
   readonly children: ReactNode;
 }) {
-  const styles = useStyles();
-
   return (
     <Pressable
       accessibilityHint="Hold for message actions"
       accessibilityLabel={label}
       delayLongPress={350}
       onLongPress={onHold}
-      style={mine ? styles.mine : undefined}
     >
-      {person ? (
-        <Txt variant="caption" tone="mutedForeground">
-          {person}
-        </Txt>
-      ) : null}
-      {agent ? (
-        <View style={styles.author}>
-          {avatar}
-          <Txt variant="label">{agent}</Txt>
-        </View>
-      ) : null}
-      {attachments}
-      <View
-        style={[
-          styles.bubble,
-          mine ? styles.myBubble : styles.agentBubble,
-          found ? styles.found : undefined,
-        ]}
-      >
+      <BubbleView mine={mine} wide={wide} found={found}>
         {children}
-      </View>
-      {embeds}
-      {steered ? (
-        <Txt variant="caption" tone="mutedForeground" style={styles.steered}>
-          Steered into the reply
-        </Txt>
-      ) : null}
+      </BubbleView>
     </Pressable>
   );
 }
@@ -354,33 +343,33 @@ export function TranscriptStatusView({
   const failed = status === "failed" || status === "interrupted";
 
   return (
-    <View style={styles.trailing}>
-      {status === "preparing" ? (
-        <View style={styles.state}>
-          <Spinner size={14} />
-          <Txt variant="small" tone="mutedForeground">
-            {statusMessage ?? "Preparing the workspace…"}
-          </Txt>
-        </View>
-      ) : null}
+    <>
       {failed ? (
-        <Banner
-          tone="bad"
-          icon="warning"
-          title={status === "failed" ? "Response failed" : "Response interrupted"}
-          detail={statusMessage ?? "Send a message to continue."}
-        />
+        <TranscriptBlockView>
+          <BubbleView>
+            <View accessibilityRole="alert" style={styles.issue}>
+              <Txt variant="label" tone="removed">
+                {status === "failed" ? "Response failed" : "Response interrupted"}
+              </Txt>
+              <Txt>{statusMessage ?? "Send a message to continue."}</Txt>
+            </View>
+          </BubbleView>
+        </TranscriptBlockView>
       ) : null}
       {error ? (
-        <Banner
-          tone="bad"
-          icon="warning"
-          title="Couldn’t load the conversation"
-          detail={error}
-          action={<Button label="Retry" size="sm" tone="secondary" onPress={onRetry} />}
-        />
+        <TranscriptBlockView>
+          <BubbleView>
+            <View accessibilityRole="alert" style={styles.issue}>
+              <Txt variant="label" tone="removed">
+                Couldn’t load the conversation
+              </Txt>
+              <Txt>{error}</Txt>
+              <Button label="Retry" size="sm" tone="secondary" onPress={onRetry} />
+            </View>
+          </BubbleView>
+        </TranscriptBlockView>
       ) : null}
-    </View>
+    </>
   );
 }
 
@@ -400,11 +389,10 @@ const useStyles = themed((colors) =>
   StyleSheet.create({
     fill: { flex: 1, minWidth: 0 },
     medium: { fontFamily: fonts.medium },
-    block: { paddingHorizontal: 16, paddingVertical: 7 },
-    trailing: { paddingHorizontal: 16, gap: 10 },
-    mine: { alignItems: "flex-end", gap: 6 },
-    bubble: { paddingVertical: 9, paddingHorizontal: 14, borderRadius: radius.card },
-    myBubble: { maxWidth: "92%", backgroundColor: colors.active },
+    block: { paddingHorizontal: 16, paddingVertical: 4 },
+    issue: { alignItems: "flex-start", gap: 6 },
+    bubble: { paddingVertical: 9, paddingHorizontal: 14, gap: 8, borderRadius: radius.card },
+    myBubble: { alignSelf: "flex-end", maxWidth: "92%", backgroundColor: colors.active },
     agentBubble: {
       alignSelf: "flex-start",
       maxWidth: "100%",
@@ -412,9 +400,8 @@ const useStyles = themed((colors) =>
       borderColor: colors.border,
       backgroundColor: colors.card,
     },
+    wide: { alignSelf: "stretch" },
     found: { backgroundColor: `${colors.warning}40` },
-    author: { flexDirection: "row", alignItems: "center", gap: 7, paddingBottom: 6 },
-    steered: { paddingRight: 6 },
     marker: { minHeight: 30, flexDirection: "row", alignItems: "center", gap: 9 },
     markerIcon: { alignSelf: "flex-start", paddingTop: 6 },
     state: { flexDirection: "row", alignItems: "center", gap: 7 },

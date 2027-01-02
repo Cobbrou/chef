@@ -32,4 +32,4 @@ Optional, and strongly recommended for any change a user can see: screens, copy,
 
 [notes]: #notes
 
-One line per fact: `Closes #n`, the issue whose acceptance criteria this meets; the visual change, or "no visual change"; the tests added; any migration, breaking change or merge-order constraint.
+One line per fact: `Closes #n`, the issue whose acceptance criteria this meets; the visual change, or "no visual change"; the tests added; for a feature, its mobile version, or a line of its own that starts with `Desktop only:` and says why phones don't get it; any migration, breaking change or merge-order constraint.

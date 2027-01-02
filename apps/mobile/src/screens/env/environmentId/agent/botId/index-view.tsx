@@ -81,12 +81,14 @@ export function AgentMessageMenuView({
   reactions,
   onCopy,
   onReply,
+  onThoughts,
   onClose,
 }: {
   readonly open: boolean;
   readonly reactions?: ReactNode;
   readonly onCopy: () => void;
   readonly onReply?: () => void;
+  readonly onThoughts?: () => void;
   readonly onClose: () => void;
 }) {
   return (
@@ -95,6 +97,7 @@ export function AgentMessageMenuView({
       <Group>
         <Row icon="clipboard" title="Copy" onPress={onCopy} />
         {onReply ? <Row icon="reply" title="Reply" onPress={onReply} /> : null}
+        {onThoughts ? <Row icon="reasoning" title="Show thoughts" onPress={onThoughts} /> : null}
       </Group>
     </Sheet>
   );

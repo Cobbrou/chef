@@ -1,7 +1,6 @@
+import { bubbleHolding, type ChatBubble } from "@chef/client-runtime/chat-bubbles";
 import { useLocation } from "@tanstack/react-router";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-
-import { bubbleHolding, type ChatBubble } from "../lib/chat-bubbles";
 
 export type SoughtMessage = { messageId: string; visit: string };
 

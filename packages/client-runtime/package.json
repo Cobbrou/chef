@@ -11,6 +11,7 @@
     "./agent-models": "./src/agent-models.ts",
     "./agent-trace": "./src/agent-trace.ts",
     "./attention": "./src/attention.ts",
+    "./chat-bubbles": "./src/chat-bubbles.ts",
     "./connection": "./src/connection.ts",
     "./context-usage": "./src/context-usage.ts",
     "./cooking-phrases": "./src/cooking-phrases.ts",

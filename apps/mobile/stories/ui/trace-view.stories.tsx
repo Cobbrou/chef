@@ -2,11 +2,14 @@ import type { Meta, StoryObj } from "@storybook/react-native-web-vite";
 import { expect, fn } from "storybook/test";
 
 import {
+  EarlierStepsView,
   TraceBlockView,
   TraceNoteView,
   TraceStepView,
   WorkTraceView,
 } from "../../src/ui/trace-view";
+
+const showEarlier = fn();
 
 const meta = {
   title: "UI/Work trace",
@@ -26,16 +29,20 @@ export const Finished: Story = {
 };
 
 export const Working: Story = {
-  args: {
-    outcome: "working",
-    label: "Reading scale.ts · 0:12",
-    thinking: "The test passes a string, so the parser has to convert it first.",
-  },
+  args: { outcome: "working", label: "Reading scale.ts · 0:12" },
 };
 
 export const Waiting: Story = { args: { outcome: "waiting", label: "Waiting for your approval" } };
 
 export const Failed: Story = { args: { outcome: "failed", label: "Failed after 40s" } };
+
+export const Earlier: Story = {
+  render: () => <EarlierStepsView count={8} onShow={showEarlier} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Show 8 earlier steps" }));
+    await expect(showEarlier).toHaveBeenCalled();
+  },
+};
 
 export const Open: Story = {
   args: {

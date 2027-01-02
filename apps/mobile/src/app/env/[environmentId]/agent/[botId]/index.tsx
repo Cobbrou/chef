@@ -1,7 +1,8 @@
+import { type ChatBubble, thoughtsBehind } from "@chef/client-runtime/chat-bubbles";
 import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention } from "@chef/client-runtime/mentions";
 import { quickReactions } from "@chef/client-runtime/reactions";
-import type { ThreadMessage } from "@chef/client-runtime/thread-projection";
+import type { PrimaryActivity, ThreadMessage } from "@chef/client-runtime/thread-projection";
 import { botAvatar, missionActivityStatuses, replyExcerptLimit } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import * as Clipboard from "expo-clipboard";
@@ -9,6 +10,8 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import type { FlatList } from "react-native";
 
+import { LearnedChange } from "../../../../../mission/learned-change";
+import { RuleProposalCard } from "../../../../../mission/rule-proposal";
 import { useAttachments } from "../../../../../model/attachments";
 import { environments } from "../../../../../model/environments";
 import { effortText, modelLabel, useModels } from "../../../../../model/models";
@@ -32,10 +35,10 @@ import { ApprovalPanel } from "../../../../../ui/approval-panel";
 import { AvatarImage, BotAvatar } from "../../../../../ui/avatar";
 import { Compacting } from "../../../../../ui/compacting";
 import { Composer } from "../../../../../ui/composer";
-import { HeldMessages } from "../../../../../ui/held-messages";
 import { ReactionBarView, ReactionOptionView } from "../../../../../ui/reactions-view";
+import { ThoughtsSheet } from "../../../../../ui/thoughts";
 import { toast } from "../../../../../ui/toast";
-import { Transcript, type TranscriptRowBlock } from "../../../../../ui/transcript";
+import { Transcript } from "../../../../../ui/transcript";
 
 export default function AgentChatScreen() {
   const params = useLocalSearchParams<{ environmentId: string; botId: string }>();
@@ -47,9 +50,15 @@ export default function AgentChatScreen() {
   );
 
   const chat = useAgentChat(environment?.key ?? null, params.botId, known?.id ?? null);
-  const list = useRef<FlatList<TranscriptRowBlock>>(null);
+  const list = useRef<FlatList<ChatBubble>>(null);
   const [prompt, setPrompt] = useState(() => takeAgentPrompt(params.botId) ?? emptyPrompt);
   const [held, setHeld] = useState<ThreadMessage | null>(null);
+  const [peek, setPeek] = useState<{
+    readonly open: boolean;
+    readonly thoughts: ReadonlyArray<PrimaryActivity>;
+  }>({ open: false, thoughts: [] });
+
+  const [change, setChange] = useState<string | null>(null);
   const attachments = useAttachments(environment?.key);
   const catalog = useModels(environment);
   const { busy, send } = useSend(environment?.key);
@@ -89,6 +98,7 @@ export default function AgentChatScreen() {
 
   const [first] = waiting;
   const [approval] = chat.approvals;
+  const thoughts = held ? thoughtsBehind(chat.entries, held.messageId) : [];
   const usage = chat.contextUsage;
 
   const deliver = (text: string, context: PromptContext = { mentions: [], attachmentIds: [] }) =>
@@ -139,8 +149,10 @@ export default function AgentChatScreen() {
           onCelebrated={reactions.celebrated}
           onReact={reacts ? reactions.react : undefined}
           onPrompt={(text) => void deliver(text)}
-          onOpenMission={(id) => openMission(params.environmentId, id)}
-          onOpenRun={() => undefined}
+          onOpenChange={setChange}
+          renderProposal={(proposal) => (
+            <RuleProposalCard environment={environment} proposal={proposal} />
+          )}
           start={
             chat.more ? (
               <EarlierMessagesView loading={chat.loadingOlder} onLoad={chat.loadOlder} />
@@ -156,56 +168,76 @@ export default function AgentChatScreen() {
         />
       }
       menu={
-        <AgentMessageMenuView
-          open={held !== null}
-          reactions={
-            reacts && held?.complete && held.text.trim() ? (
-              <ReactionBarView>
-                {quickReactions.map(({ emoji, label }, index) => (
-                  <ReactionOptionView
-                    key={emoji}
-                    emoji={emoji}
-                    label={label}
-                    index={index}
-                    reacted={held ? reactions.has(held, emoji) : false}
-                    onPress={() => {
-                      if (held) reactions.react(held, emoji);
-                      setHeld(null);
-                    }}
-                  />
-                ))}
-              </ReactionBarView>
-            ) : null
-          }
-          onCopy={() => {
-            if (held) void Clipboard.setStringAsync(held.text).then(() => toast("Copied"));
-            setHeld(null);
-          }}
-          onReply={
-            operates
-              ? () => {
-                  if (held)
-                    setPrompt(
-                      withMention(
-                        prompt,
-                        messageMention(
-                          {
-                            type: "message",
-                            messageId: held.messageId,
-                            role: held.role,
-                            excerpt: ellipsize(held.text.trim(), replyExcerptLimit),
-                          },
-                          held.role === "user" ? "you" : bot.name,
+        <>
+          <AgentMessageMenuView
+            open={held !== null}
+            reactions={
+              reacts && held?.complete && held.text.trim() ? (
+                <ReactionBarView>
+                  {quickReactions.map(({ emoji, label }, index) => (
+                    <ReactionOptionView
+                      key={emoji}
+                      emoji={emoji}
+                      label={label}
+                      index={index}
+                      reacted={held ? reactions.has(held, emoji) : false}
+                      onPress={() => {
+                        if (held) reactions.react(held, emoji);
+                        setHeld(null);
+                      }}
+                    />
+                  ))}
+                </ReactionBarView>
+              ) : null
+            }
+            onCopy={() => {
+              if (held) void Clipboard.setStringAsync(held.text).then(() => toast("Copied"));
+              setHeld(null);
+            }}
+            onReply={
+              operates
+                ? () => {
+                    if (held)
+                      setPrompt(
+                        withMention(
+                          prompt,
+                          messageMention(
+                            {
+                              type: "message",
+                              messageId: held.messageId,
+                              role: held.role,
+                              excerpt: ellipsize(held.text.trim(), replyExcerptLimit),
+                            },
+                            held.role === "user" ? "you" : bot.name,
+                          ),
                         ),
-                      ),
-                    );
+                      );
 
-                  setHeld(null);
-                }
-              : undefined
-          }
-          onClose={() => setHeld(null)}
-        />
+                    setHeld(null);
+                  }
+                : undefined
+            }
+            onThoughts={
+              thoughts.length > 0
+                ? () => {
+                    setPeek({ open: true, thoughts });
+                    setHeld(null);
+                  }
+                : undefined
+            }
+            onClose={() => setHeld(null)}
+          />
+          <ThoughtsSheet
+            open={peek.open}
+            thoughts={peek.thoughts}
+            onClose={() => setPeek((shown) => ({ ...shown, open: false }))}
+          />
+          <LearnedChange
+            environment={environment}
+            changeId={change}
+            onClose={() => setChange(null)}
+          />
+        </>
       }
     >
       {approval && threadId && operates && connected ? (
@@ -222,7 +254,6 @@ export default function AgentChatScreen() {
       ) : operates ? (
         <>
           <Compacting environment={environment} threadId={threadId} />
-          <HeldMessages messages={queued} />
           <Composer
             environment={environment}
             projectId={null}

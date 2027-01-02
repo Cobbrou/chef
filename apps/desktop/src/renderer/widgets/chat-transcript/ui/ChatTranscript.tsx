@@ -1,4 +1,5 @@
 import { agentTrace } from "@chef/client-runtime/agent-trace";
+import { chatBubbles } from "@chef/client-runtime/chat-bubbles";
 import type { EngineAccount } from "@chef/client-runtime/engine-capabilities";
 import { unnamedAgent } from "@chef/client-runtime/mentions";
 import { waitingReactions } from "@chef/client-runtime/reactions";
@@ -23,7 +24,6 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 import { serverOf } from "../../../shared/api";
 import { PluginMenuItems, useHasPluginMenuItems } from "../../../shared/plugins";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
-import { chatBubbles } from "../lib/chat-bubbles";
 import { useGradualHistory } from "../model/use-gradual-history";
 import { useMessageReactions } from "../model/use-message-reactions";
 import { type SoughtMessage, useRevealedMessage } from "../model/use-sought-message";

@@ -15,7 +15,8 @@ import { ComposerEditorView } from "../../src/ui/composer-editor-view";
 import { ComposerView } from "../../src/ui/composer-view";
 import { ReactionBarView, ReactionOptionView } from "../../src/ui/reactions-view";
 import { Txt } from "../../src/ui/text";
-import { MessageView } from "../../src/ui/transcript-view";
+import { TypingBubbleView } from "../../src/ui/thoughts-view";
+import { MessageView, TranscriptBlockView } from "../../src/ui/transcript-view";
 
 const restore = fn();
 const reply = fn();
@@ -23,6 +24,7 @@ const rewind = fn();
 const fork = fn();
 const confirm = fn();
 const react = fn();
+const showThoughts = fn();
 
 const styles = StyleSheet.create({ phone: { height: 520 } });
 
@@ -32,12 +34,16 @@ const meta = {
   args: {
     transcript: (
       <>
-        <MessageView mine label="You: Fix the scaling test" onHold={fn()}>
-          <Txt>Fix the scaling test</Txt>
-        </MessageView>
-        <MessageView label="Bug Fixer: The pool had no limit." agent="Bug Fixer" onHold={fn()}>
-          <Txt>The pool had no limit. It now stops at four workers.</Txt>
-        </MessageView>
+        <TranscriptBlockView>
+          <MessageView mine label="You: Fix the scaling test" onHold={fn()}>
+            <Txt>Fix the scaling test</Txt>
+          </MessageView>
+        </TranscriptBlockView>
+        <TranscriptBlockView>
+          <MessageView label="Bug Fixer: The pool had no limit." onHold={fn()}>
+            <Txt>The pool had no limit. It now stops at four workers.</Txt>
+          </MessageView>
+        </TranscriptBlockView>
       </>
     ),
     footer: (
@@ -76,6 +82,26 @@ type Story = StoryObj<typeof meta>;
 
 export const Conversation: Story = {};
 
+export const Working: Story = {
+  args: {
+    transcript: (
+      <>
+        <TranscriptBlockView>
+          <MessageView mine label="You: Fix the scaling test" onHold={fn()}>
+            <Txt>Fix the scaling test</Txt>
+          </MessageView>
+        </TranscriptBlockView>
+        <TranscriptBlockView>
+          <MessageView label="Bug Fixer: I’ll run it first." onHold={fn()}>
+            <Txt>I’ll run it first to see how it fails.</Txt>
+          </MessageView>
+        </TranscriptBlockView>
+        <TypingBubbleView working="Bug Fixer is working: Running a command" onPress={fn()} />
+      </>
+    ),
+  },
+};
+
 export const ScrolledUp: Story = {
   args: { onLatest: fn() },
   play: async ({ args, canvas, userEvent }) => {
@@ -110,6 +136,7 @@ export const MessageMenu: Story = {
       }
       onCopy={fn()}
       onReply={reply}
+      onThoughts={showThoughts}
       onRewind={rewind}
       onFork={fork}
       onClose={fn()}
@@ -118,6 +145,8 @@ export const MessageMenu: Story = {
   play: async ({ userEvent }) => {
     await userEvent.click(await screen.findByRole("button", { name: "Reply" }));
     await expect(reply).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Show thoughts" }));
+    await expect(showThoughts).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: /Rewind to here/ }));
     await expect(rewind).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: /Fork to a new mission/ }));
@@ -157,6 +186,7 @@ export const MessageMenuReadOnly: Story = {
   play: async () => {
     await expect(await screen.findByRole("button", { name: "Copy" })).toBeInTheDocument();
     await expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
+    await expect(screen.queryByRole("button", { name: "Show thoughts" })).toBeNull();
   },
 };
 

@@ -1,8 +1,9 @@
+import { type ChatBubble, thoughtsBehind } from "@chef/client-runtime/chat-bubbles";
 import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention } from "@chef/client-runtime/mentions";
 import { quickReactions } from "@chef/client-runtime/reactions";
 import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
-import type { ThreadMessage } from "@chef/client-runtime/thread-projection";
+import type { PrimaryActivity, ThreadMessage } from "@chef/client-runtime/thread-projection";
 import {
   type AgentReference,
   type Mission,
@@ -10,7 +11,6 @@ import {
   threadApprovalMode,
 } from "@chef/domain";
 import * as Clipboard from "expo-clipboard";
-import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FlatList } from "react-native";
 
@@ -28,11 +28,11 @@ import { ApprovalPanel } from "../ui/approval-panel";
 import { BotAvatar } from "../ui/avatar";
 import { Compacting } from "../ui/compacting";
 import { Composer } from "../ui/composer";
-import { HeldMessages } from "../ui/held-messages";
 import { type ModelChoice, ModelSheet } from "../ui/model-sheet";
 import { ReactionBarView, ReactionOptionView } from "../ui/reactions-view";
+import { ThoughtsSheet } from "../ui/thoughts";
 import { toast } from "../ui/toast";
-import { Transcript, type TranscriptRowBlock } from "../ui/transcript";
+import { Transcript } from "../ui/transcript";
 import {
   ArchivedNoticeView,
   ChatFooterView,
@@ -71,7 +71,7 @@ export function MissionChat({
   readonly highlight: string | null;
 }) {
   const { snapshot, key } = environment;
-  const list = useRef<FlatList<TranscriptRowBlock>>(null);
+  const list = useRef<FlatList<ChatBubble>>(null);
   const [prompt, setPromptState] = useState(() => drafts.get(mission.id) ?? emptyPrompt);
   const [choice, setChoice] = useState<ModelChoice>({
     model: mission.model,
@@ -82,6 +82,11 @@ export function MissionChat({
   const [held, setHeld] = useState<ThreadMessage | null>(null);
   const [rewinding, setRewinding] = useState<ThreadMessage | null>(null);
   const [change, setChange] = useState<string | null>(null);
+  const [peek, setPeek] = useState<{
+    readonly open: boolean;
+    readonly thoughts: ReadonlyArray<PrimaryActivity>;
+  }>({ open: false, thoughts: [] });
+
   const [away, setAway] = useState(false);
   const attachments = useAttachments(key);
   const catalog = useModels(environment);
@@ -214,6 +219,7 @@ export function MissionChat({
     : null;
 
   const forkBlocked = forkBlocker(account, { active, connected });
+  const thoughts = held ? thoughtsBehind(thread.entries, held.messageId) : [];
   const usage = thread.contextUsage;
 
   return (
@@ -238,17 +244,6 @@ export function MissionChat({
           onCelebrated={reactions.celebrated}
           onReact={reacts ? reactions.react : undefined}
           onPrompt={(text) => void deliver({ text, mentions: [] }, "interface")}
-          onOpenMission={(id) => openMission(environmentParam(environment), id)}
-          onOpenRun={(runId) =>
-            router.push({
-              pathname: "/env/[environmentId]/mission/[missionId]/run",
-              params: {
-                environmentId: environmentParam(environment),
-                missionId: mission.id,
-                runId,
-              },
-            })
-          }
           onOpenChange={setChange}
           renderProposal={(proposal) => (
             <RuleProposalCard environment={environment} proposal={proposal} />
@@ -285,7 +280,6 @@ export function MissionChat({
               disabled={!connected || busy || thread.loading || thread.error !== null}
               onAsk={(message) => void deliver(message, "work-done")}
             />
-            <HeldMessages messages={waiting} />
             <Composer
               environment={environment}
               projectId={mission.projectId}
@@ -369,6 +363,14 @@ export function MissionChat({
           if (held) reply(held);
           setHeld(null);
         }}
+        onThoughts={
+          thoughts.length > 0
+            ? () => {
+                setPeek({ open: true, thoughts });
+                setHeld(null);
+              }
+            : undefined
+        }
         onRewind={() => {
           setRewinding(held);
           setHeld(null);
@@ -384,6 +386,11 @@ export function MissionChat({
         busy={pending === "rewind"}
         onRewind={() => rewinding && void rewind(rewinding)}
         onClose={() => setRewinding(null)}
+      />
+      <ThoughtsSheet
+        open={peek.open}
+        thoughts={peek.thoughts}
+        onClose={() => setPeek((shown) => ({ ...shown, open: false }))}
       />
       <LearnedChange environment={environment} changeId={change} onClose={() => setChange(null)} />
     </MissionChatView>
