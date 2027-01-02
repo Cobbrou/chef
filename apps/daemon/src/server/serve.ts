@@ -4,13 +4,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { openDatabase } from "@chef/database";
+import { showsMenuBarItem } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Option, Scope } from "effect";
 import { log } from "evlog";
 
 import { AgentAccountLogins } from "../agents/account-logins";
 import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/accounts";
 import { Bots } from "../agents/bots";
+import { CredentialVault } from "../agents/credentials";
 import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
 import { PiExtensions } from "../engines/pi/extensions";
@@ -27,19 +29,33 @@ import { ConnectorCatalog, readBundledConnectors } from "../marketplace/connecto
 import { HostedMarketplace } from "../marketplace/hosted";
 import { Marketplace } from "../marketplace/marketplace";
 import { McpServers } from "../mcp/servers";
+import { MenuBarItem } from "../menu-bar/menu-bar";
+import { menuBarStatus } from "../menu-bar/status";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
+import { checkCommand } from "../plugins/check-command";
+import { DaemonParts } from "../plugins/daemon-parts";
+import { FolderWatch } from "../plugins/folder-watch";
+import { connectPi } from "../plugins/pi-host";
+import { PluginChanges } from "../plugins/plugin-changes";
+import { Plugins } from "../plugins/plugins";
+import { KeepAwake } from "../power/keep-awake";
+import { systemSleep } from "../power/system-sleep";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
+import { AiReviews } from "../reviews/ai-reviews";
+import { ReadingGuides } from "../reviews/reading-guides";
 import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
 import { skillLocation } from "../skills/catalog";
 import { daemonHome } from "../skills/context";
+import { Speech } from "../speech/speech";
 import { TerminalManager } from "../terminals/terminal-manager";
 import { ThreadManager } from "../threads/thread-manager";
 import { openConnections } from "./connections";
+import { lstatIfPresent } from "./daemon-lock";
 import { openRemoteEndpoint } from "./remote-endpoint";
 import { reportError } from "./report-error";
 import { serveConnection } from "./request";
@@ -54,9 +70,20 @@ function watchInterval(value: string | undefined): number | undefined {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+const lockCheckIntervalMs = 10_000;
+
+const serviceRestart = 1012;
+
+export interface DaemonHost {
+  readonly desktopApp: string | undefined;
+  readonly desktopEntry: string | undefined;
+  readonly restart: (() => void) | null;
+}
+
 export const serve = (
   scope: Scope.Closeable,
-  { dataDir, socketPath, projectsDir, listen: listenAddress }: DaemonConfig,
+  { dataDir, socketPath, projectsDir, listen: listenAddress, safeMode }: DaemonConfig,
+  host: DaemonHost,
 ) =>
   Effect.gen(function* () {
     const remoteAuth = remoteAuthConfig(process.env);
@@ -78,7 +105,37 @@ export const serve = (
     );
 
     const server = createServer();
-    const connections = openConnections(server);
+    let restarting = false;
+
+    const menuBar = new MenuBarItem({
+      ...host,
+      quit: () => process.kill(process.pid, "SIGTERM"),
+      restart:
+        host.restart &&
+        (() => {
+          restarting = true;
+
+          for (const client of sockets.clients) client.close(serviceRestart);
+          process.kill(process.pid, "SIGTERM");
+        }),
+    });
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => menuBar.close()),
+    );
+
+    menuBar.show(showsMenuBarItem(yield* attempt(() => database.threadSettings())));
+
+    let sharedRevision = 0;
+
+    const connections = openConnections(server, (snapshot) => {
+      if (snapshot.revision < sharedRevision) return;
+      sharedRevision = snapshot.revision;
+      menuBar.show(showsMenuBarItem(snapshot.threadSettings));
+      menuBar.update(menuBarStatus(snapshot));
+    });
+
     const { sockets, broadcast } = connections;
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
@@ -111,9 +168,44 @@ export const serve = (
       hasSealedSecrets: () => store.hasSealedSecrets(),
     });
 
-    const piExtensions = new PiExtensions({
+    const credentials = new CredentialVault(store, secrets);
+
+    const daemonParts = new DaemonParts({
+      dataDirectory: dataDir,
+      safeMode,
+      database: store,
+      secrets,
+      checkArguments: checkCommand,
+      snapshot: () => readSnapshot(),
+      emit: (plugin, event, data) => broadcast({ type: "plugin-event", plugin, event, data }),
+    });
+
+    const pluginChanges = new PluginChanges(() => broadcast({ type: "plugins-changed" }));
+
+    const pluginFolders = new FolderWatch(
+      () =>
+        void piExtensions
+          .catalog()
+          .catch((cause: unknown) => reportError("plugin_reload_failed", cause)),
+    );
+
+    const plugins = new Plugins(
+      store,
+      daemonParts,
+      pluginFolders,
+      join(dirname(fileURLToPath(import.meta.url)), "plugins"),
+      pluginChanges,
+    );
+
+    yield* attempt(() => connectPi(dataDir, plugins)).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("plugin_pi_host_failed", cause))),
+    );
+
+    const piExtensions: PiExtensions = new PiExtensions({
       dataDirectory: dataDir,
       database: store,
+      plugins,
+      pluginChanges,
     });
 
     void piExtensions
@@ -179,10 +271,12 @@ export const serve = (
       location: skillLocation(dataDir),
       hosted,
       connectors,
+      userPicksFirstAgent: process.env.CHEF_ONBOARDING === "1",
     });
 
     const mcpServers: McpServers = new McpServers({
       connectors,
+      consentTimeoutMs: watchInterval(process.env.CHEF_WEB_SEARCH_CONSENT_TIMEOUT_MS),
       focusedAgents: () => marketplace.focusedAgents(),
       database: store,
       secrets,
@@ -218,16 +312,36 @@ export const serve = (
       broadcast({ type: "agent-account-login-changed", login }),
     );
 
-    const threads = new ThreadManager(
+    const keepAwake = new KeepAwake({
+      system: systemSleep(),
+      settings: () => store.threadSettings(),
+      working: () =>
+        [...threads.activity(), ...threads.chatActivity()].some(
+          (run) => run.status !== "awaiting-approval",
+        ),
+      reportError: (cause) => reportError("keep_awake_failed", cause),
+    });
+
+    yield* attempt(() => keepAwake.open());
+
+    const threads: ThreadManager = new ThreadManager(
       store,
       dataDir,
       accounts,
       {
-        publish: (event, threadId) => broadcast({ type: "thread-event", threadId, event }),
-        snapshotChanged: () => snapshots.changed(),
+        publish: (event, threadId) => {
+          broadcast({ type: "thread-event", threadId, event });
+
+          if (event.type === "run-status") void keepAwake.refresh();
+        },
+        snapshotChanged: () => {
+          void keepAwake.refresh();
+
+          return snapshots.changed();
+        },
         reportError: (cause) => reportError("thread_failed", cause),
       },
-      { sessions },
+      { sessions, credentials },
     );
 
     yield* attempt(() => threads.sweepAttachments());
@@ -251,14 +365,32 @@ export const serve = (
     const pullRequestTexts = new PullRequestWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
+    const speech = new Speech({
+      database: store,
+      secrets,
+      dataDirectory: dataDir,
+    });
+
+    const aiReviews = new AiReviews(store, dataDir, accounts, {
+      changed: (review) => broadcast({ type: "ai-review-changed", review }),
+      reportError: (cause) => reportError("ai_review_failed", cause),
+    });
+
+    const readingGuides = new ReadingGuides(store, dataDir, accounts, {
+      changed: (guide) => broadcast({ type: "reading-guide-changed", guide }),
+      reportError: (cause) => reportError("reading_guide_failed", cause),
+    });
+
     const readSnapshot = snapshotReader({
       store,
       terminals,
       threads,
       draftAssistant,
       mcpServers,
+      credentials,
       connectors,
       hosted,
+      keepAwake,
       projectsDirectory: displayedProjectsDirectory(projectsDir),
     });
 
@@ -273,7 +405,10 @@ export const serve = (
       threads,
       terminals,
       mcpServers,
+      credentials,
       piExtensions,
+      plugins,
+      daemonParts,
       marketplace,
       connectors,
       refreshSessions,
@@ -283,6 +418,9 @@ export const serve = (
       commitMessages,
       pullRequestTexts,
       cookAssistant,
+      speech,
+      aiReviews,
+      readingGuides,
       remote,
       deletion: missionDeletion(
         store,
@@ -293,6 +431,7 @@ export const serve = (
       ),
       refreshMission: missionRefresher(store, shutdownController.signal),
       pullRequestWatcher,
+      keepAwake,
       broadcast,
       snapshotChanged: () => snapshots.changed(),
       readSnapshot,
@@ -306,6 +445,11 @@ export const serve = (
     yield* Scope.addFinalizer(
       scope,
       Effect.sync(() => registry.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => keepAwake.close()),
     );
 
     yield* Scope.addFinalizer(
@@ -349,8 +493,16 @@ export const serve = (
         commitMessages.close();
         pullRequestTexts.close();
         cookAssistant.close();
+        speech.close();
 
-        return draftJobs;
+        pluginFolders.close();
+
+        return Promise.all([
+          draftJobs,
+          daemonParts.close(),
+          aiReviews.close(),
+          readingGuides.close(),
+        ]);
       }).pipe(
         Effect.flatMap((draftJobs) =>
           closeConnections.pipe(
@@ -361,6 +513,10 @@ export const serve = (
     );
 
     sockets.on("connection", (socket) => serveConnection(services, connections, requests, socket));
+
+    yield* attempt(() => plugins.startDaemonParts()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("plugin_daemon_parts_failed", cause))),
+    );
 
     yield* attempt(() => listen(server, socketPath));
 
@@ -381,6 +537,7 @@ export const serve = (
 
     connectors.start();
     hosted.start();
+    daemonParts.daemonReady();
     log.info({ action: "Chef daemon ready" });
 
     // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.
@@ -388,7 +545,24 @@ export const serve = (
       Effect.catch((cause) => Effect.sync(() => reportError("thread_recovery_failed", cause))),
     );
 
+    yield* attempt(() => aiReviews.recover()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("ai_review_recovery_failed", cause))),
+    );
+
+    yield* attempt(() => readingGuides.recover()).pipe(
+      Effect.catch((cause) =>
+        Effect.sync(() => reportError("reading_guide_recovery_failed", cause)),
+      ),
+    );
+
     pullRequestWatcher.start();
+
+    yield* attempt(() => database.indexStoredMessages()).pipe(
+      Effect.tap(() => Effect.sleep("5 millis")),
+      Effect.repeat({ while: (indexed) => indexed }),
+      Effect.catch((cause) => Effect.sync(() => reportError("message_indexing_failed", cause))),
+      Effect.forkIn(scope),
+    );
 
     const remotesRefresh = refreshRepositoryRemotes(store, shutdownController.signal)
       .then((updated) => (updated ? snapshots.changed() : undefined))
@@ -405,12 +579,35 @@ export const serve = (
       process.on(signal, () => {
         if (stopping) process.exit(process.exitCode ?? 1);
 
-        void shutdown().catch((cause: unknown) => {
-          reportError("daemon_shutdown_failed", cause);
-          process.exitCode = 1;
-        });
+        void shutdown()
+          .then(() => {
+            if (restarting) host.restart?.();
+          })
+          .catch((cause: unknown) => {
+            reportError("daemon_shutdown_failed", cause);
+            process.exitCode = 1;
+          });
       });
     }
+
+    menuBar.allowRestart();
+    void snapshots.changed().catch((cause: unknown) => reportError("menu_bar_failed", cause));
+
+    const lockWatch = setInterval(() => {
+      if (stopping || sockets.clients.size > 0 || threads.activity().length > 0) return;
+
+      void Effect.runPromise(lstatIfPresent(join(dataDir, "daemon.lock"))).then(
+        (lock) => {
+          if (Option.isSome(lock) || stopping || sockets.clients.size > 0) return;
+
+          log.info({ action: "Chef daemon stopping: its data directory was cleaned up" });
+          void shutdown().catch((cause: unknown) => reportError("daemon_shutdown_failed", cause));
+        },
+        (cause: unknown) => reportError("daemon_lock_check_failed", cause),
+      );
+    }, lockCheckIntervalMs);
+
+    lockWatch.unref();
 
     server.on("error", (error) => {
       reportError("daemon_socket_failed", error);

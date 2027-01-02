@@ -67,7 +67,8 @@ node tooling/release/check.mjs 0.3.0
 3. `daemon` builds the Linux tarballs, installs one on each architecture and checks that it answers, then pushes the image by digest.
 4. `android` builds the phone app from `apps/mobile`, checks its version and permissions, and starts it on an emulator.
 5. `android-sign` signs that build with [our key](#sign-the-android-app). It is the only job that can read the key, and it runs no code from our dependencies.
-6. `publish` tags the image and the commit, then creates the GitHub release.
+6. `ios` builds `Chef-ios.ipa` from `apps/mobile` with `apps/mobile/tooling/build-ipa.sh`, and checks its version and permissions. The app is [not signed](#the-iphone-app).
+7. `publish` tags the image and the commit, then creates the GitHub release.
 
 Nothing is tagged until every build has passed. If a job fails, re-run the failed jobs from the run page. If the fix needs a commit, merge it into `main` and run the workflow again with the same version, provided the tag does not exist yet: the `Release tags` ruleset does not let anyone delete or move a `v*` tag.
 
@@ -81,14 +82,39 @@ A pull request that changes the packaging runs the same builds and publishes not
 | `Chef-win32-x64.zip`                                      | Desktop app, Windows on x86-64                |
 | `Chef-linux-x64.tar.gz`                                   | Desktop app, Linux on x86-64                  |
 | `Chef-android.apk`                                        | Phone app, Android 7 or later on ARM          |
+| `Chef-ios.ipa`                                            | Phone app, iPhone, not signed                 |
 | `chef-daemon-{linux-x64,linux-arm64,darwin-arm64}.tar.gz` | [Daemon](../apps/daemon/README.md)            |
 | `install.sh`                                              | Installs or updates the daemon                |
 | `thumbnail.png`                                           | The picture at the top of the release         |
+| `override-points.json`                                    | What plug-ins can override in this version    |
 | `SHA256SUMS`                                              | Checksums of the files above                  |
 | `release.json`                                            | Tells installed apps about the release        |
 | `ghcr.io/suiramdev/chef-daemon`                           | Daemon image, `linux/amd64` and `linux/arm64` |
 
 The newest stable release gets the image tags `X.Y.Z`, `X.Y`, `X` and `latest`. A pre-release, or a patch to an older version, gets only its own.
+
+`override-points.json` lists every address a plug-in can override, in the interface and the daemon, each with its fingerprint. The Linux desktop build makes it, and ships the same file in the app. `chef-plugin check` downloads it to say [what a release breaks](plugins.md#check-it).
+
+## Publish the plug-in SDK
+
+The SDK is `@usechef/plugin-sdk` on npm: the `@chef` scope belongs to someone else. No workflow publishes it: a maintainer in the `usechef` organization does, from the commit of a Chef release. We also hold the package name `chef-plugin`, because `npx chef-plugin` runs it when the SDK isn't installed.
+
+Plug-in authors choose their own license: the package carries the [plug-in exception](../PLUGIN-EXCEPTION.md) next to Chef's `LICENSE`.
+
+For each new version of the SDK:
+
+```bash
+git switch --detach v0.4.0
+bun install --frozen-lockfile
+bun run --cwd packages/plugin-sdk package
+cd packages/plugin-sdk/out/package
+npm pack --dry-run                                  # read the list of files
+npm publish
+```
+
+npm can hold the version until you approve it in the **Staged Packages** tab on npmjs.com. The SDK is published once `npm view @usechef/plugin-sdk version` shows it.
+
+Raise `version` in `packages/plugin-sdk/package.json` and `src/version.ts` together, in the pull request that changes the API. Don't pass `--chef`: a published SDK has no list of its own, so `chef-plugin check` uses the latest release.
 
 ## How installed apps update
 
@@ -96,11 +122,25 @@ Every four hours, the desktop app reads `release.json` from the newest stable re
 
 The Android app doesn't look for updates. People install the new APK over the old one, which keeps their paired servers.
 
+The iPhone app doesn't either. People install the new IPA over the old one with the same tool and Apple ID.
+
 An app that can't replace itself, for example because its folder is read-only, links to the GitHub release instead.
 
 ## The Windows app
 
 The Windows app is not signed, so SmartScreen can stop its first launch; the release notes say how to open it. It is a portable folder, not an installer: Chef adds its own Start menu shortcut when it starts.
+
+## The iPhone app
+
+`Chef-ios.ipa` is not signed, so iOS doesn't open it as downloaded. People install it with a tool such as AltStore or Sideloadly, which signs it with their own Apple ID. With a free Apple ID, the signature lasts seven days.
+
+An IPA that installs without such a tool needs a paid Apple Developer Program membership, and goes through TestFlight, the App Store or a list of registered devices. The workflow does none of these.
+
+To build the same file on a Mac with Xcode and CocoaPods, stamp the version in `apps/mobile/package.json`, then run:
+
+```bash
+apps/mobile/tooling/build-ipa.sh /tmp/Chef-ios.ipa
+```
 
 ## Sign the Android app
 

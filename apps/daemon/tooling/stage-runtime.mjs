@@ -3,13 +3,22 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { stagePluginSdkForAgents } from "@usechef/plugin-sdk/package";
+
 import { copyPackageClosure } from "./package-closure.mjs";
 
 const daemonDir = fileURLToPath(new URL("../", import.meta.url));
 const repositoryDir = path.resolve(daemonDir, "../..");
 const daemonRequire = createRequire(path.join(daemonDir, "package.json"));
 
-export const runtimeEntries = ["dist", "package.json", "node_modules", "marketplace", "LICENSE"];
+export const runtimeEntries = [
+  "dist",
+  "package.json",
+  "node_modules",
+  "marketplace",
+  "plugin-sdk",
+  "LICENSE",
+];
 
 export async function stageDaemonRuntime(resourcesDir, manifest = { type: "module" }) {
   const modulesDir = path.join(resourcesDir, "node_modules");
@@ -86,6 +95,18 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
     await cp(sourceDir, path.join(modulesDir, name), { recursive: true, dereference: true });
   }
 
+  const speech = path.dirname(daemonRequire.resolve("sherpa-onnx-node"));
+  const speechBinding = `sherpa-onnx-${process.platform === "win32" ? "win" : process.platform}-${process.arch}`;
+
+  for (const [name, directory] of [
+    ["sherpa-onnx-node", speech],
+    [
+      speechBinding,
+      path.dirname(createRequire(path.join(speech, "package.json")).resolve(speechBinding)),
+    ],
+  ])
+    await cp(directory, path.join(modulesDir, name), { recursive: true, dereference: true });
+
   let piPackages = 0;
 
   // SAFETY: the daemon resolves the Anthropic auth extension at runtime, so it ships beside Pi rather than inside the bundle.
@@ -97,6 +118,13 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
   await cp(path.resolve(daemonDir, "../../marketplace"), path.join(resourcesDir, "marketplace"), {
     recursive: true,
   });
+
+  const { version } = JSON.parse(await readFile(path.join(daemonDir, "package.json"), "utf8"));
+
+  await stagePluginSdkForAgents(
+    path.join(resourcesDir, "plugin-sdk"),
+    process.env.CHEF_DAEMON_BUILD_VERSION || version,
+  );
 
   const pty = await copyRuntimePackage(daemonRequire, "node-pty", ["lib", "LICENSE"]);
   const ptyLoader = pty.require("./lib/utils.js");

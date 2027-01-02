@@ -1,14 +1,22 @@
+import { isLogged } from "@chef/client-runtime/chat-bubbles";
 import type { Delegation, StartedMission } from "@chef/client-runtime/thread-projection";
+import type { AgentReference } from "@chef/domain";
 import { router } from "expo-router";
-import { ScrollView } from "react-native";
+import { useState } from "react";
 
 import type { EnvironmentView } from "../model/environments";
 import { environmentParam } from "../model/use-environments";
 import { openMission } from "../model/use-mission-actions";
 import type { ThreadState } from "../model/use-thread";
-import { Empty } from "../ui/feedback";
-import { PlainRows, Row, SectionHeader } from "../ui/list";
-import { RunState } from "../ui/transcript";
+import { ActivityLog } from "../ui/activity-log";
+import {
+  MissionActivityView,
+  NoActivityView,
+  RunRowView,
+  StartedMissionView,
+  WorkSectionView,
+} from "./activity-view";
+import { LearnedChange } from "./learned-change";
 
 export type Work = {
   readonly missions: ReadonlyArray<StartedMission>;
@@ -41,84 +49,78 @@ export function MissionActivityTab({
   environment,
   missionId,
   work,
+  entries,
+  owner,
 }: {
   readonly environment: EnvironmentView;
   readonly missionId: string;
   readonly work: Work;
+  readonly entries: ThreadState["entries"];
+  readonly owner: AgentReference | null;
 }) {
   const { snapshot } = environment;
+  const [change, setChange] = useState<string | null>(null);
 
-  if (workCount(work) === 0)
-    return (
-      <Empty
-        icon="subagent"
-        title="Nothing handed off yet"
-        detail="Sub-agents and missions the agent starts show up here."
-      />
-    );
+  if (workCount(work) === 0 && !entries.some(isLogged)) return <NoActivityView />;
 
   const runs = (title: string, list: ReadonlyArray<Delegation>) =>
     list.length === 0 ? null : (
-      <>
-        <SectionHeader title={title} count={list.length} />
-        <PlainRows>
-          {list.map((run) => (
-            <Row
-              key={run.id}
-              icon={run.subagent ? "subagent" : "handoff"}
-              title={run.mission}
-              control={<RunState status={run.status} />}
-              trail="forward"
-              onPress={() =>
-                router.push({
-                  pathname: "/env/[environmentId]/mission/[missionId]/run",
-                  params: {
-                    environmentId: environmentParam(environment),
-                    missionId,
-                    runId: run.id,
-                  },
-                })
-              }
-            />
-          ))}
-        </PlainRows>
-      </>
+      <WorkSectionView title={title} count={list.length}>
+        {list.map((run) => (
+          <RunRowView
+            key={run.id}
+            kind={run.subagent ? "subagent" : "handoff"}
+            title={run.mission}
+            status={run.status}
+            onOpen={() =>
+              router.push({
+                pathname: "/env/[environmentId]/mission/[missionId]/run",
+                params: {
+                  environmentId: environmentParam(environment),
+                  missionId,
+                  runId: run.id,
+                },
+              })
+            }
+          />
+        ))}
+      </WorkSectionView>
     );
 
   return (
-    <ScrollView>
+    <MissionActivityView>
       {work.missions.length > 0 ? (
-        <>
-          <SectionHeader title="Started missions" count={work.missions.length} />
-          <PlainRows>
-            {work.missions.map((started) => {
-              const mission = snapshot?.missions.find((entry) => entry.id === started.missionId);
-              const activity = snapshot?.activity.find(
-                (entry) => entry.missionId === started.missionId,
-              );
+        <WorkSectionView title="Started missions" count={work.missions.length}>
+          {work.missions.map((started) => {
+            const mission = snapshot?.missions.find((entry) => entry.id === started.missionId);
+            const activity = snapshot?.activity.find(
+              (entry) => entry.missionId === started.missionId,
+            );
 
-              return (
-                <Row
-                  key={started.id}
-                  icon="git-fork"
-                  title={mission?.name ?? "Deleted mission"}
-                  control={
-                    mission ? <RunState status={activity?.status ?? "completed"} /> : undefined
-                  }
-                  trail={mission ? "open" : undefined}
-                  onPress={
-                    mission
-                      ? () => openMission(environmentParam(environment), mission.id)
-                      : undefined
-                  }
-                />
-              );
-            })}
-          </PlainRows>
-        </>
+            return (
+              <StartedMissionView
+                key={started.id}
+                name={mission?.name}
+                status={mission ? (activity?.status ?? "completed") : undefined}
+                onOpen={
+                  mission ? () => openMission(environmentParam(environment), mission.id) : undefined
+                }
+              />
+            );
+          })}
+        </WorkSectionView>
       ) : null}
       {runs("Sub-agents", work.subagents)}
       {runs("Delegated missions", work.delegated)}
-    </ScrollView>
+      <ActivityLog
+        entries={entries}
+        missionId={missionId}
+        owner={owner}
+        snapshot={snapshot}
+        onOpenMission={(id) => openMission(environmentParam(environment), id)}
+        onOpenChange={setChange}
+      />
+      <LearnedChange environment={environment} changeId={change} onClose={() => setChange(null)} />
+    </MissionActivityView>
   );
 }

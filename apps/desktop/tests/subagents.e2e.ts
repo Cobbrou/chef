@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { missionSidebar } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import { lastToolResult, lastUserText, type PiModelRequest } from "./pi-model-server";
+import { openAgentWork, typingBubble, unfoldThinking } from "./thinking";
 
 const asked = (tag: string) => (request: PiModelRequest) =>
   request.kind === "conversation" && lastUserText(request).includes(tag);
@@ -61,25 +62,34 @@ test("sub-agents started in a turn show live in the chain of thought with their 
     await pi.server.waiting("shelf");
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
-    const trace = transcript.locator('[data-slot="run-trace"]');
-    const live = trace.locator('[data-slot="agent-trace-live"]');
-    const current = live.locator('[data-slot="agent-trace-step"]');
+    const work = await openAgentWork(window);
+    const trace = work.locator('[data-slot="run-trace"]');
 
     await expect(transcript.getByRole("region", { name: /^Started / })).toHaveCount(0);
+    await expect(typingBubble(transcript)).toHaveAccessibleName(/ is working: Sub-agent\./);
+
+    await unfoldThinking(trace);
+
+    const current = trace
+      .locator('[data-slot="agent-trace-step"]')
+      .filter({ hasText: "[task:shelf]" })
+      .last();
+
     await expect(current).toContainText("Sub-agent");
-    await expect(current).toContainText("[task:shelf]");
     await expect(current).toContainText("Thinking");
-    await expect(live.getByRole("img", { name: /^Actions: / })).toHaveAccessibleName(/sub-agents/);
 
     await window.screenshot({ path: test.info().outputPath("subagents-running.png") });
 
     pi.server.release("shelf");
 
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Both sub-agents reported back.", { timeout: 20_000 });
 
-    await trace.getByRole("button", { name: /^Worked for / }).click();
+    await expect(trace.getByRole("button", { name: /^Thought for / })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
 
     const steps = trace
       .locator('[data-slot="agent-trace-step"]')

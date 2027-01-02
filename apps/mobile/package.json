@@ -13,16 +13,21 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "theme": "node tooling/build-theme.mjs",
-    "icons": "node tooling/build-icons.mjs"
+    "icons": "node tooling/build-icons.mjs",
+    "storybook": "storybook dev --port 6008 --no-open --disable-telemetry",
+    "build:storybook": "storybook build --disable-telemetry",
+    "test:storybook": "vitest run --project=storybook"
   },
   "dependencies": {
     "@chef/avatars": "workspace:*",
     "@chef/client-runtime": "workspace:*",
     "@chef/domain": "workspace:*",
     "@chef/protocol": "workspace:*",
+    "@chef/ui": "workspace:*",
     "@expo/metro-runtime": "~58.0.19",
     "@openuidev/react-lang": "1.1.1",
     "@openuidev/react-ui": "0.18.9",
+    "@pixilui/icons": "^1.0.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "diff": "^10.0.1",
@@ -48,6 +53,7 @@
     "expo-splash-screen": "~58.0.16",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
+    "expo-video": "~58.0.14",
     "expo-web-browser": "~58.1.0",
     "marked": "^18.4.4",
     "react": "19.3.0",
@@ -65,7 +71,19 @@
     "zod": "4.6.1"
   },
   "devDependencies": {
+    "@storybook/addon-docs": "10.6.0",
+    "@storybook/addon-vitest": "10.6.0",
+    "@storybook/react-native-web-vite": "10.6.0",
+    "@tailwindcss/postcss": "^4.0.0",
+    "@tailwindcss/vite": "^4.0.0",
     "@types/react": "^19.1.10",
-    "typescript": "~6.0.3"
+    "@types/react-dom": "^19.0.0",
+    "@vitest/browser-playwright": "^4.0.0",
+    "playwright": "^1.58.0",
+    "storybook": "10.6.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "~6.0.3",
+    "vite": "^7.0.0",
+    "vitest": "^4.0.0"
   }
 }

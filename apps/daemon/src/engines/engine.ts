@@ -13,9 +13,11 @@ import type {
 } from "@chef/domain";
 import { Data, type Effect, type Option, type Scope, type Stream } from "effect";
 
+import type { AgentCredentials } from "../agents/credentials";
 import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
+  AgentCollaborators,
   AgentEffortControl,
   AgentImage,
   AgentInterfaces,
@@ -23,6 +25,7 @@ import type {
   AgentMissions,
   AgentMessages,
   AgentRequest,
+  AgentRuleProposals,
   AgentRules,
   AgentSubagents,
 } from "../agents/request";
@@ -71,7 +74,13 @@ export type EngineEvent =
     }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
-  | { readonly type: "message.sent"; readonly text: string; readonly workDone?: boolean }
+  | { readonly type: "message.drafted"; readonly callId: string; readonly text: string }
+  | {
+      readonly type: "message.sent";
+      readonly text: string;
+      readonly workDone?: boolean;
+      readonly callId?: string;
+    }
   | { readonly type: "reasoning.delta"; readonly text: string }
   | {
       readonly type: "interface.started";
@@ -130,6 +139,10 @@ export class EngineTurnFailed extends Data.TaggedError("EngineTurnFailed")<{
   readonly cause: unknown;
 }> {}
 
+export class EngineConnectionLost extends Data.TaggedError("EngineConnectionLost")<{
+  readonly message: string;
+}> {}
+
 export type EngineError =
   | EngineUnavailable
   | EngineProtocolError
@@ -139,7 +152,11 @@ export type EngineError =
 export interface OpenSessionInput {
   readonly pi: PiAccountRuntime;
   readonly environment: Readonly<Record<string, string | undefined>>;
-  readonly workspace: { readonly cwd: string; readonly protectedDirectories?: readonly string[] };
+  readonly workspace: {
+    readonly cwd: string;
+    readonly protectedDirectories?: readonly string[];
+    readonly untrusted?: boolean;
+  };
   readonly options: {
     readonly model: AgentRequest["model"];
     readonly effort: AgentRequest["effort"];
@@ -154,21 +171,28 @@ export interface OpenSessionInput {
   readonly agentManager?: AgentManager;
   readonly missions?: AgentMissions;
   readonly messages?: AgentMessages;
+  readonly collaborators?: AgentCollaborators;
   readonly subagents?: AgentSubagents;
+  readonly credentials?: AgentCredentials;
   readonly rules?: AgentRules;
+  readonly ruleProposals?: AgentRuleProposals;
   readonly agentSkills?: string;
   readonly systemPrompt?: string;
   readonly instructions?: string;
   readonly tools?: readonly string[];
   readonly schema?: AgentRequest["schema"];
+  readonly onResult?: AgentRequest["onResult"];
   readonly onCompacting?: (compacting: boolean) => void;
 }
 
 export interface TurnInput {
   readonly prompt: string;
+  readonly standingContext?: string;
   // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands, never as the turn's prompt.
   readonly userPrompt?: string;
   readonly images?: ReadonlyArray<AgentImage>;
+  readonly silent?: () => boolean;
+  readonly spoken?: boolean;
 }
 
 export interface EngineRunOptions {
@@ -199,6 +223,7 @@ export interface EngineSession {
   readonly reusable: Effect.Effect<boolean>;
   // SAFETY: whether what the session read from the workspace when it opened (AGENTS.md and the like) is still on disk; it reads the disk, so it is checked only before reusing the session.
   readonly contextCurrent: Effect.Effect<boolean>;
+  readonly transcriptBytes?: Effect.Effect<number>;
 }
 
 export type GenerateKind =

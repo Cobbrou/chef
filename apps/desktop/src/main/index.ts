@@ -27,20 +27,26 @@ import {
   nativeTheme,
   Notification,
   safeStorage,
+  session,
   shell,
+  systemPreferences,
 } from "electron";
 import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
 import { spawnInBackground } from "./background-process";
+import { type CapsLightMode, capsLightSupported, setCapsLight } from "./caps-light";
 import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
+import { PluginHost } from "./plugins";
 import { requestTimeout } from "./request-timeout";
 import {
   type AddServerRequest,
   decodeAddServer,
   decodeEnabled,
+  decodePreviewServer,
   decodeServerId,
   localServerId,
+  type PreviewServerRequest,
   type ServerInfo,
   Servers,
 } from "./servers";
@@ -140,6 +146,7 @@ function localServer(): ServerInfo {
     daemonVersion: environment?.daemonVersion ?? null,
     protocolVersion: environment?.protocolVersion ?? null,
     outdated: state.daemonOutdated,
+    admin: true,
   };
 }
 
@@ -153,6 +160,7 @@ const tokenVault = {
 
 let servers: Servers | undefined;
 let updates: Updates | undefined;
+let plugins: PluginHost | undefined;
 
 function serverList(): ReadonlyArray<ServerInfo> {
   return [localServer(), ...(servers?.list() ?? [])];
@@ -292,6 +300,7 @@ function connectOnce(): Promise<WebSocket> {
         type: "hello",
         protocolVersion,
         client: { kind: "desktop", version: app.getVersion() },
+        accepts: ["plugin-event", "plugins-changed"],
       },
     };
 
@@ -300,9 +309,14 @@ function connectOnce(): Promise<WebSocket> {
 
   client.on("error", fail);
 
-  client.on("close", () => {
+  client.on("close", (code) => {
+    if (code === serviceRestart) restartDeadline = Date.now() + restartGraceMs;
+
     if (!settled) fail(new Error("Local service unavailable"));
-    else if (socket === client) disconnect(new Error("Connection to the local service lost"));
+    else if (socket === client) {
+      disconnect(new Error("Connection to the local service lost"));
+      rejoinRestartedDaemon();
+    }
   });
 
   client.on("message", (data, isBinary) => {
@@ -359,6 +373,43 @@ function connectOnce(): Promise<WebSocket> {
         for (const window of BrowserWindow.getAllWindows()) {
           if (!window.webContents.isDestroyed())
             window.webContents.send("chef:agent-account-login", response.login);
+        }
+
+        return;
+      }
+
+      if (response.type === "plugin-event") {
+        const { plugin, event, data } = response;
+
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:plugin-event", { plugin, event, data });
+        }
+
+        return;
+      }
+
+      if (response.type === "plugins-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed()) window.webContents.send("chef:plugins-changed");
+        }
+
+        return;
+      }
+
+      if (response.type === "ai-review-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:ai-review-changed", response.review);
+        }
+
+        return;
+      }
+
+      if (response.type === "reading-guide-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:reading-guide-changed", response.guide);
         }
 
         return;
@@ -426,9 +477,27 @@ function nodeExecutable(): string {
   return app.isPackaged && existsSync(bundled) ? bundled : "node";
 }
 
+const onboarding = process.env.CHEF_ONBOARDING !== "0";
+
+function desktopLauncher(): NodeJS.ProcessEnv {
+  if (process.platform !== "darwin") return {};
+
+  return {
+    CHEF_DESKTOP_APP: path.resolve(process.execPath, "../../.."),
+    CHEF_DESKTOP_ENTRY: app.isPackaged ? "" : app.getAppPath(),
+  };
+}
+
 async function startDaemon(): Promise<void> {
   const child = spawnInBackground(nodeExecutable(), [daemonEntry()], {
-    env: { ...process.env, CHEF_DATA_DIR: dataDirectory(), CHEF_DAEMON_SOCKET: daemonSocketPath() },
+    env: {
+      ...process.env,
+      CHEF_DATA_DIR: dataDirectory(),
+      CHEF_DAEMON_SOCKET: daemonSocketPath(),
+      CHEF_SAFE_MODE: plugins?.safeModeRequested ? "1" : "0",
+      CHEF_ONBOARDING: onboarding ? "1" : "0",
+      ...desktopLauncher(),
+    },
   });
 
   await once(child, "spawn");
@@ -512,6 +581,33 @@ async function stopDaemon(): Promise<void> {
   throw new Error("The previous local service didn't stop");
 }
 
+async function connectBefore(deadline: number): Promise<WebSocket> {
+  for (;;) {
+    try {
+      return await connectOnce();
+    } catch (error) {
+      if (error instanceof IncompatibleDaemon || Date.now() >= deadline) throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, 150));
+    }
+  }
+}
+
+const serviceRestart = 1012;
+const restartGraceMs = 30_000;
+let restartDeadline = 0;
+
+function rejoinRestartedDaemon(): void {
+  if (connecting || Date.now() >= restartDeadline) return;
+
+  connecting = connectBefore(restartDeadline).finally(() => {
+    connecting = undefined;
+  });
+
+  connecting.catch((error: Error) =>
+    console.warn("The local service didn't come back after its restart:", error.message),
+  );
+}
+
 async function ensureConnected(): Promise<WebSocket> {
   if (socket?.readyState === WebSocket.OPEN) return socket;
   if (!connecting) {
@@ -523,20 +619,8 @@ async function ensureConnected(): Promise<WebSocket> {
       } catch (error) {
         if (error instanceof IncompatibleDaemon) throw error;
         await startDaemon();
-        const deadline = Date.now() + 8000;
-        let lastError: unknown;
 
-        do {
-          try {
-            return await connectOnce();
-          } catch (error) {
-            if (error instanceof IncompatibleDaemon) throw error;
-            lastError = error;
-            await new Promise<void>((resolve) => setTimeout(resolve, 150));
-          }
-        } while (Date.now() < deadline);
-
-        throw lastError;
+        return await connectBefore(Date.now() + 8000);
       }
     })().finally(() => {
       connecting = undefined;
@@ -599,6 +683,7 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      additionalArguments: onboarding ? [] : ["--chef-no-onboarding"],
       offscreen: hidden,
     },
   });
@@ -635,6 +720,7 @@ function createWindow(): void {
     else updates?.cancelInstall();
   });
 
+  plugins?.watch(window);
   window.webContents.on("will-navigate", (event) => event.preventDefault());
 
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
@@ -659,6 +745,10 @@ ipcMain.handle(
 );
 
 ipcMain.handle("chef:servers", () => serverList());
+
+ipcMain.handle("chef:preview-server", (_event, input: typeof PreviewServerRequest.Encoded) =>
+  remoteServers().preview(decodePreviewServer(input)),
+);
 
 ipcMain.handle("chef:add-server", (_event, input: typeof AddServerRequest.Encoded) =>
   remoteServers().add(decodeAddServer(input)),
@@ -726,6 +816,10 @@ ipcMain.on(
     native.show();
   },
 );
+
+ipcMain.handle("chef:caps-light-supported", () => capsLightSupported());
+
+ipcMain.on("chef:set-caps-light", (_event, mode: CapsLightMode) => setCapsLight(mode));
 
 ipcMain.handle("chef:show-in-folder", async (_event, input: string) => {
   const target = String(input);
@@ -812,7 +906,20 @@ async function installWindowsShortcut(): Promise<void> {
   if (!written) throw new Error("Windows refused the shortcut");
 }
 
+async function microphoneAllowed(): Promise<boolean> {
+  return process.platform !== "darwin" || (await systemPreferences.askForMediaAccess("microphone"));
+}
+
+function answerPermissionRequests(): void {
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, answer) => {
+    if (permission === "media") void microphoneAllowed().then(answer, () => answer(false));
+    else answer(true);
+  });
+}
+
 void app.whenReady().then(async () => {
+  answerPermissionRequests();
+
   if (!app.isPackaged) app.dock?.setIcon(appIcon);
 
   if (process.platform === "linux") {
@@ -848,6 +955,14 @@ void app.whenReady().then(async () => {
       if (environment && !environment.managed) await stopDaemon();
     },
   });
+
+  plugins = new PluginHost({
+    marker: path.join(app.getPath("userData"), "plugins-starting"),
+    request: requestDaemon,
+    window: () => BrowserWindow.getAllWindows()[0],
+  });
+
+  plugins.start();
 
   createWindow();
   app.on("activate", () => {

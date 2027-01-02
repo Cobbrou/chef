@@ -69,8 +69,6 @@ const homeRoute = createRoute({
   },
 });
 
-const analyticsRoute = createRoute({ getParentRoute: () => rootRoute, path: "analytics" });
-
 const contributionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "contributions",
@@ -103,6 +101,8 @@ const legacyPullRequestsRoute = createRoute({
     throw redirect({ to: "/contributions", replace: true });
   },
 });
+
+const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: "inbox" });
 
 const draftsRoute = createRoute({ getParentRoute: () => rootRoute, path: "drafts" });
 
@@ -160,6 +160,13 @@ const marketplacePluginRoute = createRoute({
   },
 });
 
+const pluginPageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "plugins/$pluginId/$",
+});
+
+const pluginAddressRoute = createRoute({ getParentRoute: () => rootRoute, path: "$" });
+
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
 
 const settingsIndexRoute = createRoute({
@@ -197,12 +204,27 @@ const legacyArchivedRoute = createRoute({
   },
 });
 
+const legacyServersRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "servers",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/connections", replace: true });
+  },
+});
+
+const legacyDevicesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "devices",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/connections", replace: true });
+  },
+});
+
 const generalRoute = settingsPage("general");
 const appearanceRoute = settingsPage("appearance");
 const keybindsRoute = settingsPage("keybinds");
 const notificationsRoute = settingsPage("notifications");
-const devicesRoute = settingsPage("devices");
-const serversRoute = settingsPage("servers");
+const connectionsRoute = settingsPage("connections");
 const agentsRoute = settingsPage("agents");
 
 const legacyNewAgentRoute = createRoute({
@@ -222,6 +244,7 @@ const agentSettingsRoute = createRoute({
 });
 
 const behaviorRoute = settingsPage("behavior");
+const credentialsRoute = settingsPage("credentials");
 const modelsRoute = settingsPage("models");
 const availableModelsRoute = settingsPage("models/available");
 
@@ -234,6 +257,7 @@ const legacyModelConnectionsRoute = createRoute({
 });
 
 const rephraseRoute = settingsPage("rephrase");
+const voiceRoute = settingsPage("voice");
 
 const legacySkillsRoute = createRoute({
   getParentRoute: () => settingsRoute,
@@ -280,6 +304,7 @@ const forgeRoute = createRoute({
 });
 
 const archiveRoute = settingsPage("archive");
+const pluginSettingsRoute = settingsPage("plugins/$pluginId");
 
 const missionRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -305,8 +330,10 @@ const routeTree = rootRoute.addChildren([
   newContributionRoute,
   contributionRoute,
   legacyPullRequestsRoute,
+  inboxRoute,
   draftsRoute,
-  analyticsRoute,
+  pluginPageRoute,
+  pluginAddressRoute,
   marketplaceRoute.addChildren([
     marketplaceIndexRoute,
     marketplaceAgentsRoute,
@@ -324,21 +351,25 @@ const routeTree = rootRoute.addChildren([
     appearanceRoute,
     keybindsRoute,
     notificationsRoute,
-    devicesRoute,
-    serversRoute,
+    connectionsRoute,
+    legacyServersRoute,
+    legacyDevicesRoute,
     agentsRoute,
     legacyNewAgentRoute,
     agentSettingsRoute,
     behaviorRoute,
+    credentialsRoute,
     modelsRoute,
     availableModelsRoute,
     legacyModelConnectionsRoute,
     rephraseRoute,
+    voiceRoute,
     projectsRoute,
     projectRoute,
     sourceControlRoute,
     forgeRoute,
     archiveRoute,
+    pluginSettingsRoute,
     legacyAccountsRoute,
     legacyForgesRoute,
     legacyArchivedRoute,
@@ -349,6 +380,10 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export const router = createRouter({ routeTree, history: createHashHistory() });
+
+export const chefPaths: ReadonlySet<string> = new Set(
+  Object.keys(router.routesByPath).map((path) => `/${path.split("/")[1]}`),
+);
 
 export type PageMatch = (typeof router)["state"]["matches"][number];
 

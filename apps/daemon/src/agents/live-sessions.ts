@@ -5,9 +5,11 @@ import { log } from "evlog";
 
 import type { EngineDriver, EngineError, EngineSession, OpenSessionInput } from "../engines/engine";
 import type {
+  AgentCollaborators,
   AgentEffortControl,
   AgentMissions,
   AgentMessages,
+  AgentRuleProposals,
   AgentSubagents,
   AgentToolReply,
 } from "./request";
@@ -17,6 +19,8 @@ const defaultIdleMs = 10 * 60_000;
 
 // SAFETY: bounds how many idle sessions, and their MCP server processes, the daemon keeps at once; the least recently used one closes first.
 const defaultCapacity = 8;
+
+const defaultIdleTranscriptBytes = 50 * 1024 * 1024;
 
 export interface SessionOwner {
   readonly threadId: string;
@@ -33,7 +37,9 @@ interface RunBindings {
   effortControl?: AgentEffortControl;
   missions?: AgentMissions;
   messages?: AgentMessages;
+  collaborators?: AgentCollaborators;
   subagents?: AgentSubagents;
+  ruleProposals?: AgentRuleProposals;
 }
 
 interface Entry {
@@ -60,7 +66,7 @@ const tokenOf = (session: EngineSession) =>
 
 const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text, isError: true });
 
-// SAFETY: the effort, create_mission, messaging and sub-agent tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
+// SAFETY: the effort, create_mission, messaging, collaborator and sub-agent tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
 
 const forwardedMissions = (bindings: RunBindings): AgentMissions => ({
   start: (request) =>
@@ -80,10 +86,23 @@ const forwardedMessages = (bindings: RunBindings): AgentMessages => ({
     ended("The run that could message Missions has ended."),
 });
 
+const forwardedCollaborators = (bindings: RunBindings): AgentCollaborators => ({
+  ask: (agent) =>
+    bindings.collaborators?.ask(agent) ??
+    ended("The run that could ask mentioned agents has ended."),
+});
+
 const forwardedSubagents = (bindings: RunBindings): AgentSubagents => ({
   run: (tasks, callId, signal) =>
     bindings.subagents?.run(tasks, callId, signal) ??
     ended("The run that could start sub-agents has ended."),
+  begin: (callId, index, task) => bindings.subagents?.begin(callId, index, task),
+  release: (callId) => bindings.subagents?.release(callId),
+});
+
+const forwardedRuleProposals = (bindings: RunBindings): AgentRuleProposals => ({
+  propose: (rule) =>
+    bindings.ruleProposals?.propose(rule) ?? ended("The run that could propose rules has ended."),
 });
 
 const keyOf = (owner: SessionOwner) =>
@@ -112,8 +131,11 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         agentManager: input.agentManager !== undefined,
         missions: input.missions !== undefined,
         messages: input.messages !== undefined,
+        collaborators: input.collaborators !== undefined,
         subagents: input.subagents !== undefined,
+        credentials: input.credentials?.holderId ?? null,
         rules: input.rules !== undefined,
+        ruleProposals: input.ruleProposals !== undefined,
         agentSkills: input.agentSkills ?? null,
         systemPrompt: input.systemPrompt ?? null,
         instructions: input.instructions ?? null,
@@ -133,6 +155,7 @@ export class LiveSessions {
   private readonly entries = new Map<string, Entry>();
   private readonly idleMs: number;
   private readonly capacity: number;
+  private readonly idleTranscriptBytes: number;
   private readonly compactionChanged: () => void;
   private closed = false;
 
@@ -140,11 +163,13 @@ export class LiveSessions {
     options: {
       readonly idleMs?: number;
       readonly capacity?: number;
+      readonly idleTranscriptBytes?: number;
       readonly compactionChanged?: () => void;
     } = {},
   ) {
     this.idleMs = options.idleMs ?? defaultIdleMs;
     this.capacity = options.capacity ?? defaultCapacity;
+    this.idleTranscriptBytes = options.idleTranscriptBytes ?? defaultIdleTranscriptBytes;
     this.compactionChanged = options.compactionChanged ?? (() => undefined);
   }
 
@@ -219,7 +244,9 @@ export class LiveSessions {
           effortControl: input.effortControl && forwardedEffortControl(entry.bindings),
           missions: input.missions && forwardedMissions(entry.bindings),
           messages: input.messages && forwardedMessages(entry.bindings),
+          collaborators: input.collaborators && forwardedCollaborators(entry.bindings),
           subagents: input.subagents && forwardedSubagents(entry.bindings),
+          ruleProposals: input.ruleProposals && forwardedRuleProposals(entry.bindings),
           onCompacting: (compacting) => {
             if (entry.compacting === compacting) return;
 
@@ -267,7 +294,9 @@ export class LiveSessions {
     entry.bindings.effortControl = input.effortControl;
     entry.bindings.missions = input.missions;
     entry.bindings.messages = input.messages;
+    entry.bindings.collaborators = input.collaborators;
     entry.bindings.subagents = input.subagents;
+    entry.bindings.ruleProposals = input.ruleProposals;
   }
 
   private usable(entry: Entry): Effect.Effect<EngineSession | undefined> {
@@ -286,7 +315,9 @@ export class LiveSessions {
       entry.bindings.effortControl = undefined;
       entry.bindings.missions = undefined;
       entry.bindings.messages = undefined;
+      entry.bindings.collaborators = undefined;
       entry.bindings.subagents = undefined;
+      entry.bindings.ruleProposals = undefined;
 
       const keep =
         !this.closed &&
@@ -299,9 +330,7 @@ export class LiveSessions {
       entry.timer = setTimeout(() => void this.retire([entry]), this.idleMs);
       entry.timer.unref();
 
-      const idle = [...this.entries.values()]
-        .filter((candidate) => !candidate.leased && !candidate.closing)
-        .sort((left, right) => left.lastUsed - right.lastUsed);
+      const idle = this.idle().sort((left, right) => left.lastUsed - right.lastUsed);
 
       yield* Effect.forEach(idle.slice(0, Math.max(0, idle.length - this.capacity)), (oldest) =>
         this.drop(oldest),
@@ -312,15 +341,45 @@ export class LiveSessions {
   }
 
   private compact(entry: Entry, owner: SessionOwner) {
-    const compactIdle = entry.session?.compactIdle;
+    const compactIdle = entry.closing ? undefined : entry.session?.compactIdle;
 
-    if (!compactIdle || entry.closing) return;
-
-    void Effect.runPromise(compactIdle)
+    void Effect.runPromise(compactIdle ?? Effect.succeed(false))
       .then((compacted) => (compacted ? owner.compacted?.() : undefined))
       .catch((cause: unknown) =>
         log.warn({ action: "background_compaction_failed", error: String(cause) }),
+      )
+      .then(() => this.limitTranscripts())
+      .catch((cause: unknown) =>
+        log.warn({ action: "idle_session_close_failed", error: String(cause) }),
       );
+  }
+
+  private idle(): Entry[] {
+    return [...this.entries.values()].filter((entry) => !entry.leased && !entry.closing);
+  }
+
+  private async limitTranscripts(): Promise<void> {
+    const sizes = await Promise.all(
+      this.idle().map(async (entry) => ({
+        entry,
+        bytes: await Effect.runPromise(entry.session?.transcriptBytes ?? Effect.succeed(0)),
+      })),
+    );
+
+    const idle = sizes
+      .filter(({ entry }) => !entry.leased && !entry.closing && !entry.compacting)
+      .sort((left, right) => right.bytes - left.bytes);
+
+    let held = idle.reduce((total, { bytes }) => total + bytes, 0);
+    const oversized: Entry[] = [];
+
+    for (const { entry, bytes } of idle) {
+      if (held <= this.idleTranscriptBytes) break;
+      held -= bytes;
+      oversized.push(entry);
+    }
+
+    await this.retire(oversized);
   }
 
   private retire(entries: ReadonlyArray<Entry>): Promise<void> {

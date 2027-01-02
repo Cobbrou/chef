@@ -2,9 +2,17 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { ApprovalMode, ApprovalQuestion, Mission } from "@chef/domain";
+import {
+  webSearchProviderAnswer,
+  type ApprovalMode,
+  type ApprovalQuestion,
+  type CredentialRequest,
+  type Mission,
+  type WebSearchConsent,
+} from "@chef/domain";
 import { Effect } from "effect";
 
+import type { CredentialAnswer } from "../../agents/credentials";
 import type { AgentApprovalDecision, AgentRequest } from "../../agents/request";
 import { EngineRegistry } from "../../engines/registry";
 import { attempt, runPromise } from "../../shared/errors";
@@ -17,6 +25,8 @@ export interface ApprovalAsk {
   readonly toolName: string;
   readonly input: string;
   readonly questions?: readonly ApprovalQuestion[];
+  readonly credentials?: CredentialRequest;
+  readonly webSearch?: WebSearchConsent;
   readonly alwaysAllow?: { readonly label: string };
   readonly reason?: string;
 }
@@ -26,6 +36,7 @@ export interface PendingApproval {
   remembered?: RememberableApproval;
   ask?: ApprovalAsk;
   requestedAt?: string;
+  saving?: boolean;
   resolve(result: AgentApprovalDecision): void;
 }
 
@@ -53,6 +64,7 @@ export interface ApprovalHost<Run> {
   mode(run: Run): Promise<ApprovalMode>;
   // SAFETY: the workspace lease; returns why the run may not run a command or edit a file now, or null when it may.
   lease(run: Run): string | null;
+  saveCredentials(run: Run, request: CredentialRequest, answer: CredentialAnswer): Promise<void>;
   waiting?(run: Run, approvalId: string, ask: ApprovalAsk): void;
   readonly waitingAfter?: number;
 }
@@ -64,7 +76,13 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     run: Run,
     { scope, protectedDirectories }: ApprovalPolicy,
   ): AgentRequest["onApproval"] {
-    return async ({ toolName, input, signal, callId, questions, action }) => {
+    return async (request) => {
+      const { toolName, input, signal, callId, questions, credentials, webSearch, action } =
+        request;
+
+      const answered =
+        questions !== undefined || credentials !== undefined || webSearch !== undefined;
+
       const mode = await this.host.mode(run);
 
       if (run.controller.signal.aborted || signal.aborted)
@@ -76,7 +94,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       if (refused !== null) return { decision: "deny", message: refused };
 
       // SAFETY: YOLO is the developer's explicit choice to skip every permission, guards included, like --dangerously-skip-permissions; questions are the developer's own decisions, so they still ask.
-      if (mode === "yolo" && !questions) return { decision: "allow" };
+      if (mode === "yolo" && !answered) return { decision: "allow" };
 
       const guard = actionGuard(
         {
@@ -101,7 +119,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
 
       // SAFETY: auto mode approves actions, never the user's own decisions: questions always ask.
       // SAFETY: a guarded action (protected checkout, sensitive file, critical removal, force push, sudo, downloaded script…) always asks, even in auto mode or under a remembered rule.
-      if (!guarded && !questions && mode === "auto") return { decision: "allow" };
+      if (!guarded && !answered && mode === "auto") return { decision: "allow" };
 
       if (allowed) return { decision: "allow" };
 
@@ -111,8 +129,10 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         toolName,
         input,
         questions,
+        credentials,
+        webSearch,
         alwaysAllow: remembered ? { label: remembered.label } : undefined,
-        reason: guard ?? undefined,
+        reason: guard ?? request.reason,
       };
 
       const approval: PendingApproval = {
@@ -206,6 +226,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
     scope: "once" | "always" = "once",
+    credentials?: CredentialAnswer,
   ): Promise<void> {
     const root = this.host.run(threadId);
     const run =
@@ -225,6 +246,16 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     )
       throw new ThreadError("Answer each question before continuing.");
 
+    const provider = answers?.[webSearchProviderAnswer];
+
+    if (
+      decision === "allow" &&
+      approval.ask?.webSearch &&
+      provider !== undefined &&
+      !approval.ask.webSearch.providers.some(({ slug }) => slug === provider)
+    )
+      throw new ThreadError("Choose one of the listed search providers.");
+
     if (scope === "always" && decision !== "allow")
       throw new ThreadError("Only an allowed request can be remembered.");
 
@@ -232,6 +263,12 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
 
     if (scope === "always" && !remembered)
       throw new ThreadError("Chef can't remember this request. Allow it once instead.");
+
+    if (decision === "allow" && approval.ask?.credentials) {
+      await this.saveCredentials(run, approval, approval.ask.credentials, credentials);
+
+      if (run.approvals.get(approvalId) !== approval) return;
+    }
 
     run.approvals.delete(approvalId);
 
@@ -280,5 +317,21 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
           pending.remembered.allowedBy(remembered.rule)
         )
           await this.respond(threadId, id, "allow");
+  }
+
+  private async saveCredentials(
+    run: Run,
+    approval: PendingApproval,
+    request: CredentialRequest,
+    answer: CredentialAnswer | undefined,
+  ): Promise<void> {
+    if (!answer) throw new ThreadError("Enter each credential, or deny this request.");
+    if (approval.saving) throw new ThreadError("Chef is already saving these credentials.");
+
+    approval.saving = true;
+
+    await this.host.saveCredentials(run, request, answer).finally(() => {
+      approval.saving = false;
+    });
   }
 }

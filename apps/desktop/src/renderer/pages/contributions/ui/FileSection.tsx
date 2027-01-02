@@ -1,61 +1,81 @@
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
-import { findPatchLine, patchLines, type PatchLine } from "@chef/client-runtime/patch-lines";
-import type { ForgeItemFile } from "@chef/domain";
-import { Checkbox } from "@chef/ui/components/checkbox";
-import { Label } from "@chef/ui/components/label";
-import { Skeleton } from "@chef/ui/components/skeleton";
-import { IconForward } from "@pixilui/icons/react/forward";
-import { useCallback, useId, useMemo, useState } from "react";
+import type { AiReview, ForgeItemFile } from "@chef/domain";
+import { findPatchLine, patchLines, type PatchLine } from "@chef/domain/patch-lines";
+import { useCallback, useMemo, useState } from "react";
 
-import { parseFilePatch } from "../lib/patch";
+import { findingLine } from "../lib/ai-review";
 import { useNearViewport } from "../lib/use-near-viewport";
 import { useReviewDraftStore, type DraftComment } from "../model/review-drafts";
-import { DiffView, type DiffNote } from "./DiffView";
+import type { ReviewFinding } from "../model/use-review-findings";
+import { DiffView, type DiffPlace, type DiffSide } from "./DiffView";
+import {
+  FileLoadingView,
+  FileSectionView,
+  LargeFileView,
+  UnchangedFileView,
+} from "./FileSectionView";
+import { LineFinding } from "./Finding";
 import { useItem, type PullRequestDetail } from "./item-context";
-import { LineCounts } from "./item-parts";
-import { LineComments } from "./LineComments";
+import { LineComments, type LineNote } from "./LineComments";
+import { LineCommentsView } from "./LineCommentsView";
 import { LinePicker } from "./LinePicker";
 import type { ThreadEntry } from "./ReviewThread";
 
-type Place = { line: number; side: "old" | "new" };
+export type Place = { line: number; side: DiffSide };
+
+type PlacedFinding = { item: ReviewFinding; place: Place | undefined };
 
 const noLines: ReadonlyArray<PatchLine> = [];
-const placeKey = ({ line, side }: Place) => `${side}:${line}`;
+const placeKey = ({ line, side }: Place): DiffPlace => `${side}:${line}`;
 
 function lineNotes(
   lines: ReadonlyArray<PatchLine>,
   threads: ReadonlyArray<ThreadEntry>,
   drafts: ReadonlyArray<DraftComment>,
+  findings: ReadonlyArray<PlacedFinding>,
   writing: Place | undefined,
-): DiffNote[] {
+): ReadonlyMap<DiffPlace, LineNote> {
   const placed = threads.flatMap((thread) =>
     thread.line === null || thread.outdated
       ? []
       : [{ thread, place: { line: thread.line, side: thread.side } }],
   );
 
-  const places = new Map(
-    [...placed.map(({ place }) => place), ...drafts, ...(writing ? [writing] : [])]
+  const places = new Set(
+    [
+      ...placed.map(({ place }) => place),
+      ...drafts,
+      ...findings.flatMap(({ place }) => place ?? []),
+      ...(writing ? [writing] : []),
+    ]
       .filter(({ line, side }) => findPatchLine(lines, side, line))
-      .map((place) => [placeKey(place), place]),
+      .map(placeKey),
   );
 
-  return [...places].map(([key, { line, side }]) => ({
-    side: side === "old" ? "deletions" : "additions",
-    lineNumber: line,
-    metadata: {
-      threads: placed.filter(({ place }) => placeKey(place) === key).map(({ thread }) => thread),
-      drafts: drafts.filter((draft) => placeKey(draft) === key),
-      writing: writing !== undefined && placeKey(writing) === key,
-    },
-  }));
+  return new Map(
+    [...places].map((key) => [
+      key,
+      {
+        threads: placed.filter(({ place }) => placeKey(place) === key).map(({ thread }) => thread),
+        drafts: drafts.filter((draft) => placeKey(draft) === key),
+        findings: findings.flatMap(({ item, place }) =>
+          place && placeKey(place) === key ? [item] : [],
+        ),
+        writing: writing !== undefined && placeKey(writing) === key,
+      },
+    ]),
+  );
 }
 
-function FileChanges({
+export function FileChanges({
   file,
   split,
+  excerpt = false,
+  canComment,
   threads,
   drafts,
+  review,
+  findings,
   lines,
   writing,
   onWrite,
@@ -63,8 +83,12 @@ function FileChanges({
 }: {
   file: ForgeItemFile;
   split: boolean;
+  excerpt?: boolean;
+  canComment: boolean;
   threads: ReadonlyArray<ThreadEntry>;
   drafts: ReadonlyArray<DraftComment>;
+  review: AiReview | undefined;
+  findings: ReadonlyArray<ReviewFinding>;
   lines: ReadonlyArray<PatchLine>;
   writing: Place | undefined;
   onWrite(place: Place | undefined): void;
@@ -73,46 +97,23 @@ function FileChanges({
   const { itemId, detail } = useItem();
   const { patch } = file;
   const { name } = forgeCopy(detail.provider);
-  const canComment = detail.viewer.canComment && detail.state === "open";
-  const diff = useMemo(
-    () => (patch === null || lines.length === 0 ? undefined : parseFilePatch(file, patch)),
-    [file, patch, lines],
+  const placed = useMemo(
+    () =>
+      findings.map((item): PlacedFinding => {
+        const line = findingLine(lines, item.finding);
+
+        return { item, place: line && { line: line.newNumber, side: "new" } };
+      }),
+    [lines, findings],
   );
 
   const notes = useMemo(
-    () => lineNotes(lines, threads, drafts, writing),
-    [lines, threads, drafts, writing],
+    () => lineNotes(lines, threads, drafts, placed, writing),
+    [lines, threads, drafts, placed, writing],
   );
 
-  const writeOn = useCallback(
-    (line: number, side: Place["side"]) => onWrite({ line, side }),
-    [onWrite],
-  );
-
-  if (!diff)
-    return (
-      <p className="px-4 py-3 text-sm text-muted-foreground">
-        {patch !== null && lines.length === 0 ? (
-          file.status === "renamed" ? (
-            `Renamed from ${file.originalPath ?? "another path"} without other changes.`
-          ) : (
-            "No content changes."
-          )
-        ) : (
-          <>
-            {"This file is too large to show here. "}
-            <a
-              href={detail.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              {`Open it on ${name}`}
-            </a>
-          </>
-        )}
-      </p>
-    );
+  const places = useMemo(() => [...notes.keys()], [notes]);
+  const writeOn = useCallback((line: number, side: DiffSide) => onWrite({ line, side }), [onWrite]);
 
   function addDraft({ line, side }: Place, body: string) {
     const found = findPatchLine(lines, side, line);
@@ -128,6 +129,7 @@ function FileChanges({
           found.kind === "context" ? (side === "old" ? found.newNumber : found.oldNumber) : null,
         side,
         headCommit: pullRequest.headCommit,
+        findingId: null,
       },
       body,
     );
@@ -135,23 +137,57 @@ function FileChanges({
     onWrite(undefined);
   }
 
+  const outside = excerpt ? [] : placed.filter(({ place }) => !place);
+  const diff =
+    patch === null ? (
+      <LargeFileView url={detail.url} forgeName={name} />
+    ) : lines.length === 0 ? (
+      <UnchangedFileView renamed={file.status === "renamed"} originalPath={file.originalPath} />
+    ) : (
+      <DiffView
+        path={file.path}
+        originalPath={file.originalPath}
+        status={file.status}
+        patch={patch}
+        fallback={<LargeFileView url={detail.url} forgeName={name} />}
+        split={split}
+        excerpt={excerpt}
+        notes={places}
+        onLine={canComment ? writeOn : undefined}
+        renderNote={(line, side) => {
+          const note = notes.get(placeKey({ line, side }));
+
+          return (
+            note && (
+              <LineComments
+                review={review}
+                note={note}
+                line={line}
+                onDraft={(body) => addDraft({ line, side }, body)}
+                onCancel={() => onWrite(undefined)}
+              />
+            )
+          );
+        }}
+      />
+    );
+
   return (
-    <DiffView
-      diff={diff}
-      split={split}
-      notes={notes}
-      onLine={canComment ? writeOn : undefined}
-      renderNote={({ side, lineNumber, metadata }) => (
-        <LineComments
-          note={metadata}
-          line={lineNumber}
-          onDraft={(body) =>
-            addDraft({ line: lineNumber, side: side === "deletions" ? "old" : "new" }, body)
-          }
-          onCancel={() => onWrite(undefined)}
-        />
+    <>
+      {review && outside.length > 0 && (
+        <LineCommentsView>
+          {outside.map(({ item }) => (
+            <LineFinding
+              key={item.finding.id}
+              review={review}
+              finding={item.finding}
+              standing={item.standing}
+            />
+          ))}
+        </LineCommentsView>
       )}
-    />
+      {diff}
+    </>
   );
 }
 
@@ -163,6 +199,8 @@ export function FileSection({
   split,
   threads,
   drafts,
+  review,
+  findings,
   pullRequest,
   onOpenChange,
   onViewedChange,
@@ -174,12 +212,13 @@ export function FileSection({
   split: boolean;
   threads: ReadonlyArray<ThreadEntry>;
   drafts: ReadonlyArray<DraftComment>;
+  review: AiReview | undefined;
+  findings: ReadonlyArray<ReviewFinding>;
   pullRequest: PullRequestDetail;
   onOpenChange(open: boolean): void;
   onViewedChange(viewed: boolean): void;
 }) {
   const { detail } = useItem();
-  const checkbox = useId();
   const [section, near] = useNearViewport<HTMLElement>();
   const [writing, setWriting] = useState<Place>();
   const { patch } = file;
@@ -188,70 +227,61 @@ export function FileSection({
     [patch, near],
   );
 
+  const oldLines = useMemo(
+    () => lines.filter((line) => line.kind !== "added").map((line) => line.oldNumber),
+    [lines],
+  );
+
+  const newLines = useMemo(
+    () => lines.filter((line) => line.kind !== "removed").map((line) => line.newNumber),
+    [lines],
+  );
+
   const canComment = detail.viewer.canComment && detail.state === "open" && Boolean(patch);
 
   return (
-    <section
+    <FileSectionView
       ref={section}
       id={id}
-      aria-label={file.path}
-      className="min-w-0 scroll-mt-4 overflow-hidden rounded-xl border"
-    >
-      <header className="flex min-w-0 items-center gap-2 px-3 py-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          data-file-toggle
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-start outline-none focus-visible:outline-2 focus-visible:outline-ring"
-          onClick={() => onOpenChange(!open)}
-        >
-          <IconForward aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate font-mono text-xs">
-            {file.originalPath && file.originalPath !== file.path && (
-              <span className="text-muted-foreground">{`${file.originalPath} → `}</span>
-            )}
-            {file.path}
-          </span>
-          <LineCounts additions={file.additions} deletions={file.deletions} />
-        </button>
-        {canComment && (
+      path={file.path}
+      originalPath={file.originalPath}
+      additions={file.additions}
+      deletions={file.deletions}
+      open={open}
+      viewed={viewed}
+      onOpenChange={onOpenChange}
+      onViewedChange={onViewedChange}
+      linePicker={
+        canComment && (
           <LinePicker
             path={file.path}
-            lines={lines}
+            oldLines={oldLines}
+            newLines={newLines}
             onPick={(line, side) => {
               onOpenChange(true);
               setWriting({ line, side });
             }}
           />
-        )}
-        <span className="flex shrink-0 items-center gap-2 ps-1">
-          <Checkbox
-            id={checkbox}
-            checked={viewed}
-            aria-label={`Viewed ${file.path}`}
-            onCheckedChange={onViewedChange}
-          />
-          <Label htmlFor={checkbox}>Viewed</Label>
-        </span>
-      </header>
-      {open && (
-        <div className="min-w-0 border-t">
-          {near ? (
-            <FileChanges
-              file={file}
-              split={split}
-              threads={threads}
-              drafts={drafts}
-              lines={lines}
-              writing={writing}
-              onWrite={setWriting}
-              pullRequest={pullRequest}
-            />
-          ) : (
-            <Skeleton className="m-4 h-24" />
-          )}
-        </div>
+        )
+      }
+    >
+      {near ? (
+        <FileChanges
+          file={file}
+          split={split}
+          threads={threads}
+          drafts={drafts}
+          review={review}
+          findings={findings}
+          canComment={canComment}
+          lines={lines}
+          writing={writing}
+          onWrite={setWriting}
+          pullRequest={pullRequest}
+        />
+      ) : (
+        <FileLoadingView />
       )}
-    </section>
+    </FileSectionView>
   );
 }

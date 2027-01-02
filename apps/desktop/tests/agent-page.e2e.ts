@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -88,6 +89,13 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
         systemOf(piRequest).includes("You are Dev, ") &&
         lastUserText(piRequest).includes("fixture:agent-page"),
       () => ({ text: "Dish plated." }),
+    );
+
+    pi.server.script(
+      (piRequest) =>
+        piRequest.kind === "conversation" &&
+        lastUserText(piRequest).includes("fixture:agent-mission"),
+      () => ({ chunks: ["Stock ", { hold: "agent-mission" }, "simmered."] }),
     );
 
     let { window } = await pi.launch();
@@ -208,7 +216,42 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await expect(devRow).toHaveAccessibleDescription("Working");
     await expect(form.getByRole("button", { name: "Stop agent", exact: true })).toBeEnabled();
 
+    const working = chat.getByRole("button", { name: "Dev is working", exact: true });
+
+    await expect(working).toContainText(/\d+\.\ds/);
+
+    await working.click();
+
+    await expect(window.getByText("No missions running", { exact: true })).toBeVisible();
+
     await desktop.screenshot(test.info().outputPath("agent-chat-working.png"));
+    await window.keyboard.press("Escape");
+
+    await expect(window.getByText("No missions running", { exact: true })).toHaveCount(0);
+
+    const owned = await request(window, {
+      type: "start-mission",
+      projectId: project.projectId,
+      agentAccountId: account.id,
+      ownerBotId: devId(project),
+      mode: "checkout",
+      prompt: "Simmer the stock fixture:agent-mission",
+      context: { mentions: [], attachmentIds: [] },
+      model: null,
+      effort: null,
+      approvalMode: "auto",
+    });
+
+    if (owned.type !== "mission-started") throw new Error("Expected Dev's mission");
+    await pi.server.waiting("agent-mission");
+    await working.click();
+
+    const runningMissions = window.getByRole("dialog", { name: "Missions Dev is running" });
+
+    await expect(runningMissions.getByRole("listitem")).toHaveCount(1);
+
+    await desktop.screenshot(test.info().outputPath("agent-chat-missions.png"));
+    await window.keyboard.press("Escape");
 
     await sidebar.getByRole("link", { name: "New mission", exact: true }).click();
     pi.server.release("warm-up");
@@ -226,6 +269,20 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
 
     await expect(replies.last()).toContainText("Kitchen is warm.");
     await expect(devRow).not.toHaveAccessibleDescription("Unread replies");
+    await expect(working).toContainText(/\d+\.\ds|\dm/);
+
+    pi.server.release("agent-mission");
+
+    const ready = chat.getByRole("button", { name: "Dev is ready", exact: true });
+
+    await expect(ready).toBeVisible();
+
+    await ready.click();
+
+    await expect(window.getByText("No missions running", { exact: true })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("agent-chat-ready.png"));
+    await window.keyboard.press("Escape");
 
     expect(
       pi.server
@@ -268,18 +325,27 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
     const you = window.getByRole("article", { name: "You message", exact: true });
-    const answers = window.getByRole("article", { name: "Dev message", exact: true });
+    const plated = window
+      .getByRole("article", { name: "Dev message", exact: true })
+      .filter({ hasText: "Dish plated." });
 
     await expect(you.last()).toContainText(`older message ${olderRuns}`);
     await expect(transcript.getByText("warm up fixture:agent-warm-up")).toHaveCount(0);
 
-    const missionRow = transcript.getByRole("link", { name: mission.mission.name, exact: true });
+    const startedMission = { name: mission.mission.name, exact: true };
+
+    await expect(transcript.getByRole("link", startedMission)).toHaveCount(0);
+
+    const missionRow = (await openAgentWork(window)).getByRole("link", startedMission);
 
     await expect(missionRow).toBeVisible();
+    await expect(window.getByRole("button", { name: "Load earlier messages" })).toBeVisible();
 
     await window
       .getByRole("region", { name: "Conversation transcript", exact: true })
-      .evaluate((viewport) => viewport.scrollTo({ top: 0 }));
+      .press("Home");
+
+    await expect(window.getByRole("button", { name: "Jump to latest", exact: true })).toBeVisible();
 
     await expect(transcript.getByText("warm up fixture:agent-warm-up")).toBeVisible();
     await expect(window.getByRole("button", { name: "Load earlier messages" })).toHaveCount(0);
@@ -292,7 +358,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await window.keyboard.type("plate the dish fixture:agent-page");
     await window.keyboard.press("Enter");
 
-    await expect(answers.last()).toContainText("Dish plated.", { timeout: 30_000 });
+    await expect(plated).toBeVisible({ timeout: 30_000 });
     await expect(message).toBeFocused();
 
     await desktop.screenshot(test.info().outputPath("agent-chat.png"));
@@ -301,7 +367,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
 
     await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false");
     await expect(you.last()).toContainText("plate the dish fixture:agent-page");
-    await expect(answers.last()).toContainText("Dish plated.");
+    await expect(plated).toBeVisible();
 
     await window.getByRole("button", { name: "Agent sidebar", exact: true }).click();
 
@@ -318,11 +384,85 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await desktop.screenshot(test.info().outputPath("agent-sidebar-activity.png"));
 
     await window
-      .getByRole("log", { name: "Messages", exact: true })
+      .getByRole("region", { name: "Agent work", exact: true })
       .getByRole("link", { name: mission.mission.name, exact: true })
       .click();
 
     await expect(window).toHaveURL(new RegExp(`#/missions/${started.missionId}$`));
+  });
+});
+
+test("typing @ in an agent's chat offers the projects it is attached to first, then the others, and sends the one picked", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script(
+      (piRequest) =>
+        piRequest.kind === "conversation" &&
+        lastUserText(piRequest).includes("fixture:project-mention"),
+      () => ({ text: "Project read." }),
+    );
+
+    const { window } = await pi.launch();
+
+    await createTeam(window);
+
+    const created: Array<Extract<Reply, { type: "project-created" }>> = [];
+
+    for (const name of ["Bakery", "Cellar", "Dairy", "Garden", "Larder", "Pantry"]) {
+      const project = await request(window, { type: "create-project", name, sources: [] });
+
+      if (project.type !== "project-created") throw new Error("Expected a real Project");
+      created.push(project);
+    }
+
+    const listed = await request(window, { type: "snapshot" });
+
+    if (listed.type !== "snapshot") throw new Error("Expected the snapshot");
+    const hidden = listed.snapshot.projects.at(-1)!;
+    const botId = devId(created[0]!);
+
+    const updated = await request(window, {
+      type: "update-bot",
+      botId,
+      availability: { type: "selected-projects", projectIds: [hidden.id] },
+    });
+
+    expect(updated.type).toBe("snapshot");
+
+    await window.evaluate((id) => {
+      location.hash = `/agents/${id}`;
+    }, botId);
+
+    const form = window.getByRole("form", { name: "Message Dev", exact: true });
+
+    await form.getByLabel("Message", { exact: true }).click();
+    await window.keyboard.type("Read @");
+
+    const suggestions = window.getByRole("listbox", { name: "Context suggestions", exact: true });
+    const projects = suggestions.getByRole("group", { name: "Projects", exact: true });
+
+    await expect(projects.getByRole("option")).toHaveCount(4);
+    await expect(projects.getByRole("option").first()).toContainText(hidden.name);
+    await expect(suggestions.getByRole("group", { name: "Agents", exact: true })).toBeVisible();
+
+    await projects.getByRole("option").first().scrollIntoViewIfNeeded();
+    await desktop.screenshot(test.info().outputPath("agent-chat-mentions.png"));
+
+    await projects.getByRole("option").first().click();
+    await window.keyboard.type("fixture:project-mention");
+    await window.keyboard.press("Enter");
+
+    await expect(
+      window.getByRole("article", { name: "Dev message", exact: true }).last(),
+    ).toContainText("Project read.", { timeout: 30_000 });
+
+    const sent = pi.server
+      .conversationRequests()
+      .find((piRequest) => lastUserText(piRequest).includes("fixture:project-mention"));
+
+    expect(sent && lastUserText(sent)).toContain(
+      `means the Chef Project "${hidden.name}" (id ${hidden.id})`,
+    );
   });
 });
 

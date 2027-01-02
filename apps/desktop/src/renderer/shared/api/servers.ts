@@ -1,3 +1,4 @@
+import { CommandScope } from "@chef/protocol";
 import { Schema } from "effect";
 
 export const localServerId = "local";
@@ -17,9 +18,9 @@ export const serverStatusLabels: Record<ServerStatus, string> = {
   connected: "Connected",
   connecting: "Connecting…",
   offline: "Offline",
-  incompatible: "Incompatible",
-  refused: "Access refused",
-  off: "Off",
+  incompatible: "Can't connect",
+  refused: "No access",
+  off: "Turned off",
 };
 
 export const ServerInfo = Schema.Struct({
@@ -32,10 +33,31 @@ export const ServerInfo = Schema.Struct({
   daemonVersion: Schema.NullOr(Schema.String),
   protocolVersion: Schema.NullOr(Schema.Number),
   outdated: Schema.Boolean,
+  admin: Schema.Boolean,
 });
 
 export type ServerInfo = typeof ServerInfo.Type;
 
+export const ServerPreview = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("found"),
+    url: Schema.String,
+    name: Schema.String,
+    machineName: Schema.String,
+    platform: Schema.String,
+    scopes: Schema.Array(CommandScope),
+    known: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("refused"),
+    field: Schema.Literals(["code", "address"]),
+    message: Schema.String,
+  }),
+]);
+
+export type ServerPreview = typeof ServerPreview.Type;
+
+export const decodeServerPreview = Schema.decodeUnknownSync(ServerPreview);
 export const decodeServers = Schema.decodeUnknownSync(Schema.Array(ServerInfo));
 export const decodeServer = Schema.decodeUnknownSync(ServerInfo);
 
@@ -52,6 +74,15 @@ export const ScopedId = Schema.String.check(
 export function serverOf(id: string): string {
   return qualifiedId.exec(id)?.[1] ?? localServerId;
 }
+
+const remoteServerId = /^[0-9a-f]{8}$/;
+
+export const isServerId = (id: string): boolean => id === localServerId || remoteServerId.test(id);
+
+export const idThere = (id: string): string => qualifiedId.exec(id)?.[2] ?? id;
+
+export const idHere = (serverId: string, id: string): string =>
+  serverId !== localServerId && bareId.test(id) ? `${serverId}~${id}` : id;
 
 type Json =
   | string
@@ -71,7 +102,7 @@ function qualifies(key: string): boolean {
 function qualifyId(serverId: string, item: Json): Json {
   if (Array.isArray(item)) return item.map((entry: Json) => qualifyId(serverId, entry));
 
-  return isBareId(item) ? `${serverId}~${item}` : item;
+  return isBareId(item) ? idHere(serverId, item) : item;
 }
 
 export function qualify<Value>(serverId: string, value: Value): Value {

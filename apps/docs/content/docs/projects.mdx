@@ -1,0 +1,44 @@
+---
+title: Projects
+description: Group the repositories your agents work on.
+---
+
+A project holds the Git repositories of one product. It can have several, for example an app and its API, so one mission can change both.
+
+## Add a project
+
+Click the **Add project** icon next to **Missions** in the sidebar, then choose where each repository comes from:
+
+| Source                                    | What happens                                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------- |
+| GitHub, GitLab, Gitea / Codeberg, Forgejo | Lists your repositories through the forge's command line tool, then clones the ones you pick |
+| Local                                     | Uses a checkout already on your computer, and leaves it where it is                          |
+| URL                                       | Clones an HTTPS or SSH address                                                               |
+
+You can also create an empty project and add repositories later from **Edit project**.
+
+## Prepare new worktrees
+
+A new worktree holds only the files Git tracks, so it starts without `.env` or your installed dependencies. In **Settings > Projects**, open the project and set **New worktrees** for each repository:
+
+| Setting       | Example       | What Chef does                                                                          |
+| ------------- | ------------- | --------------------------------------------------------------------------------------- |
+| Files to copy | `.env`        | Copies these files or folders from your own checkout, never replacing one already there |
+| Setup command | `bun install` | Runs it at the root of the worktree, for up to 10 minutes                               |
+
+Both finish before the agent starts. The mission shows the command and its output, and **Stop agent** stops it. If something fails, the mission starts anyway, and Chef tells you and the agent what went wrong.
+
+The command runs without asking for approval, on the computer that runs the mission. It only comes from these settings, never from a file in the repository.
+
+## Connect your forge
+
+Chef uses the sign-in of the forge's own command line tool and never stores its token. **Settings > Source control** shows the state of each one.
+
+| Forge             | Tool   |
+| ----------------- | ------ |
+| GitHub            | `gh`   |
+| GitLab            | `glab` |
+| Gitea or Codeberg | `tea`  |
+| Forgejo           | `fj`   |
+
+Chef can create, review and merge pull requests on GitHub, and merge requests on GitLab.

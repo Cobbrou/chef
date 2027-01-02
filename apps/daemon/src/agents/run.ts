@@ -37,6 +37,7 @@ function dispatch(
       "session.checkpoint": () => Effect.void,
       "turn.started": () => Effect.void,
       "message.delta": ({ text }) => notify(() => request.onText?.(text)),
+      "message.drafted": () => Effect.void,
       "message.sent": ({ text }) => notify(() => request.onText?.(text)),
       "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
       "tool.updated": ({ activity }) => notify(() => request.onToolActivity?.(activity)),
@@ -105,7 +106,11 @@ export function runEngineTurn<A, E>(
         const input: OpenSessionInput = {
           pi: request.pi,
           environment: request.environment,
-          workspace: { cwd: request.cwd, protectedDirectories: request.protectedDirectories },
+          workspace: {
+            cwd: request.cwd,
+            protectedDirectories: request.protectedDirectories,
+            untrusted: request.untrustedWorkspace,
+          },
           options: {
             model: request.model,
             effort: request.effort,
@@ -127,13 +132,17 @@ export function runEngineTurn<A, E>(
           interfaces: request.interfaces,
           tools: request.tools,
           schema: request.schema,
+          onResult: request.onResult,
           mcp: request.mcp,
           skills: request.skills,
           agentManager: request.agentManager,
           missions: request.missions,
           messages: request.messages,
+          collaborators: request.collaborators,
           subagents: request.subagents,
+          credentials: request.credentials,
           rules: request.rules,
+          ruleProposals: request.ruleProposals,
           agentSkills: request.agentSkills,
         };
 
@@ -157,8 +166,11 @@ export function runEngineTurn<A, E>(
 
         yield* session.startTurn({
           prompt: request.prompt,
+          standingContext: request.standingContext,
           userPrompt: request.userPrompt,
           images: request.images,
+          silent: request.silent,
+          spoken: request.spoken,
         });
 
         return yield* consume(session);

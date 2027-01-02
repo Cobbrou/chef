@@ -53,7 +53,7 @@ async function open(pi: PiFixture, prompt: string, settings: ThreadSettings = {}
     meter: composer.getByRole("meter"),
     indicator: window.getByText("Compacting the conversation…", { exact: true }),
     stop: composer.getByRole("button", { name: "Stop agent", exact: true }),
-    replies: window.getByRole("article", { name: "Pi message", exact: true }),
+    replies: window.getByRole("article", { name: "Agent message", exact: true }),
   };
 }
 
@@ -187,6 +187,11 @@ test("With background compaction on, a nearly full conversation compacts once it
 
       await expect(stop).toBeVisible();
       await expect(indicator).toBeVisible();
+
+      await window.getByRole("button", { name: "Close toast", exact: true }).click();
+
+      await expect(indicator).toHaveCount(0);
+      await expect(window.getByLabel("Message", { exact: true })).toBeFocused();
 
       expect(
         pi.server

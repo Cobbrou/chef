@@ -27,6 +27,7 @@ import {
   $isRangeSelection,
   $isTextNode,
   $setSelection,
+  BEFORE_INPUT_COMMAND,
   BLUR_COMMAND,
   COMMAND_PRIORITY_HIGH,
   DecoratorNode,
@@ -47,13 +48,15 @@ import {
   type Spread,
   type TextNode,
 } from "lexical"
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
 
 import {
   ComposerMention,
   ComposerMentionIcon,
+  ComposerMentionOpen,
   type ComposerMentionData,
   type ComposerMentionIconRenderer,
+  type ComposerMentionOpener,
 } from "./composer"
 import { Kbd } from "./kbd"
 import { ScrollArea } from "./scroll-area"
@@ -83,6 +86,13 @@ interface ComposerEditorHandle {
   setValue(value: ComposerEditorValue): void
   insertMention(mention: ComposerMentionData): void
   removeTrigger(): void
+  /** Writes spoken words where the cursor is. The words that can still change are muted. */
+  dictate(): ComposerDictation
+}
+
+interface ComposerDictation {
+  write(text: string, changing: string): void
+  finish(text: string): void
 }
 
 type SerializedComposerMentionNode = Spread<
@@ -264,13 +274,19 @@ function $parseInline(line: string, format: "bold" | null = null) {
 
 function $parseText(text: string): LexicalNode[] {
   const nodes: LexicalNode[] = []
-  let fenced = false
+  let fence: string | null = null
 
   text.split("\n").forEach((line, index) => {
     if (index > 0) nodes.push($createLineBreakNode())
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line)
+    const literal = fence !== null || marker !== null
+    if (fence === null) {
+      fence = marker?.[1] ?? null
+    } else if (marker?.[1]!.startsWith(fence) && marker[2]!.trim() === "") {
+      fence = null
+    }
     if (line.length === 0) return
-    if (fenced || /^\s*(```|~~~)/.test(line)) {
+    if (literal) {
       nodes.push($createTextNode(line))
     } else {
       nodes.push(...$parseInline(line))
@@ -311,6 +327,71 @@ function $selectEndPlain(paragraph: ParagraphNode) {
   const selection = paragraph.selectEnd()
   selection.setFormat(0)
   selection.setStyle("")
+}
+
+function $dictatedNode(key: NodeKey | null): TextNode | null {
+  const node = key === null ? null : $getNodeByKey(key)
+  return $isTextNode(node) && node.isAttached() ? node : null
+}
+
+function createDictation(editor: LexicalEditor): ComposerDictation {
+  let settledKey: NodeKey | null = null
+  let changingKey: NodeKey | null = null
+  let lead = ""
+  let trail = ""
+
+  const $insert = () => {
+    const settled = $createTextNode("").toggleUnmergeable()
+    const changing = $createTextNode("").toggleUnmergeable()
+    changing.setStyle("color: var(--muted-foreground)")
+    const current = $getSelection()
+    const selection = $isRangeSelection(current) ? current : $getRoot().selectEnd()
+    selection.insertNodes([settled, changing])
+    const before = settled.getPreviousSibling()
+    const after = changing.getNextSibling()
+    lead =
+      !before || $isLineBreakNode(before) || /[\s([{"“«]$/.test(before.getTextContent()) ? "" : " "
+    trail = !after || $isLineBreakNode(after) || /^[\s\p{P}]/u.test(after.getTextContent()) ? "" : " "
+    settledKey = settled.getKey()
+    changingKey = changing.getKey()
+    return { settled, changing }
+  }
+
+  const write = (text: string, changing: string) =>
+    editor.update(
+      () => {
+        if (text === "" && changing === "" && settledKey === null) return
+        const settled = $dictatedNode(settledKey)
+        const pending = $dictatedNode(changingKey)
+        const nodes = settled && pending ? { settled, changing: pending } : $insert()
+        const spoken = [text, changing].filter(Boolean).join(" ")
+        nodes.settled.setTextContent(
+          spoken && lead + text + (text && changing ? " " : "")
+        )
+        nodes.changing.setTextContent(spoken && changing + trail)
+        nodes.changing.selectEnd()
+      },
+      { tag: isFocused(editor) ? undefined : SKIP_DOM_SELECTION_TAG }
+    )
+
+  return {
+    write,
+    finish: (text) => {
+      write(text, "")
+      editor.update(
+        () => {
+          const settled = $dictatedNode(settledKey)
+          const pending = $dictatedNode(changingKey)
+          if (settled === null) return
+          const plain = $createTextNode(settled.getTextContent() + (pending?.getTextContent() ?? ""))
+          pending?.remove()
+          settled.replace(plain)
+          plain.selectEnd()
+        },
+        { tag: isFocused(editor) ? undefined : SKIP_DOM_SELECTION_TAG }
+      )
+    },
+  }
 }
 
 type ActiveTrigger = {
@@ -385,18 +466,30 @@ function isFocused(editor: LexicalEditor) {
   return root !== null && root.ownerDocument.activeElement === root
 }
 
+function isOnMention(event: KeyboardEvent | null) {
+  return (
+    event?.target instanceof Element &&
+    event.target.closest('[data-slot="composer-mention"]') !== null
+  )
+}
+
 type ComposerEditorProps = {
   ref?: React.Ref<ComposerEditorHandle>
   value?: ComposerEditorValue
   onChange?: (value: ComposerEditorValue) => void
   onTriggerChange?: (trigger: ComposerTrigger) => void
   onMenuKey?: (key: ComposerMenuKey) => boolean
+  /** Without it, Enter writes a new line. */
   onSubmit?: () => void
   onPasteFiles?: (files: File[]) => void
   placeholder?: string
   /** Replaces the placeholder while the editor is empty; Tab writes it in. */
   suggestion?: string
+  /** The key shown next to the suggestion. With `Space`, a single typed space writes it in too. */
+  suggestionKey?: "Tab" | "Space"
   renderMentionIcon?: ComposerMentionIconRenderer
+  /** Returns what a click on the mention does; without it the mention is not interactive. */
+  mentionOpener?: ComposerMentionOpener
   disabled?: boolean
   busy?: boolean
   autoFocus?: boolean
@@ -419,6 +512,7 @@ type ComposerEditorCallbacks = Pick<
   | "onSubmit"
   | "onPasteFiles"
   | "suggestion"
+  | "suggestionKey"
 >
 
 function ComposerEditorBridge({
@@ -441,7 +535,10 @@ function ComposerEditorBridge({
     handle,
     () => {
       return {
-        focus: () => editor.focus(),
+        focus: () =>
+          editor.focus(() =>
+            editor.getRootElement()?.focus({ preventScroll: true })
+          ),
         clear: () =>
           editor.update(
             () => $selectEndPlain($writeValue({ text: "", mentions: [] })),
@@ -500,6 +597,7 @@ function ComposerEditorBridge({
             $setSelection(selection)
             selection.removeText()
           }),
+        dictate: () => createDictation(editor),
       }
     },
     [editor]
@@ -555,18 +653,9 @@ function ComposerEditorBridge({
       return true
     }
 
-    const acceptSuggestion = (event: KeyboardEvent) => {
+    const acceptSuggestion = (event: KeyboardEvent | InputEvent) => {
       const { suggestion } = callbacks.current
-      if (
-        !suggestion ||
-        value.text !== "" ||
-        event.isComposing ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey
-      ) {
-        return false
-      }
+      if (!suggestion || value.text !== "" || event.isComposing) return false
       event.preventDefault()
       $selectEndPlain($writeValue({ text: suggestion, mentions: [] }))
       return true
@@ -629,7 +718,21 @@ function ComposerEditorBridge({
       editor.registerCommand(
         KEY_TAB_COMMAND,
         (event) =>
-          !event.shiftKey && (menuKey("Tab", event) || acceptSuggestion(event)),
+          !event.shiftKey &&
+          (menuKey("Tab", event) ||
+            (!event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              acceptSuggestion(event))),
+        COMMAND_PRIORITY_HIGH
+      ),
+      editor.registerCommand(
+        BEFORE_INPUT_COMMAND,
+        (event) =>
+          callbacks.current.suggestionKey === "Space" &&
+          event.inputType === "insertText" &&
+          event.data === " " &&
+          acceptSuggestion(event),
         COMMAND_PRIORITY_HIGH
       ),
       editor.registerCommand(
@@ -638,11 +741,13 @@ function ComposerEditorBridge({
           if (event !== null && (event.isComposing || event.keyCode === 229)) {
             return true
           }
+          if (isOnMention(event)) return true
           if (menuKey("Enter", event)) return true
-          if (event?.shiftKey) return false
+          const { onSubmit } = callbacks.current
+          if (event?.shiftKey || !onSubmit) return false
 
           event?.preventDefault()
-          callbacks.current.onSubmit?.()
+          onSubmit()
           return true
         },
         COMMAND_PRIORITY_HIGH
@@ -699,7 +804,9 @@ function ComposerEditor({
   onPasteFiles,
   placeholder,
   suggestion,
+  suggestionKey = "Tab",
   renderMentionIcon,
+  mentionOpener,
   disabled = false,
   busy = false,
   autoFocus = false,
@@ -721,6 +828,7 @@ function ComposerEditor({
     onSubmit,
     onPasteFiles,
     suggestion,
+    suggestionKey,
   }
 
   const hint = suggestion || placeholder
@@ -752,7 +860,7 @@ function ComposerEditor({
             className="pointer-events-none absolute inset-x-4 top-3.5 flex items-center gap-2 text-base leading-relaxed text-muted-foreground/70 select-none md:text-sm"
           >
             <span className="min-w-0 truncate">{hint}</span>
-            {suggestion ? <Kbd>Tab</Kbd> : null}
+            {suggestion ? <Kbd>{suggestionKey}</Kbd> : null}
           </div>
         ),
       }
@@ -760,55 +868,58 @@ function ComposerEditor({
 
   return (
     <LexicalComposer initialConfig={initialConfig}>
-      <ComposerMentionIcon.Provider value={renderMentionIcon ?? null}>
-        <div
-          data-slot="composer-editor"
-          className={cn("relative w-full", className)}
-        >
-          <PlainTextPlugin
-            contentEditable={
-              <ScrollArea
-                className="flex max-h-72 flex-col"
-                viewportProps={{ tabIndex: -1 }}
-              >
-                <ContentEditable
-                  id={id}
-                  data-slot="composer-input"
-                  data-disabled={disabled || undefined}
-                  aria-busy={busy || undefined}
-                  role="combobox"
-                  aria-haspopup="listbox"
-                  aria-disabled={disabled || undefined}
-                  ariaAutoComplete="list"
-                  ariaLabel={ariaLabel}
-                  ariaLabelledBy={ariaLabelledBy}
-                  ariaDescribedBy={ariaDescribedBy}
-                  ariaInvalid={ariaInvalid}
-                  ariaExpanded={ariaExpanded}
-                  ariaControls={ariaControls}
-                  ariaActiveDescendant={ariaActiveDescendant}
-                  {...placeholderProps}
-                  className="block min-h-12 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
-                />
-              </ScrollArea>
-            }
-            ErrorBoundary={LexicalErrorBoundary}
-          />
-          <HistoryPlugin />
-          {autoFocus ? <AutoFocusPlugin /> : null}
-          <ComposerEditorBridge
-            handle={ref}
-            callbacks={callbacks}
-            disabled={disabled || busy}
-          />
-        </div>
-      </ComposerMentionIcon.Provider>
+      <ComposerMentionOpen.Provider value={mentionOpener ?? null}>
+        <ComposerMentionIcon.Provider value={renderMentionIcon ?? null}>
+          <div
+            data-slot="composer-editor"
+            className={cn("relative w-full", className)}
+          >
+            <PlainTextPlugin
+              contentEditable={
+                <ScrollArea
+                  className="flex max-h-72 flex-col"
+                  viewportProps={{ tabIndex: -1 }}
+                >
+                  <ContentEditable
+                    id={id}
+                    data-slot="composer-input"
+                    data-disabled={disabled || undefined}
+                    aria-busy={busy || undefined}
+                    role="combobox"
+                    aria-haspopup="listbox"
+                    aria-disabled={disabled || undefined}
+                    ariaAutoComplete="list"
+                    ariaLabel={ariaLabel}
+                    ariaLabelledBy={ariaLabelledBy}
+                    ariaDescribedBy={ariaDescribedBy}
+                    ariaInvalid={ariaInvalid}
+                    ariaExpanded={ariaExpanded}
+                    ariaControls={ariaControls}
+                    ariaActiveDescendant={ariaActiveDescendant}
+                    {...placeholderProps}
+                    className="block min-h-12 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
+                  />
+                </ScrollArea>
+              }
+              ErrorBoundary={LexicalErrorBoundary}
+            />
+            <HistoryPlugin />
+            {autoFocus ? <AutoFocusPlugin /> : null}
+            <ComposerEditorBridge
+              handle={ref}
+              callbacks={callbacks}
+              disabled={disabled || busy}
+            />
+          </div>
+        </ComposerMentionIcon.Provider>
+      </ComposerMentionOpen.Provider>
     </LexicalComposer>
   )
 }
 
 export { ComposerEditor }
 export type {
+  ComposerDictation,
   ComposerEditorHandle,
   ComposerEditorMention,
   ComposerEditorProps,

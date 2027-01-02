@@ -2,13 +2,16 @@ import type { Response } from "@chef/protocol";
 
 import { AgentAccountError } from "../agents/accounts";
 import { BotError } from "../agents/bots";
+import { CredentialError } from "../agents/credentials";
 import { EngineOptionUnsupported } from "../engines/options";
 import { PiExtensionError } from "../engines/pi/extensions";
 import { ToolError } from "../forge/cli-tools";
 import { McpServerError } from "../mcp/errors";
+import { PluginError } from "../plugins/errors";
 import { RepositoryError } from "../projects/repositories";
 import { RemoteAccessError } from "../remote/devices";
 import { SkillError } from "../skills/catalog";
+import { SpeechError } from "../speech/errors";
 import { TerminalError } from "../terminals/terminal-manager";
 import { ThreadError } from "../threads/errors";
 import { reportError } from "./report-error";
@@ -24,8 +27,11 @@ export function failureResponse(id: string, cause: unknown): Response {
       cause instanceof EngineOptionUnsupported ||
       cause instanceof AgentAccountError ||
       cause instanceof BotError ||
+      cause instanceof CredentialError ||
       cause instanceof McpServerError ||
       cause instanceof PiExtensionError ||
+      cause instanceof PluginError ||
+      cause instanceof SpeechError ||
       cause instanceof RemoteAccessError
     )
   )
@@ -43,8 +49,11 @@ export function failureResponse(id: string, cause: unknown): Response {
       cause instanceof EngineOptionUnsupported ||
       cause instanceof AgentAccountError ||
       cause instanceof BotError ||
+      cause instanceof CredentialError ||
       cause instanceof McpServerError ||
       cause instanceof PiExtensionError ||
+      cause instanceof PluginError ||
+      cause instanceof SpeechError ||
       cause instanceof RemoteAccessError
         ? cause.message
         : "Couldn't process the request. Check the fields and try again.",
@@ -62,7 +71,8 @@ export function failureResponse(id: string, cause: unknown): Response {
     code:
       cause instanceof RemoteAccessError ||
       cause instanceof BotError ||
-      cause instanceof McpServerError
+      cause instanceof McpServerError ||
+      cause instanceof PluginError
         ? cause.code
         : undefined,
     details: cause instanceof RemoteAccessError ? cause.details : undefined,

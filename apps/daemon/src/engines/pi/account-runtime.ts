@@ -7,23 +7,27 @@ import { type BotSkills, botUsesSkill, type EffortLevel, isClassifierModelApi } 
 import type { ClassifierApi, ClassifierModel } from "@earendil-works/pi-ai";
 import type {
   AgentSession,
+  BashOperations,
   LoadSkillsResult,
   ModelRuntime,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { Result, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import { log } from "evlog";
 
+import type { AgentCredentials } from "../../agents/credentials";
+import type { WebSearch } from "../../mcp/web-search";
 import { activeSkills, discoverSkills } from "../../skills/discovery";
 import { antigravityProvider, antigravityProviderId } from "./antigravity/provider";
 import type { PiCompaction } from "./compaction";
 import { modelsWithAssumedWindow } from "./context-windows";
+import { hideCredentials } from "./credential-tools";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefIdentity, googlePlanProvider, googlePlanProviderId } from "./google-client";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
-import type { ProviderAccounts } from "./provider-accounts";
-import { refreshProviderUsage } from "./provider-usage";
+import type { ProviderAccounts, StoredProviderAccount } from "./provider-accounts";
+import { refreshAccountUsage, refreshProviderUsage } from "./provider-usage";
 import { RequestRouter, type RunHost } from "./request-router";
 import type { PiExtensionsHost, PiRuntime } from "./runtime";
 import {
@@ -33,12 +37,16 @@ import {
   type PiTool,
   loadPiSdk,
 } from "./sdk";
+import { piModelSelection } from "./session-models";
 import { type StallWatch, watchStalls } from "./stream-watchdog";
+import { isWebTool, offerWebTools } from "./web-tools";
 
 // SAFETY: pi-anthropic-auth ships only TypeScript source (pi.extensions -> "src/index.ts", no compiled main), so importing its factory would drag third-party TS into Chef's typecheck and bundle; Chef instead hands the SDK the package's on-disk entry and the SDK's own loader transpiles it, so its import("@earendil-works/pi-ai/compat") reaches the same node_modules copy the SDK uses. As an additionalExtensionPath it bypasses noExtensions, so its OAuth shaping also reaches restricted sessions; it is Chef-vendored, not user code.
 const anthropicAuthExtensionPath = createRequire(import.meta.url).resolve(
   "@gotgenes/pi-anthropic-auth",
 );
+
+const usageReadEveryMs = 5 * 60_000;
 
 const sessionVariables: ReadonlySet<string> = new Set([
   "PI_SESSION_ID",
@@ -68,12 +76,14 @@ export interface PiSessionOpen {
   readonly session: AgentSession;
   // SAFETY: bindExtensions is what emits session_start, and an extension dialog or a slow MCP connection during it must not block opening the session, or the event stream that carries the dialog to the user would never start; callers await `bound` before the first prompt instead. It never rejects: failures arrive through notify.
   readonly bound: Promise<void>;
+  readonly offersWebTools: boolean;
   // SAFETY: whether the context files (AGENTS.md and the like) Pi put in the system prompt are still what is on disk; a session kept across messages reopens once they change, as a fresh session would read them anew.
   readonly contextCurrent: () => boolean;
 }
 
 export interface PiSessionRequest {
   readonly cwd: string;
+  readonly untrusted?: boolean;
   readonly resume: string | null;
   // SAFETY: a session entry to continue from instead of the session's latest one, set after the thread was rewound.
   readonly resumeAt?: string;
@@ -84,8 +94,10 @@ export interface PiSessionRequest {
   readonly thinkingLevel: PiThinkingLevel | undefined;
   readonly extension: PiExtension;
   readonly customTools: readonly PiTool[];
+  readonly webTools?: readonly PiTool[];
   readonly appendSystemPrompt?: string;
   readonly mcp?: McpScope;
+  readonly credentials?: AgentCredentials;
   readonly skills?: BotSkills;
   readonly agentSkills?: string;
   readonly extensions?: boolean;
@@ -108,6 +120,24 @@ const supportsMidConvoEffort = Schema.is(
   Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
 );
 
+const toolAdditionFlags = [
+  "supportsAdditionalTools",
+  "supportsMidConvoToolAdditions",
+  "supportsMidConvoToolChanges",
+  "supportsToolSearch",
+] as const;
+
+const supportsToolAdditions = Schema.is(
+  Schema.Union(
+    toolAdditionFlags.map((flag) =>
+      Schema.Struct({
+        supportsMidConvoSystemMessages: Schema.Literal(true),
+        [flag]: Schema.Literal(true),
+      }),
+    ),
+  ),
+);
+
 type PiSdk = Awaited<ReturnType<typeof loadPiSdk>>;
 
 type ExtensionSettings = Awaited<ReturnType<PiExtensionsHost["sessionSettings"]>>;
@@ -122,6 +152,29 @@ function chefSettingsManager(sdk: PiSdk, extensions: ExtensionSettings): Setting
   if (extensions.packages.length > 0) settings.packages = [...extensions.packages];
 
   return sdk.SettingsManager.inMemory(settings, { projectTrusted: false });
+}
+
+function credentialShell(sdk: PiSdk, credentials: AgentCredentials): BashOperations {
+  const shell = sdk.createLocalBashOperations();
+
+  return {
+    exec: async (command, cwd, options) => {
+      const [environment, redactor] = await Promise.all([
+        credentials.environment(command),
+        credentials.redactor(),
+      ]);
+
+      const output = redactor.stream(options.onData);
+
+      return shell
+        .exec(command, cwd, {
+          ...options,
+          env: { ...options.env, ...environment },
+          onData: output.write,
+        })
+        .finally(output.end);
+    },
+  };
 }
 
 const explain = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -176,6 +229,7 @@ export class PiAccountRuntime {
     | undefined;
 
   private readonly providerOwners = new Map<string, string>();
+  private readonly usageReadAt = new Map<string, number>();
   private router: RequestRouter | undefined;
   readonly providerAccounts: ProviderAccounts;
 
@@ -184,6 +238,10 @@ export class PiAccountRuntime {
     readonly agentAccountId: string,
   ) {
     this.providerAccounts = runtime.providerAccounts(agentAccountId);
+  }
+
+  webSearch(scope: McpScope): Promise<WebSearch | undefined> {
+    return this.runtime.mcp?.webSearch(scope) ?? Promise.resolve(undefined);
   }
 
   attachRun(sessionId: string, host: RunHost): () => void {
@@ -197,6 +255,17 @@ export class PiAccountRuntime {
 
   async refreshUsage(): Promise<void> {
     await refreshProviderUsage(await this.models(), this.providerAccounts, (providerId) =>
+      this.runtime.credentials(this.agentAccountId).read(providerId),
+    );
+  }
+
+  private readUsage(runtime: ModelRuntime, account: StoredProviderAccount): void {
+    const now = Date.now();
+
+    if (now - (this.usageReadAt.get(account.id) ?? 0) < usageReadEveryMs) return;
+
+    this.usageReadAt.set(account.id, now);
+    void refreshAccountUsage(runtime, this.providerAccounts, account, (providerId) =>
       this.runtime.credentials(this.agentAccountId).read(providerId),
     );
   }
@@ -248,6 +317,15 @@ export class PiAccountRuntime {
     return (await (await this.models()).getAvailable(provider)).find((model) => model.id === id);
   }
 
+  async offersModel(model: string): Promise<boolean> {
+    const selection = Option.getOrUndefined(piModelSelection(model));
+
+    return (
+      selection !== undefined &&
+      (await this.availableModel(selection.provider, selection.modelId)) !== undefined
+    );
+  }
+
   compaction(): Promise<PiCompaction> {
     return this.runtime.compaction();
   }
@@ -287,6 +365,10 @@ export class PiAccountRuntime {
     );
   }
 
+  keepsCacheOnToolAdditions(model: PiModel): boolean {
+    return supportsToolAdditions(model.compat);
+  }
+
   private async rejectsConfigurationUpdates(model: PiModel): Promise<boolean> {
     return (
       model.api === "openai-responses" &&
@@ -304,7 +386,7 @@ export class PiAccountRuntime {
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
 
     const [discovered, skillStates] = await Promise.all([
-      discoverSkills(this.runtime.skills, [request.cwd]),
+      discoverSkills(this.runtime.skills, request.untrusted ? [] : [request.cwd]),
       this.runtime.skillStates(),
     ]);
 
@@ -326,14 +408,25 @@ export class PiAccountRuntime {
 
     const settingsManager = chefSettingsManager(sdk, extensionSettings);
 
+    let offersWeb = false;
     const resourceLoader = new sdk.DefaultResourceLoader({
       cwd: request.cwd,
       agentDir,
       settingsManager,
-      extensionFactories: [{ name: "chef", factory: request.extension }, ...mcpExtensions],
+      extensionFactories: [
+        { name: "chef", factory: request.extension },
+        ...(request.credentials
+          ? [{ name: "chef-credentials", factory: hideCredentials(request.credentials) }]
+          : []),
+        ...mcpExtensions,
+        ...(request.webTools
+          ? [{ name: "chef-web", factory: offerWebTools(() => offersWeb) }]
+          : []),
+      ],
       additionalExtensionPaths: [anthropicAuthExtensionPath],
       noExtensions: !request.extensions,
       noSkills: true,
+      noContextFiles: request.untrusted,
       additionalSkillPaths: [
         ...skills.map((skill) => skill.directory),
         ...(request.agentSkills ? [request.agentSkills] : []),
@@ -348,6 +441,14 @@ export class PiAccountRuntime {
     });
 
     await resourceLoader.reload();
+
+    const theirs = resourceLoader
+      .getExtensions()
+      .extensions.some((extension) => [...extension.tools.keys()].some(isWebTool));
+
+    const customTools = [...request.customTools, ...(theirs ? [] : (request.webTools ?? []))];
+
+    offersWeb = !theirs && request.webTools !== undefined;
 
     for (const failed of resourceLoader.getExtensions().errors)
       request.notify?.(
@@ -378,6 +479,7 @@ export class PiAccountRuntime {
     // SAFETY: a custom tool named bash replaces Pi's built-in one; this is Pi's own bash tool, given the account environment through its spawn hook.
     const bash = sdk.defineTool(
       sdk.createBashToolDefinition(request.cwd, {
+        operations: request.credentials && credentialShell(sdk, request.credentials),
         spawnHook: (context) => ({
           ...context,
           env: toolEnvironment(request.environment, context.env, binDirectory),
@@ -394,14 +496,14 @@ export class PiAccountRuntime {
       resourceLoader,
       settingsManager,
       sessionManager,
-      customTools: [...request.customTools, bash],
+      customTools: [...customTools, bash],
       // SAFETY: an explicit allowlist also filters custom tools, so Chef's own tools are named alongside the built-ins it keeps; bash stays only when the allowlist names it. A restricted run keeps the MCP tools of its scope, whose every call still passes Chef's approval gate, plus codemode and tool_search, the only way to reach a server whose exposure is not direct; they reach no built-in the allowlist drops, since Pi never registers those.
       tools:
         request.tools === undefined
           ? undefined
           : [
               ...request.tools,
-              ...request.customTools.map((tool) => tool.name),
+              ...customTools.map((tool) => tool.name),
               ...(mcpExtensions.length > 0 ? mcpRunTools : []),
             ],
     });
@@ -441,7 +543,7 @@ export class PiAccountRuntime {
     const contextCurrent = () =>
       isDeepStrictEqual(sdk.loadProjectContextFiles({ cwd: request.cwd, agentDir }), loaded);
 
-    return { session, bound, contextCurrent };
+    return { session, bound, offersWebTools: offersWeb, contextCurrent };
   }
 
   private async createModelRuntime(): Promise<ModelRuntime> {
@@ -462,7 +564,10 @@ export class PiAccountRuntime {
 
     discovery.capture(modelRuntime);
 
-    this.router = new RequestRouter(modelRuntime, this.providerAccounts);
+    this.router = new RequestRouter(modelRuntime, this.providerAccounts, (account) =>
+      this.readUsage(modelRuntime, account),
+    );
+
     guardRequests(
       modelRuntime,
       this.router,

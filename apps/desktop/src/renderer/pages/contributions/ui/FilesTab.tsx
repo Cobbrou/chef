@@ -1,41 +1,47 @@
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
-import type { ForgeItemFile, ForgeItemTarget } from "@chef/domain";
-import { Alert, AlertAction, AlertDescription } from "@chef/ui/components/alert";
-import { Button } from "@chef/ui/components/button";
-import { Skeleton } from "@chef/ui/components/skeleton";
-import { IconFile } from "@pixilui/icons/react/file";
-import { useId, useMemo, useState } from "react";
+import { forgeItemTarget } from "@chef/client-runtime/forge-item-id";
+import type { ForgeItemFile } from "@chef/domain";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import { useWide } from "../lib/use-wide";
 import { useReviewDrafts } from "../model/review-drafts";
-import { useItemFiles } from "../model/use-item-files";
+import { useReadSections } from "../model/use-read-sections";
+import { useReadingGuide } from "../model/use-reading-guide";
+import { useReviewFindings } from "../model/use-review-findings";
 import { useViewedFiles } from "../model/use-viewed-files";
 import { FileSection } from "./FileSection";
+import {
+  AllFilesView,
+  ChangedFileView,
+  FilesModeView,
+  FilesTabView,
+  FindingLinkView,
+  type FilesMode,
+} from "./FilesTabView";
+import { Guide, GuideMenu, GuideSteps } from "./Guide";
 import { useItem, type PullRequestDetail } from "./item-context";
-import { LineCounts } from "./item-parts";
 
 const listFrom = 760;
 const splitFrom = 900;
 
-export function FilesTab({
-  target,
-  pullRequest,
-}: {
-  target: ForgeItemTarget;
-  pullRequest: PullRequestDetail;
-}) {
-  const { itemId, detail } = useItem();
+export function FilesTab({ pullRequest }: { pullRequest: PullRequestDetail }) {
+  const { itemId, detail, files: load, aiReviews, shown, openFile, clearShown } = useItem();
   const id = useId();
   const [host, listed] = useWide<HTMLDivElement>(listFrom);
   const [diffs, split] = useWide<HTMLDivElement>(splitFrom);
-  const { load, retry } = useItemFiles(target, pullRequest.headCommit);
+  const [mode, setMode] = useState<FilesMode>("all");
   const { viewed, setFileViewed } = useViewedFiles(itemId, pullRequest.headCommit);
   const drafts = useReviewDrafts(itemId);
+  const { review, findings } = useReviewFindings(itemId, aiReviews.reviews);
+  const [target] = useState(() => forgeItemTarget(detail));
+  const reading = useReadingGuide(target);
+  const { read, setSectionRead } = useReadSections(itemId);
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [current, setCurrent] = useState<string>();
-  const { files } = load;
+  const { loading, files, truncated, error } = load.load;
   const { timeline, provider, url } = detail;
-  const { name } = forgeCopy(provider);
+  const { guide } = reading;
+  const sections = guide?.sections ?? [];
 
   const byFile = useMemo(() => {
     const threads = timeline.filter((entry) => entry.type === "thread");
@@ -54,6 +60,18 @@ export function FilesTab({
     );
   }, [files, timeline, drafts]);
 
+  const onLines =
+    review?.headCommit === pullRequest.headCommit
+      ? findings.filter(({ standing }) => standing.type === "open" || standing.type === "mission")
+      : [];
+
+  const notesOf = (path: string) => ({
+    threads: byFile.get(path)?.threads ?? [],
+    drafts: byFile.get(path)?.drafts ?? [],
+    review,
+    findings: onLines.filter(({ finding }) => finding.path === path),
+  });
+
   const sectionId = (index: number) => `${id}-file-${index}`;
   const isOpen = (path: string) => toggled.get(path) ?? !viewed.has(path);
 
@@ -66,109 +84,142 @@ export function FilesTab({
     toggle(path, !seen);
   }
 
-  function show(file: ForgeItemFile, index: number) {
-    setCurrent(file.path);
-    toggle(file.path, true);
-    requestAnimationFrame(() => {
-      const section = document.getElementById(sectionId(index));
+  function markRead(sectionId: string, seen: boolean) {
+    setSectionRead(sectionId, seen);
 
-      section?.scrollIntoView({ block: "start" });
-      section?.querySelector<HTMLElement>("[data-file-toggle]")?.focus({ preventScroll: true });
-    });
+    if (!seen || guide?.headCommit !== pullRequest.headCommit) return;
+    const unread = sections.filter((section) => section.id !== sectionId && !read.has(section.id));
+    const pathsOf = (chosen: typeof sections) =>
+      new Set(chosen.flatMap(({ content }) => content?.changes.map(({ path }) => path) ?? []));
+
+    const left = pathsOf(unread);
+    const unexplained = new Set(guide.unexplained.map(({ path }) => path));
+
+    for (const path of pathsOf(sections.filter((section) => section.id === sectionId)))
+      if (!left.has(path) && !unexplained.has(path)) markViewed(path, true);
   }
 
+  useEffect(() => {
+    if (!shown || !files) return;
+
+    if (mode !== "all") {
+      setMode("all");
+
+      return;
+    }
+
+    const index = files.findIndex(({ path }) => path === shown.path);
+
+    if (index === -1) {
+      clearShown();
+
+      return;
+    }
+
+    setCurrent(shown.path);
+    setToggled((previous) => new Map(previous).set(shown.path, true));
+    const section = document.getElementById(`${id}-file-${index}`);
+
+    section?.scrollIntoView({ block: "start" });
+
+    if (shown.findingId) return;
+    section?.querySelector<HTMLElement>("[data-file-toggle]")?.focus({ preventScroll: true });
+    clearShown();
+  }, [shown, files, mode, id, clearShown]);
+
   const seen = files?.filter((file) => viewed.has(file.path)).length ?? 0;
+  const findingLinks = (path: string) =>
+    onLines
+      .filter(({ finding }) => finding.path === path)
+      .map(({ finding }) => (
+        <FindingLinkView
+          key={finding.id}
+          severity={finding.severity}
+          title={finding.title}
+          onShow={() => openFile({ path, findingId: finding.id })}
+        />
+      ));
+
+  const changedFile = (file: ForgeItemFile) => {
+    const links = findingLinks(file.path);
+
+    return (
+      <ChangedFileView
+        key={file.path}
+        path={file.path}
+        additions={file.additions}
+        deletions={file.deletions}
+        current={current === file.path}
+        viewed={viewed.has(file.path)}
+        onShow={() => openFile({ path: file.path })}
+      >
+        {links.length > 0 && links}
+      </ChangedFileView>
+    );
+  };
+
+  const steps = { id, guide, read, findings: onLines };
 
   return (
-    <div ref={host} aria-busy={load.loading} className="flex min-w-0 items-start gap-5">
-      {files && listed && (
-        <nav
-          aria-label="Changed files"
-          className="sticky top-4 flex max-h-svh w-58 shrink-0 flex-col gap-2 overflow-y-auto"
+    <FilesTabView
+      ref={host}
+      sectionsRef={diffs}
+      busy={mode === "all" ? loading : reading.loading}
+      mode={<FilesModeView mode={mode} onModeChange={setMode} />}
+      listLabel={mode === "all" ? "Changed files" : "Sections of the guide"}
+      caption={
+        mode === "all"
+          ? files && `${seen} of ${files.length} viewed`
+          : sections.length > 0
+            ? `${sections.filter((section) => read.has(section.id)).length} of ${sections.length} read`
+            : guide?.status === "running"
+              ? "Planning the sections…"
+              : "No guide yet"
+      }
+      list={
+        listed && (mode === "all" ? (files?.map(changedFile) ?? []) : <GuideSteps {...steps} />)
+      }
+      menu={mode === "guide" && sections.length > 0 && <GuideMenu {...steps} />}
+    >
+      {mode === "all" ? (
+        <AllFilesView
+          busy={loading}
+          seen={seen}
+          total={files?.length}
+          error={error}
+          listed={listed}
+          truncated={truncated}
+          url={url}
+          forgeName={forgeCopy(provider).name}
+          onRetry={load.retry}
         >
-          <p role="status" className="px-2 text-xs text-muted-foreground tabular-nums">
-            {`${seen} of ${files.length} viewed`}
-          </p>
-          <ul className="flex flex-col">
-            {files.map((file, index) => (
-              <li key={file.path}>
-                <button
-                  type="button"
-                  title={file.path}
-                  aria-current={current === file.path || undefined}
-                  className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm outline-none hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-active"
-                  onClick={() => show(file, index)}
-                >
-                  <IconFile aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                  <span
-                    className={`min-w-0 flex-1 truncate ${viewed.has(file.path) ? "text-muted-foreground" : ""}`}
-                  >
-                    {file.path.split("/").at(-1)}
-                  </span>
-                  <LineCounts additions={file.additions} deletions={file.deletions} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
+          {files?.map((file, index) => (
+            <FileSection
+              key={file.path}
+              id={sectionId(index)}
+              file={file}
+              open={isOpen(file.path)}
+              viewed={viewed.has(file.path)}
+              split={split}
+              {...notesOf(file.path)}
+              pullRequest={pullRequest}
+              onOpenChange={(open) => toggle(file.path, open)}
+              onViewedChange={(value) => markViewed(file.path, value)}
+            />
+          ))}
+        </AllFilesView>
+      ) : (
+        <Guide
+          id={id}
+          target={target}
+          pullRequest={pullRequest}
+          reading={reading}
+          read={read}
+          split={split}
+          notesOf={notesOf}
+          onReadChange={markRead}
+        />
       )}
-      <div ref={diffs} className="flex min-w-0 flex-1 flex-col gap-3">
-        {load.error && (
-          <Alert variant="destructive" role="alert">
-            <AlertDescription>
-              {files
-                ? "Couldn’t refresh the files. Showing the last ones."
-                : `Couldn’t load the files. ${load.error}`}
-            </AlertDescription>
-            <AlertAction>
-              <Button variant="outline" size="sm" onClick={retry}>
-                Retry
-              </Button>
-            </AlertAction>
-          </Alert>
-        )}
-        {files && !listed && (
-          <p role="status" className="text-xs text-muted-foreground tabular-nums">
-            {`${seen} of ${files.length} viewed`}
-          </p>
-        )}
-        {!files && load.loading && (
-          <div role="status" className="flex flex-col gap-3">
-            <span className="sr-only">Loading the files…</span>
-            <Skeleton className="h-40" />
-            <Skeleton className="h-40" />
-          </div>
-        )}
-        {files?.length === 0 && <p className="text-sm text-muted-foreground">No changed files.</p>}
-        {files?.map((file, index) => (
-          <FileSection
-            key={file.path}
-            id={sectionId(index)}
-            file={file}
-            open={isOpen(file.path)}
-            viewed={viewed.has(file.path)}
-            split={split}
-            threads={byFile.get(file.path)?.threads ?? []}
-            drafts={byFile.get(file.path)?.drafts ?? []}
-            pullRequest={pullRequest}
-            onOpenChange={(open) => toggle(file.path, open)}
-            onViewedChange={(value) => markViewed(file.path, value)}
-          />
-        ))}
-        {load.truncated && (
-          <p className="text-sm text-muted-foreground">
-            {"Some files aren’t listed here. "}
-            <a
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              {`See them all on ${name}`}
-            </a>
-          </p>
-        )}
-      </div>
-    </div>
+    </FilesTabView>
   );
 }
